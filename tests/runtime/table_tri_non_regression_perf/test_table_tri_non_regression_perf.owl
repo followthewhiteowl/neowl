@@ -1,0 +1,46 @@
+// ============================================
+// NON-RÉGRESSION TRI : le tri explicite `TableTrie` doit
+// continuer à trier correctement une fois l'auto-tri par-insert retiré
+// (le fix perf vise `view->setSortingEnabled(true)` qui re-trie le modèle
+// à chaque `TableAjouteLigne` — le tri EXPLICITE, via `TableTrie` ou un
+// clic d'en-tête, doit rester fonctionnel).
+//
+// Pas de simulation de clic d'en-tête disponible côté natives de test
+// (`TestSimuleSouris` ne cible pas les en-têtes de colonne Table) : ce
+// test couvre uniquement le chemin natif `TableTrie`, qui appelle
+// directement `view->sortByColumn` (ui_qt.cpp) indépendamment de l'état de
+// `setSortingEnabled`. Le tri par clic réel reste non testable en l'état
+// — limitation documentée, pas un trou volontairement ignoré.
+//
+// `__DebugTableColonneVisible` lit l'ordre RÉEL du widget Qt (pas le store
+// headless, que `TableTrie` ne touche pas) : c'est la seule façon
+// d'observer le résultat d'un tri déclenché côté vue.
+//
+// Ce test est VERT dès aujourd'hui (TableTrie fonctionne déjà avant le
+// fix perf) : scénario documentaire de non-régression, pas une digue
+// rouge. Il doit rester vert après l'implémentation.
+// ============================================
+
+TestModeHeadless(Faux)
+
+OuvreSoeur(FEN_TableTriNonRegressionPerf)
+dbgVérifieFaux(ErreurDétectée, "fenêtre ouverte sans erreur")
+
+TableAjouteLigne(TAB_Villes, "Lyon")
+TableAjouteLigne(TAB_Villes, "Annecy")
+TableAjouteLigne(TAB_Villes, "Chambéry")
+TableAjouteLigne(TAB_Villes, "Grenoble")
+
+TableTrie(TAB_Villes, "+Nom")
+dbgVérifieEgalité(__DebugTableColonneVisible(TAB_Villes.COL_Nom),
+"Annecy" + CRLF + "Chambéry" + CRLF + "Grenoble" + CRLF + "Lyon",
+"tri croissant explicite sur la colonne Nom reste fonctionnel")
+
+TableTrie(TAB_Villes, "-Nom")
+dbgVérifieEgalité(__DebugTableColonneVisible(TAB_Villes.COL_Nom),
+"Lyon" + CRLF + "Grenoble" + CRLF + "Chambéry" + CRLF + "Annecy",
+"tri décroissant explicite reste fonctionnel")
+
+Ferme(FEN_TableTriNonRegressionPerf)
+
+dbgBilanTest()

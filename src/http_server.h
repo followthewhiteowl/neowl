@@ -144,6 +144,31 @@ typedef struct {
      * handlers synchrones (statique/mock) aussi. Ignore hors mode reacteur
      * (le chemin bloquant retombe alors sur handler_rep). */
     OwlHttpExecuteur* executeur_async;
+
+    /*  — handoff async RESTREINT aux routes flux. 0 (defaut) : tout le
+     * data-plane non-controle est async (serve_llm : la generation passe par le
+     * reacteur). 1 : seules les routes de SERVICE portant un Flux (SSE/octets)
+     * migrent au reacteur ; le data-plane bufferise (statique/HTML/JSON) reste
+     * sur le chemin synchrone keep-alive (le handoff bufferise force
+     * Connection: close). Pose par owl serve, qui sert du SSR keep-alive. */
+    int async_flux_seulement;
+
+    /*  — vtable PROVIDER d'executeur async, pose par `owl dev` SEUL.
+     * Quand `async_emprunte` est posee, elle est PRIORITAIRE sur le legacy
+     * `executeur_async` (pointeur fixe) : `owl dev` swappe son executeur a chaque
+     * reload, un pointeur fixe serait stale. Le transport EMPRUNTE un executeur
+     * par requete (le provider le compte, ce qui le maintient en vie tant que le
+     * reacteur peut le toucher), le DEPOSE, puis copie `async_rend`/`async_user`
+     * dans le handoff ; l'emprunt est RENDU des que le jeton se resout ou est
+     * abandonne (tous les sites ou hd->jeton passe a NULL). Le provider classe
+     * lui-meme flux/reload : `async_emprunte` rend NULL hors route flux ou pendant
+     * un reload -> le transport retombe sur le chemin synchrone (sur).
+     *
+     * owl serve / serve-llm laissent ces trois champs a NULL -> chemin legacy
+     * `executeur_async` strictement inchange (byte-identique). */
+    void*             async_provider_user;
+    OwlHttpExecuteur* (*async_emprunte)(void* user, const OwlHttpRequete* req);
+    void              (*async_rend)(void* user, OwlHttpExecuteur* x);
 } OwlHttpServeurConfig;
 
 void owl_http_limites_defaut(OwlHttpLimites* lim);

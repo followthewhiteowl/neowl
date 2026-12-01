@@ -1,0 +1,1 @@
+{"errors":[{"line":13,"column":3,"message":"SessionParamètres règle une session qui n'existe pas : déclarer d'abord SessionStructure (le type de la session), ou retirer SessionParamètres."}],"warnings":[]}

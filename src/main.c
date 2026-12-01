@@ -32,6 +32,7 @@
 #include "cli_doc.h"
 #include "embedded_docs.h"
 #include "owl_serve.h"
+#include "owl_dev.h"
 #include "service_decl.h"
 #include "http_service_runtime.h"
 #include "http_openapi.h"
@@ -1970,26 +1971,23 @@ void print_vscode_data(void) {
      * ("chaîne") so both are highlighted as types. UTF-8 bytes are emitted
      * directly — callers must read stdin as UTF-8. */
     /* Niveau 2 : events DSL widget — source unique src/event_catalog_widgets.c.
-     * Dumpe l'union des canonical/nameEN de tous les widget kinds connus. La
-     * regex TextMate `procedure-declaration` consomme cette liste pour colorer
+     * Dumpe l'union des canonical/nameEN de tout l'enum OwlControlKind ; les
+     * kinds sans events (owl_event_catalog_count == 0) sont sautes naturellement.
+     * Iterer l'enum entier (plutot qu'une liste figee) evite qu'un widget
+     * ajoute au catalogue manque sa coloration. La regex TextMate
+     * `procedure-declaration` consomme cette liste pour colorer
      * 'PROCEDURE surXxx' en bleu (support.function.event), idempotent quand
      * on ajoute un event au catalogue. */
     printf("  \"events_widget\": [\n");
     {
-        OwlControlKind kinds[] = {
-            OWL_CONTROL_LABEL, OWL_CONTROL_BUTTON, OWL_CONTROL_INPUT,
-            OWL_CONTROL_TABLE, OWL_CONTROL_CONTAINER, OWL_CONTROL_IMAGE,
-            OWL_CONTROL_LISTE, OWL_CONTROL_COMBO, OWL_CONTROL_SELECTEUR,
-            OWL_CONTROL_INTERRUPTEUR, OWL_CONTROL_ZONE_REPETEE,
-            OWL_CONTROL_ONGLET, OWL_CONTROL_WINDOW,
-        };
         bool first = true;
         /* Dedup via comparaison string. Pour simplifier on accepte qq doublons :
          * generate_vscode.py les filtre via set(). */
-        for (size_t kk = 0; kk < sizeof(kinds)/sizeof(kinds[0]); kk++) {
-            int n = owl_event_catalog_count(kinds[kk]);
+        for (int k = OWL_CONTROL_LABEL; k <= OWL_CONTROL_WINDOW; k++) {
+            OwlControlKind kind = (OwlControlKind)k;
+            int n = owl_event_catalog_count(kind);
             for (int i = 0; i < n; i++) {
-                const OwlEventDef* d = owl_event_catalog_at(kinds[kk], i);
+                const OwlEventDef* d = owl_event_catalog_at(kind, i);
                 if (!d || !d->canonical) continue;
                 if (!first) printf(",\n");
                 first = false;
@@ -2839,6 +2837,7 @@ static void doc_json_escape_n(FILE* f, const unsigned char* s, long len) {
         else if (c == '\r') fputs("\\r", f);
         else if (c == '\t') fputs("\\t", f);
         else if (c < 0x20)  fprintf(f, "\\u%04x", c);
+        else if (c == '<' && g_doc_script_safe) fputs("\\u003c", f);
         else                fputc(c, f);
     }
     fputc('"', f);
@@ -4643,6 +4642,17 @@ int handle_check_project_command(const char* dir, const char* activeFile,
      * sautee : prod => non-isTest ; test => targetIsTest vrai. */
     prescan_set_project_scope(recursive, checkEntryIndex);
     compiler_usage_scan_sources_clear();
+    /*  : les gardes de capacite du prescan (MAX_CLASS_SUPER /
+     * MAX_ABSTRACT_CLASSES, tables projet-globales) emettent via
+     * error_capacity_exceeded PENDANT cette passe — hors de toute capture
+     * par-fichier (qui n'est armee que dans la boucle de compile ci-dessous).
+     * Sans capture ici, l'erreur partait en stderr et le JSON du check restait
+     * errors:[] : la troncature d'heritage et la saturation de classes
+     * abstraites etaient donc MUETTES cote LSP (--check --project). On capture
+     * pour reinjecter dans la sortie structuree apres la boucle de compile. */
+    CompileDiagnostic prescanErrs[16];
+    int prescanErrCount = 0;
+    compile_set_error_capture(prescanErrs, 16, &prescanErrCount);
     for (int i = 0; i < project.fileCount; i++) {
         if (!targetIsTest && project.files[i].isTest) {
             /*  — non indexe, mais compte comme usage : cf. le meme
@@ -4653,6 +4663,10 @@ int handle_check_project_command(const char* dir, const char* activeFile,
         }
         prescan_file(symbols, project.files[i].source, i);
     }
+    compile_set_error_capture(NULL, 0, NULL);
+    /* La passe de capacite a pu lever panicMode : le remettre a zero pour ne
+     * pas etouffer le 1er diagnostic reel de la boucle de compile qui suit. */
+    compile_reset_parser_error_state();
     prescan_set_project_scope(false, -1);
 
     /* Collect per-file diagnostics, then emit JSON with file attribution. */
@@ -4786,6 +4800,32 @@ int handle_check_project_command(const char* dir, const char* activeFile,
     }
 
     compiler_set_defer_project_abstract_check(false);
+
+    /*  : reinjecte les erreurs de capacite captees a la passe de prescan
+     * (heritage / classes abstraites projet-globaux) dans la sortie structuree.
+     * Attribuees au fichier cible (activeFile) sinon au 1er fichier rapporte —
+     * la condition est projet-globale, le point exact importe peu, l'essentiel
+     * est qu'elle ne soit plus avalee. */
+    if (prescanErrCount > 0 && fileDiagCount > 0) {
+        FileDiag* psFd = &fileDiags[0];
+        if (activeFile != NULL) {
+            char afCanonPs[1024];
+            path_canonicalize(activeFile, afCanonPs, sizeof(afCanonPs));
+            for (int d = 0; d < fileDiagCount; d++) {
+                char fdCanon[1024];
+                path_canonicalize(fileDiags[d].path, fdCanon, sizeof(fdCanon));
+                if (strcmp(fdCanon, afCanonPs) == 0) { psFd = &fileDiags[d]; break; }
+            }
+        }
+        for (int k = 0; k < prescanErrCount && psFd->diagCount < 128; k++) {
+            Diag* d = &psFd->diags[psFd->diagCount++];
+            d->line = prescanErrs[k].line;
+            d->col  = prescanErrs[k].column;
+            d->sev  = 1;
+            strncpy(d->msg, prescanErrs[k].message, 255);
+            d->msg[255] = '\0';
+        }
+    }
 
     /*  — passe projet unique du cross-check abstrait (mode DOSSIER).
      * Toutes les classes du projet sont compilees ici : le check tourne une
@@ -7621,7 +7661,8 @@ static void parse_session_flags(int* pArgc, char* argv[]) {
  * executeur (contrainte VM mono-thread, ). */
 /* Defini plus bas (partage avec handle_serve_command) : resout la frontiere
  * projet d'un fichier/dossier cible. */
-static int serve_resout_frontiere(const char* cible, Project* outProject,
+static int serve_resout_frontiere(const char* cmd, const char* cible,
+                                  Project* outProject,
                                   char* rootOut, size_t rootSize,
                                   bool* outProjectMode);
 
@@ -7672,7 +7713,7 @@ static int handle_openapi_command(int argc, char** argv) {
     project_init(&project);
     char root[1024];
     bool projectMode = false;
-    int rf = serve_resout_frontiere(fichier, &project, root, sizeof(root), &projectMode);
+    int rf = serve_resout_frontiere("openapi", fichier, &project, root, sizeof(root), &projectMode);
     if (rf != 0) {
         project_free(&project);
         return rf;
@@ -7775,11 +7816,14 @@ static int handle_openapi_command(int argc, char** argv) {
 
 /*  — resout la frontiere projet d'`owl serve` (meme moteur que
  * `owl <fichier>` / `owl .`) et remplit un Project decouvert + son entree.
+ * `cmd` : nom de la commande appelante ("serve", "dev", "openapi") pour
+ * prefixer les messages d'erreur emis.
  * `cible` : fichier, dossier, ou NULL (frontiere implicite = CWD). Renvoie 0
  * en cas de succes, un code d'erreur CLI (>0) sinon (message deja emis).
  * Sur succes, *outProject est decouvert, entryIndex pose, isProjectMode pose ;
  * *outProjectMode indique s'il faut se placer dans le dossier du projet. */
-static int serve_resout_frontiere(const char* cible, Project* outProject,
+static int serve_resout_frontiere(const char* cmd, const char* cible,
+                                  Project* outProject,
                                   char* rootOut, size_t rootSize,
                                   bool* outProjectMode) {
     char dirbuf[1024];
@@ -7796,8 +7840,8 @@ static int serve_resout_frontiere(const char* cible, Project* outProject,
         ProjectMode mode = resolve_project_root(probe, rootOut, rootSize);
         if (mode != PROJECT_MODE_PROJECT) {
             fprintf(stderr,
-                "owl serve : aucun projet.owl dans '%s' — nomme un fichier "
-                "(owl serve <fichier>.owl) ou cree un projet.owl\n", base);
+                "owl %s : aucun projet.owl dans '%s' — nomme un fichier "
+                "(owl %s <fichier>.owl) ou cree un projet.owl\n", cmd, base, cmd);
             return 2;
         }
         snprintf(dirbuf, sizeof(dirbuf), "%s", rootOut);
@@ -7818,7 +7862,7 @@ static int serve_resout_frontiere(const char* cible, Project* outProject,
     }
 
     if (!project_discover_scoped(outProject, dirbuf, true, recursive)) {
-        fprintf(stderr, "owl serve : decouverte du projet impossible ('%s')\n", dirbuf);
+        fprintf(stderr, "owl %s : decouverte du projet impossible ('%s')\n", cmd, dirbuf);
         free(entryBase);
         return 65;
     }
@@ -7827,7 +7871,7 @@ static int serve_resout_frontiere(const char* cible, Project* outProject,
     if (entryBase != NULL) {
         outProject->entryIndex = project_find_file(outProject, entryBase);
         if (outProject->entryIndex < 0) {
-            fprintf(stderr, "owl serve : '%s' introuvable dans le projet\n", entryBase);
+            fprintf(stderr, "owl %s : '%s' introuvable dans le projet\n", cmd, entryBase);
             free(entryBase);
             return 65;
         }
@@ -7841,7 +7885,7 @@ static int serve_resout_frontiere(const char* cible, Project* outProject,
             }
         }
         if (outProject->entryIndex < 0) {
-            fprintf(stderr, "owl serve : aucun projet.owl dans '%s'\n", dirbuf);
+            fprintf(stderr, "owl %s : aucun projet.owl dans '%s'\n", cmd, dirbuf);
             return 65;
         }
     }
@@ -7890,7 +7934,7 @@ static int handle_serve_command(int argc, char** argv) {
     project_init(&project);
     char root[1024];
     bool projectMode = false;
-    int rf = serve_resout_frontiere(cible, &project, root, sizeof(root), &projectMode);
+    int rf = serve_resout_frontiere("serve", cible, &project, root, sizeof(root), &projectMode);
     if (rf != 0) {
         project_free(&project);
         return rf;
@@ -7981,6 +8025,128 @@ static int handle_serve_command(int argc, char** argv) {
 
     owl_serve_attend(m);
     owl_serve_libere(m);
+    return 0;
+}
+
+/* `owl dev [<fichier.owl>|<dossier>] [--port N] [--bind adr]` — boucle de
+ * live-coding : meme montage qu'`owl serve` + injection d'un client
+ * de reload, endpoint SSE /__owl_dev/reload, et watch mtime qui recompile +
+ * rafraichit le navigateur a la sauvegarde. Defaut : 127.0.0.1:8080. */
+static int handle_dev_command(int argc, char** argv) {
+    const char* cible = NULL;
+    const char* bind_adr = "127.0.0.1";
+    int         port     = 8080;
+
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
+            port = atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--bind") == 0 && i + 1 < argc) {
+            bind_adr = argv[++i];
+        } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
+            fprintf(stderr,
+                "Usage : owl dev [<fichier.owl>|<dossier>] [--port N] [--bind adr]\n"
+                "  Sert un ServiceREST en mode developpement : recompile + rafraichit\n"
+                "  le navigateur a chaque sauvegarde (.owl ou static/), client de\n"
+                "  reload injecte dans les pages HTML. Defaut : 127.0.0.1:8080.\n");
+            return 0;
+        } else if (argv[i][0] == '-') {
+            fprintf(stderr, "owl dev : argument inconnu '%s'\n", argv[i]);
+            return 2;
+        } else if (cible == NULL) {
+            cible = argv[i];
+        } else {
+            fprintf(stderr, "owl dev : une seule cible attendue (recu aussi '%s')\n",
+                    argv[i]);
+            return 2;
+        }
+    }
+
+    if (port <= 0 || port > 65535) {
+        fprintf(stderr, "owl dev : port invalide (%d)\n", port);
+        return 2;
+    }
+
+    Project project;
+    project_init(&project);
+    char root[1024];
+    bool projectMode = false;
+    int rf = serve_resout_frontiere("dev", cible, &project, root, sizeof(root), &projectMode);
+    if (rf != 0) {
+        project_free(&project);
+        return rf;
+    }
+
+    /* racine a surveiller : dossier du projet (ou du fichier en mode script). */
+    char racine[1024];
+    if (projectMode) {
+        snprintf(racine, sizeof(racine), "%s", root);
+        if (owl_chdir(root) != 0) {
+            fprintf(stderr, "owl dev : impossible de se placer dans '%s'\n", root);
+            project_free(&project);
+            return 74;
+        }
+    } else {
+        const char* entryPath = (project.entryIndex >= 0)
+            ? project.files[project.entryIndex].path : ".";
+        char* dir = extract_directory(entryPath);
+        snprintf(racine, sizeof(racine), "%s", (dir && dir[0]) ? dir : ".");
+        free(dir);
+    }
+
+    int total = project.fileCount;
+    const char** noms    = (const char**)malloc((size_t)(total > 0 ? total : 1) * sizeof(char*));
+    const char** chemins = (const char**)malloc((size_t)(total > 0 ? total : 1) * sizeof(char*));
+    const char** sources = (const char**)malloc((size_t)(total > 0 ? total : 1) * sizeof(char*));
+    if (!noms || !chemins || !sources) {
+        free(noms); free(chemins); free(sources);
+        project_free(&project);
+        fprintf(stderr, "owl dev : allocation impossible\n");
+        return 1;
+    }
+    int n = 0, entryFiltered = -1;
+    for (int i = 0; i < total; i++) {
+        if (project.files[i].isTest) continue;
+        if (i == project.entryIndex) entryFiltered = n;
+        noms[n]    = project.files[i].name;
+        chemins[n] = project.files[i].path;
+        sources[n] = project.files[i].source;
+        n++;
+    }
+    if (entryFiltered < 0) {
+        free(noms); free(chemins); free(sources);
+        project_free(&project);
+        fprintf(stderr, "owl dev : fichier d'entree invalide (test ?)\n");
+        return 65;
+    }
+
+    OwlDevOptions opts;
+    opts.noms        = noms;
+    opts.chemins     = chemins;
+    opts.sources     = sources;
+    opts.nb          = n;
+    opts.entree      = entryFiltered;
+    opts.mode_projet = projectMode ? 1 : 0;
+    opts.racine      = racine;
+    opts.bind_adr    = bind_adr;
+    opts.port        = port;
+
+    char devErr[256] = {0};
+    OwlDevServeur* d = owl_dev_demarre(&opts, stdout, devErr, sizeof(devErr));
+    free(noms); free(chemins); free(sources);
+    project_free(&project);
+    if (d == NULL) {
+        fprintf(stderr, "%s\n", devErr[0] ? devErr : "owl dev : montage impossible");
+        return 1;
+    }
+
+    extern void owl_tcp_server_installe_arret(void);
+    owl_tcp_server_installe_arret();
+
+    fprintf(stdout, "  (Ctrl+C pour arreter)\n");
+    fflush(stdout);
+
+    owl_dev_attend(d);
+    owl_dev_libere(d);
     return 0;
 }
 
@@ -8197,6 +8363,11 @@ int main(int argc, char* argv[]) {
          * ce thread : owl_serve possede la VM sur le thread de son executeur
          * (VM mono-thread, ), comme serve-llm. */
         return handle_serve_command(argc - 1, argv + 1);
+    }
+    if (argc >= 2 && strcmp(argv[1], "dev") == 0) {
+        /* `owl dev <fichier.owl>` — serve + live-reload. Meme
+         * contrainte VM : owl_dev possede la VM sur le thread de son executeur. */
+        return handle_dev_command(argc - 1, argv + 1);
     }
 
     /* Build command : la commande a ete deplacee dans owl-build (binaire
@@ -8884,6 +9055,16 @@ int main(int argc, char* argv[]) {
             {
                 extern int http_reacteur_stream_self_test_run(void);
                 failures += http_reacteur_stream_self_test_run(); net_familles++;
+            }
+            /*  — keep-alive evenementiel (park/resume). Digue test-
+             * first model-free : discriminant de famine (N connexions keep-
+             * alive idle ne doivent retenir aucun worker) + correction du
+             * park->resume (parseur reutilise, comptage differe). ROUGE tant
+             * que la boucle keep-alive bloque le worker au creux inter-
+             * requetes (VERT apres l'event-driven, ). */
+            {
+                extern int http_reacteur_keepalive_self_test_run(void);
+                failures += http_reacteur_keepalive_self_test_run(); net_familles++;
             }
             /*  — annulation de generation a la deconnexion client.
              * Model-free (producteur C paced, PAS de LLM) : mesure la

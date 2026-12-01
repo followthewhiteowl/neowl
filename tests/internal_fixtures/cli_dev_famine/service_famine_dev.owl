@@ -1,0 +1,29 @@
+// Fixture  -- famine du statique sous N flux SSE sous `owl dev`
+// (couche 2 absente). Meme patron que tests/internal_fixtures/
+// cli_serve_famine_sse/service_famine_sse.owl, mais la route flux
+// BOUCLE AVANT le 1er FluxÉcrit : le worker reste tenu dans `attend` toute la
+// duree de la boucle (jamais relache a mi-chemin), ce qui maximise la
+// retention deterministe du thread de drain -- `owl serve` desengorge via la
+// couche 2 (handoff async), `owl dev` ne le fait pas encore (pas de
+// `executeur_async`/`async_provider` monte dans owl_dev.c).
+ServiceFamineDev est un ServiceREST
+	PROPRIETES
+		UrlBase           = ["api"]
+		FichiersStatiques = {PréfixeUrl: ["static"], DossierSource: "assets"}
+	FIN
+
+	Flux est une OpérationHTTP
+		PROPRIETES
+			Méthode = httpGet
+			Chemin  = ["flux"]
+			Flux    = fluxSSE
+		FIN
+		PROCEDURE surRequête()
+			n est un entier = 0
+			TANTQUE n < 40000000
+				n += 1
+			FIN
+			FluxÉcrit("ferme")
+		FIN
+	FIN
+FIN

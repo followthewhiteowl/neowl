@@ -1,0 +1,91 @@
+// ================================================================
+// Image — Coordonnées RÉELLES des primitives de dessin.
+// Contrat visé (headless, échelle device = 1.0) : dLigne / dRectangle /
+// dTexte acceptent des coordonnées fractionnaires et répartissent la
+// couverture (anticrénelage) sur les pixels adjacents, au lieu de
+// tronquer en entier ou de rejeter l'appel.
+//
+// Aujourd'hui (avant impl) : les paramètres de coordonnées sont
+// déclarés "entier" côté registre et le garde-fou runtime
+// (IS_INTEGER sur chaque arg) rejette un réel — la native pose
+// ErreurDétectée et NE DESSINE RIEN (ni colonne 10, ni colonne 11
+// touchée). D'où le rouge attendu ci-dessous : les assertions
+// d'anticrénelage échouent car les deux colonnes restent au fond.
+//
+// Instrument de mesure : __DebugLitPixelBrut lit le pixel
+// physique brut du backing. En headless, pas de widget → ratio device
+// = 1.0 → coordonnées logiques = coordonnées device : le crochet lit
+// directement ce que les primitives ont rastérisé, sans intermédiaire.
+// ================================================================
+
+// ----- Scénario 1 : non-régression entier (dRectangle) -----
+// Un tracé à coordonnées ENTIÈRES doit continuer à rendre exactement
+// comme aujourd'hui : bords nets, pas d'anticrénelage parasite.
+imgSpEntier est une Image = dCréeImage(60, 60, Blanc)
+dDébutDessin(imgSpEntier)
+dRectangle(10, 10, 20, 20, Rouge)
+
+cSpCentreEntier est un entier = __DebugLitPixelBrut(imgSpEntier, 15, 15)
+dbgVérifieEgalité(cSpCentreEntier, Rouge, "dRectangle coords entières : centre (15,15) plein Rouge, inchangé")
+
+cSpBordExtEntier est un entier = __DebugLitPixelBrut(imgSpEntier, 25, 25)
+dbgVérifieEgalité(cSpBordExtEntier, Blanc, "dRectangle coords entières : hors-rectangle (25,25) reste le fond, bord net")
+
+// ----- Scénario 2 : coordonnée fractionnaire = anticrénelage (dLigne) -----
+// Primitive choisie : dLigne, verticale, trait fin (largeur par défaut
+// du stylo courant = 1 px). C'est la primitive la plus simple à
+// asserter pour ce contrat : 2 points, pas de remplissage à gérer en
+// plus du contour (contrairement à dRectangle), et une ligne verticale
+// à x fractionnaire isole proprement la répartition de couverture sur
+// les colonnes adjacentes (10 et 11) sans dépendre d'une diagonale.
+//
+// x = 10.5 doit répartir la couverture du trait Rouge sur les colonnes
+// 10 ET 11 : chacune partiellement teintée (valeur intermédiaire entre
+// Blanc=fond et Rouge=plein), AUCUNE des deux pleine ni fond pur.
+imgSpFrac est une Image = dCréeImage(60, 60, Blanc)
+dDébutDessin(imgSpFrac)
+dLigne(10.5, 0, 10.5, 59, Rouge)
+
+cSpCol10Frac est un entier = __DebugLitPixelBrut(imgSpFrac, 10, 30)
+cSpCol11Frac est un entier = __DebugLitPixelBrut(imgSpFrac, 11, 30)
+
+dbgVérifieVrai(cSpCol10Frac <> Blanc ET cSpCol10Frac <> Rouge, "dLigne x=10.5 : colonne 10 partiellement couverte (ni fond, ni plein) — anticrénelage")
+dbgVérifieVrai(cSpCol11Frac <> Blanc ET cSpCol11Frac <> Rouge, "dLigne x=10.5 : colonne 11 partiellement couverte (ni fond, ni plein) — anticrénelage")
+
+// ----- Scénario 3 : contraste avec coordonnée entière (bord net) -----
+// Même tracé à x = 10 (entier) : la colonne 10 doit être pleine Rouge,
+// la colonne 11 doit rester le fond. C'est ce contraste avec le
+// scénario 2 qui prouve que la répartition observée est bien due au
+// sous-pixel, pas à un effet de bord générique du rasteriseur.
+imgSpEntierLigne est une Image = dCréeImage(60, 60, Blanc)
+dDébutDessin(imgSpEntierLigne)
+dLigne(10, 0, 10, 59, Rouge)
+
+cSpCol10Entier est un entier = __DebugLitPixelBrut(imgSpEntierLigne, 10, 30)
+cSpCol11Entier est un entier = __DebugLitPixelBrut(imgSpEntierLigne, 11, 30)
+
+dbgVérifieEgalité(cSpCol10Entier, Rouge, "dLigne x=10 (entier) : colonne 10 pleine Rouge, bord net")
+dbgVérifieEgalité(cSpCol11Entier, Blanc, "dLigne x=10 (entier) : colonne 11 reste le fond, bord net")
+
+// ----- Scénario 4 : dTexte à coordonnée réelle (best-effort) -----
+// Preuve minimale : dTexte à x RÉEL doit rendre sans lever d'erreur,
+// une fois le sous-pixel implémenté. Aujourd'hui le même garde-fou
+// "entier" que dLigne/dRectangle rejette x=10.3 et pose ErreurDétectée
+// sans rien dessiner.
+//
+// Note (à l'attention du dev / coordinator) : la preuve fine d'un
+// décalage sous-pixel du glyphe (stb_truetype, couverture de bord
+// différente entre x=10.0 et x=10.3) n'est PAS verrouillée ici — trop
+// fragile à asserter de façon déterministe par lecture de pixels bruts
+// (dépend de l'hinting/anticrénelage de la police vendorée). Cette
+// partie du critère d'acceptation sera validée à l'œil par le dev sur
+// la démo visuelle, pas par ce test.
+imgSpTexte est une Image = dCréeImage(60, 30, Blanc)
+dDébutDessin(imgSpTexte)
+dPolice(imgSpTexte, "assets/fonts/DejaVuSans-Regular.ttf", 12, iNormal, 0)
+dTexte(10.3, 5, "A", Noir)
+bSpErreurTexteFrac est un booléen = ErreurDétectée
+
+dbgVérifieVrai(bSpErreurTexteFrac = Faux, "dTexte x=10.3 (réel) : rend sans lever d'erreur")
+
+dbgBilanTest()

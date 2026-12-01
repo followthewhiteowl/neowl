@@ -7,8 +7,8 @@
 // la ressource est « fermée » dans tous les cas. Le pattern réel s'écrit
 // pareil avec fOuvre/fFerme ou SQLConnecte/SQLDéconnecte.
 PROCEDURE scenario_cleanup_ressource_libere_meme_sur_exception()
-	nRessourcesOuvertes est un entier = 0
-	bExceptionAttrapee est un booléen = Faux
+	nRessourcesOuvertes est un entier  = 0
+	bExceptionAttrapee  est un booléen = Faux
 
 	QUAND EXCEPTION DANS
 		nRessourcesOuvertes = nRessourcesOuvertes + 1 // "ouverture"
@@ -28,8 +28,8 @@ FIN
 // ressource reste ouverte par oubli. C'est tout l'intérêt vs un cleanup
 // manuel placé après `FIN` — qui serait sauté en cas d'exception.
 PROCEDURE scenario_cleanup_libere_aussi_sur_succes()
-	nRessourcesOuvertes est un entier = 0
-	bSucces est un booléen = Faux
+	nRessourcesOuvertes est un entier  = 0
+	bSucces             est un booléen = Faux
 
 	QUAND EXCEPTION DANS
 		nRessourcesOuvertes = nRessourcesOuvertes + 1
@@ -52,8 +52,8 @@ FIN
 // nettoie » — la zone protégée n'a pas vocation à connaître les erreurs,
 // seulement à garantir l'invariant ressource.
 PROCEDURE scenario_cleanup_sans_faire_propage_au_parent()
-	nRessourcesOuvertes est un entier = 0
-	sLog est une chaîne = ""
+	nRessourcesOuvertes est un entier  = 0
+	sLog                est une chaîne = ""
 
 	QUAND EXCEPTION DANS
 		QUAND EXCEPTION DANS

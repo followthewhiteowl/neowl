@@ -1,0 +1,11 @@
+// Compile-time error : iImprimeBloc sur un identifiant nu qui ne désigne
+// aucune bande de l'état courant reste une erreur claire, jamais un avalage
+// silencieux.
+ETAT_ImprimeBlocBandeInconnue est un État
+	corps est un Corps
+	FIN
+
+	PROCEDURE Lecture()
+		iImprimeBloc(BandeAbsente)
+	FIN
+FIN

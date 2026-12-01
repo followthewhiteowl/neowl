@@ -23,6 +23,19 @@ typedef struct {
     int   hasDefault;  /* 1 = valeur par defaut (query optionnel) */
 } OwlServiceProcParam;
 
+/*  — montage statique declaratif (un par propriete FichiersStatiques) :
+ * un prefixe d'URL (segments litteraux, montes SOUS UrlBase) + un dossier disque
+ * dont les fichiers sont servis en lecture. Plusieurs montages coexistent sur un
+ * meme service a condition que leurs prefixes soient DISJOINTS (ni identiques ni
+ * imbriques). Le dossier est copie TEL QU'ECRIT a la compilation ; la resolution
+ * relative au fichier source et la publication au registre runtime se font a
+ * l'enregistrement des routes. */
+typedef struct {
+    char** prefix;      /* segments litteraux de PrefixeUrl (sous UrlBase) */
+    int    prefixCount;
+    char*  dir;         /* DossierSource disque, tel qu'ecrit dans la source */
+} OwlServiceStaticMountDecl;
+
 typedef struct {
     char* name;              /* nom de l'operation */
     int   line;
@@ -129,21 +142,50 @@ typedef struct {
     int    authSchemeLine;
     int    authSchemeCol;
     int    authSchemeProtective; /* 1 = Bearer/Basique/CleAPI */
-    /*  — montage statique declaratif : un prefixe d'URL (segments
-     * litteraux, montes SOUS UrlBase) + un dossier disque dont les fichiers
-     * sont servis en lecture (Content-Type par extension, garde anti-traversee
-     * de chemin). staticDir NULL = aucun montage declare. Le dossier est copie
-     * TEL QU'ECRIT a la compilation ; la resolution relative au fichier source
-     * et la publication au registre runtime se font a l'enregistrement des
-     * routes. */
-    char** staticPrefix;      /* segments litteraux de PrefixeUrl (sous UrlBase) */
-    int    staticPrefixCount;
-    char*  staticDir;         /* DossierSource disque, tel qu'ecrit dans la source */
-    /*  — modele SINGULIER tranche : un seul montage FichiersStatiques
-     * par service. 1 des qu'une premiere declaration a ete rencontree ; une
-     * seconde declaration de la propriete est refusee (STATIC_DUPLICATE). Le
-     * multi-montage reste une feature future hors scope. */
-    int    staticMountSeen;
+    /*  — liste de montages statiques (FichiersStatiques peut etre
+     * declaree plusieurs fois, un montage par declaration). Montage[i] sert son
+     * prefixe propre ; la garde de compilation refuse deux prefixes qui se
+     * chevauchent (identiques ou imbriques). staticMountCount == 0 = aucun
+     * montage declare. */
+    OwlServiceStaticMountDecl* staticMounts;
+    int    staticMountCount;
+    int    staticMountCapacity;
+    /*  — session typee par visiteur (Lot A : surface declarative +
+     * validation compile-time). sessionStructName = identifiant nu lie par la
+     * propriete SessionStructure (copie, forme ecrite), NULL si aucune session.
+     * Resolu contre les Structures declarees dans le corps du service. Les
+     * positions (ligne/colonne + pointeur source vivant pendant la compilation)
+     * servent aux diagnostics differes en fin de parse. */
+    char*  sessionStructName;
+    int    sessionStructLen;
+    const char* sessionStructTokStart;
+    int    sessionStructTokLine;
+    int    sessionStructTokCol;
+    /* Position de la propriete SessionParametres (pour les erreurs differees :
+     * SessionParametres sans SessionStructure, Mode cookie sans source de cle). */
+    int    sessionParamsSeen;
+    const char* sessionParamsTokStart;
+    int    sessionParamsTokLen;
+    int    sessionParamsTokLine;
+    int    sessionParamsTokCol;
+    /* Mode de stockage canon ASCII (ex "sessionCookie"), NULL = defaut memoire ;
+     * presence d'une source de cle (CleEnv / Cle litterale) relevee au parse du
+     * littéral SessionParametres. */
+    char*  sessionMode;
+    int    sessionHasKeyEnv;
+    int    sessionHasKeyLitteral;
+    /*  Lot C — reglages du backend persistes (lus par le runtime :
+     * http_exec / session_store). NULL = defaut. sessionCookieName par defaut
+     * "owlsession" ; sessionSecure -1 = non pose (defaut Faux) ; sessionSameSite
+     * NULL = defaut "Lax" ; sessionDuration <= 0 = pas de TTL. sessionKeyEnv =
+     * nom de variable d'environnement portant la cle HMAC ; sessionKeyLitteral =
+     * cle en clair (dev/POC). */
+    char*  sessionCookieName;
+    int    sessionSecure;       /* -1 non pose, 0 = Faux, 1 = Vrai */
+    char*  sessionSameSite;
+    long   sessionDuration;
+    char*  sessionKeyEnv;
+    char*  sessionKeyLitteral;
     OwlOperationDecl** operations;
     int    operationCount;
     int    operationCapacity;
@@ -154,6 +196,11 @@ OwlServiceDecl* owl_service_decl_new(const char* name, int line);
 /* Ajoute une operation (nom copie) a un service et la retourne. */
 OwlOperationDecl* owl_service_decl_add_operation(OwlServiceDecl* svc,
                                                  const char* name, int line);
+/* Ajoute un montage statique a un service. Prend possession du tableau de
+ * segments `prefix` (et de chaque segment) ainsi que de `dir` (liberes par le
+ * reset global). */
+void owl_service_decl_add_static_mount(OwlServiceDecl* svc,
+                                       char** prefix, int prefixCount, char* dir);
 
 /* Registre a l'echelle de la compilation courante. */
 void            owl_service_registry_reset(void);

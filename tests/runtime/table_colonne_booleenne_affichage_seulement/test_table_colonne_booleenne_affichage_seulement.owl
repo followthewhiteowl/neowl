@@ -1,0 +1,55 @@
+// Verrou de mesure —  : une COLONNE booléenne (case à cocher) déclarée
+// en Etat = AffichageSeulement ne doit plus être basculable par l'utilisateur,
+// tout en gardant sa case VISIBLE et sa valeur lisible.
+//
+// L'état Qt réel (Qt::ItemIsUserCheckable de l'item + CheckStateRole) n'est PAS
+// observable en mode headless (le modèle/les items n'existent que sur un widget
+// matérialisé). On matérialise donc une vraie fenêtre Qt (offscreen) et on lit
+// l'état RÉEL via deux hooks test-only :
+//   __DebugTableCelluleCochable(champ, ligne, colonne) -> booléen
+//     Vrai SSI l'utilisateur peut basculer la case (flag ItemIsUserCheckable,
+//     seul déterminant du toggle au clic pour le delegate Qt par défaut).
+//   __DebugTableCelluleEtatCoche(champ, ligne, colonne) -> entier
+//     -1 pas de case, 0 case visible décochée, 1 case visible cochée.
+//
+// Avant le fix : la colonne RO retire seulement ItemIsEditable, jamais
+// ItemIsUserCheckable → la case d'une colonne booléenne nue (sans delegate
+// custom) bascule librement → __DebugTableCelluleCochable(TAB_ColRO, …) = Vrai
+// alors qu'on attend Faux → ROUGE.
+
+TestModeHeadless(Faux)
+
+OuvreSoeur(FEN_TableColonneBooleenneAffichageSeulement)
+dbgVérifieFaux(ErreurDétectée, "Fenêtre ouverte sans erreur")
+
+// --- 1. Colonne booléenne NORMALE : la case reste basculable (non-régression) ---
+dbgVérifieVrai(__DebugTableCelluleCochable(TAB_Normal, 1, 2),
+"Colonne booléenne normale : case (1,2) basculable par l'utilisateur")
+dbgVérifieVrai(__DebugTableCelluleCochable(TAB_Normal, 2, 2),
+"Colonne booléenne normale : case (2,2) basculable par l'utilisateur")
+// La valeur est bien affichée (Vrai → cochée, Faux → décochée).
+dbgVérifieEgalité(__DebugTableCelluleEtatCoche(TAB_Normal, 1, 2), 1,
+"Colonne booléenne normale : case (1,2) visible et cochée (Vrai)")
+dbgVérifieEgalité(__DebugTableCelluleEtatCoche(TAB_Normal, 2, 2), 0,
+"Colonne booléenne normale : case (2,2) visible et décochée (Faux)")
+
+// --- 2. Colonne booléenne en AffichageSeulement : case figée mais visible ---
+dbgVérifieFaux(__DebugTableCelluleCochable(TAB_ColRO, 1, 2),
+"Colonne AffichageSeulement : case (1,2) NON basculable par l'utilisateur")
+dbgVérifieFaux(__DebugTableCelluleCochable(TAB_ColRO, 2, 2),
+"Colonne AffichageSeulement : case (2,2) NON basculable par l'utilisateur")
+// Malgré le blocage, la case reste dessinée et montre sa valeur.
+dbgVérifieEgalité(__DebugTableCelluleEtatCoche(TAB_ColRO, 1, 2), 1,
+"Colonne AffichageSeulement : case (1,2) reste visible et cochée (Vrai)")
+dbgVérifieEgalité(__DebugTableCelluleEtatCoche(TAB_ColRO, 2, 2), 0,
+"Colonne AffichageSeulement : case (2,2) reste visible et décochée (Faux)")
+
+// --- 3. Colonne texte voisine (non concernée) : reste éditable ---
+dbgVérifieVrai(__DebugTableCelluleEditable(TAB_ColRO, 1, 1),
+"Colonne texte voisine : cellule (1,1) reste éditable")
+dbgVérifieVrai(__DebugTableCelluleEditable(TAB_ColRO, 2, 1),
+"Colonne texte voisine : cellule (2,1) reste éditable")
+
+Ferme(FEN_TableColonneBooleenneAffichageSeulement)
+
+dbgBilanTest()

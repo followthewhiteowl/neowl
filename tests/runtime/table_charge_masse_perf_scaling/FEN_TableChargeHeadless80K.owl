@@ -1,0 +1,43 @@
+// Fenêtre voisine — ressource pour test_table_charge_masse_perf_scaling.owl
+// (, refonte). Un seul Champ Table (TAB_80K), rempli une seule fois
+// à l'ouverture, dans une fenêtre dédiée et fermée juste après la mesure —
+// symétrique de FEN_TableChargeHeadless20K.owl, 4x la taille.
+
+FEN_TableChargeHeadless80K est une Fenêtre
+	PROPRIETES
+		Largeur     = 500
+		Hauteur     = 400
+		Disposition = dispVerticale
+	FIN
+
+	TAB_80K est un Champ Table
+		PROPRIETES
+			Largeur = 460
+			Hauteur = 300
+		FIN
+
+		COL_80K_Code est une Colonne
+			PROPRIETES
+				Libellé = "Code"
+				Type    = colTypeTexte
+				Largeur = 100
+			FIN
+		FIN
+
+		COL_80K_Ville est une Colonne
+			PROPRIETES
+				Libellé = "Ville"
+				Type    = colTypeTexte
+				Largeur = 150
+			FIN
+		FIN
+
+		COL_80K_Departement est une Colonne
+			PROPRIETES
+				Libellé = "Département"
+				Type    = colTypeTexte
+				Largeur = 150
+			FIN
+		FIN
+	FIN
+FIN

@@ -1,0 +1,33 @@
+// Ressource État voisine de test_etat_lecture_affectation_nue_bare.owl.
+//
+// Non-régression : l'affectation nue `RUB_X = valeur` posée
+// dans PROCEDURE Lecture écrit déjà correctement la propriété par défaut
+// du champ visé — ce test verrouille ce comportement de référence pour
+// qu'une future correction du corps de champ ne le casse pas.
+
+ETAT_LectureAffectationNueBare est un État
+	PROPRIETES
+		Format = formatA4
+	FIN
+
+	Corps est un Corps
+		PROPRIETES
+			Hauteur = 20
+		FIN
+
+		RUB_X est un Champ Libellé
+			PROPRIETES
+				Libellé = "avant lecture"
+				X       = 10
+				Y       = 10
+				Largeur = 150
+				Hauteur = 15
+			FIN
+		FIN
+	FIN
+
+	PROCEDURE Lecture()
+		RUB_X = "après lecture"
+		callback_observe("lecture:" + RUB_X..Libellé)
+	FIN
+FIN

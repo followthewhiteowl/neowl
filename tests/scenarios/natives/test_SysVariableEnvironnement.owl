@@ -1,0 +1,24 @@
+// @sujet : SysVariableEnvironnement
+// @résumé : Lit la valeur d'une variable d'environnement du système d'exploitation. Correspondance exacte sur le nom, retourne la valeur seule. Si la variable est absente, retourne la valeur par défaut fournie en second argument, sinon une chaîne vide. Utile pour lire une configuration ou un secret hors du code source (identifiants de base, clés d'API).
+
+
+// Variable absente sans défaut : retourne une chaîne vide.
+// Le nom choisi est improbable pour rester déterministe quel que soit l'environnement.
+PROCEDURE scenario_absente_retourne_vide()
+	valeur est une chaîne = SysVariableEnvironnement("OWL_VAR_INEXISTANTE_ZZZ_99731")
+	dbgVérifieEgalité(valeur, "", "variable absente sans défaut = chaîne vide")
+FIN
+
+
+// Variable absente avec défaut : retourne le défaut fourni.
+PROCEDURE scenario_absente_avec_defaut()
+	valeur est une chaîne = SysVariableEnvironnement("OWL_VAR_INEXISTANTE_ZZZ_99731", "repli")
+	dbgVérifieEgalité(valeur, "repli", "variable absente -> valeur par défaut")
+FIN
+
+
+// Un défaut vide explicite est renvoyé tel quel (équivaut au comportement sans défaut).
+PROCEDURE scenario_defaut_vide_explicite()
+	valeur est une chaîne = SysVariableEnvironnement("OWL_VAR_INEXISTANTE_ZZZ_99731", "")
+	dbgVérifieEgalité(valeur, "", "défaut vide explicite = chaîne vide")
+FIN

@@ -1,0 +1,49 @@
+// Fixture  (Lot B) — assigner un HtmlNœud à `MoiMême..Réponse..Corps`
+// le rend automatiquement (HtmlNœudVersChaîne implicite) : le corps HTTP servi
+// est la chaîne rendue, Content-Type par défaut text/html. Une chaîne/Buffer
+// posé en Corps reste servi tel quel (non-régression).
+ServiceHtmlImplicite est un ServiceREST
+	PROPRIETES
+		UrlBase = ["api"]
+	FIN
+
+	Liste est une OpérationHTTP
+		PROPRIETES
+			Méthode  = httpGet
+			Chemin   = ["liste"]
+			Réponses = [httpOK]
+			CodeÉtat = httpOK
+		FIN
+		PROCEDURE surRequête()
+			nLiA   est un HtmlNœud = {Balise = li, Enfants = ["a"]}
+			nLiB   est un HtmlNœud = {Balise = li, Enfants = ["b"]}
+			nListe est un HtmlNœud = {Balise = ul, Enfants = [nLiA, nLiB]}
+			MoiMême..Réponse..Corps = nListe
+		FIN
+	FIN
+
+	Dangereux est une OpérationHTTP
+		PROPRIETES
+			Méthode  = httpGet
+			Chemin   = ["dangereux"]
+			Réponses = [httpOK]
+			CodeÉtat = httpOK
+		FIN
+		PROCEDURE surRequête()
+			nTexte est un HtmlNœud = {Balise = p, Enfants = ["<b>"]}
+			MoiMême..Réponse..Corps = nTexte
+		FIN
+	FIN
+
+	Texte est une OpérationHTTP
+		PROPRIETES
+			Méthode  = httpGet
+			Chemin   = ["texte"]
+			Réponses = [httpOK]
+			CodeÉtat = httpOK
+		FIN
+		PROCEDURE surRequête()
+			MoiMême..Réponse..Corps = "brut"
+		FIN
+	FIN
+FIN

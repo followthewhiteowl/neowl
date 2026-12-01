@@ -1,0 +1,28 @@
+// Fixture  — au 1er appel (pas de session existante), les champs
+// de la session doivent valoir leurs défauts déterministes (entier 0,
+// chaîne "", booléen Faux) -- jamais de null surprise. Le handler NE
+// modifie rien, il relit juste l'état fraîchement créé.
+ServiceDefautsSession est un ServiceREST
+stSessionProfil       est une Structure
+	nVisites      est un entier
+	sPseudo       est une chaîne
+	bAbonneLettre est un booléen
+FIN
+
+PROPRIETES
+	UrlBase          = ["api"]
+	SessionStructure = stSessionProfil
+FIN
+
+LitProfil est une OpérationHTTP
+	PROPRIETES
+		Méthode  = httpGet
+		Chemin   = ["profil"]
+		Réponses = [httpOK]
+		CodeÉtat = httpOK
+	FIN
+	PROCEDURE surRequête() : chaîne
+		RENVOYER "" + MoiMême..Session.nVisites + "|" + MoiMême..Session.sPseudo + "|" + MoiMême..Session.bAbonneLettre
+	FIN
+FIN
+FIN

@@ -7,6 +7,7 @@
 #include "prescan.h"   /* prescan_depth_delta_text — porte texte de la source unique */
 #include "ui_decl.h"
 #include "owl_event_catalog.h"
+#include "html_tag_vocab.h"   /* OWL_HTML_TAG_VOCAB — canon valeur Balise/Tag */
 
 #include <string.h>
 #include <stdlib.h>
@@ -1610,6 +1611,38 @@ static int fmt_composite_type_index(const char* word, int len) {
     return -1;
 }
 
+/*  — `word` nomme-t-il le type HtmlNœud (accent/casse/langue
+ * insensibles, FR/ASCII/EN) ? Resout via le registre partage (type_ascii
+ * canon "HtmlNoeud"), donc parite registry/catalogue par construction. */
+static bool fmt_word_is_html_noeud(const char* word, int len) {
+    if (!owl_fmt_canon) return false;
+    int ti = fmt_composite_type_index(word, len);
+    if (ti < 0) return false;
+    const char* ascii = owl_fmt_canon->type_ascii(ti);
+    return ascii && strcmp(ascii, "HtmlNoeud") == 0;
+}
+
+/*  — forme canon d'une valeur de Balise/Tag : la graphie literale
+ * minuscule de l'enum baliseHTML (vocabulaire W3C auto-value, ASCII pur,
+ * casse-insensible). NULL si `word` n'est pas une balise connue (chaine libre
+ * de web-component -> graphie preservee verbatim, jamais canonisee registre).
+ * Source unique OWL_HTML_TAG_VOCAB : le MEME code tourne dans owl.exe et
+ * owl-lsp.exe -> sortie byte-identique sur les deux backends. */
+static const char* fmt_html_tag_canon(const char* word, int len) {
+    if (len <= 0 || len >= 32) return NULL;
+    char low[32];
+    for (int i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)word[i];
+        if (c >= 0x80) return NULL;  /* une balise HTML est ASCII pur */
+        low[i] = (char)tolower(c);
+    }
+    low[len] = '\0';
+    for (int i = 0; OWL_HTML_TAG_VOCAB[i] != NULL; i++)
+        if (strcmp(low, OWL_HTML_TAG_VOCAB[i]) == 0)
+            return OWL_HTML_TAG_VOCAB[i];
+    return NULL;
+}
+
 /*  — deux formes canon FR/EN ne different-elles QUE par des accents ?
  * (accent-strip egaux, casse-insensible, mais octets bruts distincts). C'est le
  * cas Détection/Detection, ou owl_name_matches (accent-insensible) est aveugle
@@ -1852,6 +1885,17 @@ typedef struct OwlFormatState {
      * controle. Pose par la passe d'indentation sur la declaration `est un
      * Projet` (indent 0), remis a -1 a chaque nouvelle ligne top-level. */
     int            enclosing_meta_type;
+    /*  — porteur INTER-LIGNES du contexte « dans un litteral HtmlNœud
+     * ouvert », pour canoniser la valeur `Balise`/`Tag` meme en forme multi-
+     * ligne (cle sur sa propre ligne). Le suivi line-scoped de  voit
+     * le type sur la ligne du `= {` mais a deja retombe quand la cle arrive. Le
+     * type_stack ci-dessus ne sert pas : il est gate `owl translate`, aveugle
+     * en fmt pur. Mecanisme auto-contenu, borne au seul litteral HtmlNœud (pas
+     * de compteur d'accolade global) : pose a l'ouverture du `{` qui suit le
+     * type, referme a la `}` correspondante. inner_depth compte les `{`
+     * imbriques depuis l'ouverture ; la cle Balise/Tag vit au niveau 0. */
+    bool           html_noeud_literal_open;
+    int            html_noeud_inner_depth;
 } OwlFormatState;
 
 /* Pointe l'etat de la session courante (pose par owl_format_ctx). */
@@ -4848,6 +4892,10 @@ static const char* format_line_content(const char* p, Buffer* out,
     bool seenMlTypeOnLine = false;  /* type chaineMultilingue vu sur la ligne */
     bool mlLiteralCtx = false;      /* dans un litteral `{...}` multilingue */
     bool mlIndexPending = false;    /* prochaine string = index d'une var multi. */
+    /*  — litteral HtmlNœud : le type vu sur la ligne arme le contexte,
+     * une cle Balise/Tag arme la valeur suivante (canon baliseHTML). */
+    bool seenHtmlNoeudTypeOnLine = false; /* type HtmlNœud vu sur la ligne */
+    bool htmlBaliseValuePending = false;  /* prochain mot = valeur de Balise/Tag */
     bool seenCopuleOnLine = false;  /*  : zone d'annotation de type ouverte */
     /*  : le mot en cours d'emission est-il le 1er de la ligne ? `firstWord`
      * est consomme (et remis a faux) bien avant les branches d'emission, d'ou ce
@@ -4923,6 +4971,10 @@ static const char* format_line_content(const char* p, Buffer* out,
                 }
             }
             mlIndexPending = false;  /* la string d'index est consommee ici */
+            /*  — `Balise = "my-widget"` : une valeur-chaine consomme le
+             * flag (chaine libre deja verbatim), sinon il fuirait sur le mot
+             * suivant (ex. la cle `Enfants`). */
+            htmlBaliseValuePending = false;
 
             buf_putc(out, '"');
             if (doCanon) {
@@ -5159,6 +5211,24 @@ static const char* format_line_content(const char* p, Buffer* out,
             }
             normBuf[normLen] = '\0';
 
+            /*  — valeur d'un champ Balise/Tag dans un litteral
+             * HtmlNœud : canon vers la forme baliseHTML (minuscule literale),
+             * jamais vers un symbole homonyme du registre (style->Style type,
+             * body->Body...). Invariant 4 : le gatekeeper produit la canon de
+             * l'enum auto-value, il ne recase pas la balise en son homonyme.
+             * Place AVANT le bloc de detection pour que la cle `Balise` elle-
+             * meme (qui arme le flag) ne se consomme pas comme sa propre valeur. */
+            if (htmlBaliseValuePending) {
+                htmlBaliseValuePending = false;
+                if (!afterDot && !afterDoubleDot) {
+                    const char* tag = fmt_html_tag_canon(wordStart, wordLen);
+                    if (tag != NULL) buf_puts(out, tag);
+                    else             buf_write(out, wordStart, wordLen); /* chaine libre */
+                    lastWord = wordStart; lastWordLen = wordLen;
+                    continue;
+                }
+            }
+
             /*  — detection de contexte tag BCP 47 (avant les branches
              * d'emission). Le 1er mot `Langues`/`Languages` marque le champ
              * projet (ses strings sont des tags) ; le type `chaineMultilingue`
@@ -5172,6 +5242,28 @@ static const char* format_line_content(const char* p, Buffer* out,
                 if (normLen == 17 &&
                     strcmp(normBuf, "chainemultilingue") == 0) {
                     seenMlTypeOnLine = true;
+                }
+                /*  — type HtmlNœud vu sur la ligne (gate prefixe cheap
+                 * avant la resolution registre), puis cle Balise/Tag qui arme la
+                 * valeur suivante. Line-scoped : les deux vivent sur une ligne
+                 * dans l'usage courant (litteral `{Balise = p, ...}`). */
+                if (!seenHtmlNoeudTypeOnLine && normLen >= 7 &&
+                    normBuf[0] == 'h' && normBuf[1] == 't' &&
+                    normBuf[2] == 'm' && normBuf[3] == 'l' &&
+                    fmt_word_is_html_noeud(wordStart, wordLen)) {
+                    seenHtmlNoeudTypeOnLine = true;
+                }
+                /*  — en multi-ligne la cle `Balise` arrive sur une ligne
+                 * ou le type n'est plus visible : le contexte inter-lignes prend
+                 * le relais (litteral HtmlNœud ouvert, cle au niveau 0). */
+                bool inHtmlNoeudCtx = g_fmt_st &&
+                    g_fmt_st->html_noeud_literal_open &&
+                    g_fmt_st->html_noeud_inner_depth == 0;
+                if ((seenHtmlNoeudTypeOnLine || inHtmlNoeudCtx) &&
+                    !htmlBaliseValuePending &&
+                    ((normLen == 6 && strcmp(normBuf, "balise") == 0) ||
+                     (normLen == 3 && strcmp(normBuf, "tag") == 0))) {
+                    htmlBaliseValuePending = true;
                 }
                 if (wasFirstWord &&
                     ((normLen == 7 && strcmp(normBuf, "langues") == 0) ||
@@ -6530,6 +6622,17 @@ static const char* format_line_content(const char* p, Buffer* out,
          * clot un index/liste (desarme un index en attente). Emission standard. */
         if (!inString && *p == '{') {
             if (seenMlTypeOnLine) mlLiteralCtx = true;
+            /*  — borne d'ouverture du litteral HtmlNœud (porteur inter-
+             * lignes). Si deja ouvert, ce `{` est imbrique (sous-bloc) ; sinon le
+             * type vu sur la ligne arme le contexte pour les lignes suivantes. */
+            if (g_fmt_st) {
+                if (g_fmt_st->html_noeud_literal_open)
+                    g_fmt_st->html_noeud_inner_depth++;
+                else if (seenHtmlNoeudTypeOnLine) {
+                    g_fmt_st->html_noeud_literal_open = true;
+                    g_fmt_st->html_noeud_inner_depth = 0;
+                }
+            }
             /*  — empile le type compose du bloc qui s'ouvre (pose par
              * la resolution du type de declaration ou du champ-sous-bloc). */
             if (g_fmt_target_lang != OWL_TRANSLATE_NONE && g_fmt_st) {
@@ -6543,6 +6646,13 @@ static const char* format_line_content(const char* p, Buffer* out,
         }
         if (!inString && *p == '}') {
             mlLiteralCtx = false;
+            /*  — borne de fermeture symetrique du litteral HtmlNœud. */
+            if (g_fmt_st && g_fmt_st->html_noeud_literal_open) {
+                if (g_fmt_st->html_noeud_inner_depth > 0)
+                    g_fmt_st->html_noeud_inner_depth--;
+                else
+                    g_fmt_st->html_noeud_literal_open = false;
+            }
             if (g_fmt_target_lang != OWL_TRANSLATE_NONE && g_fmt_st &&
                 g_fmt_st->type_sp > 0) {
                 g_fmt_st->type_sp--;

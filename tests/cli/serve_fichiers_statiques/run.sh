@@ -4,17 +4,12 @@
 # servis avec le Content-Type dérivé de l'extension.
 #
 # Fixture : tests/internal_fixtures/cli_serve_fichiers_statiques/
-# service_fichiers_statiques.owl déclare `Statique = {Préfixe: ["static"],
-# Dossier: "assets"}` sous UrlBase = ["api"] -> préfixe effectif
-# /api/static/. Le dossier ./assets contient app.css, sub/x.js, logo.svg,
-# page.html.
+# service_fichiers_statiques.owl déclare `FichiersStatiques = {PréfixeUrl:
+# ["static"], DossierSource: "assets"}` sous UrlBase = ["api"] -> préfixe
+# effectif /api/static/. Le dossier ./assets contient app.css, sub/x.js,
+# logo.svg, page.html.
 #
-# AUJOURD'HUI (propriété absente) : `owl serve` échoue à la COMPILATION
-# avant de monter -- la propriété `Statique` est inconnue de `ServiceREST`.
-# Rouge attendu, bonne raison si le message cite 'Statique' comme propriété
-# inconnue (voir probe isolée : un seul message d'erreur, sans cascade).
-#
-# APRÈS IMPLÉMENTATION : le service démarre, chaque fichier légitime est
+# Comportement vérifié : le service démarre, chaque fichier légitime est
 # servi octet pour octet (vérifié par `cmp`, jamais `$(cat)` qui mangerait
 # un newline final) avec le bon Content-Type, et un fichier absent sous le
 # préfixe renvoie un 404 propre.
@@ -23,11 +18,9 @@
 #   ./run.sh
 #   OWL_BIN=/path/to/owl.exe ./run.sh
 #
-# Exit code : 0 si tous les cas légitimes + le 404 passent (vert attendu
-# après implémentation), 1 si la compilation échoue pour une AUTRE raison
-# que 'Statique' inconnue, ou si un des cas diverge, 2 si owl.exe
-# introuvable. L'échec attendu AUJOURD'HUI (compile error sur 'Statique')
-# sort en 1 -- c'est le rouge voulu.
+# Exit code : 0 si tous les cas légitimes + le 404 passent (vert attendu),
+# 1 si le service ne monte pas ou si un des cas diverge, 2 si owl.exe
+# introuvable.
 
 set -uo pipefail
 
@@ -128,13 +121,9 @@ case "$STATE" in
         fi
         ;;
     sorti)
-        if echo "$CONTENU" | grep -q "Statique" && echo "$CONTENU" | grep -qi "inconnue"; then
-            echo "cli_serve_fichiers_statiques: RESULT: RED (bonne raison -- propriété 'Statique' inconnue de ServiceREST, montage pas encore implémenté)"
-        else
-            echo "cli_serve_fichiers_statiques: RESULT: RED (MAUVAISE raison -- sortie inattendue, cf ci-dessous)"
-            echo "--- sortie 'owl serve' ---"
-            echo "$CONTENU"
-        fi
+        echo "cli_serve_fichiers_statiques: RESULT: RED (le service est sorti avant de monter -- cf sortie ci-dessous)"
+        echo "--- sortie 'owl serve' ---"
+        echo "$CONTENU"
         RC=1
         ;;
     timeout)

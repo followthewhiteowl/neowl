@@ -666,6 +666,155 @@ static void test_simple_no_recycle(void) {
 }
 
 /* ================================================================
+ *  — Fixture : boucle POUR avec variable declaree homonyme
+ *
+ * Remontee utilisateur : au 1er tour de `POUR I = 1 A 5` (avec un
+ * `I est un entier` declare avant), le panneau Variables du debogueur
+ * montrait trois defauts :
+ *   1. entrees parasites "slot N" (endSlot/stepSlot temporaires du POUR) ;
+ *   2. valeur du compteur decalee (I=2 au panneau vs 1 a l'execution) ;
+ *   3. double "I" (le I declare = 0 ET le I de boucle).
+ *
+ * Verite terrain : a l'iteration 1, le corps voit I == 1 (ce que Trace
+ * afficherait). Le panneau doit refleter CET etat :
+ *   - une seule entree "I" (la variable valide au point de pause,
+ *     c.-a-d. le compteur de boucle qui masque le I declare) ;
+ *   - valeur "1" ;
+ *   - aucune entree "slot N".
+ *
+ * Lignes numerotees :
+ *   1  // fixture  pour double I
+ *   2  (vide)
+ *   3  PROCEDURE BoucleFor()
+ *   4    I est un entier
+ *   5    POUR I = 1 A 5
+ *   6      Trace("tour")       <- BREAKPOINT_FOR (ligne 6)
+ *   7    FIN
+ *   8  FIN
+ *   9  (vide)
+ *  10  BoucleFor()
+ * ================================================================ */
+
+#define FIXTURE_FOR_BREAKPOINT 6
+
+static const char* g_fixture_for_source =
+    "// fixture fix/2530 pour double I\n"               /* ligne 1  */
+    "\n"                                                /* ligne 2  */
+    "PROCEDURE BoucleFor()\n"                           /* ligne 3  */
+    "  I est un entier\n"                               /* ligne 4  */
+    "  POUR I = 1 A 5\n"                                /* ligne 5  */
+    "    Trace(\"tour\")\n"                             /* ligne 6  <- BREAKPOINT_FOR */
+    "  FIN\n"                                           /* ligne 7  */
+    "FIN\n"                                             /* ligne 8  */
+    "\n"                                                /* ligne 9  */
+    "BoucleFor()\n";                                    /* ligne 10 */
+
+static CapturedLocal g_for_locals[MAX_LOCALS_CAPTURED];
+static int           g_for_locals_count;
+static bool          g_for_callback_called = false;
+static bool          g_for_captured = false;  /* capture le 1er tour uniquement */
+
+static void pause_cb_for(const char* file, int line, const char* reason) {
+    (void)file; (void)line; (void)reason;
+    g_for_callback_called = true;
+    /* Le breakpoint refire a chaque tour : on ne capture que le 1er. */
+    if (!g_for_captured) {
+        g_for_captured = true;
+        OwlDebugVariable locals[MAX_LOCALS_CAPTURED];
+        int n = 0;
+        owl_debug_get_locals(0, locals, MAX_LOCALS_CAPTURED, &n);
+        g_for_locals_count = n < MAX_LOCALS_CAPTURED ? n : MAX_LOCALS_CAPTURED;
+        for (int i = 0; i < g_for_locals_count; i++) {
+            strncpy(g_for_locals[i].name,  locals[i].name,  RES_BUF - 1);
+            strncpy(g_for_locals[i].value, locals[i].value, RES_BUF - 1);
+            g_for_locals[i].name[RES_BUF - 1]  = '\0';
+            g_for_locals[i].value[RES_BUF - 1] = '\0';
+        }
+    }
+    owl_debug_continue();
+}
+
+/* Compte les entrees dont le nom (canon casse-insensible ASCII) vaut `want`. */
+static int count_locals_named(const CapturedLocal* arr, int count, const char* want) {
+    int c = 0;
+    for (int i = 0; i < count; i++) {
+        /* Comparaison casse-insensible ASCII suffisante ici ("I"). */
+        if (strlen(arr[i].name) == strlen(want)) {
+            bool eq = true;
+            for (size_t k = 0; arr[i].name[k]; k++) {
+                char a = arr[i].name[k], b = want[k];
+                if (a >= 'a' && a <= 'z') a -= 32;
+                if (b >= 'a' && b <= 'z') b -= 32;
+                if (a != b) { eq = false; break; }
+            }
+            if (eq) c++;
+        }
+    }
+    return c;
+}
+
+static int count_locals_slot_parasites(const CapturedLocal* arr, int count) {
+    int c = 0;
+    for (int i = 0; i < count; i++) {
+        if (strncmp(arr[i].name, "slot ", 5) == 0) c++;
+    }
+    return c;
+}
+
+static void test_for_loop_panel(void) {
+    g_for_callback_called = false;
+    g_for_captured = false;
+    g_for_locals_count = 0;
+    memset(g_for_locals, 0, sizeof g_for_locals);
+
+    owl_debug_set_breakpoint(NULL, FIXTURE_FOR_BREAKPOINT);
+    owl_debug_attach();
+    owl_debug_set_pause_callback(pause_cb_for);
+
+    InterpretResult r = vm_interpret(g_fixture_for_source);
+
+    owl_debug_detach();
+    owl_debug_clear_all_breakpoints();
+    owl_debug_set_pause_callback(NULL);
+
+    CHECK(r == INTERPRET_OK, "for_panel_interpret_ok");
+    CHECK(g_for_callback_called, "for_panel_callback_called");
+
+    /* MESURE : dump de l'etat capture (verite terrain pour diagnostic). */
+    fprintf(stderr, "  [MESURE fix/2530] get_locals au 1er tour POUR I=1 A 5 "
+                    "(I declare avant), count=%d :\n", g_for_locals_count);
+    for (int i = 0; i < g_for_locals_count; i++) {
+        fprintf(stderr, "    - name=\"%s\" value=\"%s\"\n",
+                g_for_locals[i].name, g_for_locals[i].value);
+    }
+
+    /* Facet 1 : aucune entree parasite "slot N". */
+    CHECK(count_locals_slot_parasites(g_for_locals, g_for_locals_count) == 0,
+          "for_panel_no_slot_parasite");
+
+    /* Facet 3 : une seule entree "I" (la variable valide au point de pause). */
+    CHECK(count_locals_named(g_for_locals, g_for_locals_count, "I") == 1,
+          "for_panel_single_I");
+
+    /* Facet 2 : valeur du compteur == valeur runtime reelle (1 au 1er tour,
+     * == ce que Trace afficherait). */
+    {
+        const char* valOfI = NULL;
+        for (int i = 0; i < g_for_locals_count; i++) {
+            const char* nm = g_for_locals[i].name;
+            if (strlen(nm) == 1 && (nm[0] == 'I' || nm[0] == 'i')) {
+                valOfI = g_for_locals[i].value;
+                break;
+            }
+        }
+        CHECK(valOfI != NULL, "for_panel_I_found");
+        if (valOfI) {
+            CHECK_STR_EQ(valOfI, "1", "for_panel_I_value_1_matches_trace");
+        }
+    }
+}
+
+/* ================================================================
  * Entry point
  * ================================================================ */
 
@@ -695,6 +844,12 @@ int debug_locals_test_main(void) {
 
     /* Test 11 (VERT) : cas simple sans recyclage. */
     test_simple_no_recycle();
+
+    fprintf(stderr, "\n-- fix/2530 : panneau Variables boucle POUR --\n");
+    fprintf(stderr, "Tests 12-14 ROUGE attendus (slot parasite, double I, valeur decalee)\n\n");
+
+    /* Tests 12-14 (ROUGE avant ) : panneau boucle POUR. */
+    test_for_loop_panel();
 
     fprintf(stderr, "\n==== RESULTS: %d cas, %d passed, %d failed ====\n\n",
             g_pass + g_fail, g_pass, g_fail);

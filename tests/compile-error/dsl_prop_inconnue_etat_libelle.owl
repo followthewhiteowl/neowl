@@ -1,0 +1,29 @@
+// Propriété inconnue affectée sur un champ Libellé de bande d'état :
+// même erreur attendue que sur un champ de fenêtre (parité de validation,
+// ). Aujourd'hui le champ d'état n'est pas vérifié contre le
+// catalogue du type -> no-op silencieux au lieu d'une erreur compile.
+
+ETAT_PropInconnue est un État
+	PROPRIETES
+		Format      = formatA4
+		Orientation = orientPortrait
+	FIN
+
+	Corps est un Corps
+		PROPRIETES
+			Hauteur = 40
+		FIN
+
+		RUB_No est un Champ Libellé
+			PROPRIETES
+				Libellé = "INIT"
+				X       = 10
+				Y       = 10
+				Largeur = 100
+				Hauteur = 20
+			FIN
+			RUB_No..Valeur  = "VAL"
+			RUB_No..Libellé = "APRES"
+		FIN
+	FIN
+FIN

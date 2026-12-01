@@ -221,6 +221,31 @@ static int detecte_collision_route(char* msg, size_t cap) {
     return 0;
 }
 
+/*  — presence d'une variable d'environnement (impl session_store.c). */
+extern bool owl_session_env_present(const char* name);
+
+/*  — refus de demarrer si un service lie sa cle de session a une
+ * variable d'environnement absente (CleEnv). La signature HMAC serait alors
+ * impossible (mode cookie) ou silencieusement non durcie (modes serveur). On
+ * fail-loud AVANT le bind. Registre compile-time suppose vivant. Retourne true
+ * et remplit `msg` si un manque est detecte, false sinon. */
+static bool session_cle_env_absente(char* msg, size_t cap) {
+    int sc = owl_service_registry_count();
+    for (int i = 0; i < sc; i++) {
+        OwlServiceDecl* d = owl_service_registry_at(i);
+        if (d == NULL || d->sessionStructName == NULL) continue;
+        if (d->sessionKeyEnv == NULL || d->sessionKeyEnv[0] == '\0') continue;
+        if (!owl_session_env_present(d->sessionKeyEnv)) {
+            snprintf(msg, cap,
+                     "owl serve : variable d'environnement '%s' absente "
+                     "(cle de session du service %s)",
+                     d->sessionKeyEnv, d->name ? d->name : "?");
+            return true;
+        }
+    }
+    return false;
+}
+
 /* Construit la liste des noms de service servis (union multi-service), separes
  * par ", ". Registre compile-time suppose vivant. Retourne le nombre ecrit. */
 static int liste_services(char* out, size_t cap) {
@@ -274,6 +299,13 @@ OwlServeMontage* owl_serve_prepare_projet(const OwlServeProjet* projet,
             vm_free();
             compiler_reset_poo_state();
             return NULL;  /* aucun listener ouvert : echec avant bind */
+        }
+        char smsg[256];
+        if (session_cle_env_absente(smsg, sizeof(smsg))) {
+            err_pose(err_out, err_out_cap, smsg);
+            vm_free();
+            compiler_reset_poo_state();
+            return NULL;  /* cle de session introuvable : echec avant bind */
         }
     }
 
@@ -449,6 +481,13 @@ bool owl_serve_demarre(OwlServeMontage* m, int max_connexions, FILE* out) {
     owl_http_serveur_config_defaut(&m->cfg);       /* limites bornees A0, keep-alive */
     m->cfg.handler_rep      = owl_http_exec_handler_rep;
     m->cfg.handler_rep_user = m->executeur;
+    /*  — handoff async SELECTIF aux routes FLUX : une connexion longue-
+     * vie (SSE) ne retient plus un worker, elle migre au reacteur. Le data-plane
+     * bufferise (statique/HTML/JSON) reste synchrone keep-alive (handler_rep),
+     * et le statique est servi hors FIFO par le bypass sans-VM de handler_rep
+     * (jamais affame par les threads de drain VM occupes par des flux). */
+    m->cfg.executeur_async      = m->executeur;
+    m->cfg.async_flux_seulement = 1;   /* keep-alive du data-plane bufferise */
 
     OwlTcpPoolConfig pcfg;
     owl_tcp_pool_config_defaut(&pcfg);

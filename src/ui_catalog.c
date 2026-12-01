@@ -592,6 +592,13 @@ static const OwlControlPropDef PROPS_INPUT[] = {
     { "Modifi\xc3\xa9", "Modifie", "Modified",   OWL_PROP_TYPE_BOOL,    NULL,
       "Vrai si l'utilisateur a touche le champ depuis init/setText.",
       "True if user has touched the field since init/setText." RUNTIME_ONLY },
+    { "BoutonCalendrier", NULL, "CalendarButton", OWL_PROP_TYPE_BOOL,  NULL,
+      "Affiche un bouton calendrier sur un champ de type Date. Un clic ouvre un "
+      "assistant de selection ; la date choisie renseigne le champ selon son "
+      "format. Sans effet sur un champ d'un autre type. Defaut Faux.",
+      "Shows a calendar button on a Date field. A click opens a date picker; the "
+      "chosen date fills the field using its format. No effect on a field of "
+      "another type. Default False.", NULL DFT_BOOL(0) },
     { "MasqueSaisie",   NULL, "InputMask",      OWL_PROP_TYPE_STRING,   NULL,
       "Masque de saisie a positions fixes : `9` = un chiffre, `A` = une lettre, `C` = une lettre ou un chiffre ; tout autre caractere est un litteral affiche tel quel (ex. \"99/99/9999\", \"+99 999 99 99 99\"). Accepte aussi une constante de forcage de casse (maskMajus, maskMinus, maskPMajus, maskMotsMajus) dont le rendu est lu via ..ValeurAffichee.",
       "Fixed-position input mask: `9` = a digit, `A` = a letter, `C` = a letter or a digit; any other character is a literal shown as-is (e.g. \"99/99/9999\", \"+99 999 99 99 99\"). Also accepts a case-forcing constant (maskMajus, maskMinus, maskPMajus, maskWordsUpper) whose rendering is read via ..DisplayedValue.", NULL DFT_NULL },
@@ -1039,6 +1046,51 @@ static const OwlControlPropDef PROPS_CODEBARRE_FIELD[] = {
       "Typed style descriptor of the field (styleCodeBarre). Sub-element: "
       "OuterFrame (the box: background color, border, paddings, static).",
       "styleCodeBarre" DFT_NULL },
+    { "Opacit\xc3\xa9", "Opacite", "Opacity",   OWL_PROP_TYPE_INT,      NULL,
+      "Opacite 0..100 (defaut 100).", "Opacity 0..100 (default 100).", NULL DFT_INT(100) },
+    { "Altitude",       NULL, "Altitude",       OWL_PROP_TYPE_INT,      NULL,
+      "Z-order intra-fenetre.", "Intra-window z-order.", NULL DFT_NULL },
+    { "CurseurSouris",  NULL, "MouseCursor",    OWL_PROP_TYPE_ENUM, "curseurs",
+      "Forme du curseur de survol.",
+      "Hover cursor shape.", NULL DFT_NULL },
+    LAYOUT_CHILD_PROPS,
+    GROUPE_PROP,
+    PLAN_PROP,
+    NOTE_PROP,
+};
+
+/* Champ Canevas — surface de dessin programmable temps réel. Pas de propriété
+ * de contenu scalaire (l'image se peint dans surRendu) : la table n'expose que
+ * la géométrie, le fond effacé avant chaque frame (CouleurFond), l'état et le
+ * z-order. Pas de prop Image/Zoom/Cadrage : la surface EST le backing, dessiné
+ * directement via dDébutDessin. */
+static const OwlControlPropDef PROPS_CANEVAS_FIELD[] = {
+    { "X",              NULL, "X",              OWL_PROP_TYPE_INT,      NULL,
+      "Position X en pixels. -1 = auto-layout.",
+      "X position in pixels. -1 = auto-layout.", NULL DFT_AUTO },
+    { "Y",              NULL, "Y",              OWL_PROP_TYPE_INT,      NULL,
+      "Position Y en pixels. -1 = auto-layout.",
+      "Y position in pixels. -1 = auto-layout.", NULL DFT_AUTO },
+    { "Largeur",        NULL, "Width",          OWL_PROP_TYPE_INT,      NULL,
+      "Largeur en pixels.", "Width in pixels.", NULL DFT_INT(100) },
+    { "Hauteur",        NULL, "Height",         OWL_PROP_TYPE_INT,      NULL,
+      "Hauteur en pixels.", "Height in pixels.", NULL DFT_INT(100) },
+    { "Visible",        NULL, "Visible",        OWL_PROP_TYPE_BOOL,     NULL,
+      "Champ affiche.", "Control visible.", NULL DFT_BOOL(1) },
+    { "Gris\xc3\xa9",   "Grise", "Grayed",    OWL_PROP_TYPE_BOOL,     NULL,
+      "Champ desactive.", "Control grayed out.", NULL DFT_BOOL(0) },
+    { "Etat",           NULL, "State",          OWL_PROP_TYPE_ENUM,     "etat",
+      "Etat unifié (Actif / AffichageSeulement / Grisé / Invisible). Inactif est un synonyme d'AffichageSeulement.",
+      "Unified state (Active / DisplayOnly / Grayed / Invisible). Inactive is a synonym for DisplayOnly.", NULL DFT_ENUM("Actif") },
+    { "Bulle",          NULL, "Tooltip",        OWL_PROP_TYPE_STRING,   NULL,
+      "Texte d'info-bulle.", "Tooltip text.", NULL DFT_NULL },
+    { "CouleurFond",    NULL, "BackgroundColor", OWL_PROP_TYPE_COLOR,   NULL,
+      "Couleur d'effacement de la surface avant chaque frame.",
+      "Surface clear color applied before each frame.", NULL DFT_NULL },
+    { "Cadre",          NULL, "Border",         OWL_PROP_TYPE_OBJECT,   NULL,
+      "Descripteur de cadre compose (couleur, epaisseur, arrondi, bords).",
+      "Composite border descriptor (color, thickness, radius, sides).",
+      "Cadre" DFT_NULL },
     { "Opacit\xc3\xa9", "Opacite", "Opacity",   OWL_PROP_TYPE_INT,      NULL,
       "Opacite 0..100 (defaut 100).", "Opacity 0..100 (default 100).", NULL DFT_INT(100) },
     { "Altitude",       NULL, "Altitude",       OWL_PROP_TYPE_INT,      NULL,
@@ -1659,6 +1711,98 @@ static const OwlControlPropDef PROPS_ZR_FIELD[] = {
     NOTE_PROP,
 };
 
+/* Champ Kanban — tableau de colonnes. Tronc commun de positionnement (calque
+ * ZoneRépétée) + deux props propres : ..Liste (collection des colonnes, lecture
+ * seule, peuplee par KanbanAjouteListe) et ..ModeAffichage (mono / multi liste).
+ * Les colonnes ne sont pas des sous-blocs DSL : elles naissent des natives. */
+static const OwlControlPropDef PROPS_KANBAN[] = {
+    SHORTCUT_FOCUS_PROP,
+    { "X",              NULL, "X",              OWL_PROP_TYPE_INT,      NULL,
+      "Position X en pixels.", "X position in pixels.", NULL DFT_AUTO },
+    { "Y",              NULL, "Y",              OWL_PROP_TYPE_INT,      NULL,
+      "Position Y en pixels.", "Y position in pixels.", NULL DFT_AUTO },
+    { "Largeur",        NULL, "Width",          OWL_PROP_TYPE_INT,      NULL,
+      "Largeur totale du champ en pixels.",
+      "Total field width in pixels.", NULL DFT_INT(300) },
+    { "Hauteur",        NULL, "Height",         OWL_PROP_TYPE_INT,      NULL,
+      "Hauteur totale du champ en pixels.",
+      "Total field height in pixels.", NULL DFT_INT(200) },
+    { "Visible",        NULL, "Visible",        OWL_PROP_TYPE_BOOL,     NULL,
+      "Champ affiche.", "Control visible.", NULL DFT_BOOL(1) },
+    { "Gris\xc3\xa9",   "Grise", "Grayed",      OWL_PROP_TYPE_BOOL,     NULL,
+      "Champ desactive.", "Control grayed out.", NULL DFT_BOOL(0) },
+    { "Etat",           NULL, "State",          OWL_PROP_TYPE_ENUM,     "etat",
+      "Etat unifie.", "Unified state.", NULL DFT_ENUM("Actif") },
+    { "Bulle",          NULL, "Tooltip",        OWL_PROP_TYPE_MULTILINGUE, NULL,
+      "Texte d'info-bulle. Accepte une chaine simple (coerce auto) ou un litteral inline multilingue {langueXxx: \"...\"}.",
+      "Tooltip text. Accepts a plain string (auto-coerced) or an inline multilingual literal {langueXxx: \"...\"}.", NULL DFT_NULL },
+    { "CouleurFond",    NULL, "BackgroundColor", OWL_PROP_TYPE_COLOR,   NULL,
+      "Couleur de fond du champ.", "Background color.", NULL DFT_NULL },
+    { "Cadre",          NULL, "Border",         OWL_PROP_TYPE_OBJECT,   NULL,
+      "Descripteur de cadre compose.", "Composite border descriptor.", "Cadre" DFT_NULL },
+    { "Opacit\xc3\xa9", "Opacite", "Opacity",   OWL_PROP_TYPE_INT,      NULL,
+      "Opacite 0..100.", "Opacity 0..100.", NULL DFT_INT(100) },
+    { "Altitude",       NULL, "Altitude",       OWL_PROP_TYPE_INT,  NULL,
+      "Z-order intra-fenetre.", "Intra-window z-order.", NULL DFT_NULL },
+    { "CurseurSouris",  NULL, "MouseCursor",    OWL_PROP_TYPE_ENUM, "curseurs",
+      "Forme du curseur de survol.", "Hover cursor shape.", NULL DFT_NULL },
+    /* Specifiques Kanban */
+    { "Liste",          NULL, "List",           OWL_PROP_TYPE_VARIANT, NULL,
+      "Collection des colonnes du tableau, dans l'ordre d'ajout (lecture seule). "
+      "..Liste.Occurrence donne leur nombre, ..Liste[i] la i-eme colonne.",
+      "Collection of the board's columns, in insertion order (read-only). "
+      "..List.Count gives their number, ..List[i] the i-th column.",
+      NULL DFT_NULL RUNTIME_ONLY },
+    { "ModeAffichage",  NULL, "DisplayMode",    OWL_PROP_TYPE_ENUM, "modeAffichageKanban",
+      "Mode d'affichage : modeAffichageKanbanMonoListe (une colonne defilante) "
+      "ou modeAffichageKanbanMultiListe (colonnes cote a cote).",
+      "Display mode: modeAffichageKanbanMonoListe (one scrolling column) "
+      "or modeAffichageKanbanMultiListe (columns side by side).",
+      NULL DFT_ENUM("modeAffichageKanbanMultiListe") },
+    /*  — style typé du Champ Kanban (styleKanban). Struct de
+     * sous-elements : Board, Colonne (+ Entête), Carte (+ Titre/Texte/Pied),
+     * CarteSélectionnée, CarteSurvolée, CarteEnDéplacement. La cascade
+     * `KAN..Style..SousElement..Prop` est validee compile-time contre les champs
+     * de styleKanban (mecanisme OBJECT prop, cf Style sur la Table). */
+    { "Style",          NULL, "Style",          OWL_PROP_TYPE_OBJECT,   NULL,
+      "Descripteur de style typé du champ (styleKanban). Sous-elements : "
+      "Board (le fond), Colonne (+ Entête), Carte (+ Titre/Texte/Pied), "
+      "CarteSélectionnée, CarteSurvolée et CarteEnDéplacement.",
+      "Typed style descriptor of the field (styleKanban). Sub-elements: "
+      "Board (background), Column (+ Header), Card (+ Title/Text/Footer), "
+      "SelectedCard, HoveredCard and DraggedCard.",
+      "styleKanban" DFT_NULL },
+    LAYOUT_CHILD_PROPS,
+    GROUPE_PROP,
+    PLAN_PROP,
+    NOTE_PROP,
+};
+
+/* Colonne (« Liste de Kanban ») — sous-champ runtime d'un Champ Kanban, creee
+ * par KanbanAjouteListe et exposee comme Champ. Non declarable en DSL : ses
+ * proprietes sont toutes RUNTIME_ONLY (etat vivant, pas options de design). */
+static const OwlControlPropDef PROPS_KANBAN_COLONNE[] = {
+    { "Titre",          NULL, "Title",          OWL_PROP_TYPE_STRING,  NULL,
+      "Titre de la colonne (en-tete).", "Column title (header).",
+      NULL DFT_STR("") RUNTIME_ONLY },
+    { "CouleurFond",    NULL, "BackgroundColor", OWL_PROP_TYPE_COLOR,  NULL,
+      "Couleur de fond de la colonne (RGB entier).",
+      "Background color of the column (RGB integer).", NULL DFT_NULL RUNTIME_ONLY },
+    { "NbCarteMax",     NULL, "MaxNbCard",      OWL_PROP_TYPE_INT,     NULL,
+      "Nombre maximal de cartes acceptees : -1 illimite (defaut), 0 aucun ajout, "
+      "N>0 plafond de la colonne.",
+      "Maximum number of cards accepted: -1 unlimited (default), 0 no addition, "
+      "N>0 column cap.", NULL DFT_INT(-1) RUNTIME_ONLY },
+    { "Carte",          NULL, "Card",           OWL_PROP_TYPE_VARIANT, NULL,
+      "Collection des cartes de la colonne, dans l'ordre d'ajout (lecture seule). "
+      "..Carte[i] rend la i-eme carte.",
+      "Collection of the column's cards, in insertion order (read-only). "
+      "..Card[i] returns the i-th card.", NULL DFT_NULL RUNTIME_ONLY },
+    { "Occurrence",     NULL, "Count",          OWL_PROP_TYPE_INT,     NULL,
+      "Nombre de cartes de la colonne (lecture seule).",
+      "Number of cards in the column (read-only).", NULL DFT_INT(0) RUNTIME_ONLY },
+};
+
 /* colonne (sub-element de Table) — V1 minimaliste : Libellé + Type + Largeur. */
 static const OwlControlPropDef PROPS_COLUMN[] = {
     /* Libelle absent -> l'en-tete retombe sur le nom de la colonne (build :
@@ -1697,6 +1841,19 @@ static const OwlControlPropDef PROPS_COLUMN[] = {
     { "Contenu",        NULL, "Content",        OWL_PROP_TYPE_STRING,   NULL,
       "Liste par défaut des options d'une colonne combo (colTypeCombo) : lignes séparées par LF. Surchargeable cellule par cellule via `TABLE[ligne][colonne]..Contenu`.",
       "Default option list of a combo column (colTypeCombo): rows separated by LF. Overridable cell by cell via `TABLE[row][column]..Content`.", NULL DFT_NULL },
+    /*  — alignement du CONTENU des cellules de la colonne. Miroir du
+     * CadrageHorizontal/CadrageVertical du champ Saisie (PROPS_SAISIE), au niveau
+     * colonne : s'applique a toutes les cellules (TextAlignmentRole du
+     * QStandardItem), y compris les lignes ajoutees apres l'affichage. DFT_NULL =
+     * non declare -> alignement par defaut Qt (gauche / milieu vertical). */
+    { "CadrageHorizontal", NULL, "HorizontalAlignment", OWL_PROP_TYPE_ENUM,
+                                                "cadrageH",
+      "Alignement horizontal du contenu des cellules (chGauche/chCentre/chDroite).",
+      "Horizontal alignment of cell content (chGauche/chCentre/chDroite).", NULL DFT_NULL },
+    { "CadrageVertical", NULL, "VerticalAlignment", OWL_PROP_TYPE_ENUM,
+                                                "cadrageV",
+      "Alignement vertical du contenu des cellules (cvHaut/cvCentre/cvBas).",
+      "Vertical alignment of cell content (cvHaut/cvCentre/cvBas).", NULL DFT_NULL },
     /*  — Style typé de la Colonne (styleColonne) : surcharge locale du
      * styleTable, colonne par colonne. Cascade `COL..Style..X..Y` validee
      * compile-time contre les champs de styleColonne (mecanisme OBJECT). */
@@ -1976,7 +2133,7 @@ static const OwlControlPropDef PROPS_ETAT_BLOCK[] = {
  *   - Pas de Bulle / ToucheRaccourci (interactivité Fenêtre)
  *   - Pas de TypeLibellé / CadrageHorizontal/Vertical (mode rendering Qt)
  *   - + Alignement (combinable iGauche+iCentreH+iDroite + iHaut+iCentreV+iBas)
- *   - + Cadre (futur : style de bordure imprimee, V2)
+ *   - + Cadre (descripteur composé imprimé par render_etat_cadre)
  *
  * Le runtime stdlib_pdf.c::render_etat_label lit dirctement les raccourcis
  * (PoliceNom/PoliceTaille/etc). Le descripteur Police (composé) est lu en
@@ -2014,6 +2171,17 @@ static const OwlControlPropDef PROPS_LIBELLE_ETAT[] = {
     { "FormatAffichage", NULL, "DisplayFormat", OWL_PROP_TYPE_ENUM, "formatAffichage",
       "Format d'interpretation du contenu Libelle État (formatTexte ou formatTexteRiche).",
       "Display format for Report label content (formatTexte or formatTexteRiche).", NULL DFT_ENUM("formatTexte") },
+    /* Cadre composé imprimé autour du champ (render_etat_cadre). Mêmes formes
+     * canon que le Cadre Fenêtre (invariant bilingue Cadre/Border partagé). */
+    { "Cadre",          NULL, "Border",         OWL_PROP_TYPE_OBJECT,   NULL,
+      "Descripteur de cadre composé imprimé autour du champ. Sous-champs : "
+      "Couleur, Epaisseur, Trait, Arrondi + masque Bords (visibilité par côté) "
+      "+ sous-objets per-coin (CoinHautGauche/Droite/BasGauche/Droite). Le trait "
+      "et la couleur s'appliquent uniformément aux bords rendus.",
+      "Composite border descriptor printed around the control. Sub-fields: "
+      "Couleur, Epaisseur, Trait, Arrondi + Bords mask (per-side visibility) "
+      "+ per-corner sub-objects. Stroke and color apply uniformly to rendered edges.",
+      "Cadre" },
     /* Police composé + 6 raccourcis sucre (PoliceNom/Taille/Gras/...). */
     FONT_PROPS,
 };
@@ -2024,8 +2192,9 @@ static const OwlControlPropDef PROPS_LIBELLE_ETAT[] = {
  * souris (pas d'interactivite sur PDF). AvantImpression event hook
  * gere separement comme un event de bloc.
  *
- * V1 minimal : positionnement + Image (path/ObjImage) + Cadrage. Pas
- * de Cadre composé, pas d'Animation, pas de Zoom (irrelevant en PDF). */
+ * V1 minimal : positionnement + Image (path/ObjImage) + Cadrage + Cadre
+ * composé (render_etat_cadre, par-dessus l'image). Pas d'Animation, pas de
+ * Zoom (irrelevant en PDF). */
 static const OwlControlPropDef PROPS_IMAGE_ETAT[] = {
     /* Coordonnees mm locales au bandeau : render_etat_image lit X/Y/Largeur/
      * Hauteur avec defaut 0 (Largeur/Hauteur=0 -> zone fallback au rendu). */
@@ -2050,6 +2219,17 @@ static const OwlControlPropDef PROPS_IMAGE_ETAT[] = {
       "(cadCentre/cadEtire/cadHomothetique/cadRempli).",
       "Image framing mode in the area "
       "(cadCentre/cadEtire/cadHomothetique/cadRempli).", NULL DFT_ENUM("cadCentre") },
+    /* Cadre composé imprimé par-dessus l'image (render_etat_cadre). Mêmes
+     * formes canon que le Cadre Fenêtre (invariant bilingue Cadre/Border). */
+    { "Cadre",          NULL, "Border",         OWL_PROP_TYPE_OBJECT,   NULL,
+      "Descripteur de cadre composé imprimé autour du champ. Sous-champs : "
+      "Couleur, Epaisseur, Trait, Arrondi + masque Bords (visibilité par côté) "
+      "+ sous-objets per-coin (CoinHautGauche/Droite/BasGauche/Droite). Le trait "
+      "et la couleur s'appliquent uniformément aux bords rendus.",
+      "Composite border descriptor printed around the control. Sub-fields: "
+      "Couleur, Epaisseur, Trait, Arrondi + Bords mask (per-side visibility) "
+      "+ per-corner sub-objects. Stroke and color apply uniformly to rendered edges.",
+      "Cadre" },
 };
 
 /* PROPS_CODEBARRE_ETAT — Champ CodeBarres WYSIWYG dans un bloc Etat.
@@ -2057,8 +2237,9 @@ static const OwlControlPropDef PROPS_IMAGE_ETAT[] = {
  * Coordonnees mm (coherent avec PROPS_IMAGE_ETAT). render_etat_codebarre
  * (stdlib_pdf.c) lit X/Y/Largeur/Hauteur + les props plates de generation
  * (TypeCodeBarres/Contenu/CorrectionErreur/Option). Rendu homothetique force
- * (un code-barres ne se deforme jamais) : pas de prop Cadrage. Pas d'events ni
- * de style (PDF statique). Table reduite face a PROPS_CODEBARRE_FIELD (Fenetre). */
+ * (un code-barres ne se deforme jamais) : pas de prop Cadrage. Pas d'events
+ * (PDF statique) ; Cadre composé imprimé autour de la zone (render_etat_cadre).
+ * Table reduite face a PROPS_CODEBARRE_FIELD (Fenetre). */
 static const OwlControlPropDef PROPS_CODEBARRE_ETAT[] = {
     { "X",              NULL, "X",              OWL_PROP_TYPE_INT,      NULL,
       "Position X locale au bandeau parent (mm). 0 = bord gauche du bandeau.",
@@ -2087,6 +2268,17 @@ static const OwlControlPropDef PROPS_CODEBARRE_ETAT[] = {
       "CB_Etendu / CB_Vérification / CB_90 / CB_180 / CB_270).",
       "Generation options, combinable with + (CB_Text / CB_NoText / CB_Extended / "
       "CB_Check / CB_90 / CB_180 / CB_270).", NULL DFT_NULL },
+    /* Cadre composé imprimé autour de la zone code-barres (render_etat_cadre).
+     * Mêmes formes canon que le Cadre Fenêtre (invariant bilingue Cadre/Border). */
+    { "Cadre",          NULL, "Border",         OWL_PROP_TYPE_OBJECT,   NULL,
+      "Descripteur de cadre composé imprimé autour du champ. Sous-champs : "
+      "Couleur, Epaisseur, Trait, Arrondi + masque Bords (visibilité par côté) "
+      "+ sous-objets per-coin (CoinHautGauche/Droite/BasGauche/Droite). Le trait "
+      "et la couleur s'appliquent uniformément aux bords rendus.",
+      "Composite border descriptor printed around the control. Sub-fields: "
+      "Couleur, Epaisseur, Trait, Arrondi + Bords mask (per-side visibility) "
+      "+ per-corner sub-objects. Stroke and color apply uniformly to rendered edges.",
+      "Cadre" },
 };
 #undef FONT_PROPS
 
@@ -2162,6 +2354,18 @@ const OwlControlPropDef* owl_control_catalog_find(OwlControlKind kind,
         case OWL_CONTROL_ARBRE:
             return find_in(PROPS_ARBRE_FIELD,
                            sizeof(PROPS_ARBRE_FIELD)/sizeof(PROPS_ARBRE_FIELD[0]),
+                           prop_name);
+        case OWL_CONTROL_CANEVAS:
+            return find_in(PROPS_CANEVAS_FIELD,
+                           sizeof(PROPS_CANEVAS_FIELD)/sizeof(PROPS_CANEVAS_FIELD[0]),
+                           prop_name);
+        case OWL_CONTROL_KANBAN:
+            return find_in(PROPS_KANBAN,
+                           sizeof(PROPS_KANBAN)/sizeof(PROPS_KANBAN[0]),
+                           prop_name);
+        case OWL_CONTROL_KANBAN_COLONNE:
+            return find_in(PROPS_KANBAN_COLONNE,
+                           sizeof(PROPS_KANBAN_COLONNE)/sizeof(PROPS_KANBAN_COLONNE[0]),
                            prop_name);
         case OWL_CONTROL_WINDOW:
             /* Pour la fenetre, utiliser owl_window_catalog_find directement. */
@@ -2727,6 +2931,22 @@ static const OwlEnum E_ZrSens = {
     .descFR="Sens de repetition du Champ ZoneRepetee.",
     .descEN="Repetition direction of the Looper field.",
     .values=E_ZrSens_values, .combinable=false
+};
+
+/* modeAffichageKanban — mode d'affichage d'un Champ Kanban. Deux valeurs
+ * mutuellement exclusives : mono-liste (une colonne defilante) ou multi-listes
+ * (colonnes cote a cote). Formes canon conservees (pas de de-abreviation). */
+static const char* const E_ModeAffichageKanban_values[] = {
+    "modeAffichageKanbanMonoListe", "modeAffichageKanbanMultiListe", NULL
+};
+static const OwlEnum E_ModeAffichageKanban = {
+    .name="modeAffichageKanban", .nameAscii="modeAffichageKanban",
+    .nameEN="displayModeKanban", .category="UI",
+    .descFR="Mode d'affichage du Champ Kanban : mono-liste (une colonne "
+            "defilante) ou multi-listes (colonnes cote a cote).",
+    .descEN="Kanban field display mode: single-list (one scrolling column) "
+            "or multi-list (columns side by side).",
+    .values=E_ModeAffichageKanban_values, .combinable=false
 };
 
 /* ActionSouris — action utilisateur simulee par TestSimuleSouris.
@@ -3315,6 +3535,18 @@ static const OwlConstDef UI_CONSTS[] = {
          "Repetition verticale. La hauteur du template fait foi.",
          "Vertical repetition. Template height drives layout.", "zrVertical"),
 
+    /* modeAffichageKanban — Champ Kanban. Forme FR canon conservee ; EN canon
+     * gele (displayModeKanbanSingleList / displayModeKanbanMultiList, « MultiList »
+     * sans e). */
+    C_UI_EN("modeAffichageKanbanMonoListe",  OWL_KANBAN_MODE_MONO,
+         "Affiche une seule colonne a la fois, defilant d'une liste a l'autre.",
+         "Shows a single column at a time, scrolling from one list to the next.",
+         "displayModeKanbanSingleList"),
+    C_UI_EN("modeAffichageKanbanMultiListe", OWL_KANBAN_MODE_MULTI,
+         "Affiche toutes les colonnes cote a cote.",
+         "Shows all columns side by side.",
+         "displayModeKanbanMultiList"),
+
     /* ActionSouris — action simulee par TestSimuleSouris. */
     C_UI_EN("ClicGauche",       OWL_ACTION_SOURIS_CLIC_G,
          "Clic souris bouton gauche (simule par TestSimuleSouris).",
@@ -3623,6 +3855,28 @@ static const OwlControlPropDef PROPS_SERVICE_REST[] = {
       "UrlPrefix is the list of URL segments (mounted under BaseUrl) under which "
       "files are served; SourceDirectory is the disk folder whose contents are "
       "exposed for reading. One mount per service.", NULL DFT_NULL },
+    { "SessionStructure", NULL, "SessionStructure", OWL_PROP_TYPE_VARIANT, NULL,
+      "Active une session par visiteur typée par une Structure déclarée dans le "
+      "corps du service : son identifiant nu (ex SessionStructure = sSession). "
+      "Les champs de la session s'accèdent par membre typé "
+      "(MoiMême..Session.monChamp) — un champ inexistant est une erreur de "
+      "compilation.",
+      "Enables a per-visitor session typed by a Structure declared in the "
+      "service body: its bare identifier (e.g. SessionStructure = sSession). "
+      "Session fields are accessed by typed member (MySelf..Session.myField) — "
+      "an unknown field is a compile error.", NULL DFT_NULL },
+    { "SessionParam\xc3\xa8tres", "SessionParametres", "SessionParameters",
+      OWL_PROP_TYPE_VARIANT, NULL,
+      "Réglages de la session : littéral { Mode: sessionMémoire|sessionFichier|"
+      "sessionCookie, Durée: <secondes>, Cookie: \"nom\", CléEnv: \"VAR\" ou "
+      "Clé: \"...\", Secure: Vrai|Faux }. Optionnel (défauts sains) ; exige "
+      "SessionStructure. En mode cookie, une source de clé (CléEnv ou Clé) est "
+      "obligatoire pour signer la donnée.",
+      "Session settings: literal { Mode: sessionMemory|sessionFile|"
+      "sessionCookie, Duration: <seconds>, Cookie: \"name\", KeyEnv: \"VAR\" or "
+      "Key: \"...\", Secure: True|False }. Optional (sane defaults); requires "
+      "SessionStructure. In cookie mode a key source (KeyEnv or Key) is "
+      "mandatory to sign the data.", NULL DFT_NULL },
 };
 
 static const OwlControlPropDef PROPS_OPERATION_HTTP[] = {
@@ -3825,7 +4079,7 @@ void stdlib_ui_catalog_init(void) {
         &E_ColTypes, &E_OrientationsTable, &E_EtatsTableInitial, &E_ModeLoupe,
         &E_ToInfo, &E_TsInfo, &E_TiXY, &E_tdOperation, &E_tdCibleRelative,
         &E_TaInfo, &E_FiltreType, &E_SelMode,
-        &E_ZrSens, &E_ActionSouris, &E_PoliceEtirement,
+        &E_ZrSens, &E_ModeAffichageKanban, &E_ActionSouris, &E_PoliceEtirement,
         &E_IDest, &E_IZoom, &E_IStyle, &E_IFamily, &E_ITrait, &E_IBrosse, &E_IBord, &E_IAlign, &E_IEchelle, &E_IInfoImpr,
         &E_EtatFormat, &E_EtatOrient,
         &E_pdfProtection,
@@ -3888,6 +4142,15 @@ void stdlib_ui_catalog_init(void) {
         (int)(sizeof(PROPS_ONGLET)/sizeof(PROPS_ONGLET[0])));
     register_dsl_props_table("Arbre",    PROPS_ARBRE_FIELD,
         (int)(sizeof(PROPS_ARBRE_FIELD)/sizeof(PROPS_ARBRE_FIELD[0])));
+    register_dsl_props_table("Canevas",  PROPS_CANEVAS_FIELD,
+        (int)(sizeof(PROPS_CANEVAS_FIELD)/sizeof(PROPS_CANEVAS_FIELD[0])));
+    register_dsl_props_table("Kanban",   PROPS_KANBAN,
+        (int)(sizeof(PROPS_KANBAN)/sizeof(PROPS_KANBAN[0])));
+    /* Cle = forme ascii canon du kind colonne (owl_control_kind_name) ; la
+     * colonne n'est pas un bloc DSL, mais l'index plat la rend visible du LSP
+     * et du doc (precedent CelluleTable / LibelleEtat). */
+    register_dsl_props_table("ListeKanban", PROPS_KANBAN_COLONNE,
+        (int)(sizeof(PROPS_KANBAN_COLONNE)/sizeof(PROPS_KANBAN_COLONNE[0])));
     register_dsl_props_table("Volet",    PROPS_VOLET,
         (int)(sizeof(PROPS_VOLET)/sizeof(PROPS_VOLET[0])));
     register_dsl_props_table("Etat",     PROPS_ETAT,
@@ -3946,6 +4209,17 @@ Value owl_ui_headless_default(ObjUiControl* c, const char* prop) {
     const OwlControlPropDef* def =
         owl_control_catalog_find((OwlControlKind)c->kind, prop);
     if (!def) return NIL_VAL;
+    /* Champ Kanban vierge : ..Liste (la collection des colonnes) lue avant tout
+     * KanbanAjouteListe rend un tableau VIDE, jamais Null. Occurrence = 0, et
+     * l'indexation ..Liste[i] reste coherente. Une fois une colonne creee, le
+     * store porte le vrai tableau (headless_get l'intercepte avant ce defaut).
+     * Idem ..Carte d'une colonne encore vide. */
+    if ((c->kind == OWL_CONTROL_KANBAN
+         && (strcasecmp(prop, "Liste") == 0 || strcasecmp(prop, "List") == 0))
+        || (c->kind == OWL_CONTROL_KANBAN_COLONNE
+            && (strcasecmp(prop, "Carte") == 0 || strcasecmp(prop, "Card") == 0))) {
+        return OBJ_VAL(obj_new_array());
+    }
     /*  lot B — la prop 'Image' (chemin d'icone) lit "" par defaut
      * (pas d'icone), symetrique du getter GUI owl_ui_button_get_icon/label.
      * Le type reste VARIANT (accepte aussi ObjImage/ObjIcone en ecriture),

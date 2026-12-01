@@ -1,0 +1,64 @@
+// @sujet : SaisieNumérique
+// @résumé : Ouvre un dialogue modal demandant une valeur décimale exacte à
+// l'utilisateur et retourne la valeur saisie.
+
+// Sans injection : la valeur par défaut est restituée, Validé passe à
+// Faux.
+PROCEDURE scenario_headless_sans_injection_renvoie_le_defaut()
+	bValide est un booléen   = Vrai
+	m       est un numérique = SaisieNumérique("Quantité ?", 0n1.5, bValide)
+	dbgVérifieEgalité(m, 0n1.5, "Sans injection : la valeur par défaut est restituée")
+	dbgVérifieFaux(bValide, "Sans injection : Validé passe à Faux")
+FIN
+
+
+// Une réponse injectée est restituée telle quelle, en décimal exact.
+PROCEDURE scenario_injection_renvoie_la_valeur_simulee()
+	__DebugSaisieInjecte(0n12.49)
+	bValide est un booléen   = Faux
+	m       est un numérique = SaisieNumérique("Quantité ?", 0n0, bValide)
+	dbgVérifieEgalité(m, 0n12.49, "La valeur injectée est restituée en décimal exact")
+	dbgVérifieVrai(bValide, "Validé reflète l'injection")
+FIN
+
+
+// <Validé> est optionnel.
+PROCEDURE scenario_parametre_valide_omis()
+	m est un numérique = SaisieNumérique("Quantité ?", 0n3.14)
+	dbgVérifieEgalité(m, 0n3.14, "Validé omis : la valeur par défaut est tout de même restituée")
+FIN
+
+
+// Forme anglaise canon : InputNumeric.
+PROCEDURE scenario_alias_anglais_inputnumeric()
+	__DebugSaisieInjecte(0n8.25)
+	m est un numérique = InputNumeric("Amount?", 0n0)
+	dbgVérifieEgalité(m, 0n8.25, "InputNumeric est l'alias EN canon de SaisieNumérique")
+FIN
+
+
+// Coercition du retour vers réel : la valeur décimale exacte se convertit
+// proprement en virgule flottante (avec la tolérance usuelle des réels).
+PROCEDURE scenario_coercion_vers_reel()
+	__DebugSaisieInjecte(0n12.5)
+	r est un réel = SaisieNumérique("Quantité ?", 0n0)
+	dbgVérifieVrai(Abs(r - 12.5) < 0.0001, "Coercition numérique -> réel")
+FIN
+
+
+// Coercition du retour vers monétaire : 2 décimales exactes, pas de perte
+// de précision sur un montant courant.
+PROCEDURE scenario_coercion_vers_monetaire()
+	__DebugSaisieInjecte(0n19.99)
+	mo est un monétaire = SaisieNumérique("Prix ?", 0n0)
+	dbgVérifieEgalité(mo, 19.99, "Coercition numérique -> monétaire")
+FIN
+
+
+// Coercition du retour vers entier : une valeur injectée sans partie
+// décimale se convertit sans perte.
+PROCEDURE scenario_coercion_vers_entier()
+	__DebugSaisieInjecte(0n7)
+	n est un entier = SaisieNumérique("Combien ?", 0n0)
+	dbgVérifieEgalité(n, 7, "Coercition numérique -> entier")
+FIN

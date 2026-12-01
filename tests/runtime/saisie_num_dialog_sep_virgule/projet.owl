@@ -1,0 +1,10 @@
+//  — frontière projet avec FormatNombre à séparateur décimal virgule.
+// Sert à mesurer que le dialogue SaisieNumérique honore le séparateur décimal
+// réglé au niveau projet (miroir de ce que SaisieDate fait avec FormatDate).
+
+MonAppSaisieNumDialogVirgule est un Projet
+	PROPRIETES
+		Langues      = [langueFrançais]
+		FormatNombre = {SéparateurDécimal = ",", ChiffresAprèsVirgule = 2}
+	FIN
+FIN

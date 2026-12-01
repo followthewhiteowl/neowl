@@ -1,0 +1,1 @@
+{"errors":[{"line":6,"column":12,"message":"'Client' est une structure : utiliser '.Name' (membre) et non '..Name' (propriété)."}],"warnings":[]}

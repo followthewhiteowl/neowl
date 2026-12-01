@@ -1,0 +1,80 @@
+// @sujet : SaisieChaîne
+// @résumé : Ouvre un dialogue modal demandant une chaîne de caractères à
+// l'utilisateur et retourne la valeur saisie.
+
+// Mécanisme de test : en l'absence de fenêtre réelle (mode headless, défaut
+// de tout test_*.owl), le dialogue ne s'ouvre jamais. __DebugSaisieInjecte
+// met en file une réponse simulée pour le PROCHAIN Saisie<Type> appelé ;
+// sans injection, la valeur par défaut est restituée et Validé passe à
+// Faux (comportement déterministe, comme les autres natives UI en mode
+// test).
+
+// Sans injection : la valeur par défaut proposée est restituée telle
+// quelle, et l'indicateur de validation (dernier paramètre, passé par
+// référence) indique Faux.
+PROCEDURE scenario_headless_sans_injection_renvoie_le_defaut()
+	bValide est un booléen = Vrai
+	s       est une chaîne = SaisieChaîne("Votre nom ?", "Anonyme", bValide)
+	dbgVérifieEgalité(s, "Anonyme", "Sans injection : la valeur par défaut est restituée")
+	dbgVérifieFaux(bValide, "Sans injection : Validé passe à Faux")
+FIN
+
+
+// Une réponse injectée est restituée telle quelle par le prochain appel,
+// avec Validé à Vrai par défaut (l'injection représente une validation).
+PROCEDURE scenario_injection_renvoie_la_valeur_simulee()
+	__DebugSaisieInjecte("Chaton Rigolo")
+	bValide est un booléen = Faux
+	s       est une chaîne = SaisieChaîne("Votre nom ?", "Anonyme", bValide)
+	dbgVérifieEgalité(s, "Chaton Rigolo", "La valeur injectée est restituée")
+	dbgVérifieVrai(bValide, "Validé reflète l'injection (Vrai par défaut)")
+FIN
+
+
+// Annulation simulée explicitement (second paramètre de l'injection à
+// Faux) : l'indicateur Validé la reflète.
+PROCEDURE scenario_injection_annulation_simulee()
+	__DebugSaisieInjecte("Ignoré", Faux)
+	bValide est un booléen = Vrai
+	s       est une chaîne = SaisieChaîne("Votre nom ?", "Anonyme", bValide)
+	dbgVérifieFaux(bValide, "Validé reflète l'annulation simulée")
+FIN
+
+
+// <Validé> est optionnel : son omission ne gêne pas l'appel. Cas courant
+// où l'appelant ne s'intéresse pas à la distinction annulé/validé.
+PROCEDURE scenario_parametre_valide_omis()
+	s est une chaîne = SaisieChaîne("Votre nom ?", "Anonyme")
+	dbgVérifieEgalité(s, "Anonyme", "Validé omis : la valeur par défaut est tout de même restituée")
+FIN
+
+
+// Forme anglaise canon : InputString est l'alias total, mêmes paramètres.
+PROCEDURE scenario_alias_anglais_inputstring()
+	__DebugSaisieInjecte("Via alias")
+	s est une chaîne = InputString("Name?", "Anonymous")
+	dbgVérifieEgalité(s, "Via alias", "InputString est l'alias EN canon de SaisieChaîne")
+FIN
+
+
+// Le paramètre <masque> réutilise l'infrastructure MasqueSaisie du champ
+// de saisie (masque littéral façon « 99-99-99-99 », 9 = chiffre). Une
+// valeur injectée qui respecte le masque est acceptée telle quelle.
+PROCEDURE scenario_masque_valeur_conforme()
+	__DebugSaisieInjecte("12-34-56-78")
+	bValide est un booléen = Faux
+	s       est une chaîne = SaisieChaîne("Code ?", "", bValide, "99-99-99-99")
+	dbgVérifieEgalité(s, "12-34-56-78", "Valeur conforme au masque : acceptée telle quelle")
+	dbgVérifieVrai(bValide, "Valeur conforme au masque : Validé reste Vrai")
+FIN
+
+
+// Une valeur injectée hors-masque n'est PAS restituée telle quelle (le
+// masque filtre ou refuse les caractères non conformes — sémantique
+// exacte à confirmer côté implémentation, cf. rapport test_writer).
+PROCEDURE PRIVÉE scenario_masque_valeur_non_conforme_non_restituee_telle_quelle()
+	__DebugSaisieInjecte("abcdefgh")
+	bValide est un booléen = Faux
+	s       est une chaîne = SaisieChaîne("Code ?", "0000", bValide, "99-99-99-99")
+	dbgVérifieFaux(s = "abcdefgh", "Une chaîne de lettres ne traverse pas un masque numérique sans changement")
+FIN

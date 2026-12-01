@@ -34,7 +34,7 @@ PROCEDURE scenario_types_datetime_toplevel()
 	dbgVérifieEgalité(date..Jour, 4, "date.Jour top-level")
 
 	// Heure : 14:30:00
-	heure est une heure = ChaîneVersHeure("143000")
+	heure  est une heure  = ChaîneVersHeure("143000")
 	sHeure est une chaîne = heure
 	dbgVérifieEgalité(sHeure, "14300000", "heure top-level cast chaîne")
 
@@ -50,7 +50,7 @@ PROCEDURE scenario_types_valeur_toplevel()
 	// Les types valeur (json, uuid) sont également libres
 
 	// JSON : objet simple
-	json est un json = ChaîneVersJSON(`{"cle":"valeur"}`)
+	json est un json    = ChaîneVersJSON(`{"cle":"valeur"}`)
 	sCle est une chaîne = json.cle
 	dbgVérifieEgalité(sCle, "valeur", "json top-level accès membre")
 
@@ -62,58 +62,58 @@ FIN
 
 PROCEDURE scenario_types_datetime_local()
 	// Même règle en scope local de procédure
-	PROCEDURE TestLocal()
-		durée est une durée = 10000
-		dbgVérifieEgalité(durée, 10000, "durée local")
+PROCEDURE TestLocal()
+	durée est une durée = 10000
+	dbgVérifieEgalité(durée, 10000, "durée local")
 
-		date est une date = ChaîneVersDate("20000101")
-		dbgVérifieEgalité(date..Année, 2000, "date local")
+	date est une date = ChaîneVersDate("20000101")
+	dbgVérifieEgalité(date..Année, 2000, "date local")
 
-		heure est une heure = ChaîneVersHeure("120000")
-		sH est une chaîne = heure
-		dbgVérifieEgalité(sH, "12000000", "heure local")
+	heure est une heure  = ChaîneVersHeure("120000")
+	sH    est une chaîne = heure
+	dbgVérifieEgalité(sH, "12000000", "heure local")
 
-		json est un json = ChaîneVersJSON(`{"x":42}`)
-		nX est un entier = json.x
-		dbgVérifieEgalité(nX, 42, "json local")
+	json est un json   = ChaîneVersJSON(`{"x":42}`)
+	nX   est un entier = json.x
+	dbgVérifieEgalité(nX, 42, "json local")
 
-		UUID est un UUID = DonneUUID()
-		dbgVérifieVrai(UUID <> Null, "uuid local non-null")
-	FIN
+	UUID est un UUID = DonneUUID()
+	dbgVérifieVrai(UUID <> Null, "uuid local non-null")
+FIN
 
-	TestLocal()
+TestLocal()
 FIN
 
 
 PROCEDURE scenario_types_datetime_parametre()
 	// Types libres comme noms de paramètre
-	PROCEDURE AccepteDurée(durée est une durée)
-		dbgVérifieEgalité(durée, 15000, "durée param")
-	FIN
+PROCEDURE AccepteDurée(durée est une durée)
+	dbgVérifieEgalité(durée, 15000, "durée param")
+FIN
 
-	PROCEDURE AccepteDate(date est une date)
-		dbgVérifieEgalité(date..Année, 2026, "date param")
-	FIN
+PROCEDURE AccepteDate(date est une date)
+	dbgVérifieEgalité(date..Année, 2026, "date param")
+FIN
 
-	PROCEDURE AccepteHeure(heure est une heure)
-		sH est une chaîne = heure
-		dbgVérifieEgalité(sH, "14300000", "heure param")
-	FIN
+PROCEDURE AccepteHeure(heure est une heure)
+	sH est une chaîne = heure
+	dbgVérifieEgalité(sH, "14300000", "heure param")
+FIN
 
-	PROCEDURE AccepteJson(json est un json)
-		sVal est une chaîne = json.test
-		dbgVérifieEgalité(sVal, "ok", "json param")
-	FIN
+PROCEDURE AccepteJson(json est un json)
+	sVal est une chaîne = json.test
+	dbgVérifieEgalité(sVal, "ok", "json param")
+FIN
 
-	PROCEDURE AccepteUuid(UUID est un UUID)
-		dbgVérifieVrai(UUID <> Null, "uuid param non-null")
-	FIN
+PROCEDURE AccepteUuid(UUID est un UUID)
+	dbgVérifieVrai(UUID <> Null, "uuid param non-null")
+FIN
 
-	AccepteDurée(15000)
-	AccepteDate(ChaîneVersDate("20260604"))
-	AccepteHeure(ChaîneVersHeure("143000"))
-	AccepteJson(ChaîneVersJSON(`{"test":"ok"}`))
-	AccepteUuid(DonneUUID())
+AccepteDurée(15000)
+AccepteDate(ChaîneVersDate("20260604"))
+AccepteHeure(ChaîneVersHeure("143000"))
+AccepteJson(ChaîneVersJSON(`{"test":"ok"}`))
+AccepteUuid(DonneUUID())
 FIN
 
 

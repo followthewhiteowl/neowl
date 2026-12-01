@@ -1,0 +1,1 @@
+{"errors":[{"line":14,"column":22,"message":"SessionStructure doit désigner une Structure déclarée dans le corps du service : 'httpRequête' n'en est pas une. Une session est un enregistrement de données."}],"warnings":[]}

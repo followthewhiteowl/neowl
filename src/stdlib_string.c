@@ -6276,7 +6276,7 @@ static const char* const E_chaineCompare_values[] = {
     "ccSansEspaceInt\xc3\xa9" "rieur", "ccSansPonctuationNiEspace",
     "ccOrdreLexicographique", "ccRespecteNum\xc3\xa9rique", NULL
 };
-static const OwlEnum E_chaineCompare = {
+const OwlEnum E_chaineCompare = {
     .name="cha\xc3\xae" "neCompare", .nameAscii="chaineCompare", .nameEN="stringCompare", .category="Chaines",
     .descFR="Options de comparaison pour ChaîneCompare (combinables avec +).",
     .descEN="Comparison options for StringCompare (combinable with +).",

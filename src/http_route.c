@@ -392,33 +392,38 @@ static void check_wildcard_position(const OwlOperationDecl* op) {
  * pas en 404 runtime). Un segment-parametre en position de prefixe apparie
  * toute valeur, donc compte comme recouvrant. */
 static void check_static_mount_collision(const OwlServiceDecl* svc) {
-    if (svc->staticDir == NULL || svc->staticPrefixCount == 0) return;
+    /*  — garde appliquee PAR montage : chaque PréfixeUrl est confronte
+     * a toutes les operations du service. */
+    for (int mi = 0; mi < svc->staticMountCount; mi++) {
+        const OwlServiceStaticMountDecl* mnt = &svc->staticMounts[mi];
+        if (mnt->prefixCount == 0) continue;
 
-    char prefixStr[512];
-    int pn = 0;
-    for (int s = 0; s < svc->staticPrefixCount; s++) {
-        pn += snprintf(prefixStr + pn, sizeof(prefixStr) - (size_t)pn,
-                       "/%s", svc->staticPrefix[s]);
-        if (pn >= (int)sizeof(prefixStr) - 1) break;
-    }
-
-    for (int i = 0; i < svc->operationCount; i++) {
-        const OwlOperationDecl* op = svc->operations[i];
-        if (op->pathSegmentCount < svc->staticPrefixCount) continue;
-        int underPrefix = 1;
-        for (int s = 0; s < svc->staticPrefixCount; s++) {
-            if (seg_is_param(op, s)) continue;   /* parametre : apparie tout */
-            char ko[256], kp[256];
-            route_canon(op->pathSegments[s], (int)strlen(op->pathSegments[s]),
-                        ko, sizeof(ko));
-            route_canon(svc->staticPrefix[s], (int)strlen(svc->staticPrefix[s]),
-                        kp, sizeof(kp));
-            if (strcmp(ko, kp) != 0) { underPrefix = 0; break; }
+        char prefixStr[512];
+        int pn = 0;
+        for (int s = 0; s < mnt->prefixCount; s++) {
+            pn += snprintf(prefixStr + pn, sizeof(prefixStr) - (size_t)pn,
+                           "/%s", mnt->prefix[s]);
+            if (pn >= (int)sizeof(prefixStr) - 1) break;
         }
-        if (!underPrefix) continue;
-        Token t = op_token(op);
-        owl_emit_error_at(&t, E_SEM_DSL_SERVICE_STATIC_ROUTE_COLLISION,
-                          "op", op->name, "prefix", prefixStr, NULL);
+
+        for (int i = 0; i < svc->operationCount; i++) {
+            const OwlOperationDecl* op = svc->operations[i];
+            if (op->pathSegmentCount < mnt->prefixCount) continue;
+            int underPrefix = 1;
+            for (int s = 0; s < mnt->prefixCount; s++) {
+                if (seg_is_param(op, s)) continue;   /* parametre : apparie tout */
+                char ko[256], kp[256];
+                route_canon(op->pathSegments[s], (int)strlen(op->pathSegments[s]),
+                            ko, sizeof(ko));
+                route_canon(mnt->prefix[s], (int)strlen(mnt->prefix[s]),
+                            kp, sizeof(kp));
+                if (strcmp(ko, kp) != 0) { underPrefix = 0; break; }
+            }
+            if (!underPrefix) continue;
+            Token t = op_token(op);
+            owl_emit_error_at(&t, E_SEM_DSL_SERVICE_STATIC_ROUTE_COLLISION,
+                              "op", op->name, "prefix", prefixStr, NULL);
+        }
     }
 }
 

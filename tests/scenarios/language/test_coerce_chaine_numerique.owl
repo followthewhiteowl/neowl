@@ -97,7 +97,7 @@ FIN
 // --- cohérence avec Val() (référence du parsing atoi-style) -----------------
 PROCEDURE scenario_coherence_avec_val()
 	nCoerce est un entier = "42test"
-	nVal est un entier = Val("42test")
+	nVal    est un entier = Val("42test")
 	dbgVérifieEgalité(nCoerce, nVal, "coercion entier alignée sur Val")
 FIN
 

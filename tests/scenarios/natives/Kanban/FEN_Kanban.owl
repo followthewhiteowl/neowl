@@ -1,0 +1,22 @@
+// Fenêtre ressource — voisine de test_KanbanAjouteListe.owl et
+// test_KanbanAjouteCarte.owl. Un tableau Kanban vide à l'ouverture :
+// les colonnes sont créées par programmation via les natives dédiées,
+// pas en sous-bloc DSL.
+
+FEN_Kanban est une Fenêtre
+	PROPRIETES
+		Titre       = "Tableau"
+		Disposition = dispLibre
+		Largeur     = 500
+		Hauteur     = 400
+	FIN
+
+	KAN_Principal est un Champ Kanban
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 460
+			Hauteur = 340
+		FIN
+	FIN
+FIN

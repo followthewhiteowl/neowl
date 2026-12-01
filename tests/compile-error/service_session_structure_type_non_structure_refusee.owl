@@ -1,0 +1,28 @@
+//  — matrice de compilation : SessionStructure liée à un type qui
+// N'EST PAS une Structure (ici httpRequête, un type composé intégré non
+// sérialisable comme enregistrement de session) doit ERRER à la
+// compilation. Garde-fou de clarté : « session = enregistrement de
+// données », pas n'importe quel type.
+// ROUGE ATTENDU AUJOURD'HUI pour une AUTRE raison (SessionStructure
+// n'existe pas encore comme propriété de ServiceREST) -- .expected.json
+// capture cette erreur actuelle ; à régénérer avec le message ciblé
+// "SessionStructure liée à un type non-Structure" une fois
+// l'implémentation posée.
+ServiceStructureInvalide est un ServiceREST
+	PROPRIETES
+		UrlBase          = ["api"]
+		SessionStructure = httpRequête
+	FIN
+
+	Ping est une OpérationHTTP
+		PROPRIETES
+			Méthode  = httpGet
+			Chemin   = ["ping"]
+			Réponses = [httpOK]
+			CodeÉtat = httpOK
+		FIN
+		PROCEDURE surRequête() : chaîne
+			RENVOYER "pong"
+		FIN
+	FIN
+FIN

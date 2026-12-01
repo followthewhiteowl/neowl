@@ -1,0 +1,43 @@
+// Fenêtre voisine — ressource pour test_table_charge_masse_perf_scaling.owl
+// (, refonte). Un seul Champ Table (TAB_20K), rempli une seule fois
+// à l'ouverture, dans une fenêtre dédiée et fermée juste après la mesure —
+// pas de table voisine vivante qui gonflerait le tas pendant le remplissage.
+
+FEN_TableChargeHeadless20K est une Fenêtre
+	PROPRIETES
+		Largeur     = 500
+		Hauteur     = 400
+		Disposition = dispVerticale
+	FIN
+
+	TAB_20K est un Champ Table
+		PROPRIETES
+			Largeur = 460
+			Hauteur = 300
+		FIN
+
+		COL_20K_Code est une Colonne
+			PROPRIETES
+				Libellé = "Code"
+				Type    = colTypeTexte
+				Largeur = 100
+			FIN
+		FIN
+
+		COL_20K_Ville est une Colonne
+			PROPRIETES
+				Libellé = "Ville"
+				Type    = colTypeTexte
+				Largeur = 150
+			FIN
+		FIN
+
+		COL_20K_Departement est une Colonne
+			PROPRIETES
+				Libellé = "Département"
+				Type    = colTypeTexte
+				Largeur = 150
+			FIN
+		FIN
+	FIN
+FIN

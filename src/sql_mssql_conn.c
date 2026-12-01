@@ -4,6 +4,7 @@
 #include "sql_mssql_prelogin.h"
 #include "sql_mssql_login.h"
 #include "net_tcp_tls.h"
+#include "sentinels.h"
 
 #include <mbedtls/error.h>
 #include <mbedtls/ctr_drbg.h>
@@ -15,7 +16,7 @@
 #include <stdarg.h>
 #include <stdlib.h>
 
-/* Callback verify accept-all : utilise en mode TLS_MODE_ACCEPTE_TOUT.
+/* Callback verify accept-all : utilise en mode OWL_SQL_TLS_ACCEPTE_TOUT.
  * Force flags=0 (= validation OK) sans tester le cert. */
 static int mssql_tls_accept_all_cb(void* data, mbedtls_x509_crt* crt,
                                     int depth, uint32_t* flags) {
@@ -23,15 +24,6 @@ static int mssql_tls_accept_all_cb(void* data, mbedtls_x509_crt* crt,
     if (flags) *flags = 0;
     return 0;
 }
-
-/* ================================================================
- * Modes TLS exposes cote OWL — alignes Postgres sslmode.
- * Reprise des valeurs de net_tcp_tls.h pour eviter cycle d'include.
- * ================================================================ */
-#define TLS_MODE_DESACTIVE       0
-#define TLS_MODE_ACCEPTE_TOUT    1
-#define TLS_MODE_VERIFIE_CA      2
-#define TLS_MODE_VERIFIE_COMPLET 3
 
 /* ================================================================
  * Helpers
@@ -272,7 +264,7 @@ static bool perform_tls_handshake(OwlMssqlConn* c, const char* host, int tls_mod
     }
     mbedtls_ssl_conf_ca_chain(&c->ssl_conf, chain_to_use, NULL);
 
-    if (tls_mode == TLS_MODE_ACCEPTE_TOUT) {
+    if (tls_mode == OWL_SQL_TLS_ACCEPTE_TOUT) {
         /* Bug mbedTLS 3.x : en TLS 1.3, authmode=NONE ne court-circuite pas
          * correctement la verification, le state machine renvoie -0x6c00
          * (INTERNAL_ERROR) ou -0x0001 (GENERIC_ERROR) sur un cert non
@@ -296,7 +288,7 @@ static bool perform_tls_handshake(OwlMssqlConn* c, const char* host, int tls_mod
     rc = mbedtls_ssl_setup(&c->ssl, &c->ssl_conf);
     if (rc != 0) { conn_err_mbed(c, rc, "ssl_setup"); return false; }
 
-    if (tls_mode == TLS_MODE_VERIFIE_COMPLET) {
+    if (tls_mode == OWL_SQL_TLS_VERIFIE_COMPLET) {
         rc = mbedtls_ssl_set_hostname(&c->ssl, host);
         if (rc != 0) { conn_err_mbed(c, rc, "ssl_set_hostname"); return false; }
     }
@@ -396,7 +388,7 @@ bool owl_mssql_conn_open(OwlMssqlConn* c,
     }
 
     OwlTdsEncryptionMode client_enc =
-        (tls_mode == TLS_MODE_DESACTIVE) ? TDS_ENCRYPT_NOT_SUP : TDS_ENCRYPT_ON;
+        (tls_mode == OWL_SQL_TLS_DESACTIVE) ? TDS_ENCRYPT_NOT_SUP : TDS_ENCRYPT_ON;
 
     /* PreLogin. */
     {

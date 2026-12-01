@@ -1,0 +1,122 @@
+// @sujet : KanbanSupprimeCarte, KanbanDeleteCard
+// @résumé : supprime une carte d'une colonne de tableau Kanban, soit par
+// indice, soit en désignant directement l'objet carte ; les cartes
+// restantes sont conservées et réindexées.
+//
+// Ressource DSL : FEN_Kanban.owl (voisin), un tableau Kanban sans colonne
+// à l'ouverture ; chaque scénario crée sa propre colonne via
+// KanbanAjouteListe et la peuple via KanbanAjouteCarte avant de supprimer.
+
+TestModeHeadless(Vrai)
+
+
+// Forme (<liste>, <indice>) : suppression de la carte du milieu, les
+// suivantes se réindexent.
+PROCEDURE PUBLIQUE scenario_kanban_supprime_carte_par_indice()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ       = KanbanAjouteListe(KAN_Principal, "A faire")
+	c1  est un kanbanCarte
+	c1..Titre = "Carte 1"
+	c2 est un kanbanCarte
+	c2..Titre = "Carte 2"
+	c3 est un kanbanCarte
+	c3..Titre = "Carte 3"
+	KanbanAjouteCarte(KAN_Principal, col, c1)
+	KanbanAjouteCarte(KAN_Principal, col, c2)
+	KanbanAjouteCarte(KAN_Principal, col, c3)
+
+	KanbanSupprimeCarte(col, 2)
+
+	dbgVérifieEgalité(col..Occurrence, 2, "..Occurrence décrémentée après suppression")
+	dbgVérifieEgalité(col..Carte[1]..Titre, "Carte 1", "Carte 1 conservée en position 1")
+	dbgVérifieEgalité(col..Carte[2]..Titre, "Carte 3", "Carte 3 réindexée en position 2")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Forme (<liste>, <carte>) : on désigne la carte par l'objet lu en retour
+// de la colonne (porteur de ..Indice/..NomListe), pas par la variable
+// d'origine avant ajout.
+PROCEDURE PUBLIQUE scenario_kanban_supprime_carte_par_objet_liste()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ       = KanbanAjouteListe(KAN_Principal, "A faire")
+	c1  est un kanbanCarte
+	c1..Titre = "Carte A"
+	c2 est un kanbanCarte
+	c2..Titre = "Carte B"
+	KanbanAjouteCarte(KAN_Principal, col, c1)
+	KanbanAjouteCarte(KAN_Principal, col, c2)
+
+	cible est un kanbanCarte = col..Carte[1]
+	KanbanSupprimeCarte(col, cible)
+
+	dbgVérifieEgalité(col..Occurrence, 1, "..Occurrence décrémentée après suppression par objet")
+	dbgVérifieEgalité(col..Carte[1]..Titre, "Carte B", "Carte B réindexée en position 1")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Forme (<Kanban>, <carte>) : le champ Kanban lui-même est accepté en
+// premier argument de la forme par objet carte.
+PROCEDURE PUBLIQUE scenario_kanban_supprime_carte_par_objet_kanban()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ       = KanbanAjouteListe(KAN_Principal, "A faire")
+	c1  est un kanbanCarte
+	c1..Titre = "Carte unique"
+	KanbanAjouteCarte(KAN_Principal, col, c1)
+
+	cible est un kanbanCarte = col..Carte[1]
+	KanbanSupprimeCarte(KAN_Principal, cible)
+
+	dbgVérifieEgalité(col..Occurrence, 0, "..Occurrence = 0 après suppression via le champ Kanban")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Forme anglaise : KanbanDeleteCard mirrore le même comportement
+// (forme par indice).
+PROCEDURE PUBLIQUE scenario_kanban_deleteCard_bilingue()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ      = KanbanAddList(KAN_Principal, "To do")
+	c1  est un kanbanCard
+	c1..Title = "Card 1"
+	c2 est un kanbanCard
+	c2..Title = "Card 2"
+	KanbanAddCard(KAN_Principal, col, c1)
+	KanbanAddCard(KAN_Principal, col, c2)
+
+	KanbanDeleteCard(col, 1)
+
+	dbgCheckEqual(col..Count, 1, "..Count mirrors ..Occurrence after delete")
+	dbgCheckEqual(col..Card[1]..Title, "Card 2", "Card 2 reindexed to position 1")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Suppression de l'unique carte restante : la colonne redevient vide.
+PROCEDURE PRIVÉE scenario_edge_supprime_derniere_carte_colonne_vide()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ       = KanbanAjouteListe(KAN_Principal, "Solo")
+	c   est un kanbanCarte
+	c..Titre = "Dernière carte"
+	KanbanAjouteCarte(KAN_Principal, col, c)
+
+	KanbanSupprimeCarte(col, 1)
+	dbgVérifieEgalité(col..Occurrence, 0, "suppression de l'unique carte : colonne vide (..Occurrence = 0)")
+
+	Ferme(FEN_Kanban)
+FIN

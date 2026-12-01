@@ -42,6 +42,7 @@ OwlServiceDecl* owl_service_decl_new(const char* name, int line) {
     OwlServiceDecl* svc = (OwlServiceDecl*)calloc(1, sizeof(OwlServiceDecl));
     svc->name = dup_cstr(name);
     svc->line = line;
+    svc->sessionSecure = -1;   /*  : -1 = Secure non pose (defaut Faux) */
     return svc;
 }
 
@@ -58,6 +59,21 @@ OwlOperationDecl* owl_service_decl_add_operation(OwlServiceDecl* svc,
     op->line = line;
     svc->operations[svc->operationCount++] = op;
     return op;
+}
+
+void owl_service_decl_add_static_mount(OwlServiceDecl* svc,
+                                       char** prefix, int prefixCount, char* dir) {
+    if (svc == NULL) return;
+    if (svc->staticMountCount >= svc->staticMountCapacity) {
+        int cap = svc->staticMountCapacity == 0 ? 2 : svc->staticMountCapacity * 2;
+        svc->staticMounts = (OwlServiceStaticMountDecl*)realloc(
+            svc->staticMounts, (size_t)cap * sizeof(OwlServiceStaticMountDecl));
+        svc->staticMountCapacity = cap;
+    }
+    OwlServiceStaticMountDecl* m = &svc->staticMounts[svc->staticMountCount++];
+    m->prefix      = prefix;
+    m->prefixCount = prefixCount;
+    m->dir         = dir;
 }
 
 static void free_operation(OwlOperationDecl* op) {
@@ -99,9 +115,19 @@ static void free_service(OwlServiceDecl* svc) {
     free(svc->jwtIssuer);
     free(svc->jwtJwksUrl);
     free(svc->jwtAudience);
-    for (int i = 0; i < svc->staticPrefixCount; i++) free(svc->staticPrefix[i]);
-    free(svc->staticPrefix);
-    free(svc->staticDir);
+    free(svc->sessionStructName);
+    free(svc->sessionMode);
+    free(svc->sessionCookieName);
+    free(svc->sessionSameSite);
+    free(svc->sessionKeyEnv);
+    free(svc->sessionKeyLitteral);
+    for (int i = 0; i < svc->staticMountCount; i++) {
+        OwlServiceStaticMountDecl* m = &svc->staticMounts[i];
+        for (int s = 0; s < m->prefixCount; s++) free(m->prefix[s]);
+        free(m->prefix);
+        free(m->dir);
+    }
+    free(svc->staticMounts);
     for (int i = 0; i < svc->operationCount; i++) free_operation(svc->operations[i]);
     free(svc->operations);
     free(svc);

@@ -18,6 +18,15 @@ contre un serveur réel : versions supportées, modes d'authentification,
 TLS, codes erreur. Pour la sémantique des constantes elles-mêmes :
 `owl explain sqlPostgres`, `owl explain tlsVerifieComplet`, etc.
 
+> **Disponibilité sur Linux.** Les connecteurs à pilote externe —
+> `sqlHFSQL`, `sqlHFSQLClassic` et `sqlODBC` — ne sont **pas disponibles**
+> sur le binaire Linux : celui-ci est entièrement statique et ne peut pas
+> charger de bibliothèque dynamique. Sur cette plateforme, `Ouvre()`
+> renvoie `Faux` et `ErreurInfo()` l'indique explicitement. Utiliser alors
+> un connecteur natif : `sqlPostgres`, `sqlMySQL`, `sqlMSSQL`, `sqlSqlite`
+> ou `sqlDuckDB`. Les trois connecteurs concernés restent disponibles sur
+> Windows.
+
 ---
 
 ## Quel champ pour quel connecteur
@@ -147,7 +156,7 @@ PARTLEN, MARS et bulk insert ne sont pas couverts.
 | OS | Statut |
 |---|---|
 | Windows x86_64 | ✅ |
-| Linux x86_64 | ✅ |
+| Linux x86_64 | ❌ (binaire statique — voir *Disponibilité sur Linux*) |
 | macOS | ❌ |
 
 **Chiffrement transport** : propre au moteur serveur, **pas TLS
@@ -178,7 +187,7 @@ poste.
 | OS | Statut |
 |---|---|
 | Windows x86_64 | ✅ |
-| Linux x86_64 | ✅ |
+| Linux x86_64 | ❌ (binaire statique — voir *Disponibilité sur Linux*) |
 | macOS | ❌ |
 
 **Deux champs obligatoires** :
@@ -234,7 +243,7 @@ natif.
 | OS | Statut |
 |---|---|
 | Windows | ✅ (driver manager natif depuis Win 2000) |
-| Linux | ✅ |
+| Linux | ❌ (binaire statique — voir *Disponibilité sur Linux*) |
 | macOS | ❌ |
 
 **Drivers validés (Windows)** : ODBC Driver 17/18 for SQL Server,

@@ -201,8 +201,8 @@ Sans dimensions fournies, la fenêtre s'ouvre **maximisée**.
 
 ## 4. Séquence d'exécution
 
-L'ordre réel d'exécution dans `iImprimeEtat`, pour un rapport
-mono-page sans `iSautePage` :
+L'ordre réel d'exécution dans `iImprimeEtat`, pour un contenu
+qui tient sur une seule page :
 
 ```
 1.  Injection des paramètres (si est un État(p1, p2, ...))
@@ -219,7 +219,7 @@ mono-page sans `iSautePage` :
 12. PROCEDURE Fermeture
 ```
 
-Quatre points à noter :
+Cinq points à noter :
 
 - **`Lecture` est appelé avant `Filtre`**, dans l'ordre indiqué.
 - **Les hooks `Lecture` et `Filtre` sont des slots 1×**. Aucune boucle
@@ -232,6 +232,13 @@ Quatre points à noter :
 - **`BasDePage` est imprimé à chaque fin de page**. Avec `iSautePage`
   (§7), la séquence devient : `BasDePage` → page break → `HautDePage`.
   Un `BasDePage` final est aussi imprimé après `FinDeDocument`.
+- **La pagination est automatique**. Une bande répétable (`Corps`,
+  `Itération`) qui déborderait le bas de la zone utile déclenche un saut
+  de page **avant** son rendu (`BasDePage` → nouvelle page →
+  `HautDePage`), la hauteur du `BasDePage` étant réservée. Un rapport
+  s'étale donc sur plusieurs pages sans aucun `iSautePage` manuel. Les
+  bandes structurelles (`HautDePage`/`BasDePage`/`EnTêteDocument`/
+  `FinDeDocument`) ne déclenchent jamais ce saut.
 
 ---
 
@@ -290,11 +297,15 @@ conditionnels.
 
 ---
 
-## 7. Multi-page : `iSautePage`
+## 7. Sauts de page : automatique et manuel
 
-`iSautePage()` force un saut de page dans la séquence d'impression. Le
-runtime imprime `BasDePage`, ouvre une nouvelle page, et imprime
-`HautDePage` sur cette nouvelle page.
+**Automatique (par défaut)** : une bande répétable (`Corps`, `Itération`)
+qui déborde le bas de la zone utile est reportée sur une nouvelle page
+(cf. §4). Un rapport long se pagine donc seul, sans code.
+
+**Manuel** : `iSautePage()` force un saut de page à un point précis,
+indépendamment de tout débordement. Le runtime imprime `BasDePage`, ouvre
+une nouvelle page, et imprime `HautDePage` sur cette nouvelle page.
 
 ```owl
 PROCEDURE Lecture()

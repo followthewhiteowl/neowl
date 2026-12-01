@@ -65,6 +65,85 @@ static const OwlParam p_toast[] = {
 static const OwlSignature sig_msg[]    = {{-1, p_msg,    "",       ""}, {0}};
 static const OwlSignature sig_choice[] = {{-1, p_choice, "entier", "Oui (1), Non (0), Annuler (2)"}, {0}};
 
+/*  — famille Saisie<Type>. <Validé> est un out-param booléen à
+ * l'index FIXE 2 (OWL_NAT_OUT_PARAMS, firstOutParamArg=lastOutParamArg=2) :
+ * d'où l'ordre figé « Validé juste après Défaut, avant Masque/Format ». */
+static const OwlParam p_saisie_chaine[] = {
+    {"question",        "cha\xc3\xae" "ne", "Texte affiché dans le dialogue."},
+    {"valeurParDefaut", "cha\xc3\xae" "ne", "Valeur proposée, et retournée si annulé."},
+    {"valide",          "bool\xc3\xa9" "en", "Sortie : Faux si l'utilisateur annule (optionnel)."},
+    {"masque",          "cha\xc3\xae" "ne", "Masque de saisie (littéral façon \"99-99-99-99\" ou constante de casse maskMajus/...) (optionnel)."},
+    {0}
+};
+static const OwlParam p_saisie_entier[] = {
+    {"question",        "cha\xc3\xae" "ne", "Texte affiché dans le dialogue."},
+    {"valeurParDefaut", "entier",            "Valeur proposée, et retournée si annulé."},
+    {"valide",          "bool\xc3\xa9" "en", "Sortie : Faux si l'utilisateur annule (optionnel)."},
+    {0}
+};
+static const OwlParam p_saisie_numerique[] = {
+    {"question",        "cha\xc3\xae" "ne", "Texte affiché dans le dialogue."},
+    {"valeurParDefaut", "num\xc3\xa9" "rique", "Valeur proposée, et retournée si annulé."},
+    {"valide",          "bool\xc3\xa9" "en", "Sortie : Faux si l'utilisateur annule (optionnel)."},
+    {0}
+};
+static const OwlParam p_saisie_date[] = {
+    {"question",        "cha\xc3\xae" "ne", "Texte affiché dans le dialogue."},
+    {"valeurParDefaut", "date",              "Valeur proposée, et retournée si annulé."},
+    {"valide",          "bool\xc3\xa9" "en", "Sortie : Faux si l'utilisateur annule (optionnel)."},
+    {"format",          "cha\xc3\xae" "ne", "Format de date local (ex. \"JJ/MM/AAAA\") ; sinon celui du projet, puis JJ/MM/AAAA (optionnel)."},
+    {0}
+};
+static const OwlParam p_saisie_booleen[] = {
+    {"question",        "cha\xc3\xae" "ne", "Texte affiché dans le dialogue."},
+    {"valeurParDefaut", "bool\xc3\xa9" "en", "État proposé, et retourné si annulé."},
+    {"valide",          "bool\xc3\xa9" "en", "Sortie : Faux si l'utilisateur annule (optionnel)."},
+    {0}
+};
+static const OwlParam p_saisie_injecte[] = {
+    {"valeur", "tout",               "Réponse simulée mise en file."},
+    {"valide", "bool\xc3\xa9" "en", "Indicateur de validation simulé (Vrai par défaut ; Faux = annulation)."},
+    {0}
+};
+
+static const OwlSignature sig_saisie_chaine[] = {
+    {1, p_saisie_chaine, "cha\xc3\xae" "ne", "Valeur saisie."},
+    {2, p_saisie_chaine, "cha\xc3\xae" "ne", "Valeur saisie."},
+    {3, p_saisie_chaine, "cha\xc3\xae" "ne", "Valeur saisie."},
+    {4, p_saisie_chaine, "cha\xc3\xae" "ne", "Valeur saisie."},
+    {0}
+};
+static const OwlSignature sig_saisie_entier[] = {
+    {1, p_saisie_entier, "entier", "Valeur saisie."},
+    {2, p_saisie_entier, "entier", "Valeur saisie."},
+    {3, p_saisie_entier, "entier", "Valeur saisie."},
+    {0}
+};
+static const OwlSignature sig_saisie_numerique[] = {
+    {1, p_saisie_numerique, "num\xc3\xa9" "rique", "Valeur saisie."},
+    {2, p_saisie_numerique, "num\xc3\xa9" "rique", "Valeur saisie."},
+    {3, p_saisie_numerique, "num\xc3\xa9" "rique", "Valeur saisie."},
+    {0}
+};
+static const OwlSignature sig_saisie_date[] = {
+    {1, p_saisie_date, "date", "Valeur saisie."},
+    {2, p_saisie_date, "date", "Valeur saisie."},
+    {3, p_saisie_date, "date", "Valeur saisie."},
+    {4, p_saisie_date, "date", "Valeur saisie."},
+    {0}
+};
+static const OwlSignature sig_saisie_booleen[] = {
+    {1, p_saisie_booleen, "bool\xc3\xa9" "en", "État saisi."},
+    {2, p_saisie_booleen, "bool\xc3\xa9" "en", "État saisi."},
+    {3, p_saisie_booleen, "bool\xc3\xa9" "en", "État saisi."},
+    {0}
+};
+static const OwlSignature sig_saisie_injecte[] = {
+    {1, p_saisie_injecte, "rien", "Réponse mise en file."},
+    {2, p_saisie_injecte, "rien", "Réponse mise en file."},
+    {0}
+};
+
 /* fsel* — mode d'ouverture de fSelecteur. Combinable bitwise (canon :
  * defaut = fselOuvre + fselExiste). Sous-ensemble assume : pas de fselChange
  * (message pump Windows) ni fCheminUNICODE (OWL UTF-8 partout). */
@@ -400,6 +479,48 @@ static const OwlSignature sig_debug_table_cellule_editable[] = {
      "Vrai si un double-clic ouvrirait un éditeur sur cette cellule"},
     {0}
 };
+/*  — __DebugTableCelluleCochable(champ, ligne, colonne) : l'utilisateur
+ * peut-il basculer la case à cocher de la cellule (flag Qt::ItemIsUserCheckable
+ * RÉEL). */
+static const OwlParam p_debug_table_cellule_cochable[] = {
+    {"champ",   "tout",   "Champ Table dont on lit la cochabilité d'une cellule."},
+    {"ligne",   "entier", "Numéro de ligne 1-based."},
+    {"colonne", "entier", "Numéro de colonne 1-based."},
+    {0}
+};
+static const OwlSignature sig_debug_table_cellule_cochable[] = {
+    {3, p_debug_table_cellule_cochable, "booleen",
+     "Vrai si l'utilisateur peut basculer la case à cocher de cette cellule"},
+    {0}
+};
+/*  — __DebugTableCelluleEtatCoche(champ, ligne, colonne) : état
+ * d'affichage de la case à cocher (-1 absente, 0 décochée, 1 cochée). */
+static const OwlParam p_debug_table_cellule_etat_coche[] = {
+    {"champ",   "tout",   "Champ Table dont on lit l'état de la case d'une cellule."},
+    {"ligne",   "entier", "Numéro de ligne 1-based."},
+    {"colonne", "entier", "Numéro de colonne 1-based."},
+    {0}
+};
+static const OwlSignature sig_debug_table_cellule_etat_coche[] = {
+    {3, p_debug_table_cellule_etat_coche, "entier",
+     "État de la case : -1 absente, 0 décochée visible, 1 cochée visible"},
+    {0}
+};
+/*  — __DebugTableCelluleCadrage(champ, ligne, colonne, vertical) :
+ * alignement RÉEL du contenu de la cellule (sentinel OWL), axe choisi par
+ * `vertical`. */
+static const OwlParam p_debug_table_cellule_cadrage[] = {
+    {"champ",    "tout",    "Champ Table dont on lit l'alignement du contenu d'une cellule."},
+    {"ligne",    "entier",  "Numéro de ligne 1-based."},
+    {"colonne",  "entier",  "Numéro de colonne 1-based."},
+    {"vertical", "booleen", "Vrai pour l'axe vertical (cadrageV), Faux pour l'horizontal (cadrageH)."},
+    {0}
+};
+static const OwlSignature sig_debug_table_cellule_cadrage[] = {
+    {4, p_debug_table_cellule_cadrage, "entier",
+     "Alignement du contenu de la cellule : sentinel cadrageH ou cadrageV selon l'axe"},
+    {0}
+};
 /*  — __DebugTableCelluleMasque(champ, ligne, colonne) : masque effectif
  * (forme canon) de l'éditeur transitoire d'une cellule de Table. */
 static const OwlParam p_debug_table_cellule_masque[] = {
@@ -509,6 +630,36 @@ static const OwlSignature sig_debug_ombre_flou[] = {
     {1, p_debug_ombre_flou, "entier", "Rayon de flou de l'ombre courante (-1 si aucune)"},
     {0}
 };
+/*  — crochets de test du Champ Canevas (API interne). */
+static const OwlParam p_debug_rend_canevas[] = {
+    {"canevas",  "tout",   "Champ Canevas dont on pompe le rendu."},
+    {"nbFrames", "entier", "Nombre de frames synchrones à déclencher."},
+    {0}
+};
+static const OwlSignature sig_debug_rend_canevas[] = {
+    {2, p_debug_rend_canevas, "entier", "Nombre de frames effectivement rendues"},
+    {0}
+};
+static const OwlParam p_debug_canevas[] = {
+    {"canevas", "tout", "Champ Canevas sonde."},
+    {0}
+};
+static const OwlSignature sig_debug_canevas_ratio[] = {
+    {1, p_debug_canevas, "r\xc3\xa9""el", "Ratio device/logique du backing"},
+    {0}
+};
+static const OwlSignature sig_debug_canevas_largeur_backing[] = {
+    {1, p_debug_canevas, "entier", "Largeur du backing en pixels device"},
+    {0}
+};
+static const OwlSignature sig_debug_canevas_hauteur_backing[] = {
+    {1, p_debug_canevas, "entier", "Hauteur du backing en pixels device"},
+    {0}
+};
+static const OwlSignature sig_debug_police_handle_canevas[] = {
+    {1, p_debug_canevas, "entier", "Identifiant de la police en cache (0 si aucune)"},
+    {0}
+};
 /*  — __SimuleInteraction(champ, code) : pousse un evenement souris. */
 static const OwlParam p_simule_interaction[] = {
     {"champ", "tout",   "Champ cible dont exercer l'event filter d'ombre."},
@@ -537,6 +688,29 @@ static const OwlParam p_debug_bouton_icone_survol[] = {
 };
 static const OwlSignature sig_debug_bouton_icone_survol[] = {
     {1, p_debug_bouton_icone_survol, "booleen", "Vrai si une icone de survol est armee"},
+    {0}
+};
+/*  — __DebugBoutonCalendrier(champ) : booleen, Vrai si le bouton
+ * calendrier est materialise (propriete activee ET type Date) (test-only). */
+static const OwlParam p_debug_bouton_calendrier[] = {
+    {"champ", "tout", "Champ de saisie dont on verifie la presence du bouton calendrier."},
+    {0}
+};
+static const OwlSignature sig_debug_bouton_calendrier[] = {
+    {1, p_debug_bouton_calendrier, "booleen", "Vrai si le bouton calendrier est arme"},
+    {0}
+};
+/*  — __DebugBoutonCalendrierChoisir(champ, annee, mois, jour) : booleen,
+ * simule la selection d'une date dans l'assistant (test-only). */
+static const OwlParam p_debug_bouton_calendrier_choisir[] = {
+    {"champ", "tout", "Champ de saisie dont l'assistant de date est declenche."},
+    {"annee", "entier", "Annee de la date selectionnee."},
+    {"mois", "entier", "Mois de la date selectionnee (1-12)."},
+    {"jour", "entier", "Jour de la date selectionnee (1-31)."},
+    {0}
+};
+static const OwlSignature sig_debug_bouton_calendrier_choisir[] = {
+    {4, p_debug_bouton_calendrier_choisir, "booleen", "Vrai si le bouton est arme et la date appliquee"},
     {0}
 };
 /*  — clavier : ToucheEnfoncee(code) / EnvoieTouche(code). */
@@ -2231,6 +2405,205 @@ static const OwlSignature sig_fen_etat[] = {
     {0}
 };
 
+/* Champ Kanban — natives de peuplement (lot 2). */
+static const OwlParam p_kanban_ajoute_liste[] = {
+    {"kanban", "tout",   "Le Champ Kanban cible (référence ou nom)"},
+    {"titre",  "chaîne", "Titre (en-tete) de la colonne creee"},
+    {0}
+};
+static const OwlSignature sig_kanban_ajoute_liste[] = {
+    {2, p_kanban_ajoute_liste, "Champ", "La colonne creee (exposee comme Champ)"},
+    {0}
+};
+static const OwlParam p_kanban_ajoute_carte[] = {
+    {"kanban",  "tout", "Le Champ Kanban cible (référence ou nom)"},
+    {"colonne", "tout", "La colonne (renvoyee par KanbanAjouteListe) qui recoit la carte"},
+    {"carte",   "kanbanCarte", "La carte a ajouter (ajoutee par copie)"},
+    {0}
+};
+static const OwlSignature sig_kanban_ajoute_carte[] = {
+    {3, p_kanban_ajoute_carte, "entier", "Indice 1-based de la carte ajoutee ; 0 si aucun ajout (NbCarteMax)"},
+    {0}
+};
+
+/* Champ Kanban — natives de manipulation de cartes (lot 3a). */
+static const OwlParam p_kanban_insere_carte[] = {
+    {"kanban",   "tout",        "Le Champ Kanban cible (référence ou nom)"},
+    {"colonne",  "tout",        "La colonne qui reçoit la carte"},
+    {"position", "entier",      "Position 1-based d'insertion ; les cartes suivantes se décalent"},
+    {"carte",    "kanbanCarte", "La carte à insérer (insérée par copie)"},
+    {0}
+};
+static const OwlSignature sig_kanban_insere_carte[] = {
+    {4, p_kanban_insere_carte, "entier",
+     "Indice 1-based de la carte insérée ; 0 si aucune insertion (NbCarteMax)"},
+    {0}
+};
+static const OwlParam p_kanban_supprime_carte_indice[] = {
+    {"liste",  "tout",   "La colonne contenant la carte"},
+    {"indice", "entier", "Indice 1-based de la carte à supprimer"},
+    {0}
+};
+static const OwlParam p_kanban_supprime_carte_objet[] = {
+    {"cible", "tout",        "Le Champ Kanban ou la colonne qui contient la carte"},
+    {"carte", "kanbanCarte", "La carte à supprimer, désignée par objet"},
+    {0}
+};
+static const OwlSignature sig_kanban_supprime_carte[] = {
+    {2, p_kanban_supprime_carte_indice, "booléen", "Vrai si la carte a été supprimée"},
+    {2, p_kanban_supprime_carte_objet,  "booléen", "Vrai si la carte a été supprimée"},
+    {0}
+};
+static const OwlParam p_kanban_deplace_carte_pos[] = {
+    {"kanban",   "tout",        "Le Champ Kanban cible (référence ou nom)"},
+    {"carte",    "kanbanCarte", "La carte à déplacer"},
+    {"position", "entier",      "Nouvelle position 1-based dans la même liste"},
+    {0}
+};
+static const OwlParam p_kanban_deplace_carte_liste[] = {
+    {"kanban",   "tout",        "Le Champ Kanban cible (référence ou nom)"},
+    {"carte",    "kanbanCarte", "La carte à déplacer"},
+    {"liste",    "tout",        "La colonne destination"},
+    {"position", "entier",      "Position 1-based dans la colonne destination (par défaut en fin)"},
+    {0}
+};
+static const OwlSignature sig_kanban_deplace_carte[] = {
+    {3, p_kanban_deplace_carte_pos,   "booléen", "Vrai si le déplacement a réussi"},
+    {3, p_kanban_deplace_carte_liste, "booléen", "Vrai si le déplacement a réussi"},
+    {4, p_kanban_deplace_carte_liste, "booléen", "Vrai si le déplacement a réussi"},
+    {0}
+};
+
+/* Champ Kanban — natives de manipulation de colonnes (lot 3b). */
+static const OwlParam p_kanban_insere_liste[] = {
+    {"kanban",   "tout",   "Le Champ Kanban cible (référence ou nom)"},
+    {"position", "entier", "Position 1-based d'insertion ; les colonnes suivantes se décalent"},
+    {"nomListe", "chaîne", "Titre (en-tête) de la colonne créée"},
+    {0}
+};
+static const OwlSignature sig_kanban_insere_liste[] = {
+    {3, p_kanban_insere_liste, "Champ", "La colonne insérée (exposée comme Champ)"},
+    {0}
+};
+static const OwlParam p_kanban_supprime_liste_indice[] = {
+    {"kanban", "tout",   "Le Champ Kanban cible (référence ou nom)"},
+    {"indice", "entier", "Indice 1-based de la colonne à supprimer"},
+    {0}
+};
+static const OwlParam p_kanban_supprime_liste_objet[] = {
+    {"kanban", "tout", "Le Champ Kanban cible (référence ou nom)"},
+    {"liste",  "tout", "La colonne à supprimer, désignée par objet"},
+    {0}
+};
+static const OwlSignature sig_kanban_supprime_liste[] = {
+    {2, p_kanban_supprime_liste_indice, "rien", ""},
+    {2, p_kanban_supprime_liste_objet,  "rien", ""},
+    {0}
+};
+static const OwlParam p_kanban_deplace_liste[] = {
+    {"kanban",         "tout",   "Le Champ Kanban cible (référence ou nom)"},
+    {"positionAvant",  "entier", "Position 1-based actuelle de la colonne à déplacer"},
+    {"positionAprès",  "entier", "Nouvelle position 1-based de la colonne"},
+    {0}
+};
+static const OwlSignature sig_kanban_deplace_liste[] = {
+    {3, p_kanban_deplace_liste, "rien", ""},
+    {0}
+};
+
+/* Champ Kanban — natives de requete / nettoyage (lot 3c-1). */
+
+/* kanbanComptage — mode de comptage de KanbanOccurrence/KanbanCount : cartes ou
+ * colonnes, total ou visibles. Nom public domaine-d'abord (coherence avec les
+ * autres enums : zipFormat, xmlSourceMode…). Formes FR canon des constantes
+ * conservees (prefixe ko, non de-abrege) ; formes EN canon gelees (prefixe kc :
+ * divergence de prefixe FR/EN confirmee a la doc, refletee telle quelle). Sans
+ * filtre actif, visible == total. */
+static const char* const E_kanbanComptage_values[] = {
+    "koCarteTotal", "koCarteVisible", "koListeTotal", "koListeVisible", NULL
+};
+static const OwlEnum E_kanbanComptage = {
+    .name="kanbanComptage", .nameAscii="kanbanComptage", .nameEN="kanbanCounting",
+    .category="UI",
+    .descFR="Mode de comptage de KanbanOccurrence : cartes ou colonnes, totales "
+            "ou visibles (sans filtre actif, le comptage visible egale le total).",
+    .descEN="Counting mode for KanbanCount: cards or columns, total or visible "
+            "(without an active filter, the visible count equals the total).",
+    .values=E_kanbanComptage_values, .combinable=false
+};
+#define C_KANBAN_CMPT(nm, en, val, dfr, den) {nm, "UI", INTEGER_VAL(val), dfr, den, en}
+static const OwlConstDef COMPTAGE_KANBAN_CONSTS[] = {
+    C_KANBAN_CMPT("koCarteTotal", "kcCardTotal", OWL_KANBAN_CARTE_TOTAL,
+        "KanbanOccurrence : nombre total de cartes, toutes colonnes confondues.",
+        "KanbanCount: total number of cards across all columns."),
+    C_KANBAN_CMPT("koCarteVisible", "kcCardVisible", OWL_KANBAN_CARTE_VISIBLE,
+        "KanbanOccurrence : nombre de cartes visibles ; sans filtre actif, egal a koCarteTotal.",
+        "KanbanCount: number of visible cards; without an active filter, equals kcCardTotal."),
+    C_KANBAN_CMPT("koListeTotal", "kcListTotal", OWL_KANBAN_LISTE_TOTAL,
+        "KanbanOccurrence : nombre total de colonnes du tableau.",
+        "KanbanCount: total number of columns in the board."),
+    C_KANBAN_CMPT("koListeVisible", "kcListVisible", OWL_KANBAN_LISTE_VISIBLE,
+        "KanbanOccurrence : nombre de colonnes visibles ; sans filtre actif, egal a koListeTotal.",
+        "KanbanCount: number of visible columns; without an active filter, equals kcListTotal."),
+};
+static const OwlParam p_kanban_occurrence[] = {
+    {"kanban",   "tout",   "Le Champ Kanban cible (référence ou nom)"},
+    {"comptage", "entier", "Ce qu'il faut compter : koCarteTotal, koCarteVisible, koListeTotal ou koListeVisible",
+     .allowedBase=&E_kanbanComptage},
+    {0}
+};
+static const OwlSignature sig_kanban_occurrence[] = {
+    {2, p_kanban_occurrence, "entier", "Nombre de cartes ou de colonnes selon le mode de comptage"},
+    {0}
+};
+static const OwlParam p_kanban_indice_liste_kanban[] = {
+    {"kanban", "tout", "Le Champ Kanban cible (référence ou nom)"},
+    {"liste",  "tout", "La colonne dont on cherche l'indice"},
+    {0}
+};
+static const OwlParam p_kanban_indice_liste_seule[] = {
+    {"liste", "tout", "La colonne dont on cherche l'indice"},
+    {0}
+};
+static const OwlSignature sig_kanban_indice_liste[] = {
+    {2, p_kanban_indice_liste_kanban, "entier", "Indice 1-based de la colonne ; 0 si introuvable"},
+    {1, p_kanban_indice_liste_seule,  "entier", "Indice 1-based de la colonne ; 0 si introuvable"},
+    {0}
+};
+static const OwlParam p_kanban_supprime_tout_carte[] = {
+    {"cible", "tout", "Le Champ Kanban (vide toutes les colonnes) ou une colonne (vide cette colonne seule)"},
+    {0}
+};
+static const OwlSignature sig_kanban_supprime_tout_carte[] = {
+    {1, p_kanban_supprime_tout_carte, "rien", ""},
+    {0}
+};
+
+/* Champ Kanban — filtre de visibilite des cartes (lot 3c-2). */
+static const OwlParam p_kanban_filtre_chaine[] = {
+    {"kanban", "tout",   "Le Champ Kanban cible (référence ou nom)"},
+    {"filtre", "chaîne", "Texte recherché dans le titre ou le contenu des cartes ; chaîne vide annule le filtre (toutes les cartes redeviennent visibles)"},
+    {0}
+};
+static const OwlParam p_kanban_filtre_chaine_option[] = {
+    {"kanban", "tout",   "Le Champ Kanban cible (référence ou nom)"},
+    {"filtre", "chaîne", "Texte recherché dans le titre ou le contenu des cartes ; chaîne vide annule le filtre"},
+    {"option", "entier", "Options de comparaison combinables : insensibilité à la casse, aux accents ou aux espaces (constantes cc* additionnées)",
+     .allowedOptions=&E_chaineCompare},
+    {0}
+};
+static const OwlParam p_kanban_filtre_callback[] = {
+    {"kanban",    "tout",      "Le Champ Kanban cible (référence ou nom)"},
+    {"prédicat",  "procédure", "Procédure (carte est un kanbanCarte) : booléen ; la carte reste visible si elle renvoie Vrai"},
+    {0}
+};
+static const OwlSignature sig_kanban_filtre[] = {
+    {2, p_kanban_filtre_chaine,        "rien", ""},
+    {3, p_kanban_filtre_chaine_option, "rien", ""},
+    {2, p_kanban_filtre_callback,      "rien", ""},
+    {0}
+};
+
 static OwlNativeDef DEFS[] = {
     { .canonical="Info",          .nameEN="Info",
       .category="UI", .descFR="Boite d'information modale.",
@@ -2264,6 +2637,41 @@ static OwlNativeDef DEFS[] = {
       .descFR="Dialogue Oui/Non/Annuler. Retour entier (Non=0, Oui=1, Annuler=2).",
       .descEN="Yes/No/Cancel dialog. Returns integer (No=0, Yes=1, Cancel=2).",
       .signatures=sig_choice },
+    { .canonical="Saisie" "Cha\xc3\xae" "ne", .canonicalAscii="SaisieChaine", .nameEN="InputString",
+      .category="UI",
+      .descFR="Ouvre un dialogue modal demandant une chaîne de caractères et retourne la valeur saisie. La valeur par défaut optionnelle est proposée dans le champ ; elle est aussi la valeur retournée si l'utilisateur annule. Le paramètre Validé optionnel, passé par référence, vaut Faux en cas d'annulation. Un masque optionnel contraint la saisie (masque littéral à positions fixes, ou constante de forçage de casse).",
+      .descEN="Opens a modal dialog asking for a string and returns the entered value. The optional default value is proposed in the field; it is also the value returned if the user cancels. The optional Validated parameter, passed by reference, is False when canceled. An optional mask constrains the input (fixed-position literal mask, or case-forcing constant).",
+      .signatures=sig_saisie_chaine,
+      .flags=OWL_NAT_OUT_PARAMS, .firstOutParamArg=2, .lastOutParamArg=2 },
+    { .canonical="SaisieEntier", .nameEN="InputInteger",
+      .category="UI",
+      .descFR="Ouvre un dialogue modal demandant un nombre entier et retourne la valeur saisie. La valeur par défaut optionnelle est proposée ; elle est aussi retournée si l'utilisateur annule. Le paramètre Validé optionnel, passé par référence, vaut Faux en cas d'annulation.",
+      .descEN="Opens a modal dialog asking for an integer and returns the entered value. The optional default value is proposed; it is also returned if the user cancels. The optional Validated parameter, passed by reference, is False when canceled.",
+      .signatures=sig_saisie_entier,
+      .flags=OWL_NAT_OUT_PARAMS, .firstOutParamArg=2, .lastOutParamArg=2 },
+    { .canonical="SaisieNum\xc3\xa9" "rique", .canonicalAscii="SaisieNumerique", .nameEN="InputNumeric",
+      .category="UI",
+      .descFR="Ouvre un dialogue modal demandant une valeur décimale exacte et retourne la valeur saisie. La valeur par défaut optionnelle est proposée ; elle est aussi retournée si l'utilisateur annule. Le paramètre Validé optionnel, passé par référence, vaut Faux en cas d'annulation. Le retour se convertit proprement en réel, monétaire ou entier.",
+      .descEN="Opens a modal dialog asking for an exact decimal value and returns the entered value. The optional default value is proposed; it is also returned if the user cancels. The optional Validated parameter, passed by reference, is False when canceled. The return coerces cleanly to real, currency or integer.",
+      .signatures=sig_saisie_numerique,
+      .flags=OWL_NAT_OUT_PARAMS, .firstOutParamArg=2, .lastOutParamArg=2 },
+    { .canonical="SaisieDate", .nameEN="InputDate",
+      .category="UI",
+      .descFR="Ouvre un dialogue modal demandant une date et retourne la valeur saisie. La valeur par défaut optionnelle est proposée ; elle est aussi retournée si l'utilisateur annule. Le paramètre Validé optionnel, passé par référence, vaut Faux en cas d'annulation. Un format local optionnel interprète la saisie ; à défaut, le format du projet puis JJ/MM/AAAA.",
+      .descEN="Opens a modal dialog asking for a date and returns the entered value. The optional default value is proposed; it is also returned if the user cancels. The optional Validated parameter, passed by reference, is False when canceled. An optional local format interprets the input; otherwise the project format, then DD/MM/YYYY.",
+      .signatures=sig_saisie_date,
+      .flags=OWL_NAT_OUT_PARAMS, .firstOutParamArg=2, .lastOutParamArg=2 },
+    { .canonical="SaisieBool\xc3\xa9" "en", .canonicalAscii="SaisieBooleen", .nameEN="InputBoolean",
+      .category="UI",
+      .descFR="Ouvre un dialogue modal avec une case à cocher et retourne l'état choisi. L'état par défaut optionnel est proposé ; il est aussi retourné si l'utilisateur annule. Le paramètre Validé optionnel, passé par référence, vaut Faux en cas d'annulation.",
+      .descEN="Opens a modal dialog with a check box and returns the chosen state. The optional default state is proposed; it is also returned if the user cancels. The optional Validated parameter, passed by reference, is False when canceled.",
+      .signatures=sig_saisie_booleen,
+      .flags=OWL_NAT_OUT_PARAMS, .firstOutParamArg=2, .lastOutParamArg=2 },
+    { .canonical="__DebugSaisieInjecte", .canonicalAscii="__DebugSaisieInjecte",
+      .nameEN="__DebugInjectInput", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Met en file une réponse simulée pour le prochain dialogue Saisie en mode test (API interne de test).",
+      .descEN="Queues a simulated answer for the next Input dialog in test mode (internal test API).",
+      .signatures=sig_saisie_injecte },
     { .canonical="fS\xc3\xa9lecteur", .canonicalAscii="fSelecteur", .nameEN="fSelect",
       .category="Fichiers",
       .descFR="Ouvre la boite de dialogue systeme de selection de fichier. Retourne le chemin complet du fichier choisi, ou \"\" si l'utilisateur annule. En mode fselMulti, les chemins choisis sont joints par un retour chariot.",
@@ -2400,6 +2808,21 @@ static OwlNativeDef DEFS[] = {
       .descFR="Indique si une cellule de Table s'ouvrirait en édition au double-clic (API interne de test).",
       .descEN="Whether a table cell would open for editing on double-click (internal test API).",
       .signatures=sig_debug_table_cellule_editable },
+    { .canonical="__DebugTableCelluleCochable", .canonicalAscii="__DebugTableCelluleCochable",
+      .nameEN="__DebugTableCellCheckable", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Indique si l'utilisateur peut basculer la case à cocher d'une cellule de Table (API interne de test).",
+      .descEN="Whether the user can toggle a table cell's check box (internal test API).",
+      .signatures=sig_debug_table_cellule_cochable },
+    { .canonical="__DebugTableCelluleEtatCoche", .canonicalAscii="__DebugTableCelluleEtatCoche",
+      .nameEN="__DebugTableCellCheckState", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="État d'affichage de la case à cocher d'une cellule de Table (API interne de test).",
+      .descEN="Display state of a table cell's check box (internal test API).",
+      .signatures=sig_debug_table_cellule_etat_coche },
+    { .canonical="__DebugTableCelluleCadrage", .canonicalAscii="__DebugTableCelluleCadrage",
+      .nameEN="__DebugTableCellAlignment", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Alignement réel du contenu d'une cellule de Table, axe horizontal ou vertical (API interne de test).",
+      .descEN="Real content alignment of a table cell, horizontal or vertical axis (internal test API).",
+      .signatures=sig_debug_table_cellule_cadrage },
     { .canonical="__DebugTableCelluleMasque", .canonicalAscii="__DebugTableCelluleMasque",
       .nameEN="__DebugTableCellMask", .category="Test", .flags=OWL_NAT_INTERNAL,
       .descFR="Masque de saisie effectif de l'éditeur d'une cellule de Table (API interne de test).",
@@ -2455,11 +2878,46 @@ static OwlNativeDef DEFS[] = {
       .descFR="Indique si une icone de survol est armee sur un bouton (API interne de test).",
       .descEN="Whether a hover icon is armed on a button (internal test API).",
       .signatures=sig_debug_bouton_icone_survol },
+    { .canonical="__DebugBoutonCalendrier", .canonicalAscii="__DebugBoutonCalendrier",
+      .nameEN="__DebugCalendarButton", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Indique si le bouton calendrier est materialise sur un champ de saisie (API interne de test).",
+      .descEN="Whether the calendar button is materialized on an input field (internal test API).",
+      .signatures=sig_debug_bouton_calendrier },
+    { .canonical="__DebugBoutonCalendrierChoisir", .canonicalAscii="__DebugBoutonCalendrierChoisir",
+      .nameEN="__DebugCalendarButtonPick", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Simule la selection d'une date dans l'assistant d'un champ de saisie (API interne de test).",
+      .descEN="Simulates picking a date in an input field's assistant (internal test API).",
+      .signatures=sig_debug_bouton_calendrier_choisir },
     { .canonical="__DebugOmbreFlou", .canonicalAscii="__DebugOmbreFlou",
       .nameEN="__DebugShadowBlur", .category="Test", .flags=OWL_NAT_INTERNAL,
       .descFR="Rayon de flou de l'ombre portee courante d'un champ (API interne de test).",
       .descEN="Blur radius of a control's current drop shadow (internal test API).",
       .signatures=sig_debug_ombre_flou },
+    { .canonical="__DebugRendCanevas", .canonicalAscii="__DebugRendCanevas",
+      .nameEN="__DebugRenderCanvas", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Pompe des frames synchrones de surRendu sur un Champ Canevas, sans compositeur ni Timer (API interne de test).",
+      .descEN="Pumps synchronous onRender frames on a Canvas field, without compositor or Timer (internal test API).",
+      .signatures=sig_debug_rend_canevas },
+    { .canonical="__DebugCanevasRatioDevice", .canonicalAscii="__DebugCanevasRatioDevice",
+      .nameEN="__DebugCanvasDeviceRatio", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Ratio device/logique du backing d'un Champ Canevas (API interne de test).",
+      .descEN="Device/logical ratio of a Canvas field backing (internal test API).",
+      .signatures=sig_debug_canevas_ratio },
+    { .canonical="__DebugCanevasLargeurBackingPx", .canonicalAscii="__DebugCanevasLargeurBackingPx",
+      .nameEN="__DebugCanvasBackingWidthPx", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Largeur en pixels device du backing d'un Champ Canevas (API interne de test).",
+      .descEN="Backing width in device pixels of a Canvas field (internal test API).",
+      .signatures=sig_debug_canevas_largeur_backing },
+    { .canonical="__DebugCanevasHauteurBackingPx", .canonicalAscii="__DebugCanevasHauteurBackingPx",
+      .nameEN="__DebugCanvasBackingHeightPx", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Hauteur en pixels device du backing d'un Champ Canevas (API interne de test).",
+      .descEN="Backing height in device pixels of a Canvas field (internal test API).",
+      .signatures=sig_debug_canevas_hauteur_backing },
+    { .canonical="__DebugPoliceHandleCanevas", .canonicalAscii="__DebugPoliceHandleCanevas",
+      .nameEN="__DebugCanvasFontHandle", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Identifiant de la police en cache du backing d'un Champ Canevas (API interne de test).",
+      .descEN="Cached font identifier of a Canvas field backing (internal test API).",
+      .signatures=sig_debug_police_handle_canevas },
     { .canonical="__SimuleInteraction", .canonicalAscii="__SimuleInteraction",
       .nameEN="__SimulateInteraction", .category="Test", .flags=OWL_NAT_INTERNAL,
       .descFR="Pousse un evenement souris (survol/quitte/appui/relache) sur un champ pour exercer l'ombre dynamique (API interne de test).",
@@ -2883,6 +3341,76 @@ static OwlNativeDef DEFS[] = {
       .descEN="Sorts the elements of the tree by ascending label, at every level, without creating or removing any node: only the order of siblings changes, the hierarchy is preserved. Always returns True.",
       .signatures=sig_arbre_trie },
 
+    /* Champ Kanban — natives de peuplement (lot 2). */
+    { .canonical="KanbanAjouteListe", .nameEN="KanbanAddList",
+      .category="UI",
+      .descFR="Ajoute une colonne (« liste ») au Champ Kanban, avec le titre donne, et renvoie la colonne creee (exposee comme Champ). La colonne est ajoutee en derniere position ; deux colonnes de meme titre restent distinctes.",
+      .descEN="Adds a column (« list ») to the Kanban field, with the given title, and returns the created column (exposed as a Field). The column is appended last; two columns with the same title stay distinct.",
+      .signatures=sig_kanban_ajoute_liste },
+    { .canonical="KanbanAjouteCarte", .nameEN="KanbanAddCard",
+      .category="UI",
+      .descFR="Ajoute une carte (par copie) a une colonne du Champ Kanban et renvoie son indice 1-based dans la colonne. Respecte NbCarteMax de la colonne : 0 interdit tout ajout, N>0 plafonne a N cartes, -1 est illimite ; renvoie 0 si la carte n'est pas ajoutee.",
+      .descEN="Adds a card (by copy) to a column of the Kanban field and returns its 1-based index within the column. Honors the column's NbCarteMax: 0 forbids any addition, N>0 caps at N cards, -1 is unlimited; returns 0 when the card is not added.",
+      .signatures=sig_kanban_ajoute_carte },
+    { .canonical="KanbanIns" "\xc3\xa8" "reCarte", .canonicalAscii="KanbanInsereCarte",
+      .nameEN="KanbanInsertCard",
+      .category="UI",
+      .descFR="Insère une carte (par copie) à la position 1-based donnée dans une colonne du Champ Kanban et renvoie son indice ; les cartes suivantes se décalent. Respecte NbCarteMax de la colonne : 0 interdit toute insertion, N>0 plafonne à N cartes, -1 est illimité ; renvoie 0 si la carte n'est pas insérée.",
+      .descEN="Inserts a card (by copy) at the given 1-based position in a column of the Kanban field and returns its index; the following cards shift down. Honors the column's NbCarteMax: 0 forbids any insertion, N>0 caps at N cards, -1 is unlimited; returns 0 when the card is not inserted.",
+      .signatures=sig_kanban_insere_carte },
+    { .canonical="KanbanSupprimeCarte", .nameEN="KanbanDeleteCard",
+      .category="UI",
+      .descFR="Supprime une carte d'une colonne du Champ Kanban, soit par son indice 1-based, soit en désignant directement l'objet carte (via la colonne ou le Champ Kanban). Les cartes restantes sont conservées et réindexées. Renvoie Vrai si une carte a été supprimée.",
+      .descEN="Deletes a card from a column of the Kanban field, either by its 1-based index or by designating the card object directly (through the column or the Kanban field). Remaining cards are kept and reindexed. Returns True when a card was deleted.",
+      .signatures=sig_kanban_supprime_carte },
+    { .canonical="KanbanD" "\xc3\xa9" "placeCarte", .canonicalAscii="KanbanDeplaceCarte",
+      .nameEN="KanbanMoveCard",
+      .category="UI",
+      .descFR="Déplace une carte dans sa colonne (réordonnancement par position) ou vers une autre colonne du même Champ Kanban (changement de liste, avec position facultative dans la colonne destination). Met à jour la liste d'appartenance et les indices des cartes. Renvoie Vrai si le déplacement a réussi.",
+      .descEN="Moves a card within its column (reordering by position) or to another column of the same Kanban field (list change, with an optional position in the destination column). Updates the owning list and the card indices. Returns True when the move succeeded.",
+      .signatures=sig_kanban_deplace_carte },
+
+    /* Champ Kanban — natives de manipulation de colonnes (lot 3b). */
+    { .canonical="KanbanIns" "\xc3\xa8" "reListe", .canonicalAscii="KanbanInsereListe",
+      .nameEN="KanbanInsertList",
+      .category="UI",
+      .descFR="Insère une colonne (« liste ») à la position 1-based donnée dans le Champ Kanban, avec le titre donné, et renvoie la colonne créée (exposée comme Champ) ; les colonnes suivantes se décalent. Un titre vide est accepté tel quel.",
+      .descEN="Inserts a column (« list ») at the given 1-based position in the Kanban field, with the given title, and returns the created column (exposed as a Field); the following columns shift along. An empty title is accepted as-is.",
+      .signatures=sig_kanban_insere_liste },
+    { .canonical="KanbanSupprimeListe", .nameEN="KanbanDeleteList",
+      .category="UI",
+      .descFR="Supprime une colonne du Champ Kanban, soit par son indice 1-based, soit en désignant directement la colonne (objet Champ) : la colonne et toutes ses cartes disparaissent, les colonnes restantes sont réindexées. Aucun retour ; un échec (indice hors bornes, colonne inconnue) est signalé via ErreurDétectée.",
+      .descEN="Deletes a column from the Kanban field, either by its 1-based index or by designating the column directly (Field object): the column and all its cards are removed, and the remaining columns are reindexed. No return value; a failure (out-of-range index, unknown column) is reported through the detected-error flag.",
+      .signatures=sig_kanban_supprime_liste },
+    { .canonical="KanbanD" "\xc3\xa9" "placeListe", .canonicalAscii="KanbanDeplaceListe",
+      .nameEN="KanbanMoveList",
+      .category="UI",
+      .descFR="Déplace une colonne du Champ Kanban d'une position 1-based à une autre et réordonne les colonnes en conséquence. Le nombre de colonnes est inchangé ; déplacer une colonne ne modifie pas le titre des listes ni l'appartenance des cartes.",
+      .descEN="Moves a column of the Kanban field from one 1-based position to another and reorders the columns accordingly. The column count is unchanged; moving a column leaves the list titles and the cards' ownership untouched.",
+      .signatures=sig_kanban_deplace_liste },
+
+    /* Champ Kanban — natives de requete / nettoyage (lot 3c-1). */
+    { .canonical="KanbanOccurrence", .nameEN="KanbanCount",
+      .category="UI",
+      .descFR="Compte les cartes ou les colonnes d'un Champ Kanban selon la constante de comptage : koCarteTotal (toutes cartes, toutes colonnes), koListeTotal (nombre de colonnes), koCarteVisible / koListeVisible (sans filtre actif, identiques aux totaux).",
+      .descEN="Counts the cards or columns of a Kanban field according to the counting constant: kcCardTotal (all cards, all columns), kcListTotal (number of columns), kcCardVisible / kcListVisible (without an active filter, identical to the totals).",
+      .signatures=sig_kanban_occurrence },
+    { .canonical="KanbanIndiceListe", .nameEN="KanbanListIndex",
+      .category="UI",
+      .descFR="Renvoie l'indice d'édition 1-based d'une colonne dans le Champ Kanban, soit en désignant le tableau et la colonne, soit en passant la colonne seule. Renvoie 0 si la colonne est introuvable (indépendamment de sa visibilité).",
+      .descEN="Returns the 1-based edit index of a column in the Kanban field, either by designating the board and the column, or by passing the column alone. Returns 0 when the column is not found (regardless of its visibility).",
+      .signatures=sig_kanban_indice_liste },
+    { .canonical="KanbanSupprimeToutCarte", .nameEN="KanbanDeleteAllCard",
+      .category="UI",
+      .descFR="Vide toutes les cartes d'une colonne, ou de toutes les colonnes du Champ Kanban si on passe directement le tableau. Les colonnes elles-mêmes sont conservées ; une colonne déjà vide reste sans effet de bord.",
+      .descEN="Empties all cards of a column, or of every column of the Kanban field when the board itself is passed. The columns are kept in place; an already empty column is left untouched.",
+      .signatures=sig_kanban_supprime_tout_carte },
+    { .canonical="KanbanFiltre", .nameEN="KanbanFilter",
+      .category="UI",
+      .descFR="Restreint la visibilité des cartes d'un Champ Kanban. Forme chaîne : les cartes dont le titre ou le contenu contient le texte restent visibles, les autres passent à ..Visible = Faux ; une chaîne vide annule le filtre. Une option de comparaison combinable (ccSansCasse, ccSansAccent, ...) affine le test. Forme procédure : un prédicat reçoit chaque carte et renvoie Vrai pour la garder visible. koCarteVisible reflète le filtre actif.",
+      .descEN="Restricts the visibility of a Kanban field's cards. String form: cards whose title or content contains the text stay visible, the others switch to ..Visible = False; an empty string clears the filter. A combinable comparison option (ccIgnoreCase, ccIgnoreAccent, ...) refines the test. Procedure form: a predicate receives each card and returns True to keep it visible. kcCardVisible reflects the active filter.",
+      .signatures=sig_kanban_filtre },
+
     /* Champ Combo V1 — natives Combo-specifiques (canon). */
     { .canonical="ComboOuvre", .nameEN="ComboOpen",
       .category="UI",
@@ -3134,6 +3662,13 @@ void stdlib_ui_defs_register(void) {
                                  (int)(sizeof(ARBRE_IMAGE_CONSTS)/sizeof(ARBRE_IMAGE_CONSTS[0])));
     owl_registry_register_consts(ARBRE_ADD_CONSTS,
                                  (int)(sizeof(ARBRE_ADD_CONSTS)/sizeof(ARBRE_ADD_CONSTS[0])));
+    {
+        static const OwlEnum* const COMPTAGE_KANBAN_ENUMS[] = { &E_kanbanComptage };
+        owl_registry_register_enums(COMPTAGE_KANBAN_ENUMS,
+                                    (int)(sizeof(COMPTAGE_KANBAN_ENUMS)/sizeof(COMPTAGE_KANBAN_ENUMS[0])));
+    }
+    owl_registry_register_consts(COMPTAGE_KANBAN_CONSTS,
+                                 (int)(sizeof(COMPTAGE_KANBAN_CONSTS)/sizeof(COMPTAGE_KANBAN_CONSTS[0])));
 
     /*  — constantes de masque de saisie de forçage de casse. Valeur de
      * type chaîne (MasqueSaisie est une prop STRING) : le token stocké pilote le

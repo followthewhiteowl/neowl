@@ -1,0 +1,28 @@
+// Lecture d'une propriété inconnue sur un champ Libellé de bande d'état :
+// symétrie écriture/lecture de dsl_prop_inconnue_etat_libelle.owl. Doit
+// rester une erreur compile, pas une lecture silencieuse de chaîne vide.
+
+ETAT_PropInconnueLecture est un État
+	PROPRIETES
+		Format      = formatA4
+		Orientation = orientPortrait
+	FIN
+
+	Corps est un Corps
+		PROPRIETES
+			Hauteur = 40
+		FIN
+
+		RUB_No est un Champ Libellé
+			PROPRIETES
+				Libellé = "INIT"
+				X       = 10
+				Y       = 10
+				Largeur = 100
+				Hauteur = 20
+			FIN
+			sSonde est une chaîne = RUB_No..Valeur
+			sVrai  est une chaîne = RUB_No..Libellé
+		FIN
+	FIN
+FIN

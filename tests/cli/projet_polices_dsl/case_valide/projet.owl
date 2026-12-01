@@ -1,0 +1,10 @@
+//  — DSL `Polices` (forme FR) dans le bloc PROPRIETES d'un projet :
+// liste de chemins de polices vendorées, relatifs à la frontière du projet.
+// Cas nominal : le projet compile sans erreur (champ `Polices` reconnu) et la
+// police `fonts/custom.ttf` est chargée au démarrage, avant le top-level.
+AppPolicesValide est un Projet
+	PROPRIETES
+		Langues = [langueFrançais]
+		Polices = ["fonts/custom.ttf"]
+	FIN
+FIN

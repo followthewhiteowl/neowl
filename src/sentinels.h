@@ -637,6 +637,23 @@
 #define OWL_ZRSENS_BASE              OWL_SENTINEL_OFFSET(48)
 #define OWL_ZRSENS_VERTICAL          (OWL_ZRSENS_BASE + 0)
 
+/* modeAffichageKanban* — mode d'affichage d'un Champ Kanban : mono-liste
+ * (une colonne defilante) ou multi-listes (colonnes cote a cote). Valeurs
+ * internes OWL (reimplementation : pas de valeur canon externe requise). */
+#define OWL_KANBAN_MODE_BASE         OWL_SENTINEL_OFFSET(122)
+#define OWL_KANBAN_MODE_MONO         (OWL_KANBAN_MODE_BASE + 0)
+#define OWL_KANBAN_MODE_MULTI        (OWL_KANBAN_MODE_BASE + 1)
+
+/* ko / kc — mode de comptage de KanbanOccurrence/KanbanCount (param Comptage) :
+ * cartes ou colonnes, total ou visibles. Sentinel-zone : la valeur ne doit pas
+ * tomber sur un entier naturel passe par erreur. Valeurs internes OWL
+ * (reimplementation). Sans filtre actif, visible == total. */
+#define OWL_KANBAN_COMPTAGE_BASE     OWL_SENTINEL_OFFSET(123)
+#define OWL_KANBAN_CARTE_TOTAL       (OWL_KANBAN_COMPTAGE_BASE + 0)
+#define OWL_KANBAN_CARTE_VISIBLE     (OWL_KANBAN_COMPTAGE_BASE + 1)
+#define OWL_KANBAN_LISTE_TOTAL       (OWL_KANBAN_COMPTAGE_BASE + 2)
+#define OWL_KANBAN_LISTE_VISIBLE     (OWL_KANBAN_COMPTAGE_BASE + 3)
+
 /* a* — mode d'iteration de ArbreRecupereFils (aPremier reinitialise le
  * curseur et renvoie le 1er fils direct, aSuivant renvoie le fils suivant).
  * Sentinel-zone : evite une collision avec un entier naturel. */
@@ -1235,5 +1252,16 @@
 #define OWL_HTTP_FLUX_BASE           OWL_SENTINEL_OFFSET(102)
 #define OWL_HTTP_FLUX_SSE            (OWL_HTTP_FLUX_BASE + 0)
 #define OWL_HTTP_FLUX_OCTETS         (OWL_HTTP_FLUX_BASE + 1)
+
+/* sessionStockage — mode de stockage d'une session de service par visiteur
+ * (propriete SessionParametres..Mode, ). sessionMemoire = table RAM,
+ * sessionFichier = fichier disque (JSON), sessionCookie = donnee serialisee et
+ * signee dans le cookie (stateless). Aucune semantique entiere propre :
+ * sentinel-zone pour empecher une valeur tapee au pif de tomber sur un membre.
+ * Mutuellement exclusifs (un seul mode par service). */
+#define OWL_SESSION_STOCKAGE_BASE    OWL_SENTINEL_OFFSET(121)
+#define OWL_SESSION_MEMOIRE          (OWL_SESSION_STOCKAGE_BASE + 0)
+#define OWL_SESSION_FICHIER          (OWL_SESSION_STOCKAGE_BASE + 1)
+#define OWL_SESSION_COOKIE           (OWL_SESSION_STOCKAGE_BASE + 2)
 
 #endif

@@ -19,7 +19,7 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_for_each_sum()
 	arrNums is an array of integers = [10, 20, 30, 40]
-	nSum is an integer = 0
+	nSum    is an integer           = 0
 	FOR EACH v DE arrNums
 		nSum = nSum + v
 	END
@@ -28,7 +28,7 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_for_every_sum()
 	arrNums is an array of integers = [1, 2, 3, 4, 5]
-	nSum is an integer = 0
+	nSum    is an integer           = 0
 	FOR EVERY v DE arrNums
 		nSum = nSum + v
 	END
@@ -37,7 +37,7 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_for_all_sum()
 	arrNums is an array of integers = [5, 10, 15]
-	nSum is an integer = 0
+	nSum    is an integer           = 0
 	FOR ALL v DE arrNums
 		nSum = nSum + v
 	END
@@ -46,7 +46,7 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_for_each_string()
 	arrWords is an array of strings = ["x", "y", "z"]
-	sResult is a string = ""
+	sResult  is a string            = ""
 	FOR EACH w DE arrWords
 		sResult = sResult + w
 	END
@@ -65,8 +65,8 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_array_indexing()
 	arrData is an array of integers = [100, 200, 300]
-	nFirst is an integer = arrData[1]
-	nLast is an integer = arrData[3]
+	nFirst  is an integer           = arrData[1]
+	nLast   is an integer           = arrData[3]
 	dbgCheckEqual(nFirst, 100, "indexed access [1] returns first element")
 	dbgCheckEqual(nLast, 300, "indexed access [3] returns last element")
 FIN

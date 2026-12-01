@@ -657,6 +657,9 @@ const char* owl_control_kind_name(OwlControlKind kind) {
         case OWL_CONTROL_ONGLET:    return "Onglet";
         case OWL_CONTROL_VOLET:     return "Volet";
         case OWL_CONTROL_ARBRE:     return "Arbre";
+        case OWL_CONTROL_CANEVAS:   return "Canevas";
+        case OWL_CONTROL_KANBAN:    return "Kanban";
+        case OWL_CONTROL_KANBAN_COLONNE: return "ListeKanban";
         case OWL_CONTROL_WINDOW:    return "Fenetre";
     }
     return "?";
@@ -699,6 +702,9 @@ OwlControlKind owl_control_kind_from_name(const char* name) {
                                        return OWL_CONTROL_VOLET;
     if (name_eq_ci(name, "Arbre") || name_eq_ci(name, "TreeView"))
                                        return OWL_CONTROL_ARBRE;
+    if (name_eq_ci(name, "Canevas") || name_eq_ci(name, "Canvas"))
+                                       return OWL_CONTROL_CANEVAS;
+    if (name_eq_ci(name, "Kanban"))    return OWL_CONTROL_KANBAN;
     return OWL_CONTROL_LABEL; /* default fallback, ne devrait pas arriver */
 }
 
@@ -828,6 +834,23 @@ static const OwlControlKindInfo CONTROL_KINDS[] = {
      "Affiche une arborescence de nœuds sur une seule colonne, avec pliage et dépliage.",
      "Displays a tree of nodes in a single column, with expand and collapse.",
      OWL_KIND_GENRE_M},   /* un arbre */
+    /* Champ Canevas — surface de dessin programmable temps réel. L'animation
+     * s'écrit dans l'événement surRendu(dt), appelé une fois par frame, avec
+     * les primitives de dessin (dDébutDessin/.../dFinDessin). defaultProperty=
+     * NULL : la surface n'a pas de valeur scalaire affectable, elle se peint. */
+    {"Canevas",             NULL,        "Canvas",           true,  NULL, "CNV_",
+     "Surface de dessin programmable rafraîchie en continu : l'animation se peint dans l'événement surRendu, appelé une fois par image.",
+     "Programmable drawing surface refreshed continuously: the animation is painted in the onRender event, called once per frame.",
+     OWL_KIND_GENRE_M},   /* un canevas */
+    /* Champ Kanban — tableau de colonnes (« listes ») portant des cartes. Les
+     * colonnes naissent par programmation (KanbanAjouteListe) et non en sous-bloc
+     * DSL, d'où l'absence d'une sorte « colonne » déclarable dans cette table.
+     * defaultProperty=NULL : le contenu est une collection de colonnes peuplée par
+     * les natives Kanban*, pas une valeur scalaire affectable. */
+    {"Kanban",              NULL,        "Kanban",           true,  NULL, "KAN_",
+     "Tableau de colonnes (« listes ») portant des cartes déplaçables, pour organiser un flux de travail.",
+     "Board of columns (« lists ») holding movable cards, to organize a workflow.",
+     OWL_KIND_GENRE_M},   /* un kanban */
     /* Colonne : sous-element de Table, pas un widget runtime independant.
      * is_widget=false car owl_control_kind_of_info ne resout pas
      * "Colonne" en OwlControlKind (il n'y a pas d'enum dedie). */
@@ -917,7 +940,7 @@ static bool kind_from_canon(const char* canon, OwlControlKind* out) {
         OWL_CONTROL_INTERRUPTEUR, OWL_CONTROL_ZONE_REPETEE,
         OWL_CONTROL_JAUGE, OWL_CONTROL_CODEBARRE,
         OWL_CONTROL_ONGLET, OWL_CONTROL_VOLET, OWL_CONTROL_ARBRE,
-        OWL_CONTROL_WINDOW,
+        OWL_CONTROL_CANEVAS, OWL_CONTROL_KANBAN, OWL_CONTROL_WINDOW,
     };
     for (size_t i = 0; i < sizeof(candidates)/sizeof(candidates[0]); i++) {
         OwlControlKind k = candidates[i];

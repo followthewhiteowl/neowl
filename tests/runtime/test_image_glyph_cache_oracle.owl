@@ -1,0 +1,156 @@
+// ================================================================
+// Image — verrou de non-régression du rendu de texte (oracle pixel).
+//
+// Ces valeurs de pixels sont figées depuis l'implémentation actuelle
+// du rasteriseur de glyphes. Elles doivent rester identiques après
+// toute optimisation interne du rendu de texte (mise en cache,
+// réutilisation de bitmaps, etc.) : un même appel à dTexte doit
+// toujours produire exactement les mêmes pixels.
+//
+// Police utilisée : LiberationMono (vendorée, assets/fonts/) pour un
+// rendu reproductible indépendant de la machine.
+// ================================================================
+
+sPolice     est une chaîne = "assets/fonts/LiberationMono-Regular.ttf"
+sPoliceGras est une chaîne = "assets/fonts/LiberationMono-Bold.ttf"
+
+// ----- Rendu à taille 12, position entière -----
+img12 est une Image = dCréeImage(120, 40, Blanc)
+dDébutDessin(img12)
+dPolice(img12, sPolice, 12, iNormal)
+dTexte(img12, 5, 5, "OWL42", Noir)
+dFinDessin(img12)
+
+dbgVérifieEgalité(dPixelCouleur(img12, 19, 9), 3815994, "taille 12 normal : pixel (19,9) dans le trait d'un glyphe")
+dbgVérifieEgalité(dPixelCouleur(img12, 100, 35), Blanc, "taille 12 normal : pixel (100,35) hors texte reste le fond")
+
+dbgVérifieEgalité(dLargeurTexte(img12, "OWL42"), 32, "taille 12 : largeur de OWL42 figée à 32 px")
+dbgVérifieEgalité(dHauteurTexte(img12, "OWL42"), 12, "taille 12 : hauteur de OWL42 figée à 12 px")
+
+// ----- Rendu à taille 16, position entière (normal vs gras) -----
+img16 est une Image = dCréeImage(120, 40, Blanc)
+dDébutDessin(img16)
+dPolice(img16, sPolice, 16, iNormal)
+dTexte(img16, 5, 5, "OWL42", Noir)
+dFinDessin(img16)
+
+dbgVérifieEgalité(dPixelCouleur(img16, 6, 10), 0, "taille 16 normal : pixel (6,10) plein noir, cœur de trait")
+dbgVérifieEgalité(dPixelCouleur(img16, 8, 7), 789516, "taille 16 normal : pixel (8,7) partiellement couvert")
+dbgVérifieEgalité(dPixelCouleur(img16, 100, 35), Blanc, "taille 16 normal : pixel (100,35) hors texte reste le fond")
+
+dbgVérifieEgalité(dLargeurTexte(img16, "OWL42"), 42, "taille 16 : largeur de OWL42 figée à 42 px")
+dbgVérifieEgalité(dHauteurTexte(img16, "OWL42"), 16, "taille 16 : hauteur de OWL42 figée à 16 px")
+
+img16g est une Image = dCréeImage(120, 40, Blanc)
+dDébutDessin(img16g)
+dPolice(img16g, sPoliceGras, 16, iGras)
+dTexte(img16g, 5, 5, "OWL42", Noir)
+dFinDessin(img16g)
+
+dbgVérifieEgalité(dPixelCouleur(img16g, 6, 10), 0, "taille 16 gras : pixel (6,10) plein noir, cœur de trait")
+// Même coordonnée (8,7) : le gras couvre davantage que le normal (789516) → plein noir ici.
+dbgVérifieEgalité(dPixelCouleur(img16g, 8, 7), 0, "taille 16 gras : pixel (8,7) plus couvert qu'en normal (trait plus épais)")
+
+// Police monospace : le gras ne change pas la largeur d'avance de la chaîne.
+dbgVérifieEgalité(dLargeurTexte(img16g, "OWL42"), 42, "taille 16 gras : largeur de OWL42 toujours 42 px (monospace)")
+dbgVérifieEgalité(dHauteurTexte(img16g, "OWL42"), 16, "taille 16 gras : hauteur de OWL42 toujours 16 px")
+
+// ----- Rendu à taille 24, position entière -----
+img24 est une Image = dCréeImage(160, 50, Blanc)
+dDébutDessin(img24)
+dPolice(img24, sPolice, 24, iNormal)
+dTexte(img24, 5, 5, "OWL42", Noir)
+dFinDessin(img24)
+
+dbgVérifieEgalité(dPixelCouleur(img24, 8, 14), 0, "taille 24 normal : pixel (8,14) plein noir, cœur de trait")
+dbgVérifieEgalité(dPixelCouleur(img24, 140, 45), Blanc, "taille 24 normal : pixel (140,45) hors texte reste le fond")
+
+dbgVérifieEgalité(dLargeurTexte(img24, "OWL42"), 64, "taille 24 : largeur de OWL42 figée à 64 px")
+dbgVérifieEgalité(dHauteurTexte(img24, "OWL42"), 24, "taille 24 : hauteur de OWL42 figée à 24 px")
+
+// ----- Chemin sous-pixel : dTexte avec abscisse réelle -----
+// Même chemin interne que draw_text (sous-pixel), exercé via dTexte avec
+// un x fractionnaire — c'est ce chemin qu'emprunte le Canevas.
+imgSub est une Image = dCréeImage(60, 30, Blanc)
+dDébutDessin(imgSub)
+dPolice(imgSub, sPolice, 16, iNormal)
+dTexte(imgSub, 10.4, 5, "A", Noir)
+dFinDessin(imgSub)
+
+dbgVérifieEgalité(dPixelCouleur(imgSub, 12, 12), 0, "sous-pixel x=10.4 : pixel (12,12) plein noir, cœur du glyphe")
+dbgVérifieEgalité(dPixelCouleur(imgSub, 50, 25), Blanc, "sous-pixel x=10.4 : pixel (50,25) hors texte reste le fond")
+
+// ----- Idempotence : le même glyphe rendu deux fois est identique pixel pour pixel -----
+// C'est exactement l'invariant qu'une mise en cache du bitmap de glyphe doit préserver.
+imgIdemA est une Image = dCréeImage(120, 40, Blanc)
+dDébutDessin(imgIdemA)
+dPolice(imgIdemA, sPolice, 16, iNormal)
+dTexte(imgIdemA, 5, 5, "OWL42", Noir)
+dFinDessin(imgIdemA)
+
+imgIdemB est une Image = dCréeImage(120, 40, Blanc)
+dDébutDessin(imgIdemB)
+dPolice(imgIdemB, sPolice, 16, iNormal)
+dTexte(imgIdemB, 5, 5, "OWL42", Noir)
+dFinDessin(imgIdemB)
+
+bIdemEntierOk est un booléen = Vrai
+POUR xIdem = 5 _À_ 48
+	POUR yIdem = 5 _À_ 25
+		SI dPixelCouleur(imgIdemA, xIdem, yIdem) <> dPixelCouleur(imgIdemB, xIdem, yIdem) ALORS
+			bIdemEntierOk = Faux
+		FIN
+	FIN
+FIN
+dbgVérifieVrai(bIdemEntierOk, "idempotence position entière : deux rendus du même texte sont pixel-identiques")
+
+// Idempotence sur le chemin sous-pixel (même position fractionnaire, deux images).
+imgSubIdemA est une Image = dCréeImage(60, 30, Blanc)
+dDébutDessin(imgSubIdemA)
+dPolice(imgSubIdemA, sPolice, 16, iNormal)
+dTexte(imgSubIdemA, 10.4, 5, "A", Noir)
+dFinDessin(imgSubIdemA)
+
+imgSubIdemB est une Image = dCréeImage(60, 30, Blanc)
+dDébutDessin(imgSubIdemB)
+dPolice(imgSubIdemB, sPolice, 16, iNormal)
+dTexte(imgSubIdemB, 10.4, 5, "A", Noir)
+dFinDessin(imgSubIdemB)
+
+bIdemSubOk est un booléen = Vrai
+POUR xSub = 5 _À_ 30
+	POUR ySub = 5 _À_ 25
+		SI dPixelCouleur(imgSubIdemA, xSub, ySub) <> dPixelCouleur(imgSubIdemB, xSub, ySub) ALORS
+			bIdemSubOk = Faux
+		FIN
+	FIN
+FIN
+dbgVérifieVrai(bIdemSubOk, "idempotence sous-pixel : deux rendus à x=10.4 sont pixel-identiques")
+
+// ----- Charge type Matrix : glyphes distincts + répétition du même glyphe -----
+// Même police/taille, mélange de caractères variés et de répétitions —
+// simule une colonne de caractères qui défilent à l'identique.
+imgMultiA est une Image = dCréeImage(300, 30, Blanc)
+dDébutDessin(imgMultiA)
+dPolice(imgMultiA, sPolice, 14, iNormal)
+dTexte(imgMultiA, 5, 5, "AbC9!gQzMM MM MM", Noir)
+dFinDessin(imgMultiA)
+
+imgMultiB est une Image = dCréeImage(300, 30, Blanc)
+dDébutDessin(imgMultiB)
+dPolice(imgMultiB, sPolice, 14, iNormal)
+dTexte(imgMultiB, 5, 5, "AbC9!gQzMM MM MM", Noir)
+dFinDessin(imgMultiB)
+
+bMultiOk est un booléen = Vrai
+POUR xMulti = 5 _À_ 200
+	POUR yMulti = 5 _À_ 25
+		SI dPixelCouleur(imgMultiA, xMulti, yMulti) <> dPixelCouleur(imgMultiB, xMulti, yMulti) ALORS
+			bMultiOk = Faux
+		FIN
+	FIN
+FIN
+dbgVérifieVrai(bMultiOk, "glyphes variés + répétition : deux rendus identiques sont pixel-identiques")
+dbgVérifieVrai(dLargeurTexte(imgMultiA, "AbC9!gQzMM MM MM") > 0, "glyphes variés + répétition : rendu produit une largeur positive")
+
+dbgBilanTest()

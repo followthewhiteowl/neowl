@@ -126,6 +126,10 @@ void        owl_http_rep_flux_avorte(OwlHttpRep* r);
 /* Refcount : le flux est partage (producteur + transport), le DERNIER a
  * relacher libere. */
 void        owl_http_rep_flux_relache(OwlHttpRep* r);
+/* Ajoute une reference au flux (symetrique de relache). Sert quand un tiers
+ * (ex. le wrapper `owl dev` qui tient la connexion SSE de reload) coexiste
+ * avec le transport : les deux relachent, le dernier libere. */
+void        owl_http_rep_flux_retiens(OwlHttpRep* r);
 
 /* Bloque jusqu'a ce que le sort du 1er chunk soit connu (cf. enum). */
 OwlHttpFluxAmorce owl_http_rep_flux_attend_premier(OwlHttpRep* r);
@@ -193,6 +197,13 @@ const char* owl_http_rep_type_contenu(const OwlHttpRep* r);
 /* Toujours connue : sans streaming, Content-Length est toujours
  * calculable et il n'y a pas de chunked en sortie (§5). */
 size_t      owl_http_rep_longueur(const OwlHttpRep* r);
+
+/* Corps BRUT d'une reponse en mode A (tampon). Rend le pointeur interne
+ * (non copie) et pose *len, ou NULL si la reponse est un fichier, un flux,
+ * ou a un corps vide. Sert a reconstruire un corps text/html (injection du
+ * client de reload en mode `owl dev`). Lecture seule : l'appelant ne libere
+ * ni ne mute le tampon rendu. */
+const char* owl_http_rep_corps_tampon(const OwlHttpRep* r, size_t* len);
 
 /* Emet le corps vers le puits. 0 = OK, non-nul = le puits a abandonne. */
 int         owl_http_rep_ecrit(const OwlHttpRep* r, const OwlHttpPuits* puits);
@@ -445,5 +456,24 @@ size_t owl_http_executeur_nb_threads_vm(const OwlHttpExecuteur* x);
  * entre connexions concurrentes. Rendre la propriete supprime le
  * probleme au lieu de le verrouiller. */
 OwlHttpRep* owl_http_exec_handler_rep(const OwlHttpRequete* req, void* user);
+
+/*  — service « sans VM » partage (openapi / route metier / statique).
+ * Rend une reponse DETENUE (a liberer via owl_http_rep_libere) servable 100% en
+ * C — ni VM ni GC — pour les reponses sans VM : document OpenAPI, fichier
+ * statique monte, redirection 308 de casse. Rend NULL quand la requete exige la
+ * VM (route metier resolue) OU ne correspond a aucun service sans-VM (le 404
+ * terminal reste alors a l'executeur / au handler). Point de verite UNIQUE de
+ * la precedence openapi -> route metier -> statique, lu par l'executeur
+ * (execute_service_job) ET par le bypass de la FIFO (owl_http_exec_handler_rep)
+ * -> aucune divergence possible. est_head = 1 pour HEAD. Lecture seule du
+ * registre (serialisee cote owl dev par le verrou d'echange de l'executeur). */
+OwlHttpRep* owl_http_service_sans_vm(const char* methode, const char* chemin,
+                                     int est_head);
+
+/*  — vrai ssi (methode, chemin) resout vers une route metier portant un
+ * Flux (SSE/octets). Classe le handoff async SELECTIF du transport : seules les
+ * routes flux migrent au reacteur ; le data-plane bufferise (statique/HTML/JSON)
+ * reste sur le chemin synchrone keep-alive. */
+bool owl_http_service_route_est_flux(const char* methode, const char* chemin);
 
 #endif /* owl_http_exec_h */

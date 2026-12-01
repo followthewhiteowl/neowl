@@ -68,6 +68,13 @@ void          owl_image_set_fill_color(OwlImage* img, OwlImageColor color);
 double owl_image_draw_scale(const OwlImage* img);
 void   owl_image_set_draw_scale(OwlImage* img, double scale);
 
+/*  — identifiant de l'entrée de cache de police réutilisée par cette
+ * image (0 si aucune police chargée par fichier, ou police venue d'un buffer
+ * mémoire direct). Stable pour une même (chemin, taille, attributs) : un rendu
+ * répété frame après frame garde le même handle, preuve que le TTF n'est pas
+ * re-parsé. */
+int owl_image_font_cache_id(const OwlImage* img);
+
 /* Resize : alloue/réalloue le buffer pixels.
  * - Si l'image était invalide (Largeur=0 ou Hauteur=0), elle devient
  *   valide dès que les deux dimensions sont > 0 ; les pixels sont
@@ -179,16 +186,35 @@ void owl_image_clear(OwlImage* img, OwlImageColor color);
 void owl_image_draw_line(OwlImage* img, int x1, int y1, int x2, int y2,
                          OwlImageColor color, int width);
 
+/*  — variante anticrénelée à coordonnées fractionnaires
+ * (sous-pixel). La couverture de chaque pixel est dérivée de sa distance
+ * au segment (capsule), modulant l'alpha source. À coordonnées entières et
+ * largeur 1, dégénère en un trait net d'un pixel : le chemin entier reste
+ * donc dispatché vers owl_image_draw_line pour une non-régression stricte. */
+void owl_image_draw_line_aa(OwlImage* img, double x1, double y1,
+                            double x2, double y2,
+                            OwlImageColor color, int width);
+
 /* Remplit le rectangle (x1, y1)..(x2, y2) inclus avec la couleur
  * fournie. Les coordonnées sont clamped aux bornes de l'image. */
 void owl_image_fill_rect(OwlImage* img, int x1, int y1, int x2, int y2,
                          OwlImageColor color);
+
+/*  — remplissage rectangulaire anticrénelé : les bords
+ * fractionnaires reçoivent une couverture partielle. */
+void owl_image_fill_rect_aa(OwlImage* img, double x1, double y1,
+                            double x2, double y2, OwlImageColor color);
 
 /* Dessine le contour seul du rectangle (x1, y1)..(x2, y2) avec la
  * couleur et la largeur de trait indiquées. */
 void owl_image_draw_rect_outline(OwlImage* img, int x1, int y1,
                                  int x2, int y2,
                                  OwlImageColor color, int width);
+
+/*  — contour rectangulaire anticrénelé (4 segments dLigne AA). */
+void owl_image_draw_rect_outline_aa(OwlImage* img, double x1, double y1,
+                                    double x2, double y2,
+                                    OwlImageColor color, int width);
 
 /* Remplit le rectangle avec un dégradé linéaire entre c1 et c2.
  * angle : 0 = gauche→droite, 90 = haut→bas, 180 = droite→gauche,
@@ -198,6 +224,15 @@ void owl_image_fill_rect_gradient(OwlImage* img, int x1, int y1,
                                   int x2, int y2,
                                   OwlImageColor c1, OwlImageColor c2,
                                   int angle);
+
+/*  — variante anticrénelée du dégradé rectangulaire : les 4
+ * bords fractionnaires reçoivent une couverture d'aire partielle (même
+ * mécanique que owl_image_fill_rect_aa), l'interpolation du dégradé
+ * étant appliquée par pixel. */
+void owl_image_fill_rect_gradient_aa(OwlImage* img, double x1, double y1,
+                                     double x2, double y2,
+                                     OwlImageColor c1, OwlImageColor c2,
+                                     int angle);
 
 /* ----- Cercles, ellipses, arcs (Lot I.3c) -----
  *
@@ -237,6 +272,37 @@ void owl_image_draw_pie_outline(OwlImage* img, int x1, int y1, int x2, int y2,
                                 int xs, int ys, int xe, int ye,
                                 OwlImageColor color, int width);
 
+/*  — variantes anticrénelées à coordonnées fractionnaires des
+ * formes courbes. La couverture d'un pixel de bord est dérivée du champ
+ * de distance signé à la frontière (biseau sous-pixel), au lieu d'un test
+ * d'inclusion binaire au centre du pixel. À coordonnées entières, le
+ * chemin net d'origine reste dispatché pour une non-régression stricte. */
+void owl_image_fill_ellipse_aa(OwlImage* img, double x1, double y1,
+                               double x2, double y2, OwlImageColor color);
+void owl_image_draw_ellipse_outline_aa(OwlImage* img, double x1, double y1,
+                                       double x2, double y2,
+                                       OwlImageColor color, int width);
+void owl_image_draw_arc_aa(OwlImage* img, double x1, double y1,
+                           double x2, double y2,
+                           double xs, double ys, double xe, double ye,
+                           OwlImageColor color, int width);
+void owl_image_fill_chord_aa(OwlImage* img, double x1, double y1,
+                             double x2, double y2,
+                             double xs, double ys, double xe, double ye,
+                             OwlImageColor color);
+void owl_image_draw_chord_outline_aa(OwlImage* img, double x1, double y1,
+                                     double x2, double y2,
+                                     double xs, double ys, double xe, double ye,
+                                     OwlImageColor color, int width);
+void owl_image_fill_pie_aa(OwlImage* img, double x1, double y1,
+                           double x2, double y2,
+                           double xs, double ys, double xe, double ye,
+                           OwlImageColor color);
+void owl_image_draw_pie_outline_aa(OwlImage* img, double x1, double y1,
+                                   double x2, double y2,
+                                   double xs, double ys, double xe, double ye,
+                                   OwlImageColor color, int width);
+
 /* ----- Polygones / lignes brisées / flood fill (Lot I.3d) -----
  *
  * coords est un tableau plat d'entiers : [x1, y1, x2, y2, ..., xn, yn].
@@ -249,6 +315,21 @@ void owl_image_fill_polygon(OwlImage* img, const int* coords, int count,
                             OwlImageColor color);
 void owl_image_draw_polyline(OwlImage* img, const int* coords, int count,
                              OwlImageColor color, int width, bool closed);
+
+/*  — variantes anticrénelées à coordonnées fractionnaires.
+ * coords est un tableau plat de doubles [x1,y1,...,xn,yn] ; count = nombre
+ * de POINTS. Le remplissage dérive la couverture du champ de distance signé
+ * au polygone ; le contour trace des segments dLigne anticrénelés. */
+void owl_image_fill_polygon_aa(OwlImage* img, const double* coords, int count,
+                               OwlImageColor color);
+void owl_image_draw_polyline_aa(OwlImage* img, const double* coords, int count,
+                                OwlImageColor color, int width, bool closed);
+
+/*  — point à coordonnée fractionnaire : la couverture (1 unité
+ * d'encre) est répartie bilinéairement sur les (jusqu'à) 4 pixels entourant
+ * la position sous-pixel. */
+void owl_image_draw_point_aa(OwlImage* img, double x, double y,
+                             OwlImageColor color);
 
 /* Flood fill 4-connecté à partir de (x, y).
  *   - Si has_border = false : remplit tous les pixels connexes ayant
@@ -300,6 +381,15 @@ bool owl_image_has_font(const OwlImage* img);
 void owl_image_draw_text(OwlImage* img, int x, int y,
                          const char* utf8_text,
                          OwlImageColor color);
+
+/*  — rend le texte à une abscisse RÉELLE : le décalage
+ * fractionnaire horizontal est appliqué au rasterizer stb_truetype
+ * (bitmap subpixel), produisant un déplacement fin du glyphe sous le
+ * pixel. L'ordonnée reste entière (le sous-pixel vertical n'apporte rien
+ * pour le mouvement horizontal visé). */
+void owl_image_draw_text_subpixel(OwlImage* img, double x, int y,
+                                  const char* utf8_text,
+                                  OwlImageColor color);
 
 /* Mesure la largeur en pixels de la chaîne UTF-8 dans la police courante
  * de l'image (kerning inclus). Retourne 0 si l'image est invalide, si

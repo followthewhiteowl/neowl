@@ -1,0 +1,232 @@
+// ================================================================
+// Image — Anticrénelage fractionnaire des primitives de dessin
+// restantes (, suite de ).
+//
+//  a livré l'AA sur dLigne / dRectangle / dTexte et a fait
+// accepter les coordonnées réelles par les autres primitives — mais
+// celles-ci ARRONDISSENT en interne (pas d'AA) : voir les commentaires
+// "Coords réelles acceptées ; arrondi..." dans src/stdlib_image.c.
+// Ce fichier verrouille le contrat visé pour : dCercle, dArc, dCorde,
+// dPortion, dPolygone, dPolyligne, dPoint, dRectangleDégradé.
+//
+// Méthode (identique à test_image_sous_pixel.owl) : une primitive
+// tracée à une position fractionnaire doit répartir sa couverture sur
+// les pixels adjacents (valeurs intermédiaires entre fond et couleur
+// tracée), au lieu de rendre un bord net après arrondi. Contraste avec
+// la même primitive à coordonnées entières, qui doit continuer à
+// produire un bord net (non-régression).
+//
+// Instrument : __DebugLitPixelBrut lit le pixel physique
+// brut. En headless (ratio device = 1.0), coordonnées logiques =
+// coordonnées device.
+//
+// Convention de nommage des globals : préfixe "Aaf" pour éviter toute
+// collision d'autodiscovery avec les globals "Sp" de
+// test_image_sous_pixel.owl ou d'autres fichiers du dossier.
+// ================================================================
+
+// ----------------------------------------------------------------
+// dCercle — AA sur le contour/bord de courbe (apex, tangente
+// horizontale : une sonde verticale juste au-dessus/au niveau de
+// l'apex isole proprement la transition, sans dépendre d'une
+// diagonale).
+// ----------------------------------------------------------------
+
+// Non-régression entier : bbox (10,10)-(50,50), apex en (30,10).
+imgAafCercleEntier est une Image = dCréeImage(80, 80, Blanc)
+dDébutDessin(imgAafCercleEntier)
+dCercle(10, 10, 50, 50, Rouge)
+
+cAafCercleEntierHors est un entier = __DebugLitPixelBrut(imgAafCercleEntier, 30, 9)
+cAafCercleEntierBord est un entier = __DebugLitPixelBrut(imgAafCercleEntier, 30, 10)
+dbgVérifieEgalité(cAafCercleEntierHors, Blanc, "dCercle coords entières : row9 au-dessus de l'apex reste le fond")
+dbgVérifieEgalité(cAafCercleEntierBord, Rouge, "dCercle coords entières : row10 (apex) plein Rouge, bord net")
+
+// AA fractionnaire : bbox (10, 10.5)-(50, 50.5), apex réel en (30, 10.5).
+imgAafCercleFrac est une Image = dCréeImage(80, 80, Blanc)
+dDébutDessin(imgAafCercleFrac)
+dCercle(10, 10.5, 50, 50.5, Rouge)
+
+cAafCercleFracRow10 est un entier = __DebugLitPixelBrut(imgAafCercleFrac, 30, 10)
+cAafCercleFracRow11 est un entier = __DebugLitPixelBrut(imgAafCercleFrac, 30, 11)
+dbgVérifieVrai(cAafCercleFracRow10 <> Blanc ET cAafCercleFracRow10 <> Rouge, "dCercle apex y=10.5 : row10 partiellement couverte — anticrénelage")
+dbgVérifieVrai(cAafCercleFracRow11 <> Blanc ET cAafCercleFracRow11 <> Rouge, "dCercle apex y=10.5 : row11 partiellement couverte — anticrénelage")
+
+// ----------------------------------------------------------------
+// dArc — AA sur le contour courbe. Demi-cercle supérieur : arc de
+// (50,30) à (10,30) sur la bbox (10,10)-(50,50) passe par l'apex
+// (30,10). Trait fin (1 px) : même sonde verticale que dCercle.
+// ----------------------------------------------------------------
+
+imgAafArcEntier est une Image = dCréeImage(80, 80, Blanc)
+dDébutDessin(imgAafArcEntier)
+dArc(10, 10, 50, 50, 50, 30, 10, 30, Rouge)
+
+cAafArcEntierHors  est un entier = __DebugLitPixelBrut(imgAafArcEntier, 30, 9)
+cAafArcEntierBord  est un entier = __DebugLitPixelBrut(imgAafArcEntier, 30, 10)
+cAafArcEntierApres est un entier = __DebugLitPixelBrut(imgAafArcEntier, 30, 11)
+dbgVérifieEgalité(cAafArcEntierHors, Blanc, "dArc coords entières : row9 au-dessus de l'apex reste le fond")
+dbgVérifieEgalité(cAafArcEntierBord, Rouge, "dArc coords entières : row10 (apex) trait plein Rouge, bord net")
+dbgVérifieEgalité(cAafArcEntierApres, Blanc, "dArc coords entières : row11 sous le trait fin reste le fond")
+
+imgAafArcFrac est une Image = dCréeImage(80, 80, Blanc)
+dDébutDessin(imgAafArcFrac)
+dArc(10, 10.5, 50, 50.5, 50, 30, 10, 30, Rouge)
+
+cAafArcFracRow10 est un entier = __DebugLitPixelBrut(imgAafArcFrac, 30, 10)
+cAafArcFracRow11 est un entier = __DebugLitPixelBrut(imgAafArcFrac, 30, 11)
+dbgVérifieVrai(cAafArcFracRow10 <> Blanc ET cAafArcFracRow10 <> Rouge, "dArc apex y=10.5 : row10 partiellement couverte — anticrénelage")
+dbgVérifieVrai(cAafArcFracRow11 <> Blanc ET cAafArcFracRow11 <> Rouge, "dArc apex y=10.5 : row11 partiellement couverte — anticrénelage")
+
+// ----------------------------------------------------------------
+// dCorde — zone fermée (arc + corde droite), fond rempli. Même sonde
+// apex que dCercle (c'est une variante de forme fermée sur courbe).
+// ----------------------------------------------------------------
+
+imgAafCordeEntier est une Image = dCréeImage(80, 80, Blanc)
+dDébutDessin(imgAafCordeEntier)
+dCorde(10, 10, 50, 50, 50, 30, 10, 30, Rouge)
+
+cAafCordeEntierHors est un entier = __DebugLitPixelBrut(imgAafCordeEntier, 30, 9)
+cAafCordeEntierBord est un entier = __DebugLitPixelBrut(imgAafCordeEntier, 30, 10)
+dbgVérifieEgalité(cAafCordeEntierHors, Blanc, "dCorde coords entières : row9 au-dessus de l'apex reste le fond")
+dbgVérifieEgalité(cAafCordeEntierBord, Rouge, "dCorde coords entières : row10 (apex) plein Rouge, bord net")
+
+imgAafCordeFrac est une Image = dCréeImage(80, 80, Blanc)
+dDébutDessin(imgAafCordeFrac)
+dCorde(10, 10.5, 50, 50.5, 50, 30, 10, 30, Rouge)
+
+cAafCordeFracRow10 est un entier = __DebugLitPixelBrut(imgAafCordeFrac, 30, 10)
+cAafCordeFracRow11 est un entier = __DebugLitPixelBrut(imgAafCordeFrac, 30, 11)
+dbgVérifieVrai(cAafCordeFracRow10 <> Blanc ET cAafCordeFracRow10 <> Rouge, "dCorde apex y=10.5 : row10 partiellement couverte — anticrénelage")
+dbgVérifieVrai(cAafCordeFracRow11 <> Blanc ET cAafCordeFracRow11 <> Rouge, "dCorde apex y=10.5 : row11 partiellement couverte — anticrénelage")
+
+// ----------------------------------------------------------------
+// dPortion — part de tarte (arc + 2 rayons centre→extrémités). Même
+// sonde apex.
+// ----------------------------------------------------------------
+
+imgAafPortionEntier est une Image = dCréeImage(80, 80, Blanc)
+dDébutDessin(imgAafPortionEntier)
+dPortion(10, 10, 50, 50, 50, 30, 10, 30, Rouge)
+
+cAafPortionEntierHors est un entier = __DebugLitPixelBrut(imgAafPortionEntier, 30, 9)
+cAafPortionEntierBord est un entier = __DebugLitPixelBrut(imgAafPortionEntier, 30, 10)
+dbgVérifieEgalité(cAafPortionEntierHors, Blanc, "dPortion coords entières : row9 au-dessus de l'apex reste le fond")
+dbgVérifieEgalité(cAafPortionEntierBord, Rouge, "dPortion coords entières : row10 (apex) plein Rouge, bord net")
+
+imgAafPortionFrac est une Image = dCréeImage(80, 80, Blanc)
+dDébutDessin(imgAafPortionFrac)
+dPortion(10, 10.5, 50, 50.5, 50, 30, 10, 30, Rouge)
+
+cAafPortionFracRow10 est un entier = __DebugLitPixelBrut(imgAafPortionFrac, 30, 10)
+cAafPortionFracRow11 est un entier = __DebugLitPixelBrut(imgAafPortionFrac, 30, 11)
+dbgVérifieVrai(cAafPortionFracRow10 <> Blanc ET cAafPortionFracRow10 <> Rouge, "dPortion apex y=10.5 : row10 partiellement couverte — anticrénelage")
+dbgVérifieVrai(cAafPortionFracRow11 <> Blanc ET cAafPortionFracRow11 <> Rouge, "dPortion apex y=10.5 : row11 partiellement couverte — anticrénelage")
+
+// ----------------------------------------------------------------
+// dPolygone — AA sur les arêtes. Triangle avec une arête verticale
+// à x fractionnaire : (30.5,5)-(30.5,60)-(70,60). La sonde horizontale
+// à y=40 isole la transition sur l'arête verticale, comme pour dLigne
+// en .
+// ----------------------------------------------------------------
+
+imgAafPolygoneEntier est une Image = dCréeImage(80, 80, Blanc)
+dDébutDessin(imgAafPolygoneEntier)
+dPolygone(imgAafPolygoneEntier, 3, 30, 5, 30, 60, 70, 60, Rouge)
+
+cAafPolygoneEntierHors est un entier = __DebugLitPixelBrut(imgAafPolygoneEntier, 29, 40)
+cAafPolygoneEntierBord est un entier = __DebugLitPixelBrut(imgAafPolygoneEntier, 30, 40)
+dbgVérifieEgalité(cAafPolygoneEntierHors, Blanc, "dPolygone coords entières : col29 à gauche de l'arête reste le fond")
+dbgVérifieEgalité(cAafPolygoneEntierBord, Rouge, "dPolygone coords entières : col30 (arête) plein Rouge, bord net")
+
+imgAafPolygoneFrac est une Image = dCréeImage(80, 80, Blanc)
+dDébutDessin(imgAafPolygoneFrac)
+dPolygone(imgAafPolygoneFrac, 3, 30.5, 5, 30.5, 60, 70, 60, Rouge)
+
+cAafPolygoneFracCol30 est un entier = __DebugLitPixelBrut(imgAafPolygoneFrac, 30, 40)
+cAafPolygoneFracCol31 est un entier = __DebugLitPixelBrut(imgAafPolygoneFrac, 31, 40)
+dbgVérifieVrai(cAafPolygoneFracCol30 <> Blanc ET cAafPolygoneFracCol30 <> Rouge, "dPolygone arête x=30.5 : col30 partiellement couverte — anticrénelage")
+dbgVérifieVrai(cAafPolygoneFracCol31 <> Blanc ET cAafPolygoneFracCol31 <> Rouge, "dPolygone arête x=30.5 : col31 partiellement couverte — anticrénelage")
+
+// ----------------------------------------------------------------
+// dPolyligne — AA sur les arêtes. Segment vertical seul à x
+// fractionnaire, trait fin (1 px) : la sonde horizontale à y=30
+// isole la transition.
+// ----------------------------------------------------------------
+
+imgAafPolyligneEntier est une Image = dCréeImage(80, 80, Blanc)
+dDébutDessin(imgAafPolyligneEntier)
+dPolyligne(imgAafPolyligneEntier, 2, 30, 0, 30, 60, Rouge)
+
+cAafPolyligneEntierAvant est un entier = __DebugLitPixelBrut(imgAafPolyligneEntier, 29, 30)
+cAafPolyligneEntierTrait est un entier = __DebugLitPixelBrut(imgAafPolyligneEntier, 30, 30)
+cAafPolyligneEntierApres est un entier = __DebugLitPixelBrut(imgAafPolyligneEntier, 31, 30)
+dbgVérifieEgalité(cAafPolyligneEntierAvant, Blanc, "dPolyligne coords entières : col29 reste le fond")
+dbgVérifieEgalité(cAafPolyligneEntierTrait, Rouge, "dPolyligne coords entières : col30 (trait) plein Rouge, bord net")
+dbgVérifieEgalité(cAafPolyligneEntierApres, Blanc, "dPolyligne coords entières : col31 reste le fond")
+
+imgAafPolyligneFrac est une Image = dCréeImage(80, 80, Blanc)
+dDébutDessin(imgAafPolyligneFrac)
+dPolyligne(imgAafPolyligneFrac, 2, 30.5, 0, 30.5, 60, Rouge)
+
+cAafPolyligneFracCol30 est un entier = __DebugLitPixelBrut(imgAafPolyligneFrac, 30, 30)
+cAafPolyligneFracCol31 est un entier = __DebugLitPixelBrut(imgAafPolyligneFrac, 31, 30)
+dbgVérifieVrai(cAafPolyligneFracCol30 <> Blanc ET cAafPolyligneFracCol30 <> Rouge, "dPolyligne segment x=30.5 : col30 partiellement couverte — anticrénelage")
+dbgVérifieVrai(cAafPolyligneFracCol31 <> Blanc ET cAafPolyligneFracCol31 <> Rouge, "dPolyligne segment x=30.5 : col31 partiellement couverte — anticrénelage")
+
+// ----------------------------------------------------------------
+// dPoint — un point à coordonnée fractionnaire doit répartir sa
+// couverture sur les (jusqu'à) 4 pixels adjacents, proportionnellement
+// à la position sous-pixel (10.5, 10.5 → répartition sur les 4 coins
+// du carré unité).
+// ----------------------------------------------------------------
+
+imgAafPointEntier est une Image = dCréeImage(20, 20, Blanc)
+dDébutDessin(imgAafPointEntier)
+dPoint(imgAafPointEntier, 10, 10, Rouge)
+
+cAafPointEntierPlein   est un entier = __DebugLitPixelBrut(imgAafPointEntier, 10, 10)
+cAafPointEntierVoisin1 est un entier = __DebugLitPixelBrut(imgAafPointEntier, 11, 10)
+cAafPointEntierVoisin2 est un entier = __DebugLitPixelBrut(imgAafPointEntier, 10, 11)
+dbgVérifieEgalité(cAafPointEntierPlein, Rouge, "dPoint coords entières : pixel (10,10) plein Rouge, bord net")
+dbgVérifieEgalité(cAafPointEntierVoisin1, Blanc, "dPoint coords entières : voisin (11,10) reste le fond")
+dbgVérifieEgalité(cAafPointEntierVoisin2, Blanc, "dPoint coords entières : voisin (10,11) reste le fond")
+
+imgAafPointFrac est une Image = dCréeImage(20, 20, Blanc)
+dDébutDessin(imgAafPointFrac)
+dPoint(imgAafPointFrac, 10.5, 10.5, Rouge)
+
+cAafPointFrac1010 est un entier = __DebugLitPixelBrut(imgAafPointFrac, 10, 10)
+cAafPointFrac1110 est un entier = __DebugLitPixelBrut(imgAafPointFrac, 11, 10)
+cAafPointFrac1011 est un entier = __DebugLitPixelBrut(imgAafPointFrac, 10, 11)
+cAafPointFrac1111 est un entier = __DebugLitPixelBrut(imgAafPointFrac, 11, 11)
+dbgVérifieVrai(cAafPointFrac1010 <> Blanc ET cAafPointFrac1010 <> Rouge, "dPoint (10.5,10.5) : coin (10,10) partiellement couvert — anticrénelage")
+dbgVérifieVrai(cAafPointFrac1110 <> Blanc ET cAafPointFrac1110 <> Rouge, "dPoint (10.5,10.5) : coin (11,10) partiellement couvert — anticrénelage")
+dbgVérifieVrai(cAafPointFrac1011 <> Blanc ET cAafPointFrac1011 <> Rouge, "dPoint (10.5,10.5) : coin (10,11) partiellement couvert — anticrénelage")
+dbgVérifieVrai(cAafPointFrac1111 <> Blanc ET cAafPointFrac1111 <> Rouge, "dPoint (10.5,10.5) : coin (11,11) partiellement couvert — anticrénelage")
+
+// ----------------------------------------------------------------
+// dRectangleDégradé — AA sur les bords (même contrat que dRectangle
+// en ), indépendamment de l'interpolation du dégradé.
+// ----------------------------------------------------------------
+
+imgAafDegradeEntier est une Image = dCréeImage(80, 80, Blanc)
+dDébutDessin(imgAafDegradeEntier)
+dRectangleDégradé(imgAafDegradeEntier, 10, 10, 50, 50, Rouge, Bleu)
+
+cAafDegradeEntierHors est un entier = __DebugLitPixelBrut(imgAafDegradeEntier, 9, 30)
+cAafDegradeEntierBord est un entier = __DebugLitPixelBrut(imgAafDegradeEntier, 10, 30)
+dbgVérifieEgalité(cAafDegradeEntierHors, Blanc, "dRectangleDégradé coords entières : col9 avant le rectangle reste le fond")
+dbgVérifieEgalité(cAafDegradeEntierBord, Rouge, "dRectangleDégradé coords entières : col10 (bord gauche) couleur1 pleine, bord net")
+
+imgAafDegradeFrac est une Image = dCréeImage(80, 80, Blanc)
+dDébutDessin(imgAafDegradeFrac)
+dRectangleDégradé(imgAafDegradeFrac, 10.5, 10, 50.5, 50, Rouge, Bleu)
+
+cAafDegradeFracCol10 est un entier = __DebugLitPixelBrut(imgAafDegradeFrac, 10, 30)
+cAafDegradeFracCol11 est un entier = __DebugLitPixelBrut(imgAafDegradeFrac, 11, 30)
+dbgVérifieVrai(cAafDegradeFracCol10 <> Blanc ET cAafDegradeFracCol10 <> Rouge, "dRectangleDégradé bord gauche x=10.5 : col10 partiellement couverte — anticrénelage")
+dbgVérifieVrai(cAafDegradeFracCol11 <> Blanc ET cAafDegradeFracCol11 <> Rouge, "dRectangleDégradé bord gauche x=10.5 : col11 partiellement couverte — anticrénelage")
+
+dbgBilanTest()

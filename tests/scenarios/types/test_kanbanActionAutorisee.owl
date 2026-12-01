@@ -1,0 +1,61 @@
+// @sujet : kanbanActionAutorisée / kanbanActionAllowed (type composé)
+// @résumé : Jeu de 4 permissions booléennes par carte de tableau Kanban,
+// atteint via `carte..ActionAutorisée` (voir test_kanbanCarte.owl pour
+// l'accès chaîné). Ce fichier couvre les 4 propriétés en détail, FR et EN.
+
+
+// Les 4 permissions FR se lisent et s'écrivent via le double point, à
+// travers la propriété ..ActionAutorisée d'une carte.
+PROCEDURE PUBLIQUE scenario_fr_quatre_permissions_lecture_ecriture()
+	c est un kanbanCarte
+	c..ActionAutorisée..AfficherDétail = Vrai
+	c..ActionAutorisée..ChangerListe   = Faux
+	c..ActionAutorisée..Déplacer       = Vrai
+	c..ActionAutorisée..Supprimer      = Faux
+
+	dbgVérifieEgalité(c..ActionAutorisée..AfficherDétail, Vrai, "AfficherDétail lu tel qu'écrit")
+	dbgVérifieEgalité(c..ActionAutorisée..ChangerListe, Faux, "ChangerListe lu tel qu'écrit")
+	dbgVérifieEgalité(c..ActionAutorisée..Déplacer, Vrai, "Déplacer lu tel qu'écrit")
+	dbgVérifieEgalité(c..ActionAutorisée..Supprimer, Faux, "Supprimer lu tel qu'écrit")
+FIN
+
+
+// Mêmes 4 permissions, formes anglaises.
+PROCEDURE PUBLIQUE scenario_en_quatre_permissions_lecture_ecriture()
+	d is a kanbanCard
+	d..ActionAllowed..ViewDetails = True
+	d..ActionAllowed..ChangeList  = False
+	d..ActionAllowed..Move        = True
+	d..ActionAllowed..Remove      = False
+
+	dbgCheckEqual(d..ActionAllowed..ViewDetails, True, "ViewDetails read back as written")
+	dbgCheckEqual(d..ActionAllowed..ChangeList, False, "ChangeList read back as written")
+	dbgCheckEqual(d..ActionAllowed..Move, True, "Move read back as written")
+	dbgCheckEqual(d..ActionAllowed..Remove, False, "Remove read back as written")
+FIN
+
+
+// Les 4 permissions par défaut d'une carte neuve n'empêchent aucune lecture
+// — qu'elles soient vraies ou fausses par défaut, elles sont lisibles sans
+// déclencher de signalement d'erreur.
+PROCEDURE PUBLIQUE scenario_permissions_lisibles_par_defaut()
+	c            est un kanbanCarte
+	détail       est un booléen     = c..ActionAutorisée..AfficherDétail
+	changerListe est un booléen     = c..ActionAutorisée..ChangerListe
+	déplacer     est un booléen     = c..ActionAutorisée..Déplacer
+	supprimer    est un booléen     = c..ActionAutorisée..Supprimer
+
+	dbgVérifieVrai(ErreurDétectée = Faux, "lecture des 4 permissions par défaut sans erreur")
+FIN
+
+
+// Coercition standard aux affectations : un entier affecté à une permission
+// booléenne est coercé, pas rejeté (0 -> Faux, tout le reste -> Vrai).
+PROCEDURE PUBLIQUE scenario_coercion_entier_vers_permission()
+	c est un kanbanCarte
+	c..ActionAutorisée..Supprimer = 0
+	dbgVérifieEgalité(c..ActionAutorisée..Supprimer, Faux, "0 coercé en Faux")
+
+	c..ActionAutorisée..Supprimer = 1
+	dbgVérifieEgalité(c..ActionAutorisée..Supprimer, Vrai, "1 coercé en Vrai")
+FIN

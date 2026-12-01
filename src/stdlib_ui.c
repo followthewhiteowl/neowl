@@ -35,6 +35,7 @@
 #include "owl_image.h"  /*  : dCopieImage* construit des OwlImage* */
 #include "scanner.h"
 #include "sentinels.h"
+#include "string_compare_opts.h"  /*  : flags OWLCMP_* pour KanbanFiltre option cc* */
 #include "event_catalog_widgets.h"  /*  : vue dedup events widget (evt*) */
 #include "testing.h"
 #include "vm.h"
@@ -1267,6 +1268,11 @@ static void inst_widget_watch_tag_recursive(ObjInstance* inst, OwlControl* widge
  * son FormatNombre effectif (defini plus bas ; utilise ici pour ContenuInitial). */
 static void input_num_reformat_display(OwlControl* w, const char* name, bool raw);
 
+/*  — reconstruit le board Qt d'un Champ Kanban depuis son modele
+ * in-memory (colonnes + cartes). Definie pres des natives Kanban ; declaree ici
+ * pour le sync initial dans build_control. No-op si le board n'a pas de widget. */
+static void kanban_sync_widget(ObjUiControlInstance* board);
+
 /*  lot 3 — retrouve l'ObjUiControlInstance de la fenetre courante
  * correspondant a un OwlControlDecl (ou a un nom). Le store de cette instance
  * est la source de verite unique des props (composees + scalaires), partagee
@@ -1702,6 +1708,13 @@ static void input_num_apply_format_validator(OwlControl* w, const char* name);
  * branche a la creation du controle (defini plus bas, pres du store Arbre). */
 static void arbre_mouse_selection_sync(OwlControl* sender, void* userdata);
 
+/*  — callbacks de la boucle de rendu du Champ Canevas (definis plus bas,
+ * pres du backing dessinable). tick = invoque surRendu(dt) ; backing = lit le
+ * backing dessine pour le blit (lecture seule, pas d'allocation GC). */
+static void canevas_render_tick(OwlControl* sender, void* userdata, double dt);
+static const OwlImage* canevas_backing_read(OwlControl* sender, void* userdata);
+static void canevas_on_resize(OwlControl* sender, void* userdata);
+
 static OwlControl* build_control(OwlWindow* parent, const OwlControlDecl* ctrl,
                                   int auto_y) {
     /* X/Y explicites prennent precedence ; sinon fallback auto-layout
@@ -1996,6 +2009,21 @@ static OwlControl* build_control(OwlWindow* parent, const OwlControlDecl* ctrl,
                 owl_ui_lineedit_set_label_text(widget, lblTxt ? lblTxt : "");
                 owl_ui_lineedit_set_label_width(widget, lblW);
             }
+            /*  — bouton calendrier : la propriete est memorisee sur tout
+             * champ (getter fidele) mais ne materialise un bouton que sur un type
+             * Date. Le format effectif (MasqueAffichage > projet > defaut) pilote
+             * le remplissage du champ a la selection. */
+            if (widget) {
+                bool calBtn = prop_bool(ctrl->properties, ctrl->property_count,
+                                        "BoutonCalendrier", "CalendarButton", false);
+                const char* calFmt = prop_str(ctrl->properties, ctrl->property_count,
+                                              "MasqueAffichage", "DisplayMask", NULL);
+                if (calFmt == NULL || calFmt[0] == '\0') {
+                    const char* pf = compiler_projet_format_date();
+                    calFmt = (pf != NULL && pf[0] != '\0') ? pf : "JJ/MM/AAAA";
+                }
+                owl_ui_lineedit_set_calendar_button(widget, calBtn ? 1 : 0, calFmt);
+            }
             /* Lot D : cabler les blocs PROCEDURE surValidation/surAChaqueModification/
              * surEntrée/surSortie aux signaux Qt correspondants.
              * Canon OWL : prefixe sur* systematique. Alias EN canon (onX).
@@ -2026,6 +2054,8 @@ static OwlControl* build_control(OwlWindow* parent, const OwlControlDecl* ctrl,
                     const char* colMask = NULL;  /*  — masque declare */
                     const char* colDispMask = NULL; /*  — masque d'affichage */
                     const char* colComboContent = NULL; /*  — liste combo */
+                    int colCadrageH = -1;  /*  — cadrage contenu (-1 = non declare) */
+                    int colCadrageV = -1;
                     for (int pi = 0; pi < col->property_count; pi++) {
                         const OwlPropertyInit* p = &col->properties[pi];
                         if (!p->is_constant) continue;
@@ -2074,6 +2104,16 @@ static OwlControl* build_control(OwlWindow* parent, const OwlControlDecl* ctrl,
                              && (int)AS_INTEGER(p->const_value)
                                     == OWL_ETAT_AFFICHAGE_SEUL)
                                 colEditable = false;
+                        } else if (strcasecmp(p->name, "CadrageHorizontal") == 0
+                                || strcasecmp(p->name, "HorizontalAlignment") == 0) {
+                            /*  — cadrage horizontal du contenu des
+                             * cellules (sentinel OWL_CH_*). */
+                            if (IS_INTEGER(p->const_value))
+                                colCadrageH = (int)AS_INTEGER(p->const_value);
+                        } else if (strcasecmp(p->name, "CadrageVertical") == 0
+                                || strcasecmp(p->name, "VerticalAlignment") == 0) {
+                            if (IS_INTEGER(p->const_value))
+                                colCadrageV = (int)AS_INTEGER(p->const_value);
                         }
                     }
                     /* Caption/Libelle absente => en-tete VIDE, pas le nom
@@ -2082,6 +2122,13 @@ static OwlControl* build_control(OwlWindow* parent, const OwlControlDecl* ctrl,
                      * vide (string presente) ; absente le donne aussi. */
                     if (!title) title = "";
                     owl_ui_table_add_column(widget, title, colType, colWidth);
+                    /*  — cadrage du contenu des cellules : persiste sur le
+                     * view (applique aux lignes presentes et futures). -1 = non
+                     * declare -> alignement defaut Qt (gauche / milieu). */
+                    if (colCadrageH != -1)
+                        owl_ui_table_set_column_h_align(widget, ci + 1, colCadrageH);
+                    if (colCadrageV != -1)
+                        owl_ui_table_set_column_v_align(widget, ci + 1, colCadrageV);
                     /*  — masque d'affichage override colonne : pose la
                      * dynamic property lue au rendu (col_dispmask_<col0>). Avant la
                      * resolution du delegate ci-dessous (set_column_format) qui
@@ -2619,12 +2666,37 @@ static OwlControl* build_control(OwlWindow* parent, const OwlControlDecl* ctrl,
              * Le rendu Qt (QTabWidget + pages) arrive au lot 2. Aucun widget
              * materialise ici pour l'instant : keep-alive -Wswitch. */
             break;
+        case OWL_CONTROL_KANBAN:
+            /*  — board Qt : colonnes cote a cote (scroll horizontal),
+             * cartes en liste verticale. Le modele (colonnes + cartes) reste
+             * la source de verite in-memory, pilotee par les natives Kanban* ;
+             * kanban_sync_widget repousse ce modele vers le widget a l'ouverture
+             * (sync initial plus bas) et apres chaque mutation. Increment 1 :
+             * carte par defaut (Titre/Texte/Date/Intervenant), sans drag&drop. */
+            widget = owl_ui_kanban_create(parent, x, y, w, h);
+            break;
+        case OWL_CONTROL_KANBAN_COLONNE:
+            /* Jamais declare en DSL (cree par KanbanAjouteListe, widget NULL) :
+             * n'atterrit pas ici. Case present pour -Wswitch. */
+            break;
         case OWL_CONTROL_ARBRE:
             /* Champ Arbre — QTreeWidget mono-colonne. Le contenu (noeuds) est
              * peuple apres l'ouverture par les natives Arbre* ; arbre_sync_widget
              * repousse le store vers le widget a chaque mutation. */
             widget = owl_ui_tree_create(parent, x, y, w, h);
             break;
+        case OWL_CONTROL_CANEVAS: {
+            /*  — Champ Canevas : surface de dessin programmable. Le
+             * backing dessinable est le même substrat que le Champ Image
+             * (owl_image_field_backing, résolu à dDébutDessin). On monte le
+             * widget comme une Image pour recevoir souris/clavier et porter la
+             * surface. La boucle de rendu (surRendu cadencé par le compositeur)
+             * relève du chemin GUI paintEvent/vsync — en test, les frames sont
+             * pompées par __DebugRendCanevas. */
+            widget = owl_ui_canevas_create(parent, x, y, w, h);
+            bind_image_field_events(widget, ctrl);
+            break;
+        }
         case OWL_CONTROL_WINDOW:
             /* Virtuel — un controle de kind WINDOW ne devrait pas atterrir
              * dans build_control. Silencieux pour eviter warning -Wswitch. */
@@ -2645,6 +2717,18 @@ static OwlControl* build_control(OwlWindow* parent, const OwlControlDecl* ctrl,
              * (perimee) apres un clic. Mirror du Champ Liste. */
             if (ctrl->kind == OWL_CONTROL_ARBRE)
                 owl_ui_tree_on_selection(widget, arbre_mouse_selection_sync, uici);
+            /*  — Champ Canevas : câble la boucle de rendu (cadence +
+             * blit device). userdata = uici (résout surRendu + backing). La
+             * boucle ne démarre qu'en GUI réelle (gate test côté widget). */
+            if (ctrl->kind == OWL_CONTROL_CANEVAS)
+                owl_ui_canevas_set_render(widget, canevas_render_tick,
+                                          canevas_backing_read,
+                                          canevas_on_resize, uici);
+            /*  — Kanban : sync initial (couvre un modele deja peuple
+             * avant Ouvre ; le cas usuel, peuplement post-ouverture, passe par
+             * le sync des natives mutatrices). */
+            if (ctrl->kind == OWL_CONTROL_KANBAN)
+                kanban_sync_widget(uici);
         }
 
         bool visible = prop_bool(ctrl->properties, ctrl->property_count,
@@ -4645,6 +4729,9 @@ static Value real_ui_get_prop(ObjUiControl* c, const char* prop) {
             return INTEGER_VAL(owl_ui_lineedit_get_max_value(w));
         if (strcasecmp(prop, "Modifie") == 0 || strcasecmp(prop, "Modified") == 0)
             return BOOL_VAL(owl_ui_lineedit_get_modified(w) != 0);
+        if (strcasecmp(prop, "BoutonCalendrier") == 0 ||
+            strcasecmp(prop, "CalendarButton") == 0)
+            return BOOL_VAL(owl_ui_lineedit_get_calendar_button(w) != 0);
         if (strcasecmp(prop, "MasqueSaisie") == 0 ||
             strcasecmp(prop, "InputMask") == 0) {
             const char* s = owl_ui_lineedit_get_mask(w);
@@ -5679,6 +5766,97 @@ static void read_zr_style(ObjInstance* style, OwlZrStyleSpec* spec,
                                 &spec->separateur, &spec->separateur_alpha);
 }
 
+/*  — remplit un OwlKanbanStyleSpec depuis une instance styleKanban.
+ * Sentinelles -1 = feuille non posee. Les couleurs de texte (Titre/Texte/Pied/
+ * Entête..Couleur) utilisent la garde `> 0` : le defaut 0 (noir) de la brique
+ * texte vaut « non pose » (meme convention que styleArbre/styleTable). */
+static void read_kanban_style(ObjInstance* style, OwlKanbanStyleSpec* spec) {
+    memset(spec, 0, sizeof(*spec));
+    spec->board_bg = -1; spec->board_bg_alpha = 255;
+    spec->board_margin = -1; spec->board_spacing = -1;
+    spec->col_bg = -1; spec->col_bg_alpha = 255;
+    spec->col_width = -1; spec->col_width_max = -1; spec->col_border = -1; spec->col_radius = -1;
+    spec->header_bg = -1; spec->header_bg_alpha = 255;
+    spec->header_fg = -1; spec->header_fg_alpha = 255;
+    spec->card_bg = -1; spec->card_bg_alpha = 255;
+    spec->card_border = -1; spec->card_radius = -1; spec->card_padding = -1;
+    spec->title_fg = -1; spec->title_fg_alpha = 255;
+    spec->text_fg = -1; spec->text_fg_alpha = 255;
+    spec->footer_fg = -1; spec->footer_fg_alpha = 255;
+    spec->sel_bg = -1; spec->sel_bg_alpha = 255; spec->sel_border = -1;
+    spec->hover_bg = -1; spec->hover_bg_alpha = 255; spec->hover_border = -1;
+    spec->drag_opacity = -1;
+    spec->insertion_color = -1; spec->insertion_color_alpha = 255;
+
+    /* Couleur de texte : lit la brique, ne retient que si > 0 (0 = non pose). */
+    #define KANBAN_TEXT_COLOR(elem, fgF, fgAF) \
+        do { \
+            ObjInstance* _b = instance_get_instance(style, elem); \
+            if (_b) { \
+                int _c = -1, _a = 255; \
+                instance_get_color(_b, "Couleur", &_c, &_a); \
+                if (_c > 0) { spec->fgF = _c; spec->fgAF = _a; } \
+            } \
+        } while (0)
+
+    ObjInstance* board = instance_get_instance(style, "Board");
+    if (board) {
+        instance_get_color(board, "CouleurFond", &spec->board_bg, &spec->board_bg_alpha);
+        spec->board_margin  = instance_get_int(board, "Marge",      -1);
+        spec->board_spacing = instance_get_int(board, "Espacement", -1);
+    }
+    ObjInstance* col = instance_get_instance(style, "Colonne");
+    if (col) {
+        instance_get_color(col, "CouleurFond", &spec->col_bg, &spec->col_bg_alpha);
+        spec->col_width     = instance_get_int(col, "Largeur", -1);
+        spec->col_width_max = instance_get_int(col, "LargeurMax", -1);
+        spec->col_radius    = instance_get_int(col, "Arrondi", -1);
+        int cb = -1, cbA = 255;
+        instance_get_color(col, "CouleurBordure", &cb, &cbA);
+        spec->col_border = cb;
+        ObjInstance* ent = instance_get_instance(col, "Entete");
+        if (ent) {
+            instance_get_color(ent, "CouleurFond", &spec->header_bg, &spec->header_bg_alpha);
+            int hc = -1, hcA = 255;
+            instance_get_color(ent, "Couleur", &hc, &hcA);
+            if (hc > 0) { spec->header_fg = hc; spec->header_fg_alpha = hcA; }
+        }
+    }
+    ObjInstance* carte = instance_get_instance(style, "Carte");
+    if (carte) {
+        instance_get_color(carte, "CouleurFond", &spec->card_bg, &spec->card_bg_alpha);
+        spec->card_radius  = instance_get_int(carte, "Arrondi", -1);
+        spec->card_padding = instance_get_int(carte, "Padding", -1);
+        int cb = -1, cbA = 255;
+        instance_get_color(carte, "CouleurBordure", &cb, &cbA);
+        spec->card_border = cb;
+        KANBAN_TEXT_COLOR("Titre", title_fg, title_fg_alpha);
+        KANBAN_TEXT_COLOR("Texte", text_fg,  text_fg_alpha);
+        KANBAN_TEXT_COLOR("Pied",  footer_fg, footer_fg_alpha);
+    }
+    ObjInstance* sel = instance_get_instance(style, "CarteSelectionnee");
+    if (sel) {
+        instance_get_color(sel, "CouleurFond", &spec->sel_bg, &spec->sel_bg_alpha);
+        int b = -1, bA = 255;
+        instance_get_color(sel, "CouleurBordure", &b, &bA);
+        spec->sel_border = b;
+    }
+    ObjInstance* hov = instance_get_instance(style, "CarteSurvolee");
+    if (hov) {
+        instance_get_color(hov, "CouleurFond", &spec->hover_bg, &spec->hover_bg_alpha);
+        int b = -1, bA = 255;
+        instance_get_color(hov, "CouleurBordure", &b, &bA);
+        spec->hover_border = b;
+    }
+    ObjInstance* drag = instance_get_instance(style, "CarteEnDeplacement");
+    if (drag) {
+        spec->drag_opacity = instance_get_int(drag, "Opacite", -1);
+        instance_get_color(drag, "CouleurLigneInsertion",
+                           &spec->insertion_color, &spec->insertion_color_alpha);
+    }
+    #undef KANBAN_TEXT_COLOR
+}
+
 /*  — remplit un OwlJaugeStyleSpec depuis une instance styleJauge.
  * Trois sous-elements : CadreExtérieur (piste + bordure), Remplissage (barre :
  * CouleurFond) et Libellé (texte % : Couleur). extBorder est fourni par le
@@ -6641,6 +6819,16 @@ static void apply_style_to_control(OwlControl* w, ObjInstance* style,
         OwlCadreSpec innerBorder = {0};
         read_zr_style(style, &spec, &extBorder, &innerBorder);
         owl_ui_zr_set_style(w, &spec);
+    }
+
+    /*  — Champ Kanban stylé (styleKanban widget). La spec est memorisee
+     * sur le board et re-appliquee : board/colonnes/en-tetes/listes en QSS, et le
+     * delegate carte peint fond/bordure/arrondi/padding, textes, selection et
+     * survol. Opacite du drag + ligne d'insertion portees par chaque liste. */
+    if (kind == OWL_CONTROL_KANBAN) {
+        OwlKanbanStyleSpec spec;
+        read_kanban_style(style, &spec);
+        owl_ui_kanban_set_style(w, &spec);
     }
 
     /*  — Champ Conteneur stylé (styleConteneur widget). Groupeur passif :
@@ -7727,6 +7915,11 @@ static bool real_ui_set_prop(ObjUiControl* c, const char* prop, Value v) {
             if (t == OWL_TYPESAISIE_DATE || t == OWL_TYPESAISIE_HEURE ||
                 t == OWL_TYPESAISIE_DUREE)
                 input_apply_frappe_mask(c, w, t);
+            /*  — le bouton calendrier n'est pertinent que sur un Date :
+             * re-evalue l'armement avec la valeur de propriete deja memorisee
+             * (bascule vers/depuis Date retire/pose le bouton). */
+            owl_ui_lineedit_set_calendar_button(
+                w, owl_ui_lineedit_get_calendar_button(w), NULL);
             return true;
         }
         if (strcasecmp(prop, "Curseur") == 0 || strcasecmp(prop, "Cursor") == 0) {
@@ -7754,6 +7947,14 @@ static bool real_ui_set_prop(ObjUiControl* c, const char* prop, Value v) {
         if (strcasecmp(prop, "Modifie") == 0 || strcasecmp(prop, "Modified") == 0) {
             bool b = IS_BOOL(v) ? AS_BOOL(v) : !IS_NIL(v);
             owl_ui_lineedit_set_modified(w, b ? 1 : 0);
+            return true;
+        }
+        if (strcasecmp(prop, "BoutonCalendrier") == 0 ||
+            strcasecmp(prop, "CalendarButton") == 0) {
+            bool b = IS_BOOL(v) ? AS_BOOL(v) : !IS_NIL(v);
+            /* date_fmt NULL : conserve le format effectif pose a la construction
+             * (seul l'etat active/desactive bascule ici). */
+            owl_ui_lineedit_set_calendar_button(w, b ? 1 : 0, NULL);
             return true;
         }
         if (strcasecmp(prop, "MasqueSaisie") == 0 ||
@@ -9795,6 +9996,377 @@ static Value fn_confirmer(int argCount, Value* args) {
 }
 
 /* ====================================================================
+ *   — famille Saisie<Type> : dialogues modaux de saisie d'une
+ *  valeur typée (API value-returning). Voir .
+ *
+ *  GUI : dialogue modal Qt (owl_ui_input_text / owl_ui_input_boolean).
+ *  Headless (owl test par défaut) : la file d'injection __DebugSaisieInjecte
+ *  fournit la réponse simulée du prochain appel ; file vide -> valeur par
+ *  défaut + Validé=Faux (déterministe, comme les autres natives UI).
+ *
+ *  <Validé> : out-param booléen à l'index fixe 2 (OWL_NAT_OUT_PARAMS) — Faux
+ *  si l'utilisateur annule (ou headless sans injection). Omis -> la valeur
+ *  par défaut est tout de même retournée.
+ * ==================================================================== */
+
+/* File FIFO des réponses injectées (headless-only). Chaque entrée est un
+ * ObjArray [valeur, booléenValidé]. Rootée persistante via stdlib_ui_init ;
+ * remise à vide à chaque cycle de VM (début de chaque fichier de test). Elle
+ * n'est jamais réduite en cours de cycle : la tête avance par index, de sorte
+ * que toute valeur encore référencée par un appel en cours reste marquée par
+ * le GC via cette racine. */
+static Value g_saisie_inject_queue = NIL_VAL;
+static int   g_saisie_inject_head  = 0;
+
+static void saisie_inject_reset(void) {
+    g_saisie_inject_queue = NIL_VAL;
+    g_saisie_inject_head  = 0;
+}
+
+/* __DebugSaisieInjecte(<Valeur> [, <Validé>=Vrai]) — met en file une réponse
+ * simulée pour le prochain Saisie<Type> appelé en headless. Interne (test). */
+static Value fn_debug_saisie_injecte(int argCount, Value* args) {
+    if (argCount < 1) return NIL_VAL;
+    bool valide = true;
+    if (argCount >= 2 && IS_BOOL(args[1])) valide = AS_BOOL(args[1]);
+    if (!IS_ARRAY(g_saisie_inject_queue)) {
+        g_saisie_inject_queue = OBJ_VAL(obj_new_array());
+        g_saisie_inject_head  = 0;
+    }
+    ObjArray* entry = obj_new_array();
+    vm_push(OBJ_VAL(entry));            /* fresh, racine le temps du remplissage */
+    obj_array_push(entry, args[0]);     /* args[*] rootés via la pile VM */
+    obj_array_push(entry, BOOL_VAL(valide));
+    obj_array_push(AS_ARRAY(g_saisie_inject_queue), OBJ_VAL(entry));
+    vm_pop();                           /* entry désormais rooté par la file */
+    return NIL_VAL;
+}
+
+/* Retire (par avancée de tête) la prochaine réponse injectée. true + remplit
+ * *outVal / *outValide si disponible, false si la file est vide/épuisée. */
+static bool saisie_inject_pop(Value* outVal, bool* outValide) {
+    if (!IS_ARRAY(g_saisie_inject_queue)) return false;
+    ObjArray* q = AS_ARRAY(g_saisie_inject_queue);
+    if (g_saisie_inject_head >= q->elements.count) return false;
+    ObjArray* entry = AS_ARRAY(q->elements.values[g_saisie_inject_head++]);
+    *outVal    = entry->elements.values[0];
+    *outValide = IS_BOOL(entry->elements.values[1])
+               ? AS_BOOL(entry->elements.values[1]) : true;
+    return true;
+}
+
+/* Coercitions de la réponse (injectée ou par défaut) vers le type de la
+ * native. Une chaîne passe à travers value_to_string ; les conversions
+ * numériques préservent l'exactitude décimale (pas de transit par double). */
+static Value saisie_coerce_chaine(Value v) {
+    return OBJ_VAL(value_to_string(v));
+}
+static Value saisie_coerce_entier(Value v) {
+    if (IS_INTEGER(v)) return v;
+    if (IS_NUMERIC(v)) { bool ov = false; return INTEGER_VAL(numeric_to_i64(v, &ov)); }
+    if (IS_REAL(v))    return INTEGER_VAL((int64_t)AS_REAL(v));
+    if (IS_BOOL(v))    return INTEGER_VAL(AS_BOOL(v) ? 1 : 0);
+    if (IS_STRING(v))  return INTEGER_VAL((int64_t)strtoll(AS_CSTRING(v), NULL, 10));
+    return INTEGER_VAL(0);
+}
+static Value saisie_coerce_numerique(Value v) {
+    if (IS_NUMERIC(v)) return v;
+    if (IS_INTEGER(v)) return numeric_from_i64(AS_INTEGER(v));
+    if (IS_REAL(v))    return numeric_from_real(AS_REAL(v));
+    if (IS_STRING(v))  return numeric_from_string(AS_CSTRING(v));
+    if (IS_BOOL(v))    return numeric_from_i64(AS_BOOL(v) ? 1 : 0);
+    return numeric_from_i64(0);
+}
+static Value saisie_coerce_booleen(Value v) {
+    if (IS_BOOL(v))    return v;
+    if (IS_INTEGER(v)) return BOOL_VAL(AS_INTEGER(v) != 0);
+    if (IS_NUMERIC(v)) return BOOL_VAL(numeric_to_double(v) != 0.0);
+    if (IS_REAL(v))    return BOOL_VAL(AS_REAL(v) != 0.0);
+    return BOOL_VAL(false);
+}
+
+/* SaisieDate — précédence du format : local <Format> (index 3) >
+ * FormatDate du projet > défaut JJ/MM/AAAA. */
+static const char* saisie_date_resolve_format(int argCount, Value* args) {
+    extern const char* compiler_projet_format_date(void);
+    if (argCount >= 4 && IS_STRING(args[3]) && AS_STRING(args[3])->length > 0)
+        return AS_CSTRING(args[3]);
+    const char* pf = compiler_projet_format_date();
+    if (pf != NULL && pf[0] != '\0') return pf;
+    return "JJ/MM/AAAA";
+}
+static Value saisie_coerce_date(Value v, const char* fmt) {
+    if (IS_DATE(v)) return v;
+    if (IS_STRING(v)) {
+        ObjString* s = AS_STRING(v);
+        int y = 0, m = 0, d = 0;
+        if (s->length > 0 && owl_date_parse_with_mask(s->chars, s->length,
+                                                      fmt, (int)strlen(fmt), &y, &m, &d))
+            return OBJ_VAL(obj_new_date(y, m, d));
+        int err = 0;
+        if (s->length > 0 && owl_parse_date_multi(s->chars, s->length, &y, &m, &d, &err))
+            return OBJ_VAL(obj_new_date(y, m, d));
+    }
+    return v;
+}
+
+/*  — application d'un masque de saisie littéral à une chaîne, même
+ * table de caractères que le Champ de Saisie (ui_catalog.c) : '9' = chiffre,
+ * 'A' = lettre, 'C' = alphanumérique, tout autre caractère = littéral inséré
+ * tel quel. Les caractères d'entrée non conformes à la position de classe
+ * courante sont ignorés (filtrés), comme un champ masqué à l'écran : une
+ * valeur déjà conforme ressort inchangée, une valeur non conforme ressort
+ * transformée. Parité GUI/headless (le chemin Qt pose le même masque via
+ * setInputMask). Classification ASCII (le masque positionnel du champ l'est
+ * aussi) ; les masques de casse sont traités en amont. */
+static ObjString* saisie_mask_filter(const char* s, const char* mask) {
+    size_t slen = strlen(s), mlen = strlen(mask);
+    char* buf = ALLOCATE(char, mlen + 1);
+    size_t oi = 0, si = 0;
+    for (size_t mi = 0; mi < mlen; mi++) {
+        char mc = mask[mi];
+        if (mc != '9' && mc != 'A' && mc != 'C') { buf[oi++] = mc; continue; }
+        bool placed = false;
+        while (si < slen) {
+            unsigned char sc = (unsigned char)s[si++];
+            bool ok = (mc == '9' && isdigit(sc))
+                   || (mc == 'A' && isalpha(sc))
+                   || (mc == 'C' && isalnum(sc));
+            if (ok) { buf[oi++] = (char)sc; placed = true; break; }
+        }
+        if (!placed) break;  /* entrée épuisée : on arrête au gabarit atteint */
+    }
+    buf[oi] = '\0';
+    return obj_take_string(buf, (int)oi);
+}
+
+/* Résout la réponse brute d'une Saisie<Type> : injection headless, dialogue
+ * GUI, ou valeur par défaut (annulation). Le caller coerce ensuite vers son
+ * type. guiKind : 0 = texte, 1 = booléen (case à cocher). */
+static Value saisie_resolve(int argCount, Value* args, Value def,
+                            bool* valide, int guiKind) {
+    *valide = true;
+    if (vm.headless_mode) {
+        Value injV;
+        if (saisie_inject_pop(&injV, valide)) return injV;
+        *valide = false;
+        return def;
+    }
+    const char* prompt = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "";
+    if (guiKind == 1) {
+        bool dv = IS_BOOL(def) ? AS_BOOL(def) : false;
+        bool ok = false;
+        bool st = owl_ui_input_boolean(NULL, prompt, dv, &ok);
+        if (!ok) { *valide = false; return def; }
+        return BOOL_VAL(st);
+    }
+    ObjString* defs = value_to_string(def);
+    vm_push(OBJ_VAL(defs));
+    bool ok = false;
+    char* entered = owl_ui_input_text(NULL, prompt, defs->chars, &ok);
+    vm_pop();
+    Value r;
+    if (ok && entered != NULL) {
+        r = OBJ_VAL(obj_copy_string(entered, (int)strlen(entered)));
+    } else {
+        r = def;
+        *valide = false;
+    }
+    if (entered != NULL) free(entered);
+    return r;
+}
+
+static Value fn_saisie_chaine(int argCount, Value* args) {
+    Value def = (argCount >= 2) ? args[1] : OBJ_VAL(obj_copy_string("", 0));
+    bool valide;
+    vm_push(def);  /* def peut être fraîchement alloué (cas sans défaut) */
+    Value raw = saisie_resolve(argCount, args, def, &valide, 0);
+    vm_pop();
+    vm_push(raw);
+    Value result = saisie_coerce_chaine(raw);
+    vm_pop();
+    if (IS_STRING(result) && argCount >= 4 && IS_STRING(args[3])
+        && AS_STRING(args[3])->length > 0) {
+        const char* mask = AS_CSTRING(args[3]);
+        vm_push(result);
+        OwlCaseMaskMode cm = input_case_mask_mode(mask);
+        result = (cm != OWL_CASE_MASK_NONE)
+               ? OBJ_VAL(input_case_render(AS_CSTRING(result), cm))
+               : OBJ_VAL(saisie_mask_filter(AS_CSTRING(result), mask));
+        vm_pop();
+    }
+    if (argCount >= 3) args[2] = BOOL_VAL(valide);
+    return result;
+}
+
+/* Résout la réponse brute d'une Saisie numérique (entier/numérique) : injection
+ * headless inchangée, sinon dialogue GUI à champ contraint par validateur de
+ * forme (owl_ui_input_number). Le défaut est affiché via value_to_string pour
+ * que la chaîne saisie reparte intacte vers la coercition native (exactitude
+ * décimale préservée, aucun transit par double). integer : true = entier. */
+static Value saisie_resolve_number(int argCount, Value* args, Value def,
+                                   bool* valide, bool integer, const char* decSep) {
+    *valide = true;
+    if (vm.headless_mode) {
+        Value injV;
+        if (saisie_inject_pop(&injV, valide)) return injV;
+        *valide = false;
+        return def;
+    }
+    const char* prompt = (argCount >= 1 && IS_STRING(args[0])) ? AS_CSTRING(args[0]) : "";
+    ObjString* defs = value_to_string(def);
+    vm_push(OBJ_VAL(defs));
+    bool ok = false;
+    char* entered = owl_ui_input_number(NULL, prompt, defs->chars, integer, decSep, &ok);
+    vm_pop();
+    Value r;
+    if (ok && entered != NULL) {
+        r = OBJ_VAL(obj_copy_string(entered, (int)strlen(entered)));
+    } else {
+        r = def;
+        *valide = false;
+    }
+    if (entered != NULL) free(entered);
+    return r;
+}
+
+static Value fn_saisie_entier(int argCount, Value* args) {
+    Value def = (argCount >= 2) ? args[1] : INTEGER_VAL(0);
+    bool valide;
+    vm_push(def);
+    /* Entier : pas de séparateur décimal (point dur inchangé). */
+    Value raw = saisie_resolve_number(argCount, args, def, &valide, true, ".");
+    vm_pop();
+    vm_push(raw);
+    Value result = saisie_coerce_entier(raw);
+    vm_pop();
+    if (argCount >= 3) args[2] = BOOL_VAL(valide);
+    return result;
+}
+
+/*  — séparateur décimal effectif pour SaisieNumérique : projet
+ * FormatNombre (SéparateurDécimal) > défaut point. SaisieNumérique n'a pas de
+ * paramètre de format local (v1) : pas de niveau local. Même machinerie de
+ * résolution que les champs numériques (input_num_format_by_name, name=NULL =>
+ * projet). */
+static void saisie_num_resolve_sep(char* out, size_t outsz) {
+    FnbConfig cfg;
+    if (input_num_format_by_name(NULL, &cfg) && cfg.sepDec[0] != '\0')
+        snprintf(out, outsz, "%s", cfg.sepDec);
+    else
+        snprintf(out, outsz, ".");
+}
+
+/*  — normalise le séparateur décimal saisi vers le point canon AVANT
+ * numeric_from_string. On opère au NIVEAU CHAÎNE (remplacement du séparateur),
+ * jamais via double : l'exactitude décimale (mpdecimal) est préservée — à la
+ * différence de fnb_deformat qui, lui, termine par strtod et perd l'exactitude.
+ * Portée v1 : séparateur décimal uniquement (un champ de saisie ne reçoit pas
+ * de séparateur de milliers typé). decSep "." ou vide => aucune transformation
+ * (non-régression stricte du chemin point-canon, headless compris). */
+static Value saisie_num_normalize_sep(Value raw, const char* decSep) {
+    if (!IS_STRING(raw) || decSep == NULL || decSep[0] == '\0'
+        || strcmp(decSep, ".") == 0)
+        return raw;
+    ObjString* s = AS_STRING(raw);
+    size_t decLen = strlen(decSep);
+    char* buf = ALLOCATE(char, (size_t)s->length + 1);
+    size_t bi = 0;
+    for (size_t i = 0; i < (size_t)s->length; ) {
+        if (strncmp(s->chars + i, decSep, decLen) == 0) {
+            buf[bi++] = '.';
+            i += decLen;
+        } else {
+            buf[bi++] = s->chars[i++];
+        }
+    }
+    buf[bi] = '\0';
+    Value r = OBJ_VAL(obj_copy_string(buf, (int)bi));
+    FREE_ARRAY(char, buf, (size_t)s->length + 1);
+    return r;
+}
+
+static Value fn_saisie_numerique(int argCount, Value* args) {
+    Value def = (argCount >= 2) ? args[1] : numeric_from_i64(0);
+    char decSep[8];
+    saisie_num_resolve_sep(decSep, sizeof(decSep));
+    bool valide;
+    vm_push(def);
+    Value raw = saisie_resolve_number(argCount, args, def, &valide, false, decSep);
+    vm_pop();
+    vm_push(raw);
+    /* Séparateur décimal projet -> point canon avant coercition (exactitude
+     * décimale : chaîne normalisée puis numeric_from_string, aucun double). */
+    raw = saisie_num_normalize_sep(raw, decSep);
+    vm_pop();
+    vm_push(raw);
+    Value result = saisie_coerce_numerique(raw);
+    vm_pop();
+    if (argCount >= 3) args[2] = BOOL_VAL(valide);
+    return result;
+}
+
+static Value fn_saisie_date(int argCount, Value* args) {
+    const char* fmt = saisie_date_resolve_format(argCount, args);
+    Value def = (argCount >= 2) ? args[1] : OBJ_VAL(obj_new_date(0, 0, 0));
+    bool valide = true;
+    vm_push(def);
+    Value raw;
+    if (vm.headless_mode) {
+        /* Chemin headless/injection strictement inchangé : même pop FIFO que
+         * les autres Saisie<Type> (le widget n'est jamais touché ici). */
+        Value injV;
+        if (saisie_inject_pop(&injV, &valide)) raw = injV;
+        else { valide = false; raw = def; }
+    } else {
+        /* GUI : champ date typé (QLineEdit + masque + icône calendrier, même
+         * pipeline que le Champ Saisie Date). Le défaut est formaté selon le
+         * format résolu ; la valeur rendue repasse par saisie_coerce_date
+         * inchangé. Le masque de frappe est dérivé ici (même machinerie que le
+         * champ) et passé au dialogue — pas de masque réécrit côté UI. */
+        const char* prompt = (argCount >= 1 && IS_STRING(args[0]))
+                             ? AS_CSTRING(args[0]) : "";
+        char defbuf[128];
+        defbuf[0] = '\0';
+        if (IS_DATE(def)) {
+            ObjDate* dt = AS_DATE(def);
+            if (dt->year != 0)
+                owl_date_format_with_mask(defbuf, sizeof(defbuf), fmt,
+                                          (int)strlen(fmt), dt->year, dt->month, dt->day);
+        }
+        char maskbuf[128];
+        if (!input_frappe_mask_from_format(fmt, maskbuf, sizeof(maskbuf)))
+            maskbuf[0] = '\0'; /* jetons nommés / variable -> saisie libre */
+        bool ok = false;
+        char* entered = owl_ui_input_date(NULL, prompt, defbuf, fmt, maskbuf, &ok);
+        if (ok && entered != NULL) {
+            raw = OBJ_VAL(obj_copy_string(entered, (int)strlen(entered)));
+        } else {
+            raw = def;
+            valide = false;
+        }
+        if (entered != NULL) free(entered);
+    }
+    vm_pop();
+    vm_push(raw);
+    Value result = saisie_coerce_date(raw, fmt);
+    vm_pop();
+    if (argCount >= 3) args[2] = BOOL_VAL(valide);
+    return result;
+}
+
+static Value fn_saisie_booleen(int argCount, Value* args) {
+    Value def = (argCount >= 2) ? args[1] : BOOL_VAL(false);
+    bool valide;
+    vm_push(def);
+    Value raw = saisie_resolve(argCount, args, def, &valide, 1);
+    vm_pop();
+    Value result = saisie_coerce_booleen(raw);
+    if (argCount >= 3) args[2] = BOOL_VAL(valide);
+    return result;
+}
+
+/* ====================================================================
  *  fSelecteur / fRepSelecteur — selecteurs fichier / repertoire
  * ==================================================================== */
 
@@ -11183,6 +11755,47 @@ static Value fn_debug_bouton_icone_survol(int argCount, Value* args) {
     ObjUiControlInstance* uici = inst->controls[idx];
     if (!uici || !uici->widget) return BOOL_VAL(false);
     return BOOL_VAL(owl_ui_button_has_hover_icon((OwlControl*)uici->widget) != 0);
+}
+
+/*  — __DebugBoutonCalendrier(champ) : Vrai si le bouton calendrier est
+ * reellement materialise sur le champ monte (propriete activee ET type Date).
+ * Test-only (masque LSP via OWL_NAT_INTERNAL). Faux si le champ est introuvable
+ * ou non monte. */
+static Value fn_debug_bouton_calendrier(int argCount, Value* args) {
+    if (argCount < 1) return BOOL_VAL(false);
+    ObjWindowInstance* inst = vm_window_stack_top();
+    if (inst == NULL) return BOOL_VAL(false);
+    const char* ctrlName = resolve_ui_control_name_arg(args[0]);
+    if (!ctrlName && IS_STRING(args[0])) ctrlName = AS_CSTRING(args[0]);
+    if (!ctrlName) return BOOL_VAL(false);
+    int idx = ui_find_control_index(inst, ctrlName);
+    if (idx < 0 || idx >= inst->control_count) return BOOL_VAL(false);
+    ObjUiControlInstance* uici = inst->controls[idx];
+    if (!uici || !uici->widget) return BOOL_VAL(false);
+    return BOOL_VAL(owl_ui_lineedit_calendar_button_armed((OwlControl*)uici->widget) != 0);
+}
+
+/*  — __DebugBoutonCalendrierChoisir(champ, annee, mois, jour) : simule
+ * la selection d'une date dans l'assistant (chemin de remplissage reel du champ).
+ * Vrai si le bouton est arme et la date appliquee. Test-only (masque LSP). */
+static Value fn_debug_bouton_calendrier_choisir(int argCount, Value* args) {
+    if (argCount < 4) return BOOL_VAL(false);
+    ObjWindowInstance* inst = vm_window_stack_top();
+    if (inst == NULL) return BOOL_VAL(false);
+    const char* ctrlName = resolve_ui_control_name_arg(args[0]);
+    if (!ctrlName && IS_STRING(args[0])) ctrlName = AS_CSTRING(args[0]);
+    if (!ctrlName) return BOOL_VAL(false);
+    if (!IS_INTEGER(args[1]) || !IS_INTEGER(args[2]) || !IS_INTEGER(args[3]))
+        return BOOL_VAL(false);
+    int idx = ui_find_control_index(inst, ctrlName);
+    if (idx < 0 || idx >= inst->control_count) return BOOL_VAL(false);
+    ObjUiControlInstance* uici = inst->controls[idx];
+    if (!uici || !uici->widget) return BOOL_VAL(false);
+    int ok = owl_ui_lineedit_calendar_pick((OwlControl*)uici->widget,
+                                           (int)AS_INTEGER(args[1]),
+                                           (int)AS_INTEGER(args[2]),
+                                           (int)AS_INTEGER(args[3]));
+    return BOOL_VAL(ok != 0);
 }
 
 /*  — __DebugPoliceChamp(champ) : descripteur de la police EFFECTIVE du
@@ -17506,6 +18119,10 @@ static Value fn_debug_menu_icone(int argCount, Value* args) {
 }
 extern int owl_ui_table_cell_editable(OwlControl* table, int row_1based,
                                       int col_1based);
+extern int owl_ui_table_cell_cochable(OwlControl* table, int row_1based,
+                                      int col_1based);
+extern int owl_ui_table_cell_etat_coche(OwlControl* table, int row_1based,
+                                         int col_1based);
 
 /*  — __DebugTableCelluleEditable(champ, ligne, colonne) : booleen
  * indiquant si un double-clic ouvrirait effectivement un editeur sur la cellule
@@ -17522,6 +18139,53 @@ static Value fn_debug_table_cellule_editable(int argCount, Value* args) {
     int col = (int)AS_INTEGER(args[2]);
     return BOOL_VAL(owl_ui_table_cell_editable((OwlControl*)uici->widget,
                                                row, col) != 0);
+}
+/*  — __DebugTableCelluleCochable(champ, ligne, colonne) : Vrai ssi
+ * l'utilisateur peut basculer la case a cocher de la cellule (ligne/colonne
+ * 1-based). Test-only (OWL_NAT_INTERNAL) : lit le flag Qt REEL
+ * Qt::ItemIsUserCheckable, non observable en headless. Faux si champ
+ * introuvable/non monte, non-Table, indices hors bornes, ou cellule non cochable. */
+static Value fn_debug_table_cellule_cochable(int argCount, Value* args) {
+    if (argCount < 3 || !IS_INTEGER(args[1]) || !IS_INTEGER(args[2]))
+        return BOOL_VAL(false);
+    ObjUiControlInstance* uici = copie_resolve_control(args[0]);
+    if (!uici || !uici->widget) return BOOL_VAL(false);
+    int row = (int)AS_INTEGER(args[1]);
+    int col = (int)AS_INTEGER(args[2]);
+    return BOOL_VAL(owl_ui_table_cell_cochable((OwlControl*)uici->widget,
+                                               row, col) != 0);
+}
+/*  — __DebugTableCelluleEtatCoche(champ, ligne, colonne) : etat
+ * d'affichage de la case a cocher (ligne/colonne 1-based). -1 pas de case,
+ * 0 visible decochee, 1 visible cochee. Test-only (OWL_NAT_INTERNAL) : lit
+ * CheckStateRole Qt REEL, non observable en headless. -1 si champ
+ * introuvable/non monte, non-Table, ou indices hors bornes. */
+static Value fn_debug_table_cellule_etat_coche(int argCount, Value* args) {
+    if (argCount < 3 || !IS_INTEGER(args[1]) || !IS_INTEGER(args[2]))
+        return INTEGER_VAL(-1);
+    ObjUiControlInstance* uici = copie_resolve_control(args[0]);
+    if (!uici || !uici->widget) return INTEGER_VAL(-1);
+    int row = (int)AS_INTEGER(args[1]);
+    int col = (int)AS_INTEGER(args[2]);
+    return INTEGER_VAL(owl_ui_table_cell_etat_coche((OwlControl*)uici->widget,
+                                                    row, col));
+}
+/*  — __DebugTableCelluleCadrage(champ, ligne, colonne, vertical) :
+ * alignement REEL du contenu de la cellule (ligne/colonne 1-based), sentinel OWL.
+ * vertical = Vrai -> axe vertical (cvHaut/cvCentre/cvBas), Faux -> horizontal
+ * (chGauche/chCentre/chDroite). Test-only (OWL_NAT_INTERNAL) : lit le
+ * TextAlignmentRole Qt REEL, non observable en headless. -1 si champ
+ * introuvable/non monte, non-Table, ou indices hors bornes. */
+static Value fn_debug_table_cellule_cadrage(int argCount, Value* args) {
+    if (argCount < 4 || !IS_INTEGER(args[1]) || !IS_INTEGER(args[2]))
+        return INTEGER_VAL(-1);
+    ObjUiControlInstance* uici = copie_resolve_control(args[0]);
+    if (!uici || !uici->widget) return INTEGER_VAL(-1);
+    int row = (int)AS_INTEGER(args[1]);
+    int col = (int)AS_INTEGER(args[2]);
+    int vertical = IS_BOOL(args[3]) ? (AS_BOOL(args[3]) ? 1 : 0) : 0;
+    return INTEGER_VAL(owl_ui_table_cell_align((OwlControl*)uici->widget,
+                                               row, col, vertical));
 }
 static Value fn_debug_table_cellule_masque(int argCount, Value* args) {
     if (argCount < 3 || !IS_INTEGER(args[1]) || !IS_INTEGER(args[2]))
@@ -18133,11 +18797,1046 @@ static void timer_update_impl(ObjInstance* inst) {
     owl_ui_qt_timer_update((void*)inst, ms, rep);
 }
 
+/*  — forward decls des crochets Champ Canevas (definis plus bas, avant
+ * stdlib_ui_init) : stdlib_ui_impls_wire les cable avant leur definition. */
+static Value fn_debug_rend_canevas(int argCount, Value* args);
+static Value fn_debug_canevas_ratio_device(int argCount, Value* args);
+static Value fn_debug_canevas_largeur_backing(int argCount, Value* args);
+static Value fn_debug_canevas_hauteur_backing(int argCount, Value* args);
+static Value fn_debug_police_handle_canevas(int argCount, Value* args);
+
+/* ============================================================
+ * Champ Kanban — natives de peuplement (lot 2).
+ *
+ * Modele in-memory, headless-first : le Champ Kanban porte sa collection de
+ * colonnes dans son headless_store sous "Liste" (ObjArray) ; chaque colonne est
+ * un ObjUiControl autonome (kind OWL_CONTROL_KANBAN_COLONNE, widget NULL) dont le
+ * store porte Titre / CouleurFond / NbCarteMax / Carte (ObjArray) / Occurrence.
+ * Natives de pures operations de donnees (aucun Qt) : identiques GUI et headless.
+ * ============================================================ */
+
+/* Resout l'ObjUiControlInstance d'un Champ Kanban passe en argument (ref ou
+ * nom). NULL si l'argument n'est pas un champ de la fenetre courante. */
+static ObjUiControlInstance* kanban_board_from_arg(Value v) {
+    const char* name = resolve_ui_control_name_arg(v);
+    if (!name) return NULL;
+    return current_window_uici_by_name(name);
+}
+
+/*  — champ texte d'une carte (ObjInstance) en C-string, "" si absent
+ * ou non-chaine. Le pointeur vise l'ObjString du store de la carte, maintenue
+ * rootee par le modele du board : valable le temps de la pousser vers Qt. */
+static const char* kanban_card_str(ObjInstance* card, const char* field) {
+    Value v;
+    if (instance_get_value(card, field, &v) && IS_STRING(v)) return AS_CSTRING(v);
+    return "";
+}
+
+/*  — champ Date d'une carte formate dans buf. Accepte une DateHeure
+ * (cas par defaut, horodatee a la creation) ou une chaine deja posee par
+ * l'utilisateur ; renvoie buf (vide si champ absent / type inattendu). Le format
+ * suit le FormatDate par defaut du projet ; a defaut JJ/MM/AAAA. */
+static const char* kanban_card_date(ObjInstance* card, char* buf, size_t n) {
+    buf[0] = '\0';
+    Value v;
+    if (!instance_get_value(card, "Date", &v)) return buf;
+    if (IS_DATETIME(v)) {
+        ObjDateTime* d = AS_DATETIME(v);
+        const char* fmt = compiler_projet_format_date();
+        if (fmt == NULL || fmt[0] == '\0') fmt = "JJ/MM/AAAA";
+        owl_date_format_with_mask(buf, (int)n, fmt, (int)strlen(fmt),
+                                  d->year, d->month, d->day);
+    } else if (IS_STRING(v)) {
+        snprintf(buf, n, "%s", AS_CSTRING(v));
+    }
+    return buf;
+}
+
+/*  — reconstruit le board Qt d'un Champ Kanban depuis son modele :
+ * vide puis repeuple colonnes (Titre) et cartes (Titre/Texte/Date/Intervenant),
+ * dans l'ordre du modele. No-op si le champ n'a pas de widget (headless pur ou
+ * champ non monte). */
+static void kanban_sync_widget(ObjUiControlInstance* board) {
+    if (!board || !board->widget) return;
+    OwlControl* w = (OwlControl*)board->widget;
+    owl_ui_kanban_clear(w);
+
+    Value listeV;
+    if (!obj_ui_control_instance_headless_get(board, "Liste", &listeV)
+        || !IS_ARRAY(listeV)) {
+        return;
+    }
+    ObjArray* liste = AS_ARRAY(listeV);
+    for (int i = 0; i < liste->elements.count; i++) {
+        Value colV = liste->elements.values[i];
+        if (!IS_UI_CONTROL(colV)) continue;
+        ObjUiControl* col = AS_UI_CONTROL(colV);
+
+        const char* titre = "";
+        Value tV;
+        if (obj_ui_control_headless_get(col, "Titre", &tV) && IS_STRING(tV))
+            titre = AS_CSTRING(tV);
+        /* CouleurFond de la colonne (entier RVB ou instance Couleur) : -1 = non
+         * posee -> fond par defaut cote widget. Lecteur couleur canon. */
+        int colBgr = -1, colAlpha = 255;
+        Value cfV;
+        if (obj_ui_control_headless_get(col, "CouleurFond", &cfV))
+            owl_value_to_color(cfV, &colBgr, &colAlpha);
+        int ci = owl_ui_kanban_add_column(w, titre, colBgr);
+        if (ci < 0) continue;
+
+        Value cartesV;
+        if (!obj_ui_control_headless_get(col, "Carte", &cartesV)
+            || !IS_ARRAY(cartesV)) {
+            continue;
+        }
+        ObjArray* cards = AS_ARRAY(cartesV);
+        for (int j = 0; j < cards->elements.count; j++) {
+            Value cv = cards->elements.values[j];
+            if (!IS_INSTANCE(cv)) continue;
+            ObjInstance* card = AS_INSTANCE(cv);
+            char datebuf[40];
+            owl_ui_kanban_add_card(w, ci,
+                kanban_card_str(card, "Titre"),
+                kanban_card_str(card, "Texte"),
+                kanban_card_date(card, datebuf, sizeof datebuf),
+                kanban_card_str(card, "Intervenant"));
+        }
+    }
+}
+
+/*  — re-sync tous les Champs Kanban de la fenetre courante. Appele a la
+ * fin de chaque native mutatrice : evite de resoudre le board depuis une colonne
+ * (certaines formes ne portent que la colonne), le cout est trivial (peu de
+ * boards, peu de cartes). No-op headless pur (aucun widget monte). */
+static void kanban_sync_current_window(void) {
+    ObjWindowInstance* inst = vm_window_stack_top();
+    if (!inst) return;
+    for (int i = 0; i < inst->control_count; i++) {
+        ObjUiControlInstance* u = inst->controls[i];
+        if (u && u->decl && u->decl->kind == OWL_CONTROL_KANBAN)
+            kanban_sync_widget(u);
+    }
+}
+
+/* KanbanAjouteListe(<Kanban>, <titre>) — cree une colonne, l'ajoute au tableau
+ * et renvoie son Champ (ObjUiControl colonne). */
+static Value fn_kanban_ajoute_liste(int argCount, Value* args) {
+    if (argCount != 2) {
+        fprintf(stderr, "[KanbanAjouteListe] Attendu 2 arguments (kanban, titre).\n");
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* board = kanban_board_from_arg(args[0]);
+    if (!board) {
+        fprintf(stderr, "[KanbanAjouteListe] Argument 1 doit etre un Champ Kanban.\n");
+        return NIL_VAL;
+    }
+    const char* titre = IS_STRING(args[1]) ? AS_CSTRING(args[1]) : "";
+
+    /* Colonne = ObjUiControl autonome, rootee pendant les allocations qui suivent. */
+    ObjUiControl* col = obj_new_ui_control(OWL_CONTROL_KANBAN_COLONNE, NULL,
+                                           "ListeKanban");
+    vm_push(OBJ_VAL(col));
+    obj_ui_control_headless_set(col, "Titre",
+        OBJ_VAL(obj_copy_string(titre, (int)strlen(titre))));
+    obj_ui_control_headless_set(col, "NbCarteMax", INTEGER_VAL(-1)); /* illimite */
+    obj_ui_control_headless_set(col, "Occurrence", INTEGER_VAL(0));
+    ObjArray* cards = obj_new_array();
+    obj_ui_control_headless_set(col, "Carte", OBJ_VAL(cards));
+
+    /* Collection des colonnes du tableau : recupere l'existante ou cree. */
+    Value listeV;
+    ObjArray* liste;
+    if (obj_ui_control_instance_headless_get(board, "Liste", &listeV)
+        && IS_ARRAY(listeV)) {
+        liste = AS_ARRAY(listeV);
+    } else {
+        liste = obj_new_array();
+        obj_ui_control_instance_headless_set(board, "Liste", OBJ_VAL(liste));
+    }
+    obj_array_push(liste, OBJ_VAL(col));
+    vm_pop(); /* col */
+    kanban_sync_current_window();
+    return OBJ_VAL(col);
+}
+
+/* KanbanAjouteCarte(<Kanban>, <colonne>, <carte>) — ajoute une carte (copie) a
+ * la colonne, dans le respect de NbCarteMax (0 = aucun ajout, N>0 = plafond,
+ * -1 = illimite), et renvoie son indice 1-based (0 si aucun ajout). */
+static Value fn_kanban_ajoute_carte(int argCount, Value* args) {
+    if (argCount != 3) {
+        fprintf(stderr, "[KanbanAjouteCarte] Attendu 3 arguments (kanban, colonne, carte).\n");
+        return INTEGER_VAL(0);
+    }
+    if (!IS_UI_CONTROL(args[1])
+        || AS_UI_CONTROL(args[1])->kind != OWL_CONTROL_KANBAN_COLONNE) {
+        fprintf(stderr, "[KanbanAjouteCarte] Argument 2 doit etre une colonne de Kanban.\n");
+        return INTEGER_VAL(0);
+    }
+    ObjUiControl* col = AS_UI_CONTROL(args[1]);
+
+    int64_t nbMax = -1, occ = 0;
+    Value v;
+    if (obj_ui_control_headless_get(col, "NbCarteMax", &v) && IS_INTEGER(v))
+        nbMax = AS_INTEGER(v);
+    if (obj_ui_control_headless_get(col, "Occurrence", &v) && IS_INTEGER(v))
+        occ = AS_INTEGER(v);
+
+    if (nbMax == 0) return INTEGER_VAL(0);            /* aucun ajout */
+    if (nbMax > 0 && occ >= nbMax) return INTEGER_VAL(0); /* plafond atteint */
+
+    int64_t newIndex = occ + 1;
+    /* Carte stockee par COPIE (semantique valeur). Rootee pendant les
+     * allocations suivantes (cles _indice/_nomliste, array). */
+    Value carteVal = owl_value_deep_clone(args[2]);
+    vm_push(carteVal);
+    if (IS_INSTANCE(carteVal)) {
+        ObjInstance* card = AS_INSTANCE(carteVal);
+        /* Valeurs de verite internes des proprietes RO Indice/NomListe (lues par
+         * les getters computes de kanbanCarte). Helpers canon = rooting safe. */
+        inst_field_set_int(card, "_indice", newIndex);
+        Value titreV;
+        if (obj_ui_control_headless_get(col, "Titre", &titreV) && IS_STRING(titreV))
+            inst_field_set_value(card, "_nomliste", titreV);
+    }
+
+    Value cartesV;
+    ObjArray* cards;
+    if (obj_ui_control_headless_get(col, "Carte", &cartesV) && IS_ARRAY(cartesV)) {
+        cards = AS_ARRAY(cartesV);
+    } else {
+        cards = obj_new_array();
+        obj_ui_control_headless_set(col, "Carte", OBJ_VAL(cards));
+    }
+    obj_array_push(cards, carteVal);
+    obj_ui_control_headless_set(col, "Occurrence", INTEGER_VAL(newIndex));
+    vm_pop(); /* carteVal */
+    kanban_sync_current_window();
+    return INTEGER_VAL(newIndex);
+}
+
+/* ============================================================
+ * Champ Kanban — natives de manipulation de cartes (lot 3a).
+ *
+ * Insere / supprime / deplace des cartes dans le modele in-memory du lot 2
+ * (colonnes = ObjUiControl KANBAN_COLONNE, cartes = ObjInstance clonees dans
+ * l'array "Carte"). Chaque mutation est suivie d'un reindex qui recale
+ * _indice / _nomliste de chaque carte et Occurrence de la colonne.
+ * ============================================================ */
+
+/* Colonne (ObjUiControl kind KANBAN_COLONNE) portee par la Value, ou NULL. */
+static ObjUiControl* kanban_column_from_arg(Value v) {
+    if (IS_UI_CONTROL(v) && AS_UI_CONTROL(v)->kind == OWL_CONTROL_KANBAN_COLONNE)
+        return AS_UI_CONTROL(v);
+    return NULL;
+}
+
+/* Tableau "Carte" d'une colonne (cree et branche s'il manque). */
+static ObjArray* kanban_column_cards(ObjUiControl* col) {
+    Value cartesV;
+    if (obj_ui_control_headless_get(col, "Carte", &cartesV) && IS_ARRAY(cartesV))
+        return AS_ARRAY(cartesV);
+    ObjArray* cards = obj_new_array();
+    obj_ui_control_headless_set(col, "Carte", OBJ_VAL(cards));
+    return cards;
+}
+
+/* Recale _indice (1-based) + _nomliste de chaque carte sur sa position reelle
+ * et resynchronise Occurrence sur le nombre de cartes. A appeler apres toute
+ * insertion / suppression / deplacement. */
+static void kanban_column_reindex(ObjUiControl* col) {
+    Value cartesV;
+    if (!obj_ui_control_headless_get(col, "Carte", &cartesV) || !IS_ARRAY(cartesV)) {
+        obj_ui_control_headless_set(col, "Occurrence", INTEGER_VAL(0));
+        return;
+    }
+    ObjArray* cards = AS_ARRAY(cartesV);
+    Value titreV;
+    const char* titre = "";
+    if (obj_ui_control_headless_get(col, "Titre", &titreV) && IS_STRING(titreV))
+        titre = AS_CSTRING(titreV); /* ObjString rootee via le store de col */
+    for (int i = 0; i < cards->elements.count; i++) {
+        Value el = cards->elements.values[i];
+        if (IS_INSTANCE(el)) {
+            ObjInstance* card = AS_INSTANCE(el);
+            inst_field_set_int(card, "_indice", i + 1);
+            inst_field_set_str(card, "_nomliste", titre);
+        }
+    }
+    obj_ui_control_headless_set(col, "Occurrence",
+                                INTEGER_VAL(cards->elements.count));
+}
+
+/* Insere val a la position 0-based pos (clampee dans [0, count]) dans cards.
+ * val DOIT etre maintenue rootee par le caller (obj_array_push peut grow). */
+static void kanban_cards_insert_at(ObjArray* cards, int pos, Value val) {
+    obj_array_push(cards, val);              /* grow + count++, val en fin */
+    ValueArray* e = &cards->elements;
+    if (pos < 0) pos = 0;
+    if (pos > e->count - 1) pos = e->count - 1;
+    for (int i = e->count - 1; i > pos; i--) e->values[i] = e->values[i - 1];
+    e->values[pos] = val;
+}
+
+/* Retire l'element 0-based pos (compaction en place, pas de retrecissement). */
+static void kanban_cards_remove_at(ObjArray* cards, int pos) {
+    ValueArray* e = &cards->elements;
+    if (pos < 0 || pos >= e->count) return;
+    for (int i = pos; i < e->count - 1; i++) e->values[i] = e->values[i + 1];
+    e->count--;
+}
+
+/* Position 0-based de la carte dans la colonne : par reference si la carte
+ * passee EST l'instance stockee, sinon via son _indice interne (copie valeur).
+ * -1 si introuvable. */
+static int kanban_card_position(ObjUiControl* col, ObjInstance* carte) {
+    ObjArray* cards = kanban_column_cards(col);
+    for (int i = 0; i < cards->elements.count; i++) {
+        Value el = cards->elements.values[i];
+        if (IS_INSTANCE(el) && AS_INSTANCE(el) == carte) return i;
+    }
+    Value v;
+    if (instance_get_value(carte, "_indice", &v) && IS_INTEGER(v)) {
+        int64_t idx = AS_INTEGER(v);
+        if (idx >= 1 && idx <= cards->elements.count) return (int)(idx - 1);
+    }
+    return -1;
+}
+
+/* Resout la colonne qui porte la carte : soit arg0 EST une colonne, soit arg0
+ * est le Champ Kanban et on retrouve la colonne par son titre == _nomliste de
+ * la carte. NULL si non resolu. */
+static ObjUiControl* kanban_column_for_card(Value arg0, ObjInstance* carte) {
+    ObjUiControl* direct = kanban_column_from_arg(arg0);
+    if (direct) return direct;
+    ObjUiControlInstance* board = kanban_board_from_arg(arg0);
+    if (!board) return NULL;
+    Value nlV;
+    if (!instance_get_value(carte, "_nomliste", &nlV) || !IS_STRING(nlV)) return NULL;
+    const char* want = AS_CSTRING(nlV);
+    Value listeV;
+    if (!obj_ui_control_instance_headless_get(board, "Liste", &listeV)
+        || !IS_ARRAY(listeV))
+        return NULL;
+    ObjArray* liste = AS_ARRAY(listeV);
+    for (int i = 0; i < liste->elements.count; i++) {
+        Value el = liste->elements.values[i];
+        if (!IS_UI_CONTROL(el)) continue;
+        ObjUiControl* col = AS_UI_CONTROL(el);
+        Value titreV;
+        if (obj_ui_control_headless_get(col, "Titre", &titreV) && IS_STRING(titreV)
+            && strcmp(AS_CSTRING(titreV), want) == 0)
+            return col;
+    }
+    return NULL;
+}
+
+/* KanbanInsereCarte(<Kanban>, <colonne>, <position>, <carte>) — insere une
+ * carte (copie) a la position 1-based donnee, decale les suivantes, respecte
+ * NbCarteMax, et renvoie l'indice ou elle est posee (0 si aucun ajout). */
+static Value fn_kanban_insere_carte(int argCount, Value* args) {
+    if (argCount != 4) {
+        fprintf(stderr, "[KanbanInsereCarte] Attendu 4 arguments (kanban, colonne, position, carte).\n");
+        return INTEGER_VAL(0);
+    }
+    ObjUiControl* col = kanban_column_from_arg(args[1]);
+    if (!col) {
+        fprintf(stderr, "[KanbanInsereCarte] Argument 2 doit etre une colonne de Kanban.\n");
+        return INTEGER_VAL(0);
+    }
+    int64_t nbMax = -1, occ = 0;
+    Value v;
+    if (obj_ui_control_headless_get(col, "NbCarteMax", &v) && IS_INTEGER(v))
+        nbMax = AS_INTEGER(v);
+    if (obj_ui_control_headless_get(col, "Occurrence", &v) && IS_INTEGER(v))
+        occ = AS_INTEGER(v);
+    if (nbMax == 0) return INTEGER_VAL(0);               /* aucune insertion */
+    if (nbMax > 0 && occ >= nbMax) return INTEGER_VAL(0); /* plafond atteint */
+
+    int64_t pos = IS_INTEGER(args[2]) ? AS_INTEGER(args[2]) : 1;
+    if (pos < 1) pos = 1;
+    if (pos > occ + 1) pos = occ + 1;
+
+    Value carteVal = owl_value_deep_clone(args[3]);
+    vm_push(carteVal);
+    ObjArray* cards = kanban_column_cards(col);
+    kanban_cards_insert_at(cards, (int)(pos - 1), carteVal);
+    vm_pop(); /* carteVal */
+    kanban_column_reindex(col);
+    kanban_sync_current_window();
+    return INTEGER_VAL(pos);
+}
+
+/* KanbanSupprimeCarte : forme (<liste>, <indice>) OU (<Kanban|liste>, <carte>).
+ * Renvoie Vrai si une carte a ete retiree. */
+static Value fn_kanban_supprime_carte(int argCount, Value* args) {
+    if (argCount != 2) {
+        fprintf(stderr, "[KanbanSupprimeCarte] Attendu 2 arguments.\n");
+        return BOOL_VAL(false);
+    }
+    if (IS_INTEGER(args[1])) {                          /* forme par indice */
+        ObjUiControl* col = kanban_column_from_arg(args[0]);
+        if (!col) {
+            fprintf(stderr, "[KanbanSupprimeCarte] Argument 1 doit etre une colonne de Kanban.\n");
+            return BOOL_VAL(false);
+        }
+        ObjArray* cards = kanban_column_cards(col);
+        int64_t idx = AS_INTEGER(args[1]);
+        if (idx < 1 || idx > cards->elements.count) return BOOL_VAL(false);
+        kanban_cards_remove_at(cards, (int)(idx - 1));
+        kanban_column_reindex(col);
+        kanban_sync_current_window();
+        return BOOL_VAL(true);
+    }
+    if (IS_INSTANCE(args[1])) {                         /* forme par objet */
+        ObjInstance* carte = AS_INSTANCE(args[1]);
+        ObjUiControl* col = kanban_column_for_card(args[0], carte);
+        if (!col) return BOOL_VAL(false);
+        int pos = kanban_card_position(col, carte);
+        if (pos < 0) return BOOL_VAL(false);
+        ObjArray* cards = kanban_column_cards(col);
+        kanban_cards_remove_at(cards, pos);
+        kanban_column_reindex(col);
+        kanban_sync_current_window();
+        return BOOL_VAL(true);
+    }
+    return BOOL_VAL(false);
+}
+
+/* KanbanDeplaceCarte : (<Kanban>, <carte>, <position>) reordonne dans la meme
+ * liste ; (<Kanban>, <carte>, <liste dest> [, <position>]) change de liste.
+ * Renvoie Vrai si le deplacement a reussi. */
+static Value fn_kanban_deplace_carte(int argCount, Value* args) {
+    if (argCount < 3 || argCount > 4) {
+        fprintf(stderr, "[KanbanDeplaceCarte] Attendu 3 ou 4 arguments.\n");
+        return BOOL_VAL(false);
+    }
+    if (!IS_INSTANCE(args[1])) {
+        fprintf(stderr, "[KanbanDeplaceCarte] Argument 2 doit etre une carte.\n");
+        return BOOL_VAL(false);
+    }
+    ObjInstance* carte = AS_INSTANCE(args[1]);
+    ObjUiControl* src = kanban_column_for_card(args[0], carte);
+    if (!src) return BOOL_VAL(false);
+    int srcPos = kanban_card_position(src, carte);
+    if (srcPos < 0) return BOOL_VAL(false);
+    ObjArray* srcCards = kanban_column_cards(src);
+
+    /* Instance reellement stockee (preserve Titre/Date meme si la carte passee
+     * est une copie valeur). Rootee pendant les mutations d'array qui suivent. */
+    Value cardVal = srcCards->elements.values[srcPos];
+    vm_push(cardVal);
+
+    if (IS_INTEGER(args[2])) {                          /* reordonnancement */
+        kanban_cards_remove_at(srcCards, srcPos);
+        int count = srcCards->elements.count;           /* apres retrait */
+        int64_t pos = AS_INTEGER(args[2]);
+        if (pos < 1) pos = 1;
+        if (pos > count + 1) pos = count + 1;
+        kanban_cards_insert_at(srcCards, (int)(pos - 1), cardVal);
+        vm_pop(); /* cardVal */
+        kanban_column_reindex(src);
+        kanban_sync_current_window();
+        return BOOL_VAL(true);
+    }
+
+    ObjUiControl* dest = kanban_column_from_arg(args[2]); /* changement de liste */
+    if (!dest) { vm_pop(); return BOOL_VAL(false); }
+    kanban_cards_remove_at(srcCards, srcPos);
+    ObjArray* destCards = kanban_column_cards(dest);
+    int destCount = destCards->elements.count;
+    int64_t pos;
+    if (argCount == 4 && IS_INTEGER(args[3])) {
+        pos = AS_INTEGER(args[3]);
+        if (pos < 1) pos = 1;
+        if (pos > destCount + 1) pos = destCount + 1;
+    } else {
+        pos = destCount + 1;                             /* en fin de destination */
+    }
+    kanban_cards_insert_at(destCards, (int)(pos - 1), cardVal);
+    vm_pop(); /* cardVal */
+    kanban_column_reindex(src);
+    kanban_column_reindex(dest);
+    kanban_sync_current_window();
+    return BOOL_VAL(true);
+}
+
+/* Resout l'ObjUiControlInstance du board Kanban porteur du widget Qt donne, dans
+ * la fenetre courante. NULL si aucun ne correspond. Partage par on_drag_start /
+ * on_drop. */
+static ObjUiControlInstance* kanban_board_inst_from_widget(void* boardWidget) {
+    if (!boardWidget) return NULL;
+    ObjWindowInstance* inst = vm_window_stack_top();
+    if (!inst) return NULL;
+    for (int i = 0; i < inst->control_count; i++) {
+        ObjUiControlInstance* u = inst->controls[i];
+        if (u && u->decl && u->decl->kind == OWL_CONTROL_KANBAN
+            && (void*)u->widget == boardWidget) return u;
+    }
+    return NULL;
+}
+
+/* Resout la colonne (ObjUiControl) a l'ordinal 0-based `ord` dans la collection
+ * "Liste" du board, ou NULL. *outColV recoit la Value colonne (pour la passer en
+ * payload d'event, type Champ). */
+static ObjUiControl* kanban_column_at_ordinal(ObjUiControlInstance* board,
+                                              int ord, Value* outColV) {
+    Value listeV;
+    if (!obj_ui_control_instance_headless_get(board, "Liste", &listeV)
+        || !IS_ARRAY(listeV)) return NULL;
+    ObjArray* liste = AS_ARRAY(listeV);
+    if (ord < 0 || ord >= liste->elements.count) return NULL;
+    Value colV = liste->elements.values[ord];
+    if (!IS_UI_CONTROL(colV)) return NULL;
+    if (outColV) *outColV = colV;
+    return AS_UI_CONTROL(colV);
+}
+
+/*  — appelee par le backend Qt au DEMARRAGE du glisse d'une carte :
+ * tire surDebutDeplacementCarte(carte) sur le board si l'event est declare. La
+ * carte est l'instance a (srcOrd,srcRow) dans le modele OWL (indices 0-based Qt).
+ * No-op si le board / la carte ne resolvent pas. Contexte sur : l'appel est
+ * synchrone au debut de startDrag, AVANT que Qt n'entre dans sa boucle modale de
+ * drag ; le backend garde un QPointer sur la liste pour abandonner proprement si
+ * un handler re-synchronise (et donc detruit) le board. */
+void owl_kanban_on_drag_start(void* boardWidget, int srcOrd, int srcRow) {
+    ObjUiControlInstance* board = kanban_board_inst_from_widget(boardWidget);
+    if (!board || !board->decl) return;
+    CallbackSource s = CB_SOURCE_NONE;
+    ObjFunction* fn = find_callback_fn(board->decl,
+        "surD\xc3\xa9""butD\xc3\xa9""placementCarte", "onStartCardMove", &s);
+    if (!fn) return;  /* pas d'event declare : rien a resoudre */
+    ObjUiControl* src = kanban_column_at_ordinal(board, srcOrd, NULL);
+    if (!src) return;
+    ObjArray* srcCards = kanban_column_cards(src);
+    if (!srcCards || srcRow < 0 || srcRow >= srcCards->elements.count) return;
+    Value cardVal = srcCards->elements.values[srcRow];
+    Value sender = moimeme_widget_value_for_name(board->decl->name);
+    Value payload[1] = { cardVal };
+    invoke_callback_payload_with_sender(fn, s, payload, 1, sender);
+}
+
+/*  — drop d'une carte a la souris (backend Qt) : deplace la carte de
+ * (srcOrd,srcRow) vers (destOrd,destRow) dans le modele OWL du board designe par
+ * son widget, puis re-synchronise la vue. Positions 0-based (indices Qt). Mute
+ * les MEMES structures que fn_kanban_deplace_carte (splice + reindex) : modele
+ * et vue restent coherents. No-op si le board / les indices ne resolvent pas. */
+void owl_kanban_on_drop(void* boardWidget, int srcOrd, int srcRow,
+                        int destOrd, int destRow) {
+    if (!boardWidget) return;
+    ObjUiControlInstance* board = kanban_board_inst_from_widget(boardWidget);
+    if (!board) return;
+
+    Value listeV;
+    if (!obj_ui_control_instance_headless_get(board, "Liste", &listeV)
+        || !IS_ARRAY(listeV))
+        return;
+    ObjArray* liste = AS_ARRAY(listeV);
+    if (srcOrd < 0 || srcOrd >= liste->elements.count) return;
+    if (destOrd < 0 || destOrd >= liste->elements.count) return;
+    Value srcColV  = liste->elements.values[srcOrd];
+    Value destColV = liste->elements.values[destOrd];
+    if (!IS_UI_CONTROL(srcColV) || !IS_UI_CONTROL(destColV)) return;
+    ObjUiControl* src  = AS_UI_CONTROL(srcColV);
+    ObjUiControl* dest = AS_UI_CONTROL(destColV);
+
+    ObjArray* srcCards = kanban_column_cards(src);
+    if (srcRow < 0 || srcRow >= srcCards->elements.count) return;
+
+    /* Carte reellement stockee, rootee pendant les splices (insert peut grow). */
+    Value cardVal = srcCards->elements.values[srcRow];
+    vm_push(cardVal);
+    kanban_cards_remove_at(srcCards, srcRow);
+
+    ObjArray* destCards = kanban_column_cards(dest);
+    int pos = destRow;
+    /* Reorder intra-colonne : le retrait au-dessus de la cible decale l'insert. */
+    if (dest == src && pos > srcRow) pos--;
+    if (pos < 0) pos = 0;
+    if (pos > destCards->elements.count) pos = destCards->elements.count;
+    kanban_cards_insert_at(destCards, pos, cardVal);
+    vm_pop(); /* cardVal */
+
+    kanban_column_reindex(src);
+    if (dest != src) kanban_column_reindex(dest);
+    kanban_sync_widget(board);
+
+    /*  — surFinDeplacementCarte(carte, listeDestination,
+     * indiceDestination). Contexte sur : on_drop est deja defere (QTimer hors
+     * dropEvent), le geste souris est termine ; un handler qui re-synchronise
+     * le board suit le meme chemin que n'importe quelle mutation modele. La
+     * carte (cardVal) est desormais stockee dans destCards (rootee par le
+     * modele), destColV reste reachable via "Liste". Indice 1-based = pos + 1. */
+    if (board->decl) {
+        CallbackSource s = CB_SOURCE_NONE;
+        ObjFunction* fn = find_callback_fn(board->decl,
+            "surFinD\xc3\xa9""placementCarte", "onReleaseCard", &s);
+        if (fn) {
+            Value sender = moimeme_widget_value_for_name(board->decl->name);
+            Value payload[3] = { cardVal, destColV, INTEGER_VAL((int64_t)pos + 1) };
+            invoke_callback_payload_with_sender(fn, s, payload, 3, sender);
+        }
+    }
+}
+
+/* ============================================================
+ * Champ Kanban — natives de manipulation de colonnes (lot 3b).
+ *
+ * Insere / supprime / deplace des colonnes dans la collection "Liste" du
+ * board (array d'ObjUiControl KANBAN_COLONNE). Reutilise les splice helpers
+ * generiques kanban_cards_insert_at / _remove_at (operent sur tout ObjArray).
+ * L'indice d'une colonne EST sa position dans "Liste" : aucune renumerotation
+ * a stocker, et deplacer une colonne ne touche pas au _nomliste des cartes
+ * (indexe sur le titre, pas la position). L'Occurrence de ..Liste est derivee
+ * de la longueur de l'array.
+ * ============================================================ */
+
+/* Resout le tableau "Liste" (colonnes) d'un board, ou NULL s'il n'existe pas. */
+static ObjArray* kanban_board_columns(ObjUiControlInstance* board) {
+    Value listeV;
+    if (obj_ui_control_instance_headless_get(board, "Liste", &listeV)
+        && IS_ARRAY(listeV))
+        return AS_ARRAY(listeV);
+    return NULL;
+}
+
+/* KanbanInsereListe(<Kanban>, <position>, <nomListe>) — cree une colonne et
+ * l'insere a la position 1-based donnee, decale les suivantes, renvoie son
+ * Champ (ObjUiControl colonne). */
+static Value fn_kanban_insere_liste(int argCount, Value* args) {
+    if (argCount != 3) {
+        fprintf(stderr, "[KanbanInsereListe] Attendu 3 arguments (kanban, position, titre).\n");
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* board = kanban_board_from_arg(args[0]);
+    if (!board) {
+        fprintf(stderr, "[KanbanInsereListe] Argument 1 doit etre un Champ Kanban.\n");
+        return NIL_VAL;
+    }
+    const char* titre = IS_STRING(args[2]) ? AS_CSTRING(args[2]) : "";
+
+    /* Colonne = ObjUiControl autonome, rootee pendant les allocations suivantes. */
+    ObjUiControl* col = obj_new_ui_control(OWL_CONTROL_KANBAN_COLONNE, NULL,
+                                           "ListeKanban");
+    vm_push(OBJ_VAL(col));
+    obj_ui_control_headless_set(col, "Titre",
+        OBJ_VAL(obj_copy_string(titre, (int)strlen(titre))));
+    obj_ui_control_headless_set(col, "NbCarteMax", INTEGER_VAL(-1)); /* illimite */
+    obj_ui_control_headless_set(col, "Occurrence", INTEGER_VAL(0));
+    ObjArray* cards = obj_new_array();
+    obj_ui_control_headless_set(col, "Carte", OBJ_VAL(cards));
+
+    /* Collection des colonnes : recupere l'existante ou cree. */
+    Value listeV;
+    ObjArray* liste;
+    if (obj_ui_control_instance_headless_get(board, "Liste", &listeV)
+        && IS_ARRAY(listeV)) {
+        liste = AS_ARRAY(listeV);
+    } else {
+        liste = obj_new_array();
+        obj_ui_control_instance_headless_set(board, "Liste", OBJ_VAL(liste));
+    }
+
+    int64_t pos = IS_INTEGER(args[1]) ? AS_INTEGER(args[1]) : 1;
+    if (pos < 1) pos = 1;
+    if (pos > liste->elements.count + 1) pos = liste->elements.count + 1;
+    kanban_cards_insert_at(liste, (int)(pos - 1), OBJ_VAL(col)); /* col rootee */
+    vm_pop(); /* col */
+    kanban_sync_current_window();
+    return OBJ_VAL(col);
+}
+
+/* Position 0-based d'une colonne dans "Liste" : par reference (l'objet colonne
+ * renvoye par Ajoute/InsereListe), sinon -1. */
+static int kanban_column_index(ObjArray* liste, ObjUiControl* col) {
+    for (int i = 0; i < liste->elements.count; i++) {
+        Value el = liste->elements.values[i];
+        if (IS_UI_CONTROL(el) && AS_UI_CONTROL(el) == col) return i;
+    }
+    return -1;
+}
+
+/* KanbanSupprimeListe : (<Kanban>, <indice>) OU (<Kanban>, <colonne>). Supprime
+ * la colonne ET ses cartes (reclamees par le GC), reindexe par compaction.
+ * Pas de retour booleen (canon) : un echec pose ErreurDetectee. */
+static Value fn_kanban_supprime_liste(int argCount, Value* args) {
+    if (argCount != 2) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "KanbanSupprimeListe", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* board = kanban_board_from_arg(args[0]);
+    if (!board) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "KanbanSupprimeListe", NULL);
+        return NIL_VAL;
+    }
+    ObjArray* liste = kanban_board_columns(board);
+    if (!liste) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "KanbanSupprimeListe", NULL);
+        return NIL_VAL;
+    }
+
+    int idx; /* 0-based */
+    if (IS_INTEGER(args[1])) {
+        int64_t raw = AS_INTEGER(args[1]);
+        if (raw < 1 || raw > liste->elements.count) {
+            owl_emit_native_error(E_NATIVE_ARG_INVALID, "KanbanSupprimeListe", NULL);
+            return NIL_VAL;
+        }
+        idx = (int)(raw - 1);
+    } else {
+        ObjUiControl* col = kanban_column_from_arg(args[1]);
+        idx = col ? kanban_column_index(liste, col) : -1;
+        if (idx < 0) {
+            owl_emit_native_error(E_NATIVE_ARG_INVALID, "KanbanSupprimeListe", NULL);
+            return NIL_VAL;
+        }
+    }
+    kanban_cards_remove_at(liste, idx); /* colonne droppee -> cartes GC-reclaimees */
+    kanban_sync_current_window();
+    return NIL_VAL;
+}
+
+/* KanbanDeplaceListe(<Kanban>, <positionAvant>, <positionApres>) — reordonne
+ * les colonnes : retrait a positionAvant puis reinsertion a positionApres
+ * (indices 1-based, interpretes sur l'array apres retrait). Pas de retour. */
+static Value fn_kanban_deplace_liste(int argCount, Value* args) {
+    if (argCount != 3) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "KanbanDeplaceListe", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* board = kanban_board_from_arg(args[0]);
+    if (!board) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "KanbanDeplaceListe", NULL);
+        return NIL_VAL;
+    }
+    ObjArray* liste = kanban_board_columns(board);
+    if (!liste) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "KanbanDeplaceListe", NULL);
+        return NIL_VAL;
+    }
+    int64_t avant = IS_INTEGER(args[1]) ? AS_INTEGER(args[1]) : 0;
+    if (avant < 1 || avant > liste->elements.count) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "KanbanDeplaceListe", NULL);
+        return NIL_VAL;
+    }
+    /* Colonne deplacee rootee : apres remove_at, plus rien ne la reference dans
+     * l'array, et insert_at peut grow -> GC. */
+    Value colVal = liste->elements.values[avant - 1];
+    vm_push(colVal);
+    kanban_cards_remove_at(liste, (int)(avant - 1));
+    int count = liste->elements.count; /* apres retrait */
+    int64_t apres = IS_INTEGER(args[2]) ? AS_INTEGER(args[2]) : 1;
+    if (apres < 1) apres = 1;
+    if (apres > count + 1) apres = count + 1;
+    kanban_cards_insert_at(liste, (int)(apres - 1), colVal);
+    vm_pop(); /* colVal */
+    kanban_sync_current_window();
+    return NIL_VAL;
+}
+
+/* ============================================================
+ * Champ Kanban — natives de requete / nettoyage (lot 3c-1).
+ *
+ * Pures lectures/mutations du modele in-memory des lots precedents (colonnes =
+ * ObjUiControl KANBAN_COLONNE dans "Liste", cartes = ObjInstance dans "Carte").
+ * Le filtre (KanbanFiltre) pose ..Visible par carte ; le comptage koCarteVisible
+ * ne retient que les cartes restees visibles.
+ * ============================================================ */
+
+/* Lit le champ booleen ..Visible d'une carte (defaut Vrai : carte sans etat de
+ * filtre = visible). Cle allouee sous rooting de l'instance (GC-safe). */
+static bool kanban_card_is_visible(ObjInstance* card) {
+    vm_push(OBJ_VAL(card));
+    ObjString* k = obj_copy_string("Visible", 7);
+    vm_pop();
+    Value v;
+    if (table_get(&card->fields, k, &v) && IS_BOOL(v)) return AS_BOOL(v);
+    return true;
+}
+
+/* KanbanOccurrence(<Kanban>, <comptage>) — compte cartes ou colonnes selon la
+ * constante de comptage. koCarteVisible reflete le filtre courant. */
+static Value fn_kanban_occurrence(int argCount, Value* args) {
+    if (argCount != 2) {
+        fprintf(stderr, "[KanbanOccurrence] Attendu 2 arguments (kanban, comptage).\n");
+        return INTEGER_VAL(0);
+    }
+    ObjUiControlInstance* board = kanban_board_from_arg(args[0]);
+    if (!board) {
+        fprintf(stderr, "[KanbanOccurrence] Argument 1 doit etre un Champ Kanban.\n");
+        return INTEGER_VAL(0);
+    }
+    int64_t mode = IS_INTEGER(args[1]) ? AS_INTEGER(args[1]) : 0;
+    ObjArray* liste = kanban_board_columns(board);
+    int nbCol = liste ? liste->elements.count : 0;
+
+    if (mode == OWL_KANBAN_LISTE_TOTAL || mode == OWL_KANBAN_LISTE_VISIBLE)
+        return INTEGER_VAL(nbCol);
+    if (mode == OWL_KANBAN_CARTE_TOTAL || mode == OWL_KANBAN_CARTE_VISIBLE) {
+        bool visibleOnly = (mode == OWL_KANBAN_CARTE_VISIBLE);
+        int64_t total = 0;
+        for (int i = 0; i < nbCol; i++) {
+            Value el = liste->elements.values[i];
+            if (!IS_UI_CONTROL(el)) continue;
+            ObjArray* cards = kanban_column_cards(AS_UI_CONTROL(el));
+            if (!visibleOnly) {
+                total += cards->elements.count;
+                continue;
+            }
+            /* koCarteVisible : seules les cartes dont le filtre a laisse
+             * ..Visible a Vrai (sans filtre actif, toutes les cartes le sont). */
+            for (int j = 0; j < cards->elements.count; j++) {
+                Value cv = cards->elements.values[j];
+                if (IS_INSTANCE(cv) && kanban_card_is_visible(AS_INSTANCE(cv)))
+                    total++;
+            }
+        }
+        return INTEGER_VAL(total);
+    }
+    return INTEGER_VAL(0);
+}
+
+/* Indice 1-based d'une colonne dans le board qui la detient, en parcourant les
+ * Champs Kanban de la fenetre courante. 0 si aucun board ne la contient. */
+static int kanban_find_column_index_any_board(ObjUiControl* col) {
+    ObjWindowInstance* inst = vm_window_stack_top();
+    if (!inst) return 0;
+    for (int i = 0; i < inst->control_count; i++) {
+        ObjUiControlInstance* uici = inst->controls[i];
+        if (!uici || !uici->decl
+            || (OwlControlKind)uici->decl->kind != OWL_CONTROL_KANBAN)
+            continue;
+        ObjArray* liste = kanban_board_columns(uici);
+        if (!liste) continue;
+        int pos = kanban_column_index(liste, col);
+        if (pos >= 0) return pos + 1;
+    }
+    return 0;
+}
+
+/* KanbanIndiceListe : (<Kanban>, <liste>) OU (<liste>) — indice d'edition
+ * 1-based de la colonne, 0 si introuvable (canon : pas -1). */
+static Value fn_kanban_indice_liste(int argCount, Value* args) {
+    if (argCount == 2) {
+        ObjUiControlInstance* board = kanban_board_from_arg(args[0]);
+        ObjUiControl* col = kanban_column_from_arg(args[1]);
+        if (!board || !col) return INTEGER_VAL(0);
+        ObjArray* liste = kanban_board_columns(board);
+        if (!liste) return INTEGER_VAL(0);
+        int pos = kanban_column_index(liste, col);
+        return INTEGER_VAL(pos < 0 ? 0 : pos + 1);
+    }
+    if (argCount == 1) {
+        ObjUiControl* col = kanban_column_from_arg(args[0]);
+        if (!col) return INTEGER_VAL(0);
+        return INTEGER_VAL(kanban_find_column_index_any_board(col));
+    }
+    fprintf(stderr, "[KanbanIndiceListe] Attendu 1 ou 2 arguments.\n");
+    return INTEGER_VAL(0);
+}
+
+/* Vide la collection "Carte" d'une colonne (cartes GC-reclaimees) et resync
+ * Occurrence a 0. Truncation en place : aucune allocation, GC-safe. */
+static void kanban_column_clear_cards(ObjUiControl* col) {
+    Value cartesV;
+    if (obj_ui_control_headless_get(col, "Carte", &cartesV) && IS_ARRAY(cartesV))
+        AS_ARRAY(cartesV)->elements.count = 0; /* cartes droppees -> GC */
+    kanban_column_reindex(col);                /* Occurrence -> 0 */
+}
+
+/* KanbanSupprimeToutCarte(<Kanban|liste>) — vide les cartes d'une colonne, ou
+ * de toutes les colonnes si un Champ Kanban est passe. Colonnes conservees. */
+static Value fn_kanban_supprime_tout_carte(int argCount, Value* args) {
+    if (argCount != 1) {
+        fprintf(stderr, "[KanbanSupprimeToutCarte] Attendu 1 argument (kanban ou colonne).\n");
+        return NIL_VAL;
+    }
+    ObjUiControl* col = kanban_column_from_arg(args[0]);
+    if (col) {
+        kanban_column_clear_cards(col);
+        kanban_sync_current_window();
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* board = kanban_board_from_arg(args[0]);
+    if (!board) {
+        fprintf(stderr, "[KanbanSupprimeToutCarte] Argument 1 doit etre un Champ Kanban ou une colonne.\n");
+        return NIL_VAL;
+    }
+    ObjArray* liste = kanban_board_columns(board);
+    if (liste) {
+        for (int i = 0; i < liste->elements.count; i++) {
+            Value el = liste->elements.values[i];
+            if (IS_UI_CONTROL(el)) kanban_column_clear_cards(AS_UI_CONTROL(el));
+        }
+    }
+    kanban_sync_current_window();
+    return NIL_VAL;
+}
+
+/* ============================================================
+ * Champ Kanban — filtre de visibilite des cartes (lot 3c-2).
+ *
+ * KanbanFiltre pose ..Visible sur chaque carte du tableau selon un predicat :
+ * forme chaine (titre/contenu matche le filtre, options cc* reutilisees) ou
+ * forme callback (procedure (carte) : booleen). "" annule le filtre (tout
+ * redevient visible). koCarteVisible lit cet etat (cf. fn_kanban_occurrence).
+ * ============================================================ */
+
+/* Normalise src dans out selon les flags cc* (OWLCMP_*), meme ordre que le
+ * comparateur de chaine canon (accents -> espaces -> ponctuation -> casse).
+ * Troncature silencieuse si out trop court. Renvoie la longueur ecrite. */
+static int kanban_normalize_for_match(const char* src, int flags,
+                                      char* out, int outCap) {
+    char tmp[1024];
+    int len = (int)strlen(src);
+    if (flags & OWLCMP_SANS_ACCENT) {
+        len = scanner_strip_accents(src, len, tmp, (int)sizeof(tmp));
+    } else {
+        if (len > (int)sizeof(tmp) - 1) len = (int)sizeof(tmp) - 1;
+        memcpy(tmp, src, (size_t)len);
+    }
+    tmp[len] = '\0';
+    /* Compaction en place selon les options d'espaces / ponctuation. */
+    if (flags & OWLCMP_SANS_ESPACE) {
+        int s = 0, e = len;
+        while (s < e && (tmp[s] == ' ' || tmp[s] == '\t')) s++;
+        while (e > s && (tmp[e-1] == ' ' || tmp[e-1] == '\t')) e--;
+        if (s > 0) memmove(tmp, tmp + s, (size_t)(e - s));
+        len = e - s; tmp[len] = '\0';
+    }
+    if (flags & OWLCMP_SANS_ESPACE_INT) {
+        int w = 0;
+        for (int i = 0; i < len; i++)
+            if (tmp[i] != ' ' && tmp[i] != '\t') tmp[w++] = tmp[i];
+        len = w; tmp[len] = '\0';
+    }
+    if (flags & OWLCMP_SANS_PONCTUATION) {
+        int w = 0;
+        for (int i = 0; i < len; i++) {
+            unsigned char c = (unsigned char)tmp[i];
+            if (!ispunct(c) && c != ' ' && c != '\t') tmp[w++] = (char)c;
+        }
+        len = w; tmp[len] = '\0';
+    }
+    if (len > outCap - 1) len = outCap - 1;
+    for (int i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)tmp[i];
+        out[i] = (flags & OWLCMP_SANS_CASSE) ? (char)tolower(c) : (char)c;
+    }
+    out[len] = '\0';
+    return len;
+}
+
+/* Vrai si needle (normalise) est une sous-chaine de haystack (normalise) sous
+ * les options cc*. Reutilise la meme normalisation que la comparaison canon. */
+static bool kanban_text_contains(const char* haystack, const char* needle,
+                                 int flags) {
+    char hbuf[1024], nbuf[1024];
+    kanban_normalize_for_match(haystack ? haystack : "", flags, hbuf, (int)sizeof(hbuf));
+    kanban_normalize_for_match(needle ? needle : "", flags, nbuf, (int)sizeof(nbuf));
+    if (nbuf[0] == '\0') return true;  /* needle vide = match (gere en amont) */
+    return strstr(hbuf, nbuf) != NULL;
+}
+
+/* Champ chaine d'une carte (Titre / Texte) dans out ; chaine vide si absent. */
+static void kanban_card_field_str(ObjInstance* card, const char* name,
+                                  char* out, int outCap) {
+    vm_push(OBJ_VAL(card));
+    ObjString* k = obj_copy_string(name, (int)strlen(name));
+    vm_pop();
+    Value v;
+    out[0] = '\0';
+    if (table_get(&card->fields, k, &v) && IS_STRING(v)) {
+        int len = AS_STRING(v)->length;
+        if (len > outCap - 1) len = outCap - 1;
+        memcpy(out, AS_STRING(v)->chars, (size_t)len);
+        out[len] = '\0';
+    }
+}
+
+/* Applique le verdict de visibilite a une carte stockee. */
+static void kanban_card_set_visible(ObjInstance* card, bool visible) {
+    inst_field_set_bool(card, "Visible", visible);
+}
+
+/* KanbanFiltre(<Kanban>, <filtre:chaine> [, <option cc*>]) OU
+ * KanbanFiltre(<Kanban>, <procedure (carte):booleen>). Pose ..Visible sur
+ * chaque carte ; chaine vide ou predicat toujours vrai => tout visible. */
+static Value fn_kanban_filtre(int argCount, Value* args) {
+    if (argCount < 2) {
+        fprintf(stderr, "[KanbanFiltre] Attendu 2 ou 3 arguments (kanban, filtre [, option]).\n");
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* board = kanban_board_from_arg(args[0]);
+    if (!board) {
+        fprintf(stderr, "[KanbanFiltre] Argument 1 doit etre un Champ Kanban.\n");
+        return NIL_VAL;
+    }
+    ObjArray* liste = kanban_board_columns(board);
+    int nbCol = liste ? liste->elements.count : 0;
+
+    bool byCallback = IS_CALLABLE(args[1]);
+    /* Forme chaine : filtre + options. Chaine vide => aucun filtre actif. */
+    const char* filtre = IS_STRING(args[1]) ? AS_CSTRING(args[1]) : "";
+    bool clearFilter = (!byCallback && filtre[0] == '\0');
+    int flags = 0;
+    if (!byCallback && argCount >= 3 && IS_INTEGER(args[2]))
+        flags = (int)AS_INTEGER(args[2]);
+
+    for (int i = 0; i < nbCol; i++) {
+        Value el = liste->elements.values[i];
+        if (!IS_UI_CONTROL(el)) continue;
+        ObjArray* cards = kanban_column_cards(AS_UI_CONTROL(el));
+        for (int j = 0; j < cards->elements.count; j++) {
+            Value cv = cards->elements.values[j];
+            if (!IS_INSTANCE(cv)) continue;
+            ObjInstance* card = AS_INSTANCE(cv);
+            bool visible;
+            if (byCallback) {
+                /* Predicat utilisateur : push callable + carte, appel reentrant
+                 * (carte rootee sur la pile VM pendant l'appel). Precedent :
+                 * Tableau.Filtre / fListeFichier. */
+                vm_push(args[1]);
+                vm_push(cv);
+                InterpretResult r = vm_call_reentrant(args[1], 1);
+                if (r != INTERPRET_OK) return NIL_VAL;
+                Value ret = vm_pop();
+                visible = (IS_BOOL(ret) && AS_BOOL(ret))
+                          || (IS_INTEGER(ret) && AS_INTEGER(ret) != 0);
+                /* Un grow pendant l'appel a pu deplacer le buffer : re-lire. */
+                cards = kanban_column_cards(AS_UI_CONTROL(liste->elements.values[i]));
+            } else if (clearFilter) {
+                visible = true;
+            } else {
+                char titre[1024], texte[1024];
+                kanban_card_field_str(card, "Titre", titre, (int)sizeof(titre));
+                kanban_card_field_str(card, "Texte", texte, (int)sizeof(texte));
+                visible = kanban_text_contains(titre, filtre, flags)
+                          || kanban_text_contains(texte, filtre, flags);
+            }
+            kanban_card_set_visible(card, visible);
+        }
+    }
+    return NIL_VAL;
+}
+
 /* Injecte les implementations Qt (fn_*) dans l'array DEFS Qt-free de
  * stdlib_ui_defs.c. A appeler AVANT stdlib_ui_defs_register() (owl_stdlib.c,
  * ordre wire-before-register -> register_module prend le chemin normal et le
  * registre GUI reste byte-identique a l'historique). Build GUI uniquement. */
 void stdlib_ui_impls_wire(void) {
+    stdlib_ui_defs_set_impl("KanbanAjouteListe", fn_kanban_ajoute_liste);
+    stdlib_ui_defs_set_impl("KanbanAjouteCarte", fn_kanban_ajoute_carte);
+    stdlib_ui_defs_set_impl("KanbanInsereCarte", fn_kanban_insere_carte);
+    stdlib_ui_defs_set_impl("KanbanSupprimeCarte", fn_kanban_supprime_carte);
+    stdlib_ui_defs_set_impl("KanbanDeplaceCarte", fn_kanban_deplace_carte);
+    stdlib_ui_defs_set_impl("KanbanInsereListe", fn_kanban_insere_liste);
+    stdlib_ui_defs_set_impl("KanbanSupprimeListe", fn_kanban_supprime_liste);
+    stdlib_ui_defs_set_impl("KanbanDeplaceListe", fn_kanban_deplace_liste);
+    stdlib_ui_defs_set_impl("KanbanOccurrence", fn_kanban_occurrence);
+    stdlib_ui_defs_set_impl("KanbanIndiceListe", fn_kanban_indice_liste);
+    stdlib_ui_defs_set_impl("KanbanSupprimeToutCarte", fn_kanban_supprime_tout_carte);
+    stdlib_ui_defs_set_impl("KanbanFiltre", fn_kanban_filtre);
     stdlib_ui_defs_set_impl("Info", fn_info);
     stdlib_ui_defs_set_impl("Erreur", fn_erreur);
     stdlib_ui_defs_set_impl("Avertissement", fn_avertissement);
@@ -18145,6 +19844,13 @@ void stdlib_ui_impls_wire(void) {
     stdlib_ui_defs_set_impl("ToastAffiche", fn_toast_affiche);
     stdlib_ui_defs_set_impl("OuiNon", fn_ouinon);
     stdlib_ui_defs_set_impl("Confirmer", fn_confirmer);
+    /*  — famille Saisie<Type> + injection de test. */
+    stdlib_ui_defs_set_impl("SaisieChaine", fn_saisie_chaine);
+    stdlib_ui_defs_set_impl("SaisieEntier", fn_saisie_entier);
+    stdlib_ui_defs_set_impl("SaisieNumerique", fn_saisie_numerique);
+    stdlib_ui_defs_set_impl("SaisieDate", fn_saisie_date);
+    stdlib_ui_defs_set_impl("SaisieBooleen", fn_saisie_booleen);
+    stdlib_ui_defs_set_impl("__DebugSaisieInjecte", fn_debug_saisie_injecte);
     stdlib_ui_defs_set_impl("fSelecteur", fn_fselecteur);
     stdlib_ui_defs_set_impl("fRepSelecteur", fn_frepselecteur);
     stdlib_ui_defs_set_impl("TestModeHeadless", fn_test_mode_headless);
@@ -18173,6 +19879,9 @@ void stdlib_ui_impls_wire(void) {
     stdlib_ui_defs_set_impl("__CaptureSousMenu", fn_capture_sousmenu);
     stdlib_ui_defs_set_impl("__DebugMenuIcone", fn_debug_menu_icone);
     stdlib_ui_defs_set_impl("__DebugTableCelluleEditable", fn_debug_table_cellule_editable);
+    stdlib_ui_defs_set_impl("__DebugTableCelluleCochable", fn_debug_table_cellule_cochable);
+    stdlib_ui_defs_set_impl("__DebugTableCelluleEtatCoche", fn_debug_table_cellule_etat_coche);
+    stdlib_ui_defs_set_impl("__DebugTableCelluleCadrage", fn_debug_table_cellule_cadrage);
     stdlib_ui_defs_set_impl("__DebugTableCelluleMasque", fn_debug_table_cellule_masque);
     stdlib_ui_defs_set_impl("__DebugTableCelluleValideSaisie", fn_debug_table_cellule_valide_saisie);
     stdlib_ui_defs_set_impl("__DebugTableCelluleTexteAffiche", fn_debug_table_cellule_texte_affiche);
@@ -18184,7 +19893,15 @@ void stdlib_ui_impls_wire(void) {
     stdlib_ui_defs_set_impl("__DebugTableFiltreType", fn_debug_table_filtre_type);
     stdlib_ui_defs_set_impl("__DebugPositionImageBouton", fn_debug_position_image_bouton);
     stdlib_ui_defs_set_impl("__DebugBoutonIconeSurvol", fn_debug_bouton_icone_survol);
+    stdlib_ui_defs_set_impl("__DebugBoutonCalendrier", fn_debug_bouton_calendrier);
+    stdlib_ui_defs_set_impl("__DebugBoutonCalendrierChoisir", fn_debug_bouton_calendrier_choisir);
     stdlib_ui_defs_set_impl("__DebugOmbreFlou", fn_debug_ombre_flou);
+    /*  — crochets de test du Champ Canevas. */
+    stdlib_ui_defs_set_impl("__DebugRendCanevas", fn_debug_rend_canevas);
+    stdlib_ui_defs_set_impl("__DebugCanevasRatioDevice", fn_debug_canevas_ratio_device);
+    stdlib_ui_defs_set_impl("__DebugCanevasLargeurBackingPx", fn_debug_canevas_largeur_backing);
+    stdlib_ui_defs_set_impl("__DebugCanevasHauteurBackingPx", fn_debug_canevas_hauteur_backing);
+    stdlib_ui_defs_set_impl("__DebugPoliceHandleCanevas", fn_debug_police_handle_canevas);
     stdlib_ui_defs_set_impl("__SimuleInteraction", fn_simule_interaction);
     stdlib_ui_defs_set_impl("ToucheEnfoncee", fn_touche_enfoncee);
     stdlib_ui_defs_set_impl("EnvoieTouche", fn_envoie_touche);
@@ -18291,9 +20008,11 @@ void stdlib_ui_impls_wire(void) {
 
 #define OWL_IMAGE_FIELD_BACKING_KEY "$dessinBacking"
 
-/* Résout une Value vers l'uici d'un Champ Image, ou NULL si ce n'est pas un
- * Champ Image. N'émet PAS d'erreur : le core retombe sur son message type
- * mismatch quand le retour (backing) est NULL. */
+/* Résout une Value vers l'uici d'un Champ Image OU d'un Champ Canevas, ou NULL
+ * sinon. Les deux partagent le mécanisme de backing dessinable (dDébutDessin /
+ * primitives / dFinDessin peignent le même buffer caché sur le contrôle).
+ * N'émet PAS d'erreur : le core retombe sur son message type mismatch quand le
+ * retour (backing) est NULL. */
 static ObjUiControlInstance* image_field_uici(Value v) {
     ObjUiControlInstance* uici = NULL;
     if (IS_UI_CONTROL_REF(v)) {
@@ -18302,33 +20021,87 @@ static ObjUiControlInstance* image_field_uici(Value v) {
         uici = AS_UI_CONTROL_INSTANCE(v);
     }
     if (!uici || !uici->decl) return NULL;
-    if ((OwlControlKind)uici->decl->kind != OWL_CONTROL_IMAGE) return NULL;
+    OwlControlKind k = (OwlControlKind)uici->decl->kind;
+    if (k != OWL_CONTROL_IMAGE && k != OWL_CONTROL_CANEVAS) return NULL;
     return uici;
+}
+
+/*  — ratio device/logique du backing d'un Champ Canevas. Le backing
+ * est rasterisé à la résolution physique (taille logique × ratio écran) pour un
+ * rendu net, non pixelisé, en HiDPI. En headless (owl test) ou tant que le
+ * compositeur Qt n'est pas monté, le ratio vaut 1.0. Le câblage du ratio écran
+ * réel au widget monté relève du chemin compositeur (paintEvent/vsync). */
+static double canevas_device_ratio(ObjUiControlInstance* uici) {
+    /* Widget monté : vrai devicePixelRatioF de l'écran porteur (HiDPI → > 1.0).
+     * Headless / non monté (owl test) : 1.0, le backing reste en pixels
+     * logiques (aucune régression sur le rendu statique). */
+    if (!uici || !uici->widget) return 1.0;
+    double r = owl_ui_control_device_pixel_ratio((OwlControl*)uici->widget);
+    return r >= 1.0 ? r : 1.0;
 }
 
 static OwlImage* image_field_backing_impl(Value v) {
     ObjUiControlInstance* uici = image_field_uici(v);
     if (!uici) return NULL;
 
-    /* Backing déjà créé (dessins antérieurs conservés) ? */
+    bool isCanevas = (OwlControlKind)uici->decl->kind == OWL_CONTROL_CANEVAS;
+
+    /* Taille cible du backing.
+     * - Champ Image : taille déclarée (Largeur×Hauteur).
+     * - Champ Canevas MONTÉ : taille LIVE du widget (suit le resize fenêtre),
+     *   × ratio device (anti-pixelisation HiDPI).
+     * - Champ Canevas headless / non monté (owl test) : taille déclarée × 1.0
+     *   (aucune régression sur le rendu statique). */
+    int w = prop_int(uici->decl->properties, uici->decl->property_count,
+                     "Largeur", "Width", 100);
+    int h = prop_int(uici->decl->properties, uici->decl->property_count,
+                     "Hauteur", "Height", 100);
+    double canevasRatio = 1.0;
+    if (isCanevas) {
+        canevasRatio = canevas_device_ratio(uici);
+        if (canevasRatio < 1.0) canevasRatio = 1.0;
+        if (uici->widget) {
+            int lw = owl_ui_control_get_width((OwlControl*)uici->widget);
+            int lh = owl_ui_control_get_height((OwlControl*)uici->widget);
+            if (lw > 0) w = lw;
+            if (lh > 0) h = lh;
+        }
+    }
+    if (w <= 0) w = 100;
+    if (h <= 0) h = 100;
+    if (isCanevas) {
+        w = (int)(w * canevasRatio + 0.5);
+        h = (int)(h * canevasRatio + 0.5);
+    }
+
+    /* Backing déjà créé (dessins antérieurs conservés) ? Pour un canevas monté,
+     * on invalide un backing dont la taille ne correspond plus à la taille live
+     * courante (resize) : il serait étiré au blit. Un Champ Image garde toujours
+     * son backing (taille fixe). */
     Value existing;
     if (obj_ui_control_instance_headless_get(uici, OWL_IMAGE_FIELD_BACKING_KEY,
                                              &existing)
         && stdlib_image_is_instance(existing)) {
         OwlImage* img = stdlib_image_get_handle(existing);
-        if (img && owl_image_valid(img)) return img;
+        if (img && owl_image_valid(img)) {
+            if (!isCanevas) return img;
+            if (owl_image_width(img) == w && owl_image_height(img) == h)
+                return img;
+            /* taille changée → recréation ci-dessous (ancien backing abandonné,
+             * le GC le collecte quand plus aucune référence). */
+        }
     }
-
-    /* Création à la demande, dimensionné au contrôle (Largeur×Hauteur). */
-    int w = prop_int(uici->decl->properties, uici->decl->property_count,
-                     "Largeur", "Width", 100);
-    int h = prop_int(uici->decl->properties, uici->decl->property_count,
-                     "Hauteur", "Height", 100);
-    if (w <= 0) w = 100;
-    if (h <= 0) h = 100;
 
     OwlImage* img = owl_image_new(w, h, 0xFFFFFFFFu /* blanc opaque */);
     if (!img) return NULL;
+    /*  — Champ Canevas : l'échelle de dessin du backing EST le ratio
+     * device. L'utilisateur dessine en coordonnées logiques (dRectangle, dTexte
+     * …) et les primitives rastérisent à la résolution device (net). Composition
+     * canon : effective = EchelleDessin utilisateur (1.0 par défaut ici) × ratio.
+     * À 1.0 (headless) c'est un no-op : le backing reste logique. */
+    if (isCanevas) {
+        owl_image_set_draw_scale(img, canevasRatio);
+    }
     ObjInstance* inst = image_make_instance(img);  /* adopte img */
     /*  : root l'instance fraîche pendant le set (table grow → GC). */
     vm_push(OBJ_VAL(inst));
@@ -18351,6 +20124,123 @@ static void image_field_refresh_impl(Value v) {
      * dessin alignées aux pixels écran). */
     owl_ui_image_field_schedule_refresh((OwlControl*)uici->widget, img,
                                         OWL_CADIMG_CENTRE);
+}
+
+/*  — tick de la boucle de rendu GUI du Champ Canevas : invoque
+ * surRendu(dt) avec le temps réel écoulé. Miroir synchrone de __DebugRendCanevas,
+ * mais cadencé par le QTimer du widget (hors test). userdata = uici. */
+static void canevas_render_tick(OwlControl* sender, void* userdata, double dt) {
+    (void)sender;
+    ObjUiControlInstance* uici = (ObjUiControlInstance*)userdata;
+    if (!uici || !uici->decl) return;
+    CallbackSource src = CB_SOURCE_NONE;
+    ObjFunction* fn = find_callback_fn(uici->decl, "surRendu", "onRender", &src);
+    if (!fn) return;
+    Value sender_v = moimeme_widget_value_for_name(uici->decl->name);
+    Value payload[1] = { REAL_VAL(dt) };
+    invoke_callback_payload_with_sender(fn, src, payload, 1, sender_v);
+}
+
+/*  — appelé par le widget à chaque resize EFFECTIF. Repeint une frame :
+ * surRendu redessine via dDébutDessin, dont le backing est réalloué à la taille
+ * live (image_field_backing_impl, self-heal sur mismatch de taille). Sans surRendu
+ * câblé, c'est un no-op — le backing sera recréé au prochain dDébutDessin. */
+static void canevas_on_resize(OwlControl* sender, void* userdata) {
+    canevas_render_tick(sender, userdata, 1.0 / 60.0);
+}
+
+/*  — lecture seule du backing dessiné pour le blit du paintEvent.
+ * Aucune création (contrairement à image_field_backing_impl) : si le canevas
+ * n'a pas encore été peint, renvoie NULL et le widget rend le fond par défaut.
+ * Zéro allocation GC (impératif : appelé dans le paint Qt). userdata = uici. */
+static const OwlImage* canevas_backing_read(OwlControl* sender, void* userdata) {
+    (void)sender;
+    ObjUiControlInstance* uici = (ObjUiControlInstance*)userdata;
+    if (!uici) return NULL;
+    Value existing;
+    if (obj_ui_control_instance_headless_get(uici, OWL_IMAGE_FIELD_BACKING_KEY,
+                                             &existing)
+        && stdlib_image_is_instance(existing)) {
+        OwlImage* img = stdlib_image_get_handle(existing);
+        if (img && owl_image_valid(img)) return img;
+    }
+    return NULL;
+}
+
+/* ====================================================================
+ *   — crochets de test internes du Champ Canevas (OWL_NAT_INTERNAL)
+ *
+ *  En headless (owl test), aucun compositeur ni Timer ne cadence le rendu :
+ *  __DebugRendCanevas pompe des frames SYNCHRONES de surRendu pour exercer le
+ *  pipeline complet (dessin + relecture pixel) de façon déterministe. Les
+ *  autres sondes lisent l'état réel du backing (résolution device, cache de
+ *  police).
+ * ==================================================================== */
+
+/* Résout un argument vers l'uici d'un Champ Canevas (NULL sinon). */
+static ObjUiControlInstance* canevas_uici_from_arg(Value v) {
+    ObjUiControlInstance* uici = NULL;
+    if (IS_UI_CONTROL_REF(v)) uici = resolve_ui_ref(AS_UI_CONTROL_REF(v));
+    else if (IS_UI_CONTROL_INSTANCE(v)) uici = AS_UI_CONTROL_INSTANCE(v);
+    if (!uici || !uici->decl) return NULL;
+    if ((OwlControlKind)uici->decl->kind != OWL_CONTROL_CANEVAS) return NULL;
+    return uici;
+}
+
+/* __DebugRendCanevas(canevas, nbFrames) : pompe nbFrames appels synchrones de
+ * surRendu(dt). Renvoie le nombre de frames rendues. 0 frame demandée => aucun
+ * appel à surRendu (edge case). */
+static Value fn_debug_rend_canevas(int argCount, Value* args) {
+    if (argCount < 2) return INTEGER_VAL(0);
+    ObjUiControlInstance* uici = canevas_uici_from_arg(args[0]);
+    if (!uici) return INTEGER_VAL(0);
+    int nb = IS_INTEGER(args[1]) ? (int)AS_INTEGER(args[1]) : 0;
+    if (nb <= 0) return INTEGER_VAL(0);
+    CallbackSource src = CB_SOURCE_NONE;
+    ObjFunction* fn = find_callback_fn(uici->decl, "surRendu", "onRender", &src);
+    if (!fn) return INTEGER_VAL(0);
+    Value sender = moimeme_widget_value_for_name(uici->decl->name);
+    /* Intervalle nominal d'une frame : strictement positif et < 1 s, cohérent
+     * avec une animation ~60 fps. Le câblage du dt réel (horloge compositeur)
+     * relève du chemin GUI. */
+    const double dt = 1.0 / 60.0;
+    int rendered = 0;
+    for (int i = 0; i < nb; i++) {
+        Value payload[1] = { REAL_VAL(dt) };
+        invoke_callback_payload_with_sender(fn, src, payload, 1, sender);
+        rendered++;
+    }
+    return INTEGER_VAL(rendered);
+}
+
+/* __DebugCanevasRatioDevice(canevas) : ratio device/logique du backing. */
+static Value fn_debug_canevas_ratio_device(int argCount, Value* args) {
+    if (argCount < 1) return REAL_VAL(1.0);
+    ObjUiControlInstance* uici = canevas_uici_from_arg(args[0]);
+    if (!uici) return REAL_VAL(1.0);
+    return REAL_VAL(canevas_device_ratio(uici));
+}
+
+/* __DebugCanevasLargeurBackingPx(canevas) : largeur du backing en px device. */
+static Value fn_debug_canevas_largeur_backing(int argCount, Value* args) {
+    if (argCount < 1 || !canevas_uici_from_arg(args[0])) return INTEGER_VAL(0);
+    OwlImage* b = owl_image_field_backing(args[0]);
+    return INTEGER_VAL(b ? owl_image_width(b) : 0);
+}
+
+/* __DebugCanevasHauteurBackingPx(canevas) : hauteur du backing en px device. */
+static Value fn_debug_canevas_hauteur_backing(int argCount, Value* args) {
+    if (argCount < 1 || !canevas_uici_from_arg(args[0])) return INTEGER_VAL(0);
+    OwlImage* b = owl_image_field_backing(args[0]);
+    return INTEGER_VAL(b ? owl_image_height(b) : 0);
+}
+
+/* __DebugPoliceHandleCanevas(canevas) : id de la police en cache du backing
+ * (0 si aucune police chargée). */
+static Value fn_debug_police_handle_canevas(int argCount, Value* args) {
+    if (argCount < 1 || !canevas_uici_from_arg(args[0])) return INTEGER_VAL(0);
+    OwlImage* b = owl_image_field_backing(args[0]);
+    return INTEGER_VAL(b ? owl_image_font_cache_id(b) : 0);
 }
 
 void stdlib_ui_init(void) {
@@ -18422,6 +20312,11 @@ void stdlib_ui_init(void) {
     /*  — table d'interception d'evenement : UNE racine persistante
      * (l'assoc). Ses valeurs callables sont ainsi marquees par le GC. */
     owl_register_persistent_value_root(&g_intercepts);
+    /*  — file d'injection des réponses Saisie<Type> (headless). Racine
+     * persistante + remise à vide au début de chaque cycle de VM (fichier de
+     * test) pour ne pas conserver de résidu d'un fichier au suivant. */
+    saisie_inject_reset();
+    owl_register_persistent_value_root(&g_saisie_inject_queue);
 
     /*  Lot 2e-2 — enregistre le rasterizer Qt6Svg cote
      * stdlib_icones (vit dans owl_core, sans Qt link). IconeVersImage et

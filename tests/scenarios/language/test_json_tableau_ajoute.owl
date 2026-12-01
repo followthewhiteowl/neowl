@@ -1,0 +1,120 @@
+// @sujet : append sur un tableau JSON via la méthode Ajoute / Add
+// @résumé : un tableau JSON existant accepte l'ajout d'une valeur en fin
+// avec `.Ajoute(valeur)` (bilingue `.Add`). L'ajout se fait en place
+// (indexation 1-based) et renvoie le JSON pour permettre le chaînage.
+// Équivalent ergonomique de `j.arr[j.arr..Occurrence + 1] = valeur`.
+//
+// Note de granularité (test_writer) : ce scénario couvre une méthode sur le
+// type JSON et sa sémantique d'append — rangé avec les autres tests de
+// sémantique JSON (auto-vivification), pas dans natives/ (pas de fonction
+// native homonyme, Ajoute est une méthode).
+
+
+// Cas canonique : un tableau JSON existant reçoit un élément en fin. La
+// taille passe à 2, le nouvel élément est lisible à l'indice 2 (base 1).
+PROCEDURE PUBLIQUE scenario_append_tableau_existant()
+	j est un JSON
+	j.arr[1] = 10
+	j.arr.Ajoute(20)
+	dbgVérifieEgalité(j.arr..Occurrence, 2, "l'ajout fait croître le tableau d'un élément")
+	dbgVérifieEgalité(j.arr[2], 20, "le nouvel élément est à l'indice 2, base 1")
+	dbgVérifieEgalité(j.arr[1], 10, "l'élément préexistant est intact")
+	dbgVérifieEgalité(JSONVersChaîne(j, psdMinifie), `{"arr":[10,20]}`, "structure exacte après append")
+FIN
+
+
+// Équivalence fonctionnelle avec l'affectation indexée explicite
+// `j.arr[j.arr..Occurrence + 1] = v` : les deux constructions produisent
+// la même structure sérialisée.
+PROCEDURE PUBLIQUE scenario_equivalence_index_explicite()
+	jMethode est un JSON
+	jMethode.arr[1] = 1
+	jMethode.arr.Ajoute(2)
+
+	jIndex est un JSON
+	jIndex.arr[1]                          = 1
+	jIndex.arr[jIndex.arr..Occurrence + 1] = 2
+
+	dbgVérifieEgalité(JSONVersChaîne(jMethode, psdMinifie), JSONVersChaîne(jIndex, psdMinifie), "Ajoute équivaut à l'affectation à l'indice Occurrence+1")
+	dbgVérifieEgalité(JSONVersChaîne(jMethode, psdMinifie), `{"arr":[1,2]}`, "structure attendue des deux côtés")
+FIN
+
+
+// Chaînage : Ajoute renvoie le tableau JSON receveur, donc les appels
+// s'enchaînent. Deux ajouts successifs sur le même tableau.
+PROCEDURE PUBLIQUE scenario_chainage()
+	j est un JSON
+	j.arr[1] = 1
+	j.arr.Ajoute(2).Ajoute(3)
+	dbgVérifieEgalité(j.arr..Occurrence, 3, "le chaînage effectue bien deux ajouts")
+	dbgVérifieEgalité(j.arr[2], 2, "premier maillon du chaînage")
+	dbgVérifieEgalité(j.arr[3], 3, "second maillon du chaînage")
+	dbgVérifieEgalité(JSONVersChaîne(j, psdMinifie), `{"arr":[1,2,3]}`, "structure exacte après chaînage")
+FIN
+
+
+// Types variés : entier, chaîne, booléen, null et objet imbriqué sont tous
+// coercés en valeur JSON et ajoutés. La sérialisation reflète chaque type.
+PROCEDURE PUBLIQUE scenario_types_varies()
+	sousObj est un JSON = ChaîneVersJSON(`{"k":1}`)
+	j       est un JSON
+	j.arr[1] = 1
+	j.arr.Ajoute("texte")
+	j.arr.Ajoute(Vrai)
+	j.arr.Ajoute(Null)
+	j.arr.Ajoute(sousObj)
+	dbgVérifieEgalité(j.arr..Occurrence, 5, "cinq éléments de types distincts")
+	dbgVérifieEgalité(JSONVersChaîne(j, psdMinifie), `{"arr":[1,"texte",true,null,{"k":1}]}`, "chaque type ajouté est sérialisé selon la convention JSON")
+FIN
+
+
+// Erreur claire sur un receveur JSON qui EST un objet (pas un tableau) :
+// l'append n'a pas de sens, une erreur soft explicite est posée (pas un
+// crash opaque). ErreurDetectee se vérifie AVANT tout autre appel.
+PROCEDURE PUBLIQUE scenario_erreur_receveur_objet()
+	j est un JSON
+	j.cle = 1
+	ErreurRAZ()
+	j.Ajoute(9)
+	dbgVérifieVrai(ErreurDétectée, "ajouter sur un objet JSON pose une erreur, pas un crash")
+	sMsg est une chaîne = ErreurInfo()
+	dbgVérifieVrai(Position(sMsg, "tableau JSON") > 0, "le message explique que Ajoute vise un tableau JSON")
+	dbgVérifieEgalité(JSONVersChaîne(j, psdMinifie), `{"cle":1}`, "l'objet n'est pas muté par l'appel refusé")
+FIN
+
+
+// NON-RÉGRESSION — indexation base 1 : écrire à l'indice 0 reste une erreur
+// rattrapable (le langage est base 1), et l'affectation à l'indice 1 d'un
+// tableau JSON continue de fonctionner comme avant.
+PROCEDURE PUBLIQUE scenario_non_regression_base_un()
+	j         est un JSON
+	bAttrapee est un booléen = Faux
+	QUAND EXCEPTION DANS
+		j.arr[0] = 5
+	FAIRE
+		bAttrapee = Vrai
+	FIN
+	dbgVérifieVrai(bAttrapee, "l'indice 0 reste hors limites (base 1)")
+
+	k est un JSON
+	k.arr[1] = 7
+	dbgVérifieEgalité(k.arr[1], 7, "l'affectation à l'indice 1 reste inchangée")
+FIN
+
+
+// Limite assumée de l'append (Voie A) : sur un MEMBRE scalaire existant,
+// le receveur est déverrouillé en valeur simple (entier) avant le dispatch
+// de méthode, donc l'erreur est le refus générique « aucune méthode » —
+// rattrapable, pas un crash. Documente la frontière du périmètre.
+PROCEDURE PRIVÉE scenario_edge_membre_scalaire_refus_generique()
+	j est un JSON
+	j.n = 5
+	bAttrapee est un booléen = Faux
+	QUAND EXCEPTION DANS
+		j.n.Ajoute(9)
+	FAIRE
+		bAttrapee = Vrai
+	FIN
+	dbgVérifieVrai(bAttrapee, "Ajoute sur un scalaire est refusé (méthode absente), de façon rattrapable")
+	dbgVérifieEgalité(j.n, 5, "le scalaire n'est pas muté")
+FIN

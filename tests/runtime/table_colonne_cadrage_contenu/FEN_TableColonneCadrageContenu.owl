@@ -1,0 +1,61 @@
+// Fenêtre voisine — ressource pour test_table_colonne_cadrage_contenu.owl.
+//
+// Un Champ Table avec trois colonnes déclarant (ou non) le cadrage du contenu
+// des cellules, pour verrouiller l'alignement appliqué au rendu :
+//   - COL_Defaut : aucun cadrage déclaré → alignement par défaut Qt
+//                  (gauche horizontal, milieu vertical), témoin de non-régression.
+//   - COL_Droite : CadrageHorizontal = chDroite.
+//   - COL_Centre : CadrageHorizontal = chCentre ET CadrageVertical = cvBas.
+//
+// Les lignes sont ajoutées dans FinInitialisation (donc APRÈS la déclaration des
+// colonnes) : elles doivent hériter du cadrage persisté sur la colonne.
+//
+// Rig GUI réel obligatoire (TestModeHeadless(Faux)) : l'alignement Qt des
+// cellules (TextAlignmentRole du modèle) n'existe que sur un widget matérialisé.
+
+FEN_TableColonneCadrageContenu est une Fenêtre
+	PROPRIETES
+		Titre       = "Colonne — cadrage du contenu"
+		Disposition = dispLibre
+		Largeur     = 420
+		Hauteur     = 220
+	FIN
+
+	TAB_Cadres est un Champ Table
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 400
+			Hauteur = 180
+		FIN
+
+		COL_Defaut est une Colonne
+			PROPRIETES
+				Libellé = "Défaut"
+				Largeur = 120
+			FIN
+		FIN
+
+		COL_Droite est une Colonne
+			PROPRIETES
+				Libellé           = "Droite"
+				Largeur           = 120
+				CadrageHorizontal = chDroite
+			FIN
+		FIN
+
+		COL_Centre est une Colonne
+			PROPRIETES
+				Libellé           = "Centre"
+				Largeur           = 120
+				CadrageHorizontal = chCentre
+				CadrageVertical   = cvBas
+			FIN
+		FIN
+	FIN
+
+	PROCEDURE FinInitialisation()
+		TableAjouteLigne(TAB_Cadres, "a1", "b1", "c1")
+		TableAjouteLigne(TAB_Cadres, "a2", "b2", "c2")
+	FIN
+FIN

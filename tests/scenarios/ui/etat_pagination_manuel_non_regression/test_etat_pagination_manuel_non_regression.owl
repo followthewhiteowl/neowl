@@ -1,0 +1,29 @@
+// @sujet : Non-régression du saut de page manuel
+// @resume : Quand aucune bande ne déborde la zone utile, iSautePage() appelé
+// par code et la propriété SautDePageApresBloc continuent de produire
+// exactement les sauts demandés — la pagination automatique sur débordement
+// ne doit ajouter ni retirer de saut quand rien ne déborde.
+//
+// Ressource voisine : ETAT_PaginationManuel.owl.
+
+TestModeHeadless(Vrai)
+
+nPagesFinales est un entier = 0
+
+PROCEDURE callback_fin(nPages est un entier)
+	nPagesFinales = nPages
+FIN
+
+PROCEDURE PUBLIQUE scenario_saut_manuel_et_propriete_restent_inchanges()
+	sChemin est une chaîne = fRepTemp() + "\owl_test_etat_pagination_manuel.pdf"
+	iDestination(iPDFGénérique, sChemin)
+	iImprimeEtat(ETAT_PaginationManuel)
+	iFinImprime()
+
+	// 1 (page initiale) + 1 (iSautePage) + 1 (SautDePageApresBloc) = 3 pages,
+	// aucun débordement ne pouvant ajouter de saut supplémentaire.
+	dbgVérifieEgalité(nPagesFinales, 3,
+	"iSautePage() manuel + SautDePageApresBloc produisent exactement 3 pages, sans saut auto superflu")
+FIN
+
+dbgBilanTest()

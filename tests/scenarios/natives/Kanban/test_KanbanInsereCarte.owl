@@ -1,0 +1,118 @@
+// @sujet : KanbanInsèreCarte, KanbanInsertCard
+// @résumé : insère une carte à une position donnée dans une colonne d'un
+// tableau Kanban, décale les cartes suivantes et renvoie l'indice de la
+// carte insérée.
+//
+// Ressource DSL : FEN_Kanban.owl (voisin), un tableau Kanban sans colonne
+// à l'ouverture ; chaque scénario crée sa propre colonne via
+// KanbanAjouteListe et la peuple via KanbanAjouteCarte avant d'insérer.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_kanban_insere_carte_decale_les_suivantes()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ       = KanbanAjouteListe(KAN_Principal, "A faire")
+	c1  est un kanbanCarte
+	c1..Titre = "Carte 1"
+	c2 est un kanbanCarte
+	c2..Titre = "Carte 2"
+	KanbanAjouteCarte(KAN_Principal, col, c1)
+	KanbanAjouteCarte(KAN_Principal, col, c2)
+
+	c0 est un kanbanCarte
+	c0..Titre = "Carte insérée en tête"
+
+	nIndice est un entier = KanbanInsèreCarte(KAN_Principal, col, 1, c0)
+	dbgVérifieEgalité(nIndice, 1, "insertion en position 1 : indice renvoyé 1")
+	dbgVérifieEgalité(col..Occurrence, 3, "..Occurrence incrémentée après insertion")
+
+	dbgVérifieEgalité(col..Carte[1]..Titre, "Carte insérée en tête", "position 1 occupée par la carte insérée")
+	dbgVérifieEgalité(col..Carte[2]..Titre, "Carte 1", "Carte 1 décalée en position 2")
+	dbgVérifieEgalité(col..Carte[3]..Titre, "Carte 2", "Carte 2 décalée en position 3")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_kanban_insere_carte_en_fin_de_liste()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ       = KanbanAjouteListe(KAN_Principal, "A faire")
+	c1  est un kanbanCarte
+	c1..Titre = "Carte 1"
+	KanbanAjouteCarte(KAN_Principal, col, c1)
+
+	c2 est un kanbanCarte
+	c2..Titre = "Carte ajoutée en queue"
+
+	nIndice est un entier = KanbanInsèreCarte(KAN_Principal, col, 2, c2)
+	dbgVérifieEgalité(nIndice, 2, "insertion en position 2 (fin de liste) : indice renvoyé 2")
+	dbgVérifieEgalité(col..Occurrence, 2, "..Occurrence = 2 après l'insertion")
+	dbgVérifieEgalité(col..Carte[1]..Titre, "Carte 1", "position 1 inchangée")
+	dbgVérifieEgalité(col..Carte[2]..Titre, "Carte ajoutée en queue", "position 2 = carte insérée en queue")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Forme anglaise : KanbanInsertCard mirrore le même comportement.
+PROCEDURE PUBLIQUE scenario_kanban_insertCard_bilingue()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ      = KanbanAddList(KAN_Principal, "To do")
+	c1  est un kanbanCard
+	c1..Title = "Card 1"
+	KanbanAddCard(KAN_Principal, col, c1)
+
+	c0 est un kanbanCard
+	c0..Title = "Inserted card"
+
+	n est un entier = KanbanInsertCard(KAN_Principal, col, 1, c0)
+	dbgCheckEqual(n, 1, "KanbanInsertCard mirrors KanbanInsèreCarte's return value")
+	dbgCheckEqual(col..Card[1]..Title, "Inserted card", "..Card[1]..Title read back as written")
+	dbgCheckEqual(col..Card[2]..Title, "Card 1", "Card 1 shifted to position 2")
+	dbgCheckEqual(col..Count, 2, "..Count mirrors ..Occurrence")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Insertion en position 1 dans une colonne vide : premier indice attendu.
+PROCEDURE PRIVÉE scenario_edge_insere_carte_colonne_vide()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ       = KanbanAjouteListe(KAN_Principal, "Vide")
+	c   est un kanbanCarte
+	c..Titre = "Seule carte"
+
+	nIndice est un entier = KanbanInsèreCarte(KAN_Principal, col, 1, c)
+	dbgVérifieEgalité(nIndice, 1, "colonne vide : insertion en position 1 renvoie l'indice 1")
+	dbgVérifieEgalité(col..Occurrence, 1, "..Occurrence = 1 après l'insertion unique")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// NbCarteMax = 0 : la colonne n'accepte aucun ajout, y compris par
+// insertion (même sémantique que KanbanAjouteCarte).
+PROCEDURE PRIVÉE scenario_edge_insere_carte_nbCarteMax_zero_bloque()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ = KanbanAjouteListe(KAN_Principal, "Figée")
+	col..NbCarteMax = 0
+
+	c est un kanbanCarte
+	c..Titre = "Carte refusée"
+	KanbanInsèreCarte(KAN_Principal, col, 1, c)
+
+	dbgVérifieEgalité(col..Occurrence, 0, "NbCarteMax = 0 : aucune insertion possible")
+
+	Ferme(FEN_Kanban)
+FIN

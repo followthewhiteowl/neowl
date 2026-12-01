@@ -234,6 +234,30 @@ typedef int64_t (*OwlTcpFluxDelaiMax)(void* appctx, void* user);
  * flux reacteur, drain inline comme avant). */
 typedef int (*OwlTcpPoolSertDp)(OwlTcpPool* p, OwlTcpConn* conn, void* user);
 
+/* ================================================================
+ * KEEP-ALIVE EVENEMENTIEL — park/resume des connexions idle
+ *
+ * Entre deux requetes d'une connexion keep-alive, le worker ne BLOQUE plus
+ * sur la lecture de la requete suivante (c'etait la famine : un worker colle
+ * a chaque connexion idle). Il GARE la connexion sur le reacteur (POLLIN +
+ * timer d'inactivite) et se libere. Le reacteur, a l'arrivee d'une ligne de
+ * requete complete (peek), REPREND la connexion sur un worker via `reprise`.
+ * Aucun objet GC ne traverse : que des OwlTcpConn et des ctx opaques (l'etat
+ * de parsing HTTP vit au-dessus, http_server.c).
+ * ================================================================ */
+
+/* Reprise d'une connexion keep-alive GAREE. Le reacteur a vu une
+ * ligne de requete complete arriver : il rend la conn (propriete) + le `ctx`
+ * opaque a un worker, qui reprend le service de la requete. Rend 1 si la conn
+ * a ete RE-PRISE EN CHARGE par le reacteur (re-garee idle ou migree en flux :
+ * `ctx` encore vivant, pas encore comptee), 0 si servie + fermee (comptee). */
+typedef int (*OwlTcpPoolReprise)(OwlTcpPool* p, OwlTcpConn* conn, void* ctx);
+
+/* Libere le `ctx` opaque d'une connexion garee quand le reacteur la finalise
+ * SEUL (echeance d'inactivite, EOF au creux, teardown) : le reacteur ferme la
+ * conn et compte la connexion AVANT d'appeler ceci pour liberer l'etat appli. */
+typedef void (*OwlTcpGareDetruit)(void* ctx, void* user);
+
 /* Le listener, la config de service et le classifieur doivent survivre au
  * pool. NULL si aucun thread n'a pu demarrer.
  *
@@ -241,7 +265,11 @@ typedef int (*OwlTcpPoolSertDp)(OwlTcpPool* p, OwlTcpConn* conn, void* user);
  * service data-plane capable de prise en charge de flux (peut etre NULL ->
  * repli sur `sert`). `drain`/`detruit`/`flux_user` : callbacks de drain des
  * flux pris en charge (requis si `sert_dp` peut prendre en charge). `delaimax`
- * ( P5) : borne de duree applicative par flux, NULL = aucune borne. */
+ * ( P5) : borne de duree applicative par flux, NULL = aucune borne.
+ * `reprise`/`gare_detruit`/`inactivite_ms` : reprise des connexions
+ * keep-alive garees idle + liberation de leur ctx + echeance d'inactivite de
+ * garage (0 -> defaut interne). `reprise` NULL -> pas de park/resume (keep-alive
+ * reste servi par le chemin bloquant du worker, comportement anterieur). */
 OwlTcpPool* owl_tcp_pool_reacteur_demarre(OwlTcpListener* l,
                                           const OwlTcpPoolConfig* cfg,
                                           OwlTcpPoolSert sert, void* user,
@@ -250,7 +278,19 @@ OwlTcpPool* owl_tcp_pool_reacteur_demarre(OwlTcpListener* l,
                                           OwlTcpFluxDrain drain,
                                           OwlTcpFluxDetruit detruit,
                                           OwlTcpFluxDelaiMax delaimax,
-                                          void* flux_user);
+                                          void* flux_user,
+                                          OwlTcpPoolReprise reprise,
+                                          OwlTcpGareDetruit gare_detruit,
+                                          int inactivite_ms);
+
+/* Gare une connexion keep-alive IDLE sur le reacteur : transfere la
+ * conn (par valeur) + le `ctx` opaque, qui seront surveilles en POLLIN avec un
+ * timer d'inactivite. A l'arrivee d'une ligne de requete complete, la conn est
+ * reprise sur un worker (callback `reprise`). THREAD-SAFE (appelable d'un
+ * worker). `conn->fd` est invalide au retour (propriete transferee). false si
+ * le pool n'est pas en mode reacteur / n'a pas de `reprise` / est en arret
+ * (l'appelant garde alors la conn et doit la fermer + liberer le ctx). */
+bool owl_tcp_pool_reac_gare(OwlTcpPool* p, OwlTcpConn* conn, void* ctx);
 
 /* Prend en charge un flux : transfere la conn (par valeur) et `appctx` au
  * reacteur, qui les pilotera via drain/detruit. THREAD-SAFE (appelable

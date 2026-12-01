@@ -524,6 +524,9 @@ static void check_rule5_enum_values(Reporter* r) {
     for (int i = 0; i < ne; i++) {
         const OwlEnum* e = owl_registry_enum_at(i);
         if (!e || !e->values) continue;
+        /* Vocabulaire externe auto-value (ex baliseHTML, ) : les
+         * valeurs sont des litteraux, pas des references de constantes. */
+        if (e->values_are_literal) continue;
         for (const char* const* v = e->values; *v; v++) {
             /* Acceptable si presente dans le registry consts OU dans
              * vm.globals (cf CLAUDE.md : 'wlXxx' / 'errXxx' sont

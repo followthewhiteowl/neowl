@@ -1,0 +1,11 @@
+// Compile-error : écriture d'un champ de classe en forme NUE (sans `:`) dans
+// une méthode. Le champ m_s est déclaré ; la règle reste stricte (le champ nu
+// est rejeté), mais l'erreur doit suggérer la forme préfixée :m_s.
+cFoo est une Classe
+PUBLIC
+	m_s est une chaîne
+
+	PROCEDURE Set()
+		m_s = "x"
+	FIN
+FIN

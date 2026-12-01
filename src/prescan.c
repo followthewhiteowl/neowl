@@ -52,6 +52,7 @@ void symtable_init(SymbolTable* t) {
     t->classMethodVisCount = 0;  /*  */
     t->implementationCount = 0;
     t->inheritanceCount = 0;
+    t->abstractClassCount = 0;  /*  */
     t->members = NULL;
     t->memberCount = 0;
     t->memberCapacity = 0;
@@ -979,6 +980,39 @@ bool prescan_file(SymbolTable* t, const char* source, int fileIndex) {
                         symtable_add_element(t, identTok.start, identTok.length,
                                              fileIndex, identTok.line,
                                              identTok.column);  /*  */
+                        /*  : modificateur `, abstraite` (canon
+                         * `<NomClasse> est une Classe [, abstraite]`). Le prescan
+                         * ne suivait pas l'abstraction : sur `owl --check <file>
+                         * --project` (voisins prescannes seulement), le garde
+                         * MAX_ABSTRACT_CLASSES n'etait jamais sollicite. Peek sur
+                         * une COPIE du scanner (le scan reel du corps ci-dessous
+                         * part toujours de `scanner` intact). Seul le mot-cle
+                         * explicite est suivi ici ; l'abstraction induite par une
+                         * methode abstraite releve du compilo (non requise pour
+                         * enforcer ce cap). */
+                        {
+                            Scanner peekAbs = scanner;
+                            Token c1;
+                            for (;;) {
+                                c1 = scanner_scan_token(&peekAbs);
+                                if (c1.type != TOKEN_NEWLINE) break;
+                            }
+                            if (c1.type == TOKEN_COMMA) {
+                                Token c2;
+                                for (;;) {
+                                    c2 = scanner_scan_token(&peekAbs);
+                                    if (c2.type != TOKEN_NEWLINE) break;
+                                }
+                                if (c2.type == TOKEN_ABSTRAITE) {
+                                    if (t->abstractClassCount >= MAX_ABSTRACT_CLASSES) {
+                                        error_capacity_exceeded("MAX_ABSTRACT_CLASSES",
+                                                                MAX_ABSTRACT_CLASSES);
+                                    } else {
+                                        t->abstractClassCount++;
+                                    }
+                                }
+                            }
+                        }
                         /* Track IMPLEMENTE inside the class body (scan ahead without consuming FIN) */
                         {
                             Scanner savedScan = scanner;
@@ -1341,8 +1375,20 @@ bool prescan_file(SymbolTable* t, const char* source, int fileIndex) {
                                             if (parentTok.type != TOKEN_NEWLINE) break;
                                         }
                                     }
+                                    /*  : au plafond, refus bruyant par le
+                                     * chemin canon plutot que drop silencieux —
+                                     * une relation perdue au-dela du cap faisait
+                                     * manquer l'heritage a l'hydratation POO en
+                                     * `owl --check <file> --project` (voisins
+                                     * prescannes seulement, jamais full-compiles).
+                                     * Table projet-globale dimensionnee sur
+                                     * MAX_CLASS_SUPER, meme plafond que le compilo
+                                     * (class_super_register). */
                                     if (parentTok.type == TOKEN_IDENTIFIER &&
-                                        t->inheritanceCount < 128) {
+                                        t->inheritanceCount >= MAX_CLASS_SUPER) {
+                                        error_capacity_exceeded("MAX_CLASS_SUPER",
+                                                                MAX_CLASS_SUPER);
+                                    } else if (parentTok.type == TOKEN_IDENTIFIER) {
                                         int ii = t->inheritanceCount;
                                         int cl3 = identTok.length < 127 ? identTok.length : 127;
                                         memcpy(t->inheritances[ii].className, identTok.start, cl3);

@@ -1,0 +1,48 @@
+// Fenêtre voisine — ressource pour test_table_charge_masse_clear_reload.owl
+//.
+//
+// Un seul Champ Table (TAB_X), chargé N lignes à 3 reprises successives sur
+// la MÊME taille, avec un `TableSupprimeTout` entre chaque charge. 3 points
+// de mesure (au lieu d'une seule comparaison 2-points) amortissent une
+// partie du bruit machine : si le clear laisse un état cumulatif derrière
+// lui, les charges successives doivent DÉRIVER (charge 3 nettement plus
+// lente que charge 1), pas juste fluctuer dans un sens ou dans l'autre.
+
+FEN_TableChargeMasseClearReload est une Fenêtre
+	PROPRIETES
+		Largeur     = 500
+		Hauteur     = 300
+		Disposition = dispVerticale
+	FIN
+
+	TAB_X est un Champ Table
+		PROPRIETES
+			Largeur = 460
+			Hauteur = 240
+		FIN
+
+		COL_X_Code est une Colonne
+			PROPRIETES
+				Libellé = "Code"
+				Type    = colTypeTexte
+				Largeur = 100
+			FIN
+		FIN
+
+		COL_X_Ville est une Colonne
+			PROPRIETES
+				Libellé = "Ville"
+				Type    = colTypeTexte
+				Largeur = 150
+			FIN
+		FIN
+
+		COL_X_Departement est une Colonne
+			PROPRIETES
+				Libellé = "Département"
+				Type    = colTypeTexte
+				Largeur = 150
+			FIN
+		FIN
+	FIN
+FIN

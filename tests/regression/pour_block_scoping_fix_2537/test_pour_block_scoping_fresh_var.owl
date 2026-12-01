@@ -1,0 +1,24 @@
+//  — REGRESSION / non-régression : une variable de boucle POUR
+// jamais pré-déclarée fonctionne normalement dans le corps — au
+// top-level ET en procédure. Ce test verrouille le côté RUNTIME de la
+// propriété « block-scoping conservé » (modèle scellé par ADR) ; le
+// côté compile-error (la variable ne fuite pas hors de la boucle) est
+// verrouillé par tests/compile-error/block_scoping_pour_fresh_var_*.owl.
+
+nSommeTopLevel est un entier = 0
+POUR K = 1 À 3
+	nSommeTopLevel += K
+FIN
+dbgVérifieEgalité(nSommeTopLevel, 6, "boucle POUR top-level, variable fraîche K : corps exécuté 3 fois, somme correcte")
+
+PROCEDURE SommeBoucleProcedure()
+	nSomme est un entier = 0
+	POUR K = 1 À 3
+		nSomme += K
+	FIN
+	RENVOYER nSomme
+FIN
+
+dbgVérifieEgalité(SommeBoucleProcedure(), 6, "boucle POUR en procédure, variable fraîche K : corps exécuté 3 fois, somme correcte")
+
+dbgBilanTest()

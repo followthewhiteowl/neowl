@@ -1,0 +1,10 @@
+//  — chemin de police inexistant : le démarrage du projet échoue
+// fail-loud avec un message pointant le chemin fautif « fonts/inexistante.ttf »
+// (pas un échec silencieux). L'assertion dédiée du run.sh vérifie ce chemin
+// dans la sortie, pas seulement le code de retour.
+AppPolicesAbsente est un Projet
+	PROPRIETES
+		Langues = [langueFrançais]
+		Polices = ["fonts/inexistante.ttf"]
+	FIN
+FIN

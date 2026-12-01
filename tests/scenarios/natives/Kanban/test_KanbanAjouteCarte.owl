@@ -1,0 +1,152 @@
+// @sujet : KanbanAjouteCarte, KanbanAddCard
+// @résumé : ajoute une carte dans une colonne d'un tableau Kanban et
+// renvoie son indice ; couvre au passage les propriétés de colonne
+// observables uniquement une fois des cartes présentes (..Carte,
+// ..Occurrence, ..NbCarteMax, ..CouleurFond) — exception de granularité
+// documentée, au même titre que test_KanbanAjouteListe.owl.
+//
+// Ressource DSL : FEN_Kanban.owl (voisin), un tableau Kanban sans colonne
+// à l'ouverture ; chaque scénario crée sa propre colonne via
+// KanbanAjouteListe avant de la peupler.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_kanban_ajoute_carte_incremente_occurrence_colonne()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ       = KanbanAjouteListe(KAN_Principal, "A faire")
+	c   est un kanbanCarte
+	c..Titre       = "Préparer la démo"
+	c..Texte       = "Revoir le script et les exemples."
+	c..Intervenant = "Camille"
+
+	nIndice est un entier = KanbanAjouteCarte(KAN_Principal, col, c)
+	dbgVérifieEgalité(nIndice, 1, "1ère carte ajoutée : indice 1")
+	dbgVérifieEgalité(col..Occurrence, 1, "..Occurrence de la colonne incrémenté après l'ajout")
+
+	dbgVérifieEgalité(col..Carte[1]..Titre, "Préparer la démo", "..Carte[1]..Titre restitué tel qu'écrit")
+	dbgVérifieEgalité(col..Carte[1]..Texte, "Revoir le script et les exemples.", "..Carte[1]..Texte restitué tel qu'écrit")
+	dbgVérifieEgalité(col..Carte[1]..Intervenant, "Camille", "..Carte[1]..Intervenant restitué tel qu'écrit")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_kanban_ajoute_deux_cartes_indices_croissants()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ       = KanbanAjouteListe(KAN_Principal, "A faire")
+	c1  est un kanbanCarte
+	c1..Titre = "Carte 1"
+	c2 est un kanbanCarte
+	c2..Titre = "Carte 2"
+
+	n1 est un entier = KanbanAjouteCarte(KAN_Principal, col, c1)
+	n2 est un entier = KanbanAjouteCarte(KAN_Principal, col, c2)
+	dbgVérifieEgalité(n1, 1, "1ère carte : indice 1")
+	dbgVérifieEgalité(n2, 2, "2e carte : indice 2")
+
+	dbgVérifieEgalité(col..Occurrence, 2, "..Occurrence = 2 après deux ajouts")
+	dbgVérifieEgalité(col..Carte[2]..Titre, "Carte 2", "..Carte[2] renvoie la 2e carte ajoutée")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// CouleurFond est inscriptible/lisible comme toute autre propriété couleur
+// du langage (forme RVB).
+PROCEDURE PUBLIQUE scenario_kanban_colonne_couleurFond_inscriptible()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ = KanbanAjouteListe(KAN_Principal, "Urgent")
+	col..CouleurFond = RVB(230, 230, 230)
+	dbgVérifieEgalité(col..CouleurFond, RVB(230, 230, 230), "..CouleurFond lue telle qu'écrite")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Forme anglaise : KanbanAddCard renvoie le même indice, observable via
+// les mêmes propriétés en anglais.
+PROCEDURE PUBLIQUE scenario_kanban_addCard_bilingue()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ      = KanbanAddList(KAN_Principal, "To do")
+	c   est un kanbanCard
+	c..Title = "Review the pull request"
+
+	n est un entier = KanbanAddCard(KAN_Principal, col, c)
+	dbgCheckEqual(n, 1, "KanbanAddCard mirrors KanbanAjouteCarte's return value")
+	dbgCheckEqual(col..Card[1]..Title, "Review the pull request", "..Card[1]..Title read back as written")
+	dbgCheckEqual(col..Count, 1, "..Count mirrors ..Occurrence")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — sémantique NbCarteMax (0 = aucun ajout, >0 = plafond)
+// ===========================================================================
+
+
+// NbCarteMax = 0 : aucun ajout n'est accepté dans la colonne.
+PROCEDURE PRIVÉE scenario_edge_nbCarteMax_zero_bloque_tout_ajout()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ = KanbanAjouteListe(KAN_Principal, "Figée")
+	col..NbCarteMax = 0
+
+	c est un kanbanCarte
+	c..Titre = "Carte refusée"
+	KanbanAjouteCarte(KAN_Principal, col, c)
+
+	dbgVérifieEgalité(col..Occurrence, 0, "NbCarteMax = 0 : aucun ajout possible")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// NbCarteMax = 2 : un 3e ajout n'incrémente plus la colonne au-delà du
+// plafond déclaré.
+PROCEDURE PRIVÉE scenario_edge_nbCarteMax_positif_plafonne_les_ajouts()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ = KanbanAjouteListe(KAN_Principal, "Limitée")
+	col..NbCarteMax = 2
+
+	c1 est un kanbanCarte
+	c1..Titre = "Carte 1"
+	c2 est un kanbanCarte
+	c2..Titre = "Carte 2"
+	c3 est un kanbanCarte
+	c3..Titre = "Carte 3"
+
+	KanbanAjouteCarte(KAN_Principal, col, c1)
+	KanbanAjouteCarte(KAN_Principal, col, c2)
+	KanbanAjouteCarte(KAN_Principal, col, c3)
+
+	dbgVérifieEgalité(col..Occurrence, 2, "NbCarteMax = 2 : la 3e carte n'est pas ajoutée")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// NbCarteMax = -1 (illimité, valeur par défaut documentée) : aucun
+// plafond, les ajouts successifs s'accumulent sans borne artificielle.
+PROCEDURE PRIVÉE scenario_edge_nbCarteMax_illimite_aucun_plafond()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ = KanbanAjouteListe(KAN_Principal, "Illimitée")
+	col..NbCarteMax = -1
+
+	POUR i = 1 À 5
+		c est un kanbanCarte
+		c..Titre = "Carte " + NumériqueVersChaîne(i)
+		KanbanAjouteCarte(KAN_Principal, col, c)
+	FIN
+
+	dbgVérifieEgalité(col..Occurrence, 5, "NbCarteMax = -1 : les 5 ajouts sont tous acceptés")
+
+	Ferme(FEN_Kanban)
+FIN

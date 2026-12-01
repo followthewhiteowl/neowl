@@ -1,0 +1,12 @@
+//  — repli : ni format local, ni projet du tout dans ce
+// dossier (pas de projet.owl voisin) -> défaut en dur JJ/MM/AAAA
+//.
+//
+// ROUGE attendu : SaisieDate n'existe pas encore (symbole inconnu).
+
+__DebugSaisieInjecte("05/12/2026")
+d est une date   = SaisieDate("Date de naissance ?")
+s est une chaîne = d
+dbgVérifieEgalité(s, "20261205", "Repli JJ/MM/AAAA (aucun format posé) : interprété comme 5 décembre 2026")
+
+dbgBilanTest()

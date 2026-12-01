@@ -51,6 +51,13 @@ typedef void* owl_dl_handle;
  * Manager (odbc32 / libodbc / libiodbc), pas par les drivers individuels.
  * ================================================================ */
 
+/* Sous OWL_MUSL_STATIC (binaire Linux 100% statique) aucun chargement
+ * dynamique n'est possible : les deux loaders retournent tot avec un
+ * message honnete, et toute cette machinerie de resolution devient
+ * inutilisee. On la compile hors du build musl pour garder -Werror
+ * propre (meme logique que la branche OWL_HAS_HFSQL_EMBED=0 plus bas). */
+#if !defined(OWL_MUSL_STATIC)
+
 #define RESOLVE(field, sym) do { \
     vt->field = OWL_DLSYM(vt->dll_handle, sym); \
     if (!vt->field) return sym; \
@@ -100,6 +107,8 @@ static const char* dlopen_last_error(void) {
 #endif
 }
 
+#endif  /* !OWL_MUSL_STATIC */
+
 /* ================================================================
  * Loader 1 : Driver Manager pour sqlODBC generique
  *
@@ -119,11 +128,25 @@ static const char* dlopen_last_error(void) {
  * ou tarball) et iODBC le charge via SQLDrivers / DSN.
  * ================================================================ */
 
+#if !defined(OWL_MUSL_STATIC)
 static OwlOdbcVT g_vt_default;
 static bool      g_vt_default_loaded = false;
 static bool      g_vt_default_failed = false;
+#endif
 
 const OwlOdbcVT* owl_odbc_vt_load_default(char* err_out, size_t err_cap) {
+#if defined(OWL_MUSL_STATIC)
+    /* Binaire Linux statique : aucun Driver Manager ne peut etre charge
+     * dynamiquement. Echec honnete, sans tentative d'extraction ni dlopen. */
+    if (err_out && err_cap > 0) {
+        snprintf(err_out, err_cap,
+                 "ODBC: backend a pilote externe indisponible sur la cible "
+                 "Linux (binaire statique, chargement dynamique impossible). "
+                 "Backends disponibles : PostgreSQL, MySQL, SQL Server, "
+                 "SQLite, DuckDB.");
+    }
+    return NULL;
+#else
     if (g_vt_default_loaded) return &g_vt_default;
     if (g_vt_default_failed) {
         if (err_out && err_cap > 0) {
@@ -203,6 +226,7 @@ const OwlOdbcVT* owl_odbc_vt_load_default(char* err_out, size_t err_cap) {
     }
     g_vt_default_loaded = true;
     return &g_vt_default;
+#endif  /* OWL_MUSL_STATIC */
 }
 
 /* ================================================================
@@ -221,16 +245,30 @@ const OwlOdbcVT* owl_odbc_vt_load_default(char* err_out, size_t err_cap) {
  * objdump (Windows) / nm -D (Linux). Cf. notes internes sur les backends SQL.
  * ================================================================ */
 
-#if defined(OWL_HAS_HFSQL_EMBED) && OWL_HAS_HFSQL_EMBED
-/* Etat du driver HFSQL embarque. Uniquement quand le pack est vendore : en
- * EMBED=0 (ex. build public, pack absent) la fonction retourne tot sur la
- * branche d'erreur et ces statiques seraient inutilisees (-Werror). */
+#if defined(OWL_HAS_HFSQL_EMBED) && OWL_HAS_HFSQL_EMBED && !defined(OWL_MUSL_STATIC)
+/* Etat du driver HFSQL embarque. Uniquement quand le pack est vendore ET que
+ * le chargement dynamique est possible : en EMBED=0 (build public, pack
+ * absent) ou sous OWL_MUSL_STATIC (binaire Linux statique) la fonction
+ * retourne tot sur la branche d'erreur et ces statiques seraient
+ * inutilisees (-Werror). */
 static OwlOdbcVT g_vt_hfsql;
 static bool      g_vt_hfsql_loaded = false;
 #endif
 
 const OwlOdbcVT* owl_odbc_vt_load_hfsql_direct(char* err_out, size_t err_cap) {
-#if !defined(OWL_HAS_HFSQL_EMBED) || !OWL_HAS_HFSQL_EMBED
+#if defined(OWL_MUSL_STATIC)
+    /* Binaire Linux statique : le driver HFSQL embarque est glibc-only et le
+     * binaire ne peut pas dlopen. Echec honnete, sans tentative d'extraction
+     * (resout aussi le cas d'un HOME non inscriptible) ni dlopen. */
+    if (err_out && err_cap > 0) {
+        snprintf(err_out, err_cap,
+                 "HFSQL: backend a pilote externe indisponible sur la cible "
+                 "Linux (binaire statique, chargement dynamique impossible). "
+                 "Backends disponibles : PostgreSQL, MySQL, SQL Server, "
+                 "SQLite, DuckDB.");
+    }
+    return NULL;
+#elif !defined(OWL_HAS_HFSQL_EMBED) || !OWL_HAS_HFSQL_EMBED
     if (err_out && err_cap > 0) {
         snprintf(err_out, err_cap,
                  "HFSQL embed indisponible sur cette plateforme "

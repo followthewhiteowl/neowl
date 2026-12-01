@@ -1,0 +1,9 @@
+//  — pilote de la précédence de format pour SaisieDate : le
+// projet pose FormatDate, aucun format local n'est fourni à l'appel.
+
+MonAppSaisieDateFormatPilote est un Projet
+	PROPRIETES
+		Langues    = [langueFrançais]
+		FormatDate = "MM/JJ/AAAA"
+	FIN
+FIN

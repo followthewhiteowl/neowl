@@ -94,6 +94,17 @@ static const OwlEventParam P_touche[] = {
       "the ASCII code (same as Asc(\"X\")) for textual keys." },
 };
 
+/* Delta de temps d'une frame de Champ Canevas — secondes ecoulees depuis la
+ * frame precedente. Permet une animation independante de la cadence reelle
+ * (deplacement = vitesse * dt). Le payload runtime est un reel. */
+static const OwlEventParam P_rendu_dt[] = {
+    { "dt", "r\xc3\xa9""el",
+      "Secondes ecoulees depuis la frame precedente. A multiplier aux "
+      "deplacements pour une animation independante de la cadence.",
+      "Seconds elapsed since the previous frame. Multiply motions by it for "
+      "frame-rate independent animation." },
+};
+
 /* Indice de ligne 1-based — partage par surAffichageLigne (ZoneRepetee et
  * Table). Le payload runtime est copie dans une variable nommee accessible
  * dans le body de l'event. */
@@ -395,6 +406,58 @@ static const OwlEventDef ONGLET_SPECIFIC_EVENTS[] = {
       .descEN = "Fires when the displayed pane changes (tab click or change "
                 "of the Valeur property).",
       .paramCount = 0, .params = NULL },
+};
+
+/* Champ Kanban — events du deplacement de carte (drag&drop ou programmatique).
+ * surDebutDeplacementCarte(carte) : au demarrage du glisse.
+ * surFinDeplacementCarte(carte, listeDestination, indiceDestination) : au depot.
+ * Indices 1-based (position de la carte dans sa liste). */
+static const OwlEventParam P_kanban_start[] = {
+    { "carte", "kanbanCarte",
+      "La carte en cours de deplacement.",
+      "The card being moved." },
+};
+static const OwlEventParam P_kanban_release[] = {
+    { "carte", "kanbanCarte",
+      "La carte qui vient d'etre deposee.",
+      "The card that was just dropped." },
+    { "listeDestination", "Champ",
+      "La liste de destination ou la carte a ete deposee.",
+      "The destination list the card was dropped into." },
+    { "indiceDestination", "entier",
+      "Indice 1-based de la carte dans sa liste de destination.",
+      "1-based index of the card in its destination list." },
+};
+
+static const OwlEventDef KANBAN_SPECIFIC_EVENTS[] = {
+    { .canonical = "surD\xc3\xa9""butD\xc3\xa9""placementCarte",
+      .nameEN = "onStartCardMove",
+      .descFR = "Declenche quand l'utilisateur commence a deplacer une carte "
+                "(debut du glisse). Recoit la carte deplacee.",
+      .descEN = "Fires when the user starts moving a card (drag start). "
+                "Receives the card being moved.",
+      .paramCount = 1, .params = P_kanban_start },
+    { .canonical = "surFinD\xc3\xa9""placementCarte",
+      .nameEN = "onReleaseCard",
+      .descFR = "Declenche au relachement d'une carte deplacee (depot). Recoit "
+                "la carte, sa liste de destination et son indice de destination.",
+      .descEN = "Fires when a dragged card is released (drop). Receives the "
+                "card, its destination list and its destination index.",
+      .paramCount = 3, .params = P_kanban_release },
+};
+
+/* Champ Canevas — event de rendu par frame. surRendu(dt) est appele une fois
+ * par image : c'est la l'endroit canon pour peindre la surface (dDebutDessin /
+ * primitives / dFinDessin). dt = secondes depuis la frame precedente. */
+static const OwlEventDef CANEVAS_SPECIFIC_EVENTS[] = {
+    { .canonical = "surRendu", .nameEN = "onRender",
+      .descFR = "Declenche a chaque image de la surface. Point canon pour peindre "
+                "l'animation (dDebutDessin / primitives / dFinDessin). Recoit le "
+                "delta de temps depuis la frame precedente.",
+      .descEN = "Fires on every frame of the surface. Canonical spot to paint the "
+                "animation (dStartDrawing / primitives / dEndDrawing). Receives the "
+                "time delta since the previous frame.",
+      .paramCount = 1, .params = P_rendu_dt },
 };
 
 /* Events d'une Colonne de Champ Table. Hooks declares directement
@@ -891,6 +954,9 @@ void event_catalog_widgets_init(void) {
     REG_FAM(OWL_CONTROL_CODEBARRE, FAM_LAYOUT_EVENTS);
     REG_FAM(OWL_CONTROL_CODEBARRE, FAM_KEYBOARD_EVENTS);
 
+    /* --- Champ Kanban : events du deplacement de carte (drag&drop). --- */
+    REG_FAM(OWL_CONTROL_KANBAN, KANBAN_SPECIFIC_EVENTS);
+
     /* OWL_CONTROL_CONTAINER : pas d'event en V1. */
     /* OWL_CONTROL_JAUGE : champ output-only, aucun event utilisateur. */
 
@@ -900,6 +966,16 @@ void event_catalog_widgets_init(void) {
      *     avec la navigation native entre onglets. --- */
     REG_FAM(OWL_CONTROL_ONGLET, ONGLET_SPECIFIC_EVENTS);
     /* OWL_CONTROL_VOLET : sous-bloc structurel, pas d'event propre. */
+
+    /* --- Champ Canevas : event de rendu par frame + set souris/layout/clavier
+     *     (calque de l'Image, zone de dessin interactive : capter clic, survol,
+     *     touches directement sur la surface). --- */
+    REG_FAM(OWL_CONTROL_CANEVAS, CANEVAS_SPECIFIC_EVENTS);
+    REG_FAM(OWL_CONTROL_CANEVAS, FAM_MOUSE_BASIC_EVENTS);
+    REG_FAM(OWL_CONTROL_CANEVAS, FAM_MOUSE_ADVANCED_EVENTS);
+    REG_FAM(OWL_CONTROL_CANEVAS, FAM_MENU_EVENTS);
+    REG_FAM(OWL_CONTROL_CANEVAS, FAM_LAYOUT_EVENTS);
+    REG_FAM(OWL_CONTROL_CANEVAS, FAM_KEYBOARD_EVENTS);
 
     /*  — construit la vue dedupliquee consommee par la famille evt*
      *  (DeclencheEvenement / TriggerEvent). Doit rester en DERNIER : toutes les

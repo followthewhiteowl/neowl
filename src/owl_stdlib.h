@@ -122,6 +122,11 @@ extern const OwlEnum E_owlEncodage;
 unsigned char* owl_codec_encode(const char* s, int len, int enc, int* outLen);
 unsigned char* owl_codec_decode(const unsigned char* bytes, int len, int enc, int* outLen);
 
+/* Options de comparaison combinables (ccSansCasse, ccSansAccent…) exposées
+ * depuis stdlib_string.c. Au-delà de ChaîneCompare, consommé par le param
+ * `option` de KanbanFiltre (stdlib_ui_defs.c) pour l'autocomplete LSP filtré. */
+extern const OwlEnum E_chaineCompare;
+
 /* Exported enums from stdlib_string.c for FIELDS_FormatNumerique */
 extern const OwlEnum E_fnAlignement;
 extern const OwlEnum E_fnNotation;
@@ -201,6 +206,7 @@ void stdlib_xml_init(void);
 void stdlib_image_init(void);
 void stdlib_icones_init(void); /* Type Icone + enum Forme (catalogue SVG embarque) */
 void stdlib_codebarres_init(void); /* Type CodeBarres + CodeBarreVersImage (zint) */
+void stdlib_html_init(void);       /* Atelier HTML : type HtmlNœud + enum baliseHTML + HtmlNœudVersChaîne */
 void stdlib_log_init(void);        /* Sous-systeme de log : type Logger + natives Logger* + enum logNiveau */
 void stdlib_oauth_init(void);      /*  : OAuth 2.0 (types OAuth2Paramètres/AuthToken + AuthIdentifie/AuthRenouvelleToken) */
 /*  Lot 2e-1 — resolution `icones.<nom>` runtime. Appele depuis vm.c

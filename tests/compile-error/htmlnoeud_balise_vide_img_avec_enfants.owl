@@ -1,0 +1,10 @@
+//  (lot règles contextuelles) — une balise vide HTML5 ("img") ne
+// peut pas déclarer d'Enfants : la contrainte doit être levée à la
+// compilation, pas en silence au rendu.
+//
+// ROUGE ACTUEL : la garde n'est pas encore posée, '--check' ne lève aucune
+// erreur sur ce fichier (les enfants sont aujourd'hui droppés en silence au
+// rendu). Ce fichier fixe le message cible que l'implémentation doit
+// produire ; régénérer ce snapshot une fois la garde posée si la position
+// exacte diffère.
+n est un HtmlNœud = {Balise = img, Enfants = ["x"]}

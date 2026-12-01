@@ -3855,6 +3855,15 @@ const OwlEnum E_httpFlux = {
     .values=E_httpFlux_values, .combinable=false
 };
 
+/*  — mode de stockage d'une session de service par visiteur
+ * (propriete SessionParametres..Mode). Les 3 modes sont des CONSTANTES bilingues
+ * du registre (HTTP_CONSTS plus bas) ; leur valeur est une sentinelle
+ * OWL_SESSION_*. Le compilateur valide la valeur du Mode en resolvant la
+ * constante (owl_registry_const_find_bilingual) et en verifiant la zone
+ * sentinel — pas d'OwlEnum standalone : le Mode est une cle d'un littéral
+ * imperatif (SessionParametres), sans OwlField/OwlParam a contraindre, donc rien
+ * ou cabler un enum registre en Lot A (le câblage viendra avec la reification du
+ * type de session). */
 static const OwlEnum* const HTTP_ENUMS[] = {
     &E_httpMethodes, &E_httpParametres, &E_httpResultats,
     &E_protocoleVersions, &E_httpIgnoreErreur, &E_typeMime,
@@ -3942,6 +3951,10 @@ static const OwlConstDef HTTP_CONSTS[] = {
     /* Mode de framing d'un flux de service HTTP — sentinel-zone. */
     C_HTTP("fluxSSE",                OWL_HTTP_FLUX_SSE,           "diffusion en flux d'événements (framing SSE « data: »)", "server-sent events stream (SSE « data: » framing)", "streamSSE"),
     C_HTTP("fluxOctets",             OWL_HTTP_FLUX_OCTETS,        "diffusion en flux d'octets bruts (chunked)", "raw bytes stream (chunked)", "streamBytes"),
+    /* Mode de stockage d'une session de service par visiteur — sentinel-zone. */
+    C_HTTP("sessionM\xc3\xa9moire",  OWL_SESSION_MEMOIRE,         "session conservée en mémoire serveur", "session kept in server memory", "sessionMemory"),
+    C_HTTP("sessionFichier",         OWL_SESSION_FICHIER,         "session conservée dans un fichier disque", "session kept in a disk file", "sessionFile"),
+    C_HTTP("sessionCookie",          OWL_SESSION_COOKIE,          "session sérialisée et signée dans le cookie (sans état serveur)", "session serialized and signed inside the cookie (stateless)", "sessionCookie"),
 };
 #undef C_HTTP
 

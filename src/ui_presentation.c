@@ -168,6 +168,9 @@ static const OwlPresEntry PRES[] = {
     /* --- Comportement ---------------------------------------------------- */
     { "Saisie", "BorneMin",           "Borne min",          "Min value",           OWL_PRES_GROUP_COMPORTEMENT, OWL_PRES_IMPORTANCE_AVANCE,  OWL_PRES_EDITOR_INT,  10, OWL_PRES_VIS_DESIGNER, NULL },
     { "Saisie", "BorneMax",           "Borne max",          "Max value",           OWL_PRES_GROUP_COMPORTEMENT, OWL_PRES_IMPORTANCE_AVANCE,  OWL_PRES_EDITOR_INT,  20, OWL_PRES_VIS_DESIGNER, NULL },
+    /* Bouton calendrier : pertinent uniquement sur un champ de type Date, d'ou la
+     * visibilite conditionnelle (comme FormatAffichage sur typSaisieMultiligne). */
+    { "Saisie", "BoutonCalendrier",   "Bouton calendrier",  "Calendar button",     OWL_PRES_GROUP_COMPORTEMENT, OWL_PRES_IMPORTANCE_COURANT, OWL_PRES_EDITOR_BOOL, 30, OWL_PRES_VIS_DESIGNER, NULL, NULL, NULL, NULL, "TypeSaisie", "typSaisieDate" },
 
     /* --- Disposition (layout enfant) ------------------------------------- */
     /* Marges/spans deplaces vers l'onglet UI ; ce groupe ne garde que
@@ -916,8 +919,12 @@ static const OwlPresEntry PRES[] = {
     { "Colonne", "Visible",     "Visible",             "Visible",              OWL_PRES_GROUP_UI, OWL_PRES_IMPORTANCE_COURANT, OWL_PRES_EDITOR_BOOL,  10, OWL_PRES_VIS_DESIGNER, NULL },
     { "Colonne", "Etat",        "État initial",        "Initial state",        OWL_PRES_GROUP_UI, OWL_PRES_IMPORTANCE_COURANT, OWL_PRES_EDITOR_RADIO, 20, OWL_PRES_VIS_DESIGNER, ETAT_VISIBLE_SUBSET },
 
-    /* --- Détail (disposition : largeur de la colonne) ------------------- */
+    /* --- Détail (disposition : largeur + cadrage du contenu) ------------ */
     { "Colonne", "Largeur",     "Largeur",             "Width",                OWL_PRES_GROUP_DISPOSITION, OWL_PRES_IMPORTANCE_COURANT, OWL_PRES_EDITOR_INT, 10, OWL_PRES_VIS_DESIGNER, NULL },
+    /*  — alignement du contenu des cellules de la colonne (miroir du
+     * cadrage du champ Saisie), en Avancé comme sur Saisie/Libellé. */
+    { "Colonne", "CadrageHorizontal", "Cadrage horizontal", "Horizontal alignment", OWL_PRES_GROUP_DISPOSITION, OWL_PRES_IMPORTANCE_AVANCE, OWL_PRES_EDITOR_ENUM, 20, OWL_PRES_VIS_DESIGNER, NULL },
+    { "Colonne", "CadrageVertical",  "Cadrage vertical",   "Vertical alignment",   OWL_PRES_GROUP_DISPOSITION, OWL_PRES_IMPORTANCE_AVANCE, OWL_PRES_EDITOR_ENUM, 30, OWL_PRES_VIS_DESIGNER, NULL },
 
     /* --- Apparence : Style type (composite styleColonne) ---------------- */
     { "Colonne", "Style",       "Style",               "Style",                OWL_PRES_GROUP_APPARENCE, OWL_PRES_IMPORTANCE_COURANT, OWL_PRES_EDITOR_COMPOSITE, 30, OWL_PRES_VIS_DESIGNER, NULL },

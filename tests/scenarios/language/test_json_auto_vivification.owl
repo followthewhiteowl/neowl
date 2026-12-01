@@ -55,7 +55,7 @@ FIN
 // limites d'un tableau ordinaire) : on l'attrape avec QUAND EXCEPTION pour
 // documenter le comportement sans faire avorter le scénario.
 PROCEDURE PUBLIQUE scenario_index_hors_sequence_echoue()
-	j est un JSON
+	j         est un JSON
 	bAttrapee est un booléen = Faux
 	QUAND EXCEPTION DANS
 		j.a[3] = "x"
@@ -104,7 +104,7 @@ PROCEDURE PUBLIQUE scenario_non_regression_reaffectation_existant()
 	sous est un JSON
 	sous.x = 1
 	j est un JSON
-	j.membre = sous
+	j.membre   = sous
 	j.membre.x = 2
 	dbgVérifieEgalité(j.membre.x, 2, "réaffectation d'un membre imbriqué déjà existant inchangée")
 FIN

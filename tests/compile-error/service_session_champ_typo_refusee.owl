@@ -1,0 +1,31 @@
+//  — accès typé à la session : un typo de champ sous
+// MoiMême..Session (ici "nVuess" au lieu de "nVues") doit ERRER à la
+// compilation, pas créer silencieusement un champ fantôme (c'est tout
+// l'intérêt du typage vs un sac de clés-chaînes).
+// ROUGE ATTENDU AUJOURD'HUI pour une AUTRE raison (SessionStructure
+// n'existe pas encore comme propriété de ServiceREST, donc MoiMême..Session
+// n'est reconnu à aucun niveau) -- .expected.json capture cette erreur
+// actuelle ; à régénérer avec le message ciblé sur le typo "nVuess" une
+// fois l'implémentation posée.
+ServiceSessionTypoChamp est un ServiceREST
+stSessionVisite         est une Structure
+	nVues est un entier
+FIN
+
+PROPRIETES
+	UrlBase          = ["api"]
+	SessionStructure = stSessionVisite
+FIN
+
+Visite est une OpérationHTTP
+	PROPRIETES
+		Méthode  = httpGet
+		Chemin   = ["visite"]
+		Réponses = [httpOK]
+		CodeÉtat = httpOK
+	FIN
+	PROCEDURE surRequête() : entier
+		RENVOYER MoiMême..Session.nVuess
+	FIN
+FIN
+FIN

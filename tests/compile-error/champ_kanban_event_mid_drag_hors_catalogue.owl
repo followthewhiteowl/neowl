@@ -1,0 +1,29 @@
+// Compile-time error : le Champ Kanban expose surDébutDéplacementCarte et
+// surFinDéplacementCarte (émis au démarrage du glisse et au dépôt), mais PAS
+// d'événement mid-drag. Un bloc PROCEDURE surDéplacementCarte dans le champ
+// n'appartient donc pas à son catalogue et doit être refusé, au lieu d'être
+// accepté puis jamais déclenché. Les deux autres handlers restent valides.
+FEN_KanbanEventMidDrag est une Fenêtre
+	PROPRIETES
+		Titre       = "Kanban event hors catalogue"
+		Disposition = dispLibre
+	FIN
+
+	KAN_X est un Champ Kanban
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 460
+			Hauteur = 340
+		FIN
+
+		PROCEDURE surDébutDéplacementCarte(carte est un kanbanCarte)
+		FIN
+
+		PROCEDURE surDéplacementCarte(carte est un kanbanCarte, listeOrigine est un Champ, indiceOrigine est un entier)
+		FIN
+
+		PROCEDURE surFinDéplacementCarte(carte est un kanbanCarte, listeDestination est un Champ, indiceDestination est un entier)
+		FIN
+	FIN
+FIN

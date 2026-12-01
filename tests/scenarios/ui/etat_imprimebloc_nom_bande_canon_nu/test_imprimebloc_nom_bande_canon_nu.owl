@@ -1,0 +1,34 @@
+// @sujet : iImprimeBloc accepte un nom de bande CANON nu (Corps), au même
+// titre que la forme chaîne.
+// @resume : passer un identifiant nu désignant une bande canon (Corps) à
+// iImprimeBloc se comporte exactement comme la forme chaîne équivalente —
+// couvre le cas utilisateur iImprimeBloc(corps), distinct des bandes
+// d'itération nommées.
+//
+// Ressource voisine : ETAT_ImprimeBlocCanonNu.owl.
+
+TestModeHeadless(Vrai)
+
+resNu     est un booléen = Faux
+resChaine est un booléen = Faux
+
+PROCEDURE callback_resultat_nu(ok est un booléen)
+	resNu = ok
+FIN
+
+PROCEDURE callback_resultat_chaine(ok est un booléen)
+	resChaine = ok
+FIN
+
+PROCEDURE PUBLIQUE scenario_bande_canon_nue_identique_a_la_forme_chaine()
+	iDestination(iPDFGénérique, fRepTemp() + "\owl_test_imprimebloc_canon_nu.pdf")
+	iImprimeEtat(ETAT_ImprimeBlocCanonNu)
+	iFinImprime()
+
+	dbgVérifieEgalité(resNu, Vrai,
+	"iImprimeBloc(Corps) en identifiant nu imprime la bande canon")
+	dbgVérifieEgalité(resNu, resChaine,
+	`La forme nue (bande canon) se comporte comme la forme chaîne`)
+FIN
+
+dbgBilanTest()

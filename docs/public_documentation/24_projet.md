@@ -190,6 +190,29 @@ fichier compagnon du projet ; la référence s'écrit **sans guillemets**.
 La graphie bilingue de chaque champ (forme anglaise incluse) est donnée
 par `owl explain Projet`.
 
+### 3.6 Polices embarquées
+
+`Polices` liste des fichiers de police vendorés par le projet, chargés au
+démarrage **avant** l'exécution du programme. C'est un **tableau de
+chemins** (toujours entre crochets, même pour une seule police), relatifs
+au dossier du projet :
+
+```owl
+// projet.owl
+MonApplication est un Projet
+	PROPRIETES
+		Langues = [langueFrançais]
+		Polices = ["polices/manrope.ttf", "polices/cinzel.woff2"]
+	FIN
+FIN
+```
+
+Les formats acceptés sont `.ttf`, `.otf` et `.woff2`. Le **nom de famille**
+d'une police chargée est celui du fichier : il se réutilise tel quel comme
+valeur de `Police..Nom` sur un champ (même résultat que la fonction
+`PoliceCharge`). Un chemin absent ou illisible **interrompt le démarrage**
+avec une erreur pointant le chemin fautif — pas d'échec silencieux.
+
 ## 4. Accès en cascade
 
 L'identifiant du projet est une globale accessible depuis tout fichier

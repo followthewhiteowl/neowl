@@ -13,7 +13,7 @@ PROCEDURE PUBLIQUE scenario_length()
 FIN
 
 PROCEDURE PUBLIQUE scenario_left_right()
-	s is a string = "abcdefgh"
+	s  is a string = "abcdefgh"
 	sL is a string = Left(s, 3)
 	dbgCheckEqual(sL, "abc", "Left(s, 3) returns first 3 characters")
 	sR is a string = Right(s, 3)
@@ -21,13 +21,13 @@ PROCEDURE PUBLIQUE scenario_left_right()
 FIN
 
 PROCEDURE PUBLIQUE scenario_middle()
-	s is a string = "Hello World"
+	s    is a string = "Hello World"
 	sMid is a string = Middle(s, 7, 5)
 	dbgCheckEqual(sMid, "World", "Middle(s, 7, 5) extracts 5 chars from position 7")
 FIN
 
 PROCEDURE PUBLIQUE scenario_upper_lower()
-	s is a string = "Hello World"
+	s   is a string = "Hello World"
 	sUp is a string = Upper(s)
 	dbgCheckEqual(sUp, "HELLO WORLD", "Upper converts to uppercase")
 	sLo is a string = Lower(s)
@@ -43,7 +43,7 @@ PROCEDURE PUBLIQUE scenario_string_starts_ends_with()
 FIN
 
 PROCEDURE PUBLIQUE scenario_count_occurrences()
-	s is a string = "banana"
+	s      is a string   = "banana"
 	nCount is an integer = Count(s, "a")
 	dbgCheckEqual(nCount, 3, "Count finds 3 occurrences of 'a' in 'banana'")
 	nCount = Count(s, "na")
@@ -51,10 +51,10 @@ PROCEDURE PUBLIQUE scenario_count_occurrences()
 FIN
 
 PROCEDURE PUBLIQUE scenario_string_to_integer()
-	s is a string = "42"
+	s is a string   = "42"
 	n is an integer = StringToInteger(s)
 	dbgCheckEqual(n, 42, "StringToInteger converts '42' to integer 42")
-	sNeg is a string = "-7"
+	sNeg is a string   = "-7"
 	nNeg is an integer = StringToInteger(sNeg)
 	dbgCheckEqual(nNeg,-7, "StringToInteger converts '-7' to integer -7")
 FIN
@@ -62,7 +62,7 @@ FIN
 PROCEDURE PUBLIQUE scenario_valr()
 	// ValR is the EN form of ChaîneVersRéel
 	s is a string = "3.14"
-	r is a real = ValR(s)
+	r is a real   = ValR(s)
 	dbgCheckTrue(r > 3.13 AND r < 3.15, "ValR converts '3.14' to real ~3.14")
 FIN
 

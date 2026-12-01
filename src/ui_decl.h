@@ -87,6 +87,25 @@ typedef enum {
                            * sont separes par une tabulation ; les noeuds
                            * intermediaires manquants sont crees a la volee.
                            * Backend Qt QTreeWidget mono-colonne. */
+    OWL_CONTROL_CANEVAS,  /* Champ Canevas — surface de dessin programmable temps
+                           * reel. L'anim s'ecrit en OWL dans l'evenement surRendu,
+                           * appele une fois par frame avec le delta de temps.
+                           * Le backing est rasterise a la resolution device (net,
+                           * anticrenele). Le dessin passe par le vocabulaire
+                           * dDebutDessin/primitives/dFinDessin, rebranche sur le
+                           * backing du widget (comme le Champ Image). */
+    OWL_CONTROL_KANBAN,   /* Champ Kanban — tableau de colonnes (« listes ») qui
+                           * portent des cartes. Widget positionne (X/Y/Largeur/
+                           * Hauteur). Les colonnes ne sont pas des sous-blocs DSL :
+                           * elles naissent par programmation via KanbanAjouteListe
+                           * et sont exposees en collection ..Liste. Rendu Qt =
+                           * lot ulterieur ; ce lot est headless (modele in-memory). */
+    OWL_CONTROL_KANBAN_COLONNE, /* Colonne (« Liste de Kanban ») — sous-champ runtime
+                           * d'un Champ Kanban, creee par KanbanAjouteListe, exposee
+                           * comme Champ. PAS un sous-bloc DSL (absente de
+                           * CONTROL_KINDS) ni un type variable : materialisee en
+                           * ObjUiControl autonome, son store porte Titre, CouleurFond,
+                           * NbCarteMax, la collection ..Carte et ..Occurrence. */
     OWL_CONTROL_WINDOW,   /* Fenetre — virtuel, pas un sous-champ. Sert au
                            * dispatch runtime FEN_X..Prop via ObjUiControl. */
 } OwlControlKind;

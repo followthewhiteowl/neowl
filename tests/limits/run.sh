@@ -88,14 +88,20 @@ MAX_CHUNK_CONSTANTS
 seqn() { local n=$1 i=1; while [ "$i" -le "$n" ]; do echo "$i"; i=$((i + 1)); done; }
 
 gen_MAX_LOOP_DEPTH() { local N=$1 d=$2 k
-  { echo "PROCEDURE P()"; echo "	i est un entier"
+  # Variable de boucle fraiche (pas de `i est un entier` pre-declare) : la sonde
+  # compte l'imbrication des POUR, pas le shadowing. `declaration + POUR meme nom`
+  # reste a juste titre une erreur, on evite donc ce motif ici.
+  { echo "PROCEDURE P()"
     for k in $(seqn "$N"); do echo "	POUR i = 1 A 2"; done
     echo "	Trace(i)"
     for k in $(seqn "$N"); do echo "	FIN"; done
     echo "FIN"; echo "P()"; } > "$d/a.owl"; }
 
 gen_MAX_BREAKS() { local N=$1 d=$2 k
-  { echo "PROCEDURE P()"; echo "	i est un entier"; echo "	POUR i = 1 A 2"
+  # Variable de boucle fraiche (pas de `i est un entier` pre-declare) : la sonde
+  # compte les SORTIR, pas le shadowing. `declaration + POUR meme nom` reste a
+  # juste titre une erreur, on evite donc ce motif ici.
+  { echo "PROCEDURE P()"; echo "	POUR i = 1 A 2"
     for k in $(seqn "$N"); do echo "		SI i = $k ALORS SORTIR"; done
     echo "	FIN"; echo "FIN"; echo "P()"; } > "$d/a.owl"; }
 

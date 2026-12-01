@@ -1,0 +1,12 @@
+// Fixture  -- famine keep-alive de base (sans SSE/flux). Un
+// ServiceREST avec un simple montage FichiersStatiques, 100%
+// sans VM. Le bug visé : le serveur bloque un worker par connexion
+// keep-alive, entre deux requêtes, jusqu'à timeout_inactivite_ms (5000 ms).
+// Avec un pool de 4 workers, N >= 4 connexions keep-alive tenues ouvertes
+// mais idle collent les 4 workers -> une requête fraîche attend ~5 s.
+ServiceKeepAlive est un ServiceREST
+	PROPRIETES
+		UrlBase           = ["api"]
+		FichiersStatiques = {PréfixeUrl: ["static"], DossierSource: "assets"}
+	FIN
+FIN

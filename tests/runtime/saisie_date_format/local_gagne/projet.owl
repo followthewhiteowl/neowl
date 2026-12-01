@@ -1,0 +1,9 @@
+//  — même FormatDate que "pilote" (MM/JJ/AAAA) : ce dossier
+// prouve que le format LOCAL passé à SaisieDate l'emporte dessus.
+
+MonAppSaisieDateFormatLocalGagne est un Projet
+	PROPRIETES
+		Langues    = [langueFrançais]
+		FormatDate = "MM/JJ/AAAA"
+	FIN
+FIN

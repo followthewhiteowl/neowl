@@ -1,0 +1,157 @@
+// @sujet : styleKanban, Kanban..Style
+// @résumé : le descripteur styleKanban personnalise l'intégralité du rendu
+// d'un tableau Kanban via 6 sous-éléments — Board, Colonne, Carte,
+// CarteSélectionnée, CarteSurvolée (survol) et CarteEnDéplacement — posé par
+// affectation à Kanban..Style.
+//
+// Ressource DSL : FEN_KanbanStyle.owl (voisin).
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_style_kanban_sous_elements_se_declarent_et_se_relisent()
+	STY_Kanban est un styleKanban
+
+	STY_Kanban..Board..CouleurFond = JauneClair
+	STY_Kanban..Board..Marge       = 12
+	STY_Kanban..Board..Espacement  = 8
+
+	STY_Kanban..Colonne..CouleurFond         = GrisClair
+	STY_Kanban..Colonne..Largeur             = 220
+	STY_Kanban..Colonne..LargeurMax          = 320
+	STY_Kanban..Colonne..CouleurBordure      = GrisFoncé
+	STY_Kanban..Colonne..Arrondi             = 6
+	STY_Kanban..Colonne..Entête..CouleurFond = Bleu
+	STY_Kanban..Colonne..Entête..Couleur     = Blanc
+
+	STY_Kanban..Carte..CouleurFond    = Blanc
+	STY_Kanban..Carte..CouleurBordure = GrisFoncé
+	STY_Kanban..Carte..Arrondi        = 4
+	STY_Kanban..Carte..Padding        = 10
+	STY_Kanban..Carte..Titre..Couleur = Noir
+	STY_Kanban..Carte..Texte..Couleur = GrisFoncé
+	STY_Kanban..Carte..Pied..Couleur  = GrisClair
+
+	STY_Kanban..CarteSélectionnée..CouleurFond    = BleuClair
+	STY_Kanban..CarteSélectionnée..CouleurBordure = Bleu
+
+	STY_Kanban..CarteSurvolée..CouleurFond    = JauneClair
+	STY_Kanban..CarteSurvolée..CouleurBordure = JauneFoncé
+
+	STY_Kanban..CarteEnDéplacement..Opacité               = 65
+	STY_Kanban..CarteEnDéplacement..CouleurLigneInsertion = Vert
+
+	dbgVérifieEgalité(STY_Kanban..Board..CouleurFond, JauneClair, "styleKanban : Board..CouleurFond posée")
+	dbgVérifieEgalité(STY_Kanban..Board..Marge, 12, "styleKanban : Board..Marge posée")
+	dbgVérifieEgalité(STY_Kanban..Board..Espacement, 8, "styleKanban : Board..Espacement posée")
+
+	dbgVérifieEgalité(STY_Kanban..Colonne..CouleurFond, GrisClair, "styleKanban : Colonne..CouleurFond posée")
+	dbgVérifieEgalité(STY_Kanban..Colonne..Largeur, 220, "styleKanban : Colonne..Largeur posée")
+	dbgVérifieEgalité(STY_Kanban..Colonne..LargeurMax, 320, "styleKanban : Colonne..LargeurMax posée")
+	dbgVérifieEgalité(STY_Kanban..Colonne..CouleurBordure, GrisFoncé, "styleKanban : Colonne..CouleurBordure posée")
+	dbgVérifieEgalité(STY_Kanban..Colonne..Arrondi, 6, "styleKanban : Colonne..Arrondi posée")
+	dbgVérifieEgalité(STY_Kanban..Colonne..Entête..CouleurFond, Bleu, "styleKanban : Colonne..Entête..CouleurFond posée")
+	dbgVérifieEgalité(STY_Kanban..Colonne..Entête..Couleur, Blanc, "styleKanban : Colonne..Entête..Couleur posée")
+
+	dbgVérifieEgalité(STY_Kanban..Carte..CouleurFond, Blanc, "styleKanban : Carte..CouleurFond posée")
+	dbgVérifieEgalité(STY_Kanban..Carte..CouleurBordure, GrisFoncé, "styleKanban : Carte..CouleurBordure posée")
+	dbgVérifieEgalité(STY_Kanban..Carte..Arrondi, 4, "styleKanban : Carte..Arrondi posée")
+	dbgVérifieEgalité(STY_Kanban..Carte..Padding, 10, "styleKanban : Carte..Padding posée")
+	dbgVérifieEgalité(STY_Kanban..Carte..Titre..Couleur, Noir, "styleKanban : Carte..Titre..Couleur posée")
+	dbgVérifieEgalité(STY_Kanban..Carte..Texte..Couleur, GrisFoncé, "styleKanban : Carte..Texte..Couleur posée")
+	dbgVérifieEgalité(STY_Kanban..Carte..Pied..Couleur, GrisClair, "styleKanban : Carte..Pied..Couleur posée")
+
+	dbgVérifieEgalité(STY_Kanban..CarteSélectionnée..CouleurFond, BleuClair, "styleKanban : CarteSélectionnée..CouleurFond posée")
+	dbgVérifieEgalité(STY_Kanban..CarteSélectionnée..CouleurBordure, Bleu, "styleKanban : CarteSélectionnée..CouleurBordure posée")
+
+	dbgVérifieEgalité(STY_Kanban..CarteSurvolée..CouleurFond, JauneClair, "styleKanban : CarteSurvolée..CouleurFond posée")
+	dbgVérifieEgalité(STY_Kanban..CarteSurvolée..CouleurBordure, JauneFoncé, "styleKanban : CarteSurvolée..CouleurBordure posée")
+
+	dbgVérifieEgalité(STY_Kanban..CarteEnDéplacement..Opacité, 65, "styleKanban : CarteEnDéplacement..Opacité posée")
+	dbgVérifieEgalité(STY_Kanban..CarteEnDéplacement..CouleurLigneInsertion, Vert, "styleKanban : CarteEnDéplacement..CouleurLigneInsertion posée")
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_style_kanban_applique_au_champ_et_round_trip()
+	STY_Kanban est un styleKanban
+	STY_Kanban..Carte..CouleurFond = Blanc
+
+	Ouvre(FEN_KanbanStyle)
+	KAN_Style..Style = STY_Kanban
+	dbgVérifieVrai(Vrai, "styleKanban appliqué à Kanban..Style sans crash")
+
+	KAN_Style..Style..Carte..CouleurFond = GrisClair
+	dbgVérifieEgalité(KAN_Style..Style..Carte..CouleurFond, GrisClair, "Kanban..Style..Carte..CouleurFond round-trip")
+
+	KAN_Style..Style..CarteSurvolée..CouleurFond = JauneClair
+	dbgVérifieEgalité(KAN_Style..Style..CarteSurvolée..CouleurFond, JauneClair, "Kanban..Style..CarteSurvolée..CouleurFond round-trip")
+
+	KAN_Style..Style..CarteEnDéplacement..Opacité = 50
+	dbgVérifieEgalité(KAN_Style..Style..CarteEnDéplacement..Opacité, 50, "Kanban..Style..CarteEnDéplacement..Opacité round-trip")
+
+	Ferme(FEN_KanbanStyle)
+FIN
+
+
+// Formes EN : styleKanban (type identique FR/EN, comme styleTable), ses
+// sous-éléments et quelques propriétés mirrorent leur alias anglais.
+PROCEDURE PUBLIQUE scenario_style_kanban_bilingue()
+	styK est un styleKanban
+	styK..Board..BackgroundColor          = LightYellow
+	styK..Column..BorderColor             = DarkGray
+	styK..Column..MaxWidth                = 320
+	styK..Column..Header..BackgroundColor = Blue
+	styK..Card..CornerRadius              = 4
+	styK..Card..Title..Color              = Black
+	styK..SelectedCard..BackgroundColor   = LightBlue
+	styK..HoveredCard..BorderColor        = DarkYellow
+	styK..DraggedCard..Opacity            = 65
+	styK..DraggedCard..InsertionLineColor = Green
+
+	dbgCheckEqual(styK..Board..BackgroundColor, LightYellow, "styleKanban EN : Board..BackgroundColor posée")
+	dbgCheckEqual(styK..Column..BorderColor, DarkGray, "styleKanban EN : Column..BorderColor posée")
+	dbgCheckEqual(styK..Column..MaxWidth, 320, "styleKanban EN : Column..MaxWidth posée")
+	dbgCheckEqual(styK..Column..Header..BackgroundColor, Blue, "styleKanban EN : Column..Header..BackgroundColor posée")
+	dbgCheckEqual(styK..Card..CornerRadius, 4, "styleKanban EN : Card..CornerRadius posée")
+	dbgCheckEqual(styK..Card..Title..Color, Black, "styleKanban EN : Card..Title..Color posée")
+	dbgCheckEqual(styK..SelectedCard..BackgroundColor, LightBlue, "styleKanban EN : SelectedCard..BackgroundColor posée")
+	dbgCheckEqual(styK..HoveredCard..BorderColor, DarkYellow, "styleKanban EN : HoveredCard..BorderColor posée")
+	dbgCheckEqual(styK..DraggedCard..Opacity, 65, "styleKanban EN : DraggedCard..Opacity posée")
+	dbgCheckEqual(styK..DraggedCard..InsertionLineColor, Green, "styleKanban EN : DraggedCard..InsertionLineColor posée")
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Une instance fraîche, sans aucune propriété posée, ne doit pas crasher à la
+// lecture : chaque sous-élément reste accessible avec ses défauts.
+PROCEDURE PRIVÉE scenario_edge_style_kanban_instance_neuve_lecture_sans_crash()
+	STY_Neuf est un styleKanban
+
+	dbgVérifieVrai(Vrai, "styleKanban neuf : Board accessible sans crash")
+	Trace(STY_Neuf..Board..CouleurFond)
+	Trace(STY_Neuf..Colonne..Entête..CouleurFond)
+	Trace(STY_Neuf..Carte..Titre..Couleur)
+	Trace(STY_Neuf..CarteSélectionnée..CouleurFond)
+	Trace(STY_Neuf..CarteSurvolée..CouleurFond)
+	Trace(STY_Neuf..CarteEnDéplacement..Opacité)
+	dbgVérifieVrai(Vrai, "styleKanban neuf : tous les sous-éléments lus sans crash")
+FIN
+
+
+// Le round-trip CarteSélectionnée passe aussi par le champ, pas seulement
+// par le descripteur autonome (cf. édge styleArbre CadreExtérieur).
+PROCEDURE PRIVÉE scenario_edge_style_kanban_carte_selectionnee_round_trip_sur_champ()
+	STY_Kanban est un styleKanban
+
+	Ouvre(FEN_KanbanStyle)
+	KAN_Style..Style = STY_Kanban
+
+	KAN_Style..Style..CarteSélectionnée..CouleurBordure = Rouge
+	dbgVérifieEgalité(KAN_Style..Style..CarteSélectionnée..CouleurBordure, Rouge, "Kanban..Style..CarteSélectionnée..CouleurBordure round-trip")
+
+	Ferme(FEN_KanbanStyle)
+FIN

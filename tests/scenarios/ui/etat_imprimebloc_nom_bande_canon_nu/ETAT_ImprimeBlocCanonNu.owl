@@ -1,0 +1,33 @@
+// Ressource État pour le verrou de parité « nom de bande CANON nu » vs
+// « nom de bande CANON en chaîne » passé à iImprimeBloc. Couvre le cas
+// utilisateur iImprimeBloc(Corps) / iImprimeBloc(corps), distinct des
+// bandes d'itération nommées.
+//
+// La ressource vit à côté de test_imprimebloc_nom_bande_canon_nu.owl.
+
+ETAT_ImprimeBlocCanonNu est un État
+	PROPRIETES
+		Format      = formatA4
+		Orientation = orientPortrait
+	FIN
+
+	Corps est un Corps
+		PROPRIETES
+			Hauteur = 10
+		FIN
+		RUB_X est un Champ Libellé
+			PROPRIETES
+				X       = 0
+				Y       = 0
+				Largeur = 80
+				Hauteur = 6
+				Libellé = "ligne"
+			FIN
+		FIN
+	FIN
+
+	PROCEDURE Lecture()
+		callback_resultat_nu(iImprimeBloc(Corps))
+		callback_resultat_chaine(iImprimeBloc("Corps"))
+	FIN
+FIN

@@ -31,6 +31,7 @@
 #include <ctype.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <math.h>
 
 /* Sentinelles img* / dessin* / Fond* centralisées dans sentinels.h. */
 #include "sentinels.h"
@@ -114,6 +115,35 @@ static OwlImage* value_to_image_handle(Value v) {
     if (!inst->structName || strcmp(inst->structName->chars, "Image") != 0)
         return NULL;
     return image_get_handle(inst);
+}
+
+/*  — applique l'échelle de dessin (EchelleDessin utilisateur × ratio
+ * device, composés dans img->drawScale) à une coordonnée logique d'entrée pour
+ * viser le pixel PHYSIQUE du backing. Miroir du scaling des primitives dXXX
+ * (owl_image_stb.c) côté lecture/point : dessiner puis relire en coordonnées
+ * logiques reste cohérent à toute échelle. No-op STRICT à l'échelle 1.0. */
+static int image_scale_coord(const OwlImage* img, int v) {
+    double s = owl_image_draw_scale(img);
+    if (s == 1.0) return v;
+    return (int)lround((double)v * s);
+}
+
+/*  /  — coordonnées réelles des primitives de dessin. Une
+ * coordonnée accepte un entier OU un réel ; le sous-pixel vient de la partie
+ * fractionnaire. Les primitives vectorielles (lignes, rectangles, cercles,
+ * arcs, cordes, portions, polygones, points, dégradé, texte) rendent en
+ * anticrénelage dès qu'une coord est réelle, et restent sur leur chemin net
+ * d'origine à coordonnées entières. Seul dRemplissage (flood fill, sans bord
+ * vectoriel) arrondit au pixel de départ. */
+static inline bool is_coord_num(Value v) {
+    return IS_INTEGER(v) || IS_REAL(v);
+}
+static inline double coord_as_double(Value v) {
+    return IS_REAL(v) ? AS_REAL(v) : (double)AS_INTEGER(v);
+}
+/* Arrondi au plus proche pour le dispatch vers les primitives entières. */
+static inline int coord_as_int(Value v) {
+    return (int)lround(coord_as_double(v));
 }
 
 /*  — accesseur public de l'OwlImage* d'une Value Image. Consomme par
@@ -420,8 +450,8 @@ static Value fn_dPixelCouleur(int argCount, Value* args) {
         !IS_INTEGER(args[shift]) || !IS_INTEGER(args[shift + 1])) {
         return INTEGER_VAL(0);
     }
-    int x = (int)AS_INTEGER(args[shift]);
-    int y = (int)AS_INTEGER(args[shift + 1]);
+    int x = image_scale_coord(img, (int)AS_INTEGER(args[shift]));
+    int y = image_scale_coord(img, (int)AS_INTEGER(args[shift + 1]));
     OwlImageColor c = owl_image_get_pixel(img, x, y);
     /* Masquer le canal alpha pour ne renvoyer que la couleur BGR sur
      * 24 bits, conforme à l'encoding canon Couleur. */
@@ -437,10 +467,31 @@ static Value fn_dPixelOpacite(int argCount, Value* args) {
         !IS_INTEGER(args[shift]) || !IS_INTEGER(args[shift + 1])) {
         return INTEGER_VAL(0);
     }
-    int x = (int)AS_INTEGER(args[shift]);
-    int y = (int)AS_INTEGER(args[shift + 1]);
+    int x = image_scale_coord(img, (int)AS_INTEGER(args[shift]));
+    int y = image_scale_coord(img, (int)AS_INTEGER(args[shift + 1]));
     OwlImageColor c = owl_image_get_pixel(img, x, y);
     return INTEGER_VAL((int64_t)((c >> 24) & 0xFFu));
+}
+
+/* __DebugLitPixelBrut(<Image>, <x>, <y>) → entier (couleur BGR 24 bits).
+ *
+ *  — crochet interne de test (OWL_NAT_INTERNAL). Lit le pixel
+ * PHYSIQUE du backing aux coordonnées device BRUTES, en IGNORANT EchelleDessin
+ * (contrairement à dPixelCouleur dont les coordonnées d'entrée sont scalées).
+ * Sert à prouver que les primitives dXXX rastérisent bien à l'échelle device.
+ * Image explicite obligatoire (pas de forme session). 0 si image invalide ou
+ * coordonnées hors limites. */
+static Value fn_debug_lit_pixel_brut(int argCount, Value* args) {
+    if (argCount < 3 || !IS_INSTANCE(args[0])
+        || !IS_INTEGER(args[1]) || !IS_INTEGER(args[2])) {
+        return INTEGER_VAL(0);
+    }
+    OwlImage* img = value_to_image_handle(args[0]);
+    if (!img || !owl_image_valid(img)) return INTEGER_VAL(0);
+    int x = (int)AS_INTEGER(args[1]);
+    int y = (int)AS_INTEGER(args[2]);
+    OwlImageColor c = owl_image_get_pixel(img, x, y);
+    return INTEGER_VAL((int64_t)(c & 0x00FFFFFFu));
 }
 
 /* dPoint([<Image>,] <x>, <y> [, <couleur> [, <opacité>]]).
@@ -462,14 +513,19 @@ static Value fn_dPoint(int argCount, Value* args) {
         return NIL_VAL;
     }
     if (argCount < shift + 2 ||
-        !IS_INTEGER(args[shift]) || !IS_INTEGER(args[shift + 1])) {
+        !is_coord_num(args[shift]) || !is_coord_num(args[shift + 1])) {
         owl_emit_native_error(E_NATIVE_ARG_MISSING, "dPoint",
                               "native", "dPoint",
                               "arg", "x/y", NULL);
         return NIL_VAL;
     }
-    int x = (int)AS_INTEGER(args[shift]);
-    int y = (int)AS_INTEGER(args[shift + 1]);
+    /* Chemin entier = pixel net inchangé ; coord réelle => répartition
+     * bilinéaire sous-pixel sur les 4 pixels voisins. */
+    bool allInt = IS_INTEGER(args[shift]) && IS_INTEGER(args[shift + 1]);
+    double xf = coord_as_double(args[shift]);
+    double yf = coord_as_double(args[shift + 1]);
+    int x = image_scale_coord(img, (int)lround(xf));
+    int y = image_scale_coord(img, (int)lround(yf));
 
     bool hasExplicitColor   = (argCount > shift + 2 && IS_INTEGER(args[shift + 2]));
     bool hasExplicitOpacity = (argCount > shift + 3 && IS_INTEGER(args[shift + 3]));
@@ -508,7 +564,11 @@ static Value fn_dPoint(int argCount, Value* args) {
         return NIL_VAL;
     }
     OwlImageColor packed = ((OwlImageColor)alpha << 24) | (OwlImageColor)couleurBGR;
-    if (alpha == 255) {
+    if (!allInt) {
+        /* Sous-pixel : la couverture (1 unité d'encre, modulée par l'opacité
+         * source) est répartie bilinéairement sur les 4 pixels voisins. */
+        owl_image_draw_point_aa(img, xf, yf, packed);
+    } else if (alpha == 255) {
         /* Opaque : ecrit directement le pixel (compat dPoint existant). */
         owl_image_set_pixel(img, x, y, packed);
     } else {
@@ -787,16 +847,20 @@ static Value fn_dLigne(int argCount, Value* args) {
     }
     int needArgs = shift + 4;
     if (argCount < needArgs ||
-        !IS_INTEGER(args[shift])     || !IS_INTEGER(args[shift + 1]) ||
-        !IS_INTEGER(args[shift + 2]) || !IS_INTEGER(args[shift + 3])) {
+        !is_coord_num(args[shift])     || !is_coord_num(args[shift + 1]) ||
+        !is_coord_num(args[shift + 2]) || !is_coord_num(args[shift + 3])) {
         owl_emit_native_error(E_NATIVE_ARG_MISSING, "dLigne",
                               "native", "dLigne", "arg", "x1,y1,x2,y2", NULL);
         return NIL_VAL;
     }
-    int x1 = (int)AS_INTEGER(args[shift]);
-    int y1 = (int)AS_INTEGER(args[shift + 1]);
-    int x2 = (int)AS_INTEGER(args[shift + 2]);
-    int y2 = (int)AS_INTEGER(args[shift + 3]);
+    /* Chemin entier (toutes coords entières) = rendu net inchangé. Dès
+     * qu'une coordonnée est réelle, on bascule sur le tracé anticrénelé. */
+    bool allInt = IS_INTEGER(args[shift])     && IS_INTEGER(args[shift + 1]) &&
+                  IS_INTEGER(args[shift + 2]) && IS_INTEGER(args[shift + 3]);
+    double x1 = coord_as_double(args[shift]);
+    double y1 = coord_as_double(args[shift + 1]);
+    double x2 = coord_as_double(args[shift + 2]);
+    double y2 = coord_as_double(args[shift + 3]);
 
     /* Couleur explicite ou stylo courant. */
     OwlImageColor color;
@@ -817,7 +881,11 @@ static Value fn_dLigne(int argCount, Value* args) {
         color = owl_image_pen_color(img);
         width = owl_image_pen_width(img);
     }
-    owl_image_draw_line(img, x1, y1, x2, y2, color, width);
+    if (allInt) {
+        owl_image_draw_line(img, (int)x1, (int)y1, (int)x2, (int)y2, color, width);
+    } else {
+        owl_image_draw_line_aa(img, x1, y1, x2, y2, color, width);
+    }
     owl_clear_error();
     return NIL_VAL;
 }
@@ -839,16 +907,18 @@ static Value fn_dRectangle(int argCount, Value* args) {
     }
     int needArgs = shift + 4;
     if (argCount < needArgs ||
-        !IS_INTEGER(args[shift])     || !IS_INTEGER(args[shift + 1]) ||
-        !IS_INTEGER(args[shift + 2]) || !IS_INTEGER(args[shift + 3])) {
+        !is_coord_num(args[shift])     || !is_coord_num(args[shift + 1]) ||
+        !is_coord_num(args[shift + 2]) || !is_coord_num(args[shift + 3])) {
         owl_emit_native_error(E_NATIVE_ARG_MISSING, "dRectangle",
                               "native", "dRectangle", "arg", "x1,y1,x2,y2", NULL);
         return NIL_VAL;
     }
-    int x1 = (int)AS_INTEGER(args[shift]);
-    int y1 = (int)AS_INTEGER(args[shift + 1]);
-    int x2 = (int)AS_INTEGER(args[shift + 2]);
-    int y2 = (int)AS_INTEGER(args[shift + 3]);
+    bool allInt = IS_INTEGER(args[shift])     && IS_INTEGER(args[shift + 1]) &&
+                  IS_INTEGER(args[shift + 2]) && IS_INTEGER(args[shift + 3]);
+    double x1 = coord_as_double(args[shift]);
+    double y1 = coord_as_double(args[shift + 1]);
+    double x2 = coord_as_double(args[shift + 2]);
+    double y2 = coord_as_double(args[shift + 3]);
 
     /* Fond : couleur explicite ou fond courant.
      * On respecte FondTransparent (style 1) : pas de remplissage. */
@@ -864,7 +934,8 @@ static Value fn_dRectangle(int argCount, Value* args) {
         fillEnabled = (owl_image_fond_style(img) != OWL_FOND_TRANSPARENT);
     }
     if (fillEnabled) {
-        owl_image_fill_rect(img, x1, y1, x2, y2, fillColor);
+        if (allInt) owl_image_fill_rect(img, (int)x1, (int)y1, (int)x2, (int)y2, fillColor);
+        else        owl_image_fill_rect_aa(img, x1, y1, x2, y2, fillColor);
     }
 
     /* Trait : opt-in canon — tracé uniquement si arg <Trait> explicite
@@ -883,7 +954,8 @@ static Value fn_dRectangle(int argCount, Value* args) {
             strokeColor = owl_image_pen_color(img);
         }
         int width = owl_image_pen_width(img);
-        owl_image_draw_rect_outline(img, x1, y1, x2, y2, strokeColor, width);
+        if (allInt) owl_image_draw_rect_outline(img, (int)x1, (int)y1, (int)x2, (int)y2, strokeColor, width);
+        else        owl_image_draw_rect_outline_aa(img, x1, y1, x2, y2, strokeColor, width);
     }
     owl_clear_error();
     return NIL_VAL;
@@ -905,16 +977,20 @@ static Value fn_dCercle(int argCount, Value* args) {
     }
     int needArgs = shift + 4;
     if (argCount < needArgs ||
-        !IS_INTEGER(args[shift])     || !IS_INTEGER(args[shift + 1]) ||
-        !IS_INTEGER(args[shift + 2]) || !IS_INTEGER(args[shift + 3])) {
+        !is_coord_num(args[shift])     || !is_coord_num(args[shift + 1]) ||
+        !is_coord_num(args[shift + 2]) || !is_coord_num(args[shift + 3])) {
         owl_emit_native_error(E_NATIVE_ARG_MISSING, "dCercle",
                               "native", "dCercle", "arg", "x1,y1,x2,y2", NULL);
         return NIL_VAL;
     }
-    int x1 = (int)AS_INTEGER(args[shift]);
-    int y1 = (int)AS_INTEGER(args[shift + 1]);
-    int x2 = (int)AS_INTEGER(args[shift + 2]);
-    int y2 = (int)AS_INTEGER(args[shift + 3]);
+    /* Chemin entier = rendu net inchangé ; dès qu'une coord est réelle, on
+     * bascule sur le rastériseur elliptique anticrénelé. */
+    bool allInt = IS_INTEGER(args[shift])     && IS_INTEGER(args[shift + 1]) &&
+                  IS_INTEGER(args[shift + 2]) && IS_INTEGER(args[shift + 3]);
+    double x1 = coord_as_double(args[shift]);
+    double y1 = coord_as_double(args[shift + 1]);
+    double x2 = coord_as_double(args[shift + 2]);
+    double y2 = coord_as_double(args[shift + 3]);
 
     /* Fond : couleur explicite ou fond courant. FondTransparent = skip. */
     bool fillEnabled;
@@ -929,7 +1005,8 @@ static Value fn_dCercle(int argCount, Value* args) {
         fillEnabled = (owl_image_fond_style(img) != OWL_FOND_TRANSPARENT);
     }
     if (fillEnabled) {
-        owl_image_fill_ellipse(img, x1, y1, x2, y2, fillColor);
+        if (allInt) owl_image_fill_ellipse(img, (int)x1, (int)y1, (int)x2, (int)y2, fillColor);
+        else        owl_image_fill_ellipse_aa(img, x1, y1, x2, y2, fillColor);
     }
 
     /* Trait : opt-in canon — tracé uniquement si arg <Trait> explicite
@@ -948,7 +1025,8 @@ static Value fn_dCercle(int argCount, Value* args) {
             strokeColor = owl_image_pen_color(img);
         }
         int width = owl_image_pen_width(img);
-        owl_image_draw_ellipse_outline(img, x1, y1, x2, y2, strokeColor, width);
+        if (allInt) owl_image_draw_ellipse_outline(img, (int)x1, (int)y1, (int)x2, (int)y2, strokeColor, width);
+        else        owl_image_draw_ellipse_outline_aa(img, x1, y1, x2, y2, strokeColor, width);
     }
     owl_clear_error();
     return NIL_VAL;
@@ -975,21 +1053,26 @@ static Value fn_dArc(int argCount, Value* args) {
         return NIL_VAL;
     }
     for (int i = 0; i < 8; i++) {
-        if (!IS_INTEGER(args[shift + i])) {
+        if (!is_coord_num(args[shift + i])) {
             owl_emit_native_error(E_NATIVE_ARG_TYPE_MISMATCH, "dArc",
                                   "native", "dArc", "arg", "coord",
-                                  "expected", "entier", "actual", "autre", NULL);
+                                  "expected", "entier ou réel", "actual", "autre", NULL);
             return NIL_VAL;
         }
     }
-    int x1 = (int)AS_INTEGER(args[shift]);
-    int y1 = (int)AS_INTEGER(args[shift + 1]);
-    int x2 = (int)AS_INTEGER(args[shift + 2]);
-    int y2 = (int)AS_INTEGER(args[shift + 3]);
-    int x3 = (int)AS_INTEGER(args[shift + 4]);
-    int y3 = (int)AS_INTEGER(args[shift + 5]);
-    int x4 = (int)AS_INTEGER(args[shift + 6]);
-    int y4 = (int)AS_INTEGER(args[shift + 7]);
+    /* Chemin entier = contour net inchangé ; coord réelle => arc anticrénelé. */
+    bool allInt = true;
+    for (int i = 0; i < 8; i++) {
+        if (!IS_INTEGER(args[shift + i])) { allInt = false; break; }
+    }
+    double x1 = coord_as_double(args[shift]);
+    double y1 = coord_as_double(args[shift + 1]);
+    double x2 = coord_as_double(args[shift + 2]);
+    double y2 = coord_as_double(args[shift + 3]);
+    double x3 = coord_as_double(args[shift + 4]);
+    double y3 = coord_as_double(args[shift + 5]);
+    double x4 = coord_as_double(args[shift + 6]);
+    double y4 = coord_as_double(args[shift + 7]);
 
     OwlImageColor color;
     int width;
@@ -1009,7 +1092,9 @@ static Value fn_dArc(int argCount, Value* args) {
         color = owl_image_pen_color(img);
         width = owl_image_pen_width(img);
     }
-    owl_image_draw_arc(img, x1, y1, x2, y2, x3, y3, x4, y4, color, width);
+    if (allInt) owl_image_draw_arc(img, (int)x1, (int)y1, (int)x2, (int)y2,
+                                   (int)x3, (int)y3, (int)x4, (int)y4, color, width);
+    else        owl_image_draw_arc_aa(img, x1, y1, x2, y2, x3, y3, x4, y4, color, width);
     owl_clear_error();
     return NIL_VAL;
 }
@@ -1035,21 +1120,26 @@ static Value chord_or_pie_impl(int argCount, Value* args,
         return NIL_VAL;
     }
     for (int i = 0; i < 8; i++) {
-        if (!IS_INTEGER(args[shift + i])) {
+        if (!is_coord_num(args[shift + i])) {
             owl_emit_native_error(E_NATIVE_ARG_TYPE_MISMATCH, fnName,
                                   "native", fnName, "arg", "coord",
-                                  "expected", "entier", "actual", "autre", NULL);
+                                  "expected", "entier ou réel", "actual", "autre", NULL);
             return NIL_VAL;
         }
     }
-    int x1 = (int)AS_INTEGER(args[shift]);
-    int y1 = (int)AS_INTEGER(args[shift + 1]);
-    int x2 = (int)AS_INTEGER(args[shift + 2]);
-    int y2 = (int)AS_INTEGER(args[shift + 3]);
-    int x3 = (int)AS_INTEGER(args[shift + 4]);
-    int y3 = (int)AS_INTEGER(args[shift + 5]);
-    int x4 = (int)AS_INTEGER(args[shift + 6]);
-    int y4 = (int)AS_INTEGER(args[shift + 7]);
+    /* Chemin entier = rendu net inchangé ; coord réelle => zone anticrénelée. */
+    bool allInt = true;
+    for (int i = 0; i < 8; i++) {
+        if (!IS_INTEGER(args[shift + i])) { allInt = false; break; }
+    }
+    double x1 = coord_as_double(args[shift]);
+    double y1 = coord_as_double(args[shift + 1]);
+    double x2 = coord_as_double(args[shift + 2]);
+    double y2 = coord_as_double(args[shift + 3]);
+    double x3 = coord_as_double(args[shift + 4]);
+    double y3 = coord_as_double(args[shift + 5]);
+    double x4 = coord_as_double(args[shift + 6]);
+    double y4 = coord_as_double(args[shift + 7]);
 
     /* Fond. */
     bool fillEnabled;
@@ -1068,11 +1158,16 @@ static Value chord_or_pie_impl(int argCount, Value* args,
     bool isFullCircle = (x3 == x4 && y3 == y4);
     if (fillEnabled) {
         if (isFullCircle) {
-            owl_image_fill_ellipse(img, x1, y1, x2, y2, fillColor);
+            if (allInt) owl_image_fill_ellipse(img, (int)x1, (int)y1, (int)x2, (int)y2, fillColor);
+            else        owl_image_fill_ellipse_aa(img, x1, y1, x2, y2, fillColor);
         } else if (kind == CHORD_OR_PIE_CHORD) {
-            owl_image_fill_chord(img, x1, y1, x2, y2, x3, y3, x4, y4, fillColor);
+            if (allInt) owl_image_fill_chord(img, (int)x1, (int)y1, (int)x2, (int)y2,
+                                             (int)x3, (int)y3, (int)x4, (int)y4, fillColor);
+            else        owl_image_fill_chord_aa(img, x1, y1, x2, y2, x3, y3, x4, y4, fillColor);
         } else {
-            owl_image_fill_pie(img, x1, y1, x2, y2, x3, y3, x4, y4, fillColor);
+            if (allInt) owl_image_fill_pie(img, (int)x1, (int)y1, (int)x2, (int)y2,
+                                           (int)x3, (int)y3, (int)x4, (int)y4, fillColor);
+            else        owl_image_fill_pie_aa(img, x1, y1, x2, y2, x3, y3, x4, y4, fillColor);
         }
     }
 
@@ -1092,14 +1187,22 @@ static Value chord_or_pie_impl(int argCount, Value* args,
         }
         int width = owl_image_pen_width(img);
         if (isFullCircle) {
-            owl_image_draw_ellipse_outline(img, x1, y1, x2, y2,
-                                           strokeColor, width);
+            if (allInt) owl_image_draw_ellipse_outline(img, (int)x1, (int)y1, (int)x2, (int)y2,
+                                                       strokeColor, width);
+            else        owl_image_draw_ellipse_outline_aa(img, x1, y1, x2, y2,
+                                                          strokeColor, width);
         } else if (kind == CHORD_OR_PIE_CHORD) {
-            owl_image_draw_chord_outline(img, x1, y1, x2, y2, x3, y3, x4, y4,
-                                         strokeColor, width);
+            if (allInt) owl_image_draw_chord_outline(img, (int)x1, (int)y1, (int)x2, (int)y2,
+                                                     (int)x3, (int)y3, (int)x4, (int)y4,
+                                                     strokeColor, width);
+            else        owl_image_draw_chord_outline_aa(img, x1, y1, x2, y2, x3, y3, x4, y4,
+                                                        strokeColor, width);
         } else {
-            owl_image_draw_pie_outline(img, x1, y1, x2, y2, x3, y3, x4, y4,
-                                       strokeColor, width);
+            if (allInt) owl_image_draw_pie_outline(img, (int)x1, (int)y1, (int)x2, (int)y2,
+                                                   (int)x3, (int)y3, (int)x4, (int)y4,
+                                                   strokeColor, width);
+            else        owl_image_draw_pie_outline_aa(img, x1, y1, x2, y2, x3, y3, x4, y4,
+                                                      strokeColor, width);
         }
     }
     owl_clear_error();
@@ -1118,8 +1221,8 @@ static Value fn_dPortion(int argCount, Value* args) {
 
 /* Helper : extrait les coordonnées d'un polygone depuis les arguments
  * sous l'une des deux formes canon :
- *   forme 1 : N (entier) + N paires d'entiers en arguments
- *   forme 2 : un tableau d'entiers de longueur paire (≥ 6 = 3 points)
+ *   forme 1 : N (entier) + N paires de coords (entiers ou réels) en arguments
+ *   forme 2 : un tableau de coords (entiers ou réels) de longueur paire (≥ 6 = 3 points)
  *
  * Renvoie un pointeur malloc'é (caller free) ou NULL si invalide.
  * Pose *outCount au nombre de POINTS, *outNextArg à l'index du
@@ -1127,16 +1230,17 @@ static Value fn_dPortion(int argCount, Value* args) {
  *
  * `firstArg` est l'index où commencent les coordonnées (après le
  * shift `<Image>` éventuel). */
-static int* parse_polygon_coords(int argCount, Value* args, int firstArg,
-                                 int* outCount, int* outNextArg,
-                                 const char* fnName) {
+static double* parse_polygon_coords(int argCount, Value* args, int firstArg,
+                                    int* outCount, int* outNextArg,
+                                    bool* outAllInt, const char* fnName) {
+    *outAllInt = true;
     if (firstArg >= argCount) {
         owl_emit_native_error(E_NATIVE_ARG_MISSING, fnName,
                               "native", fnName, "arg", "points", NULL);
         return NULL;
     }
 
-    /* Forme 2 : tableau d'entiers en 1er argument. */
+    /* Forme 2 : tableau en 1er argument. */
     if (IS_ARRAY(args[firstArg])) {
         ObjArray* arr = AS_ARRAY(args[firstArg]);
         int n = arr->elements.count;
@@ -1146,18 +1250,19 @@ static int* parse_polygon_coords(int argCount, Value* args, int firstArg,
                                   NULL);
             return NULL;
         }
-        int* coords = (int*)malloc(sizeof(int) * n);
+        double* coords = (double*)malloc(sizeof(double) * n);
         if (!coords) return NULL;
         for (int i = 0; i < n; i++) {
             Value v = arr->elements.values[i];
-            if (!IS_INTEGER(v)) {
+            if (!is_coord_num(v)) {
                 free(coords);
                 owl_emit_native_error(E_NATIVE_ARG_TYPE_MISMATCH, fnName,
                                       "native", fnName, "arg", "tableau[i]",
-                                      "expected", "entier", "actual", "autre", NULL);
+                                      "expected", "entier ou réel", "actual", "autre", NULL);
                 return NULL;
             }
-            coords[i] = (int)AS_INTEGER(v);
+            if (!IS_INTEGER(v)) *outAllInt = false;
+            coords[i] = coord_as_double(v);
         }
         *outCount = n / 2;
         *outNextArg = firstArg + 1;
@@ -1182,22 +1287,31 @@ static int* parse_polygon_coords(int argCount, Value* args, int firstArg,
                               "native", fnName, "arg", "paires coords", NULL);
         return NULL;
     }
-    int* coords = (int*)malloc(sizeof(int) * 2 * n);
+    double* coords = (double*)malloc(sizeof(double) * 2 * n);
     if (!coords) return NULL;
     for (int i = 0; i < 2 * n; i++) {
         Value v = args[firstArg + 1 + i];
-        if (!IS_INTEGER(v)) {
+        if (!is_coord_num(v)) {
             free(coords);
             owl_emit_native_error(E_NATIVE_ARG_TYPE_MISMATCH, fnName,
                                   "native", fnName, "arg", "coord",
-                                  "expected", "entier", "actual", "autre", NULL);
+                                  "expected", "entier ou réel", "actual", "autre", NULL);
             return NULL;
         }
-        coords[i] = (int)AS_INTEGER(v);
+        if (!IS_INTEGER(v)) *outAllInt = false;
+        coords[i] = coord_as_double(v);
     }
     *outCount = n;
     *outNextArg = firstArg + 1 + 2 * n;
     return coords;
+}
+
+/* Copie un tableau de coordonnées double en entiers arrondis (chemin net). */
+static int* polygon_coords_to_int(const double* coords, int count) {
+    int* out = (int*)malloc(sizeof(int) * 2 * count);
+    if (!out) return NULL;
+    for (int i = 0; i < 2 * count; i++) out[i] = (int)lround(coords[i]);
+    return out;
 }
 
 /* dPolygone([<Image>,] <N>, <X1>, <Y1>, ..., <Xn>, <Yn> [, <Fond> [, <Trait>]])
@@ -1215,9 +1329,12 @@ static Value fn_dPolygone(int argCount, Value* args) {
     }
     int nextArg = 0;
     int npoints = 0;
-    int* coords = parse_polygon_coords(argCount, args, shift, &npoints, &nextArg,
-                                       "dPolygone");
+    bool allInt = true;
+    double* coords = parse_polygon_coords(argCount, args, shift, &npoints, &nextArg,
+                                          &allInt, "dPolygone");
     if (!coords) return NIL_VAL;
+    /* Chemin entier = scanline net inchangé ; coord réelle => polygone AA. */
+    int* coordsI = allInt ? polygon_coords_to_int(coords, npoints) : NULL;
 
     /* Fond. */
     bool fillEnabled;
@@ -1232,7 +1349,8 @@ static Value fn_dPolygone(int argCount, Value* args) {
         fillEnabled = (owl_image_fond_style(img) != OWL_FOND_TRANSPARENT);
     }
     if (fillEnabled && npoints >= 3) {
-        owl_image_fill_polygon(img, coords, npoints, fillColor);
+        if (allInt && coordsI) owl_image_fill_polygon(img, coordsI, npoints, fillColor);
+        else                   owl_image_fill_polygon_aa(img, coords, npoints, fillColor);
     }
 
     /* Trait : opt-in canon.
@@ -1250,8 +1368,10 @@ static Value fn_dPolygone(int argCount, Value* args) {
             strokeColor = owl_image_pen_color(img);
         }
         int width = owl_image_pen_width(img);
-        owl_image_draw_polyline(img, coords, npoints, strokeColor, width, /*closed=*/true);
+        if (allInt && coordsI) owl_image_draw_polyline(img, coordsI, npoints, strokeColor, width, /*closed=*/true);
+        else                   owl_image_draw_polyline_aa(img, coords, npoints, strokeColor, width, /*closed=*/true);
     }
+    free(coordsI);
     free(coords);
     owl_clear_error();
     return NIL_VAL;
@@ -1271,8 +1391,9 @@ static Value fn_dPolyligne(int argCount, Value* args) {
     }
     int nextArg = 0;
     int npoints = 0;
-    int* coords = parse_polygon_coords(argCount, args, shift, &npoints, &nextArg,
-                                       "dPolyligne");
+    bool allInt = true;
+    double* coords = parse_polygon_coords(argCount, args, shift, &npoints, &nextArg,
+                                          &allInt, "dPolyligne");
     if (!coords) return NIL_VAL;
 
     OwlImageColor color;
@@ -1290,7 +1411,16 @@ static Value fn_dPolyligne(int argCount, Value* args) {
         color = owl_image_pen_color(img);
     }
     int width = owl_image_pen_width(img);
-    owl_image_draw_polyline(img, coords, npoints, color, width, /*closed=*/false);
+    /* Chemin entier = trait net inchangé ; coord réelle => polyligne AA. */
+    if (allInt) {
+        int* coordsI = polygon_coords_to_int(coords, npoints);
+        if (coordsI) {
+            owl_image_draw_polyline(img, coordsI, npoints, color, width, /*closed=*/false);
+            free(coordsI);
+        }
+    } else {
+        owl_image_draw_polyline_aa(img, coords, npoints, color, width, /*closed=*/false);
+    }
     free(coords);
     owl_clear_error();
     return NIL_VAL;
@@ -1310,14 +1440,15 @@ static Value fn_dRemplissage(int argCount, Value* args) {
         return NIL_VAL;
     }
     if (argCount < shift + 2 ||
-        !IS_INTEGER(args[shift]) || !IS_INTEGER(args[shift + 1])) {
+        !is_coord_num(args[shift]) || !is_coord_num(args[shift + 1])) {
         owl_emit_native_error(E_NATIVE_ARG_TYPE_MISMATCH, "dRemplissage",
                               "native", "dRemplissage", "arg", "x/y",
-                              "expected", "entier", "actual", "autre", NULL);
+                              "expected", "entier ou réel", "actual", "autre", NULL);
         return NIL_VAL;
     }
-    int x = (int)AS_INTEGER(args[shift]);
-    int y = (int)AS_INTEGER(args[shift + 1]);
+    /* Point de départ pixel : coord réelle acceptée, arrondi au pixel. */
+    int x = coord_as_int(args[shift]);
+    int y = coord_as_int(args[shift + 1]);
 
     /* Couleur de remplissage : explicite ou fond courant. */
     OwlImageColor fillColor;
@@ -1485,7 +1616,7 @@ static Value fn_dModifieContraste(int argCount, Value* args) {
     else {
         owl_emit_native_error(E_NATIVE_ARG_TYPE_MISMATCH, "dModifieContraste",
                               "native", "dModifieContraste", "arg", "variation",
-                              "expected", "entier", "actual", "autre", NULL);
+                              "expected", "entier ou réel", "actual", "autre", NULL);
         return BOOL_VAL(false);
     }
     if (!(variation >= -100.0 && variation <= 100.0)) {
@@ -1685,7 +1816,7 @@ static Value fn_dRotation(int argCount, Value* args) {
     else {
         owl_emit_native_error(E_NATIVE_ARG_TYPE_MISMATCH, "dRotation",
                               "native", "dRotation", "arg", "angle",
-                              "expected", "entier|reel", "actual", "autre", NULL);
+                              "expected", "entier ou réel", "actual", "autre", NULL);
         return BOOL_VAL(false);
     }
     ObjInstance* inst = AS_INSTANCE(args[0]);
@@ -1929,10 +2060,10 @@ static Value fn_dTexte(int argCount, Value* args) {
         return NIL_VAL;
     }
     if (argCount < shift + 3 ||
-        !IS_INTEGER(args[shift]) || !IS_INTEGER(args[shift + 1])) {
+        !is_coord_num(args[shift]) || !is_coord_num(args[shift + 1])) {
         owl_emit_native_error(E_NATIVE_ARG_TYPE_MISMATCH, "dTexte",
                               "native", "dTexte", "arg", "x/y",
-                              "expected", "entier", "actual", "autre", NULL);
+                              "expected", "entier ou réel", "actual", "autre", NULL);
         return NIL_VAL;
     }
     if (!owl_image_has_font(img)) {
@@ -1940,8 +2071,12 @@ static Value fn_dTexte(int argCount, Value* args) {
                               "native", "dTexte", NULL);
         return NIL_VAL;
     }
-    int x = (int)AS_INTEGER(args[shift]);
-    int y = (int)AS_INTEGER(args[shift + 1]);
+    /* Abscisse réelle = décalage sous-pixel du glyphe (stb subpixel) ;
+     * abscisse/ordonnée entières = chemin de rendu net inchangé. */
+    bool xIsReal = IS_REAL(args[shift]);
+    double xf = coord_as_double(args[shift]);
+    int x = (int)lround(xf);
+    int y = coord_as_int(args[shift + 1]);
 
     /* Texte : on accepte string, entier, réel — convertir en chaîne. */
     char buf[64];
@@ -1973,7 +2108,8 @@ static Value fn_dTexte(int argCount, Value* args) {
     }
     /* Gestion du & : V2 (no-op). */
 
-    owl_image_draw_text(img, x, y, text, color);
+    if (xIsReal) owl_image_draw_text_subpixel(img, xf, y, text, color);
+    else         owl_image_draw_text(img, x, y, text, color);
     owl_clear_error();
     return NIL_VAL;
 }
@@ -2078,18 +2214,21 @@ static Value fn_dRectangleDegrade(int argCount, Value* args) {
     }
     int needArgs = shift + 6;  /* x1,y1,x2,y2,c1,c2 minimum */
     if (argCount < needArgs ||
-        !IS_INTEGER(args[shift])     || !IS_INTEGER(args[shift + 1]) ||
-        !IS_INTEGER(args[shift + 2]) || !IS_INTEGER(args[shift + 3]) ||
+        !is_coord_num(args[shift])     || !is_coord_num(args[shift + 1]) ||
+        !is_coord_num(args[shift + 2]) || !is_coord_num(args[shift + 3]) ||
         !IS_INTEGER(args[shift + 4]) || !IS_INTEGER(args[shift + 5])) {
         owl_emit_native_error(E_NATIVE_ARG_MISSING, "dRectangleDegrade",
                               "native", "dRectangleDegrade",
                               "arg", "x1,y1,x2,y2,c1,c2", NULL);
         return NIL_VAL;
     }
-    int x1 = (int)AS_INTEGER(args[shift]);
-    int y1 = (int)AS_INTEGER(args[shift + 1]);
-    int x2 = (int)AS_INTEGER(args[shift + 2]);
-    int y2 = (int)AS_INTEGER(args[shift + 3]);
+    /* Chemin entier = dégradé net inchangé ; coord réelle => bords AA. */
+    bool allInt = IS_INTEGER(args[shift])     && IS_INTEGER(args[shift + 1]) &&
+                  IS_INTEGER(args[shift + 2]) && IS_INTEGER(args[shift + 3]);
+    double x1 = coord_as_double(args[shift]);
+    double y1 = coord_as_double(args[shift + 1]);
+    double x2 = coord_as_double(args[shift + 2]);
+    double y2 = coord_as_double(args[shift + 3]);
     /* Bbox dégénérée (largeur ou hauteur nulle) : rien à tracer. */
     if (x1 == x2 || y1 == y2) {
         owl_clear_error();
@@ -2105,7 +2244,8 @@ static Value fn_dRectangleDegrade(int argCount, Value* args) {
     if (argCount > shift + 6 && IS_INTEGER(args[shift + 6])) {
         angle = (int)AS_INTEGER(args[shift + 6]);
     }
-    owl_image_fill_rect_gradient(img, x1, y1, x2, y2, c1, c2, angle);
+    if (allInt) owl_image_fill_rect_gradient(img, (int)x1, (int)y1, (int)x2, (int)y2, c1, c2, angle);
+    else        owl_image_fill_rect_gradient_aa(img, x1, y1, x2, y2, c1, c2, angle);
     owl_clear_error();
     return NIL_VAL;
 }
@@ -2152,6 +2292,15 @@ bool stdlib_image_is_instance(Value v) {
 int64_t stdlib_image_get_pixel(Value v, int x, int y) {
     OwlImage* img = value_to_image_handle(v);
     if (!img || !owl_image_valid(img)) return 0;
+    /*  — l'accès bracket honore EchelleDessin comme dPixelCouleur :
+     * sync du champ inst→handle (cf. resolve_target_image, qui le fait à
+     * chaque appel dXXX explicite) puis mise à l'échelle des coordonnées
+     * logiques d'entrée vers le pixel physique. Sans le sync, un
+     * `img..EchelleDessin = 2.0` posé hors d'une session dDébutDessin ne
+     * remonterait jamais dans img->drawScale pour ce chemin direct. */
+    image_sync_inst_to_handle(AS_INSTANCE(v), img);
+    x = image_scale_coord(img, x);
+    y = image_scale_coord(img, y);
     OwlImageColor c = owl_image_get_pixel(img, x, y);
     /* Retour BGR 24-bit (alpha masqué) — cohérent avec dPixelCouleur. */
     return (int64_t)(c & 0x00FFFFFFu);
@@ -2202,6 +2351,12 @@ Value stdlib_image_value_from_rgba(const uint8_t* rgba, int w, int h) {
 void stdlib_image_set_pixel(Value v, int x, int y, int64_t couleurBGR) {
     OwlImage* img = value_to_image_handle(v);
     if (!img || !owl_image_valid(img)) return;
+    /*  — symétrique du GET : le SET bracket sync le champ inst→handle
+     * (cf. resolve_target_image) puis honore EchelleDessin, coordonnées
+     * logiques × échelle effective → pixel physique. */
+    image_sync_inst_to_handle(AS_INSTANCE(v), img);
+    x = image_scale_coord(img, x);
+    y = image_scale_coord(img, y);
     /* Conserver l'alpha existant si déjà posé, sinon opaque (255). */
     OwlImageColor existing = owl_image_get_pixel(img, x, y);
     OwlImageColor alpha = existing & 0xFF000000u;
@@ -2491,12 +2646,22 @@ void stdlib_image_init(void) {
     };
     static const OwlParam p_dpoint[] = {
         {"image",    "Image",   "image cible"},
-        {"abscisse", "entier",  "position horizontale"},
-        {"ordonnée", "entier",  "position verticale"},
+        {"abscisse", "réel",    "position horizontale (entier ou réel, arrondie au pixel)"},
+        {"ordonnée", "réel",    "position verticale (entier ou réel, arrondie au pixel)"},
         {"couleur",  "couleur", "couleur du point (BGR sur 24 bits)"},
         {"opacité",  "entier",  "opacité 0..255 (défaut 255 = opaque)"},
         {0}
     };
+    /*  — crochet interne de test : lecture pixel brute (device). */
+    static const OwlParam p_debug_lit_pixel[] = {
+        {"image",    "Image",  "image source"},
+        {"abscisse", "entier", "position horizontale device brute (sans échelle)"},
+        {"ordonnée", "entier", "position verticale device brute (sans échelle)"},
+        {0}
+    };
+    static const OwlSignature sig_debug_lit_pixel[] = {
+        { 3, p_debug_lit_pixel, "entier", "couleur BGR du pixel physique (0 si hors limites)"},
+        {0} };
     /* Lot I.3a — état du dessin (signatures avec <Image> optionnelle). */
     static const OwlParam p_debut[] = {
         {"image",   "Image",  "variable de type Image cible"},
@@ -2539,20 +2704,20 @@ void stdlib_image_init(void) {
     /* Lot I.3b — formes droites. */
     static const OwlParam p_ligne[] = {
         {"image",   "Image",   "image cible (optionnel si dDébutDessin)"},
-        {"x1",      "entier",  "abscisse du point de départ"},
-        {"y1",      "entier",  "ordonnée du point de départ"},
-        {"x2",      "entier",  "abscisse du point d'arrivée"},
-        {"y2",      "entier",  "ordonnée du point d'arrivée"},
+        {"x1",      "réel",    "abscisse du point de départ (entier ou réel, sous-pixel)"},
+        {"y1",      "réel",    "ordonnée du point de départ (entier ou réel, sous-pixel)"},
+        {"x2",      "réel",    "abscisse du point d'arrivée (entier ou réel, sous-pixel)"},
+        {"y2",      "réel",    "ordonnée du point d'arrivée (entier ou réel, sous-pixel)"},
         {"couleur", "couleur", "couleur du trait (défaut : stylo courant)"},
         {"largeur", "entier",  "largeur du trait en pixels (défaut : largeur du stylo)"},
         {0}
     };
     static const OwlParam p_rectangle[] = {
         {"image", "Image",   "image cible (optionnel si dDébutDessin)"},
-        {"x1",    "entier",  "abscisse du coin haut-gauche"},
-        {"y1",    "entier",  "ordonnée du coin haut-gauche"},
-        {"x2",    "entier",  "abscisse du coin bas-droit"},
-        {"y2",    "entier",  "ordonnée du coin bas-droit"},
+        {"x1",    "réel",    "abscisse du coin haut-gauche (entier ou réel, sous-pixel)"},
+        {"y1",    "réel",    "ordonnée du coin haut-gauche (entier ou réel, sous-pixel)"},
+        {"x2",    "réel",    "abscisse du coin bas-droit (entier ou réel, sous-pixel)"},
+        {"y2",    "réel",    "ordonnée du coin bas-droit (entier ou réel, sous-pixel)"},
         {"fond",  "couleur", "couleur de remplissage (défaut : fond courant ; FondTransparent ne peint pas l'intérieur)"},
         {"trait", "couleur", "couleur du contour (défaut : stylo courant)"},
         {0}
@@ -2560,38 +2725,38 @@ void stdlib_image_init(void) {
     /* Lot I.3c — formes courbes (cercle, arc, corde, portion). */
     static const OwlParam p_cercle[] = {
         {"image", "Image",   "image cible (optionnel si dDébutDessin)"},
-        {"x1",    "entier",  "abscisse du coin haut-gauche du rectangle englobant"},
-        {"y1",    "entier",  "ordonnée du coin haut-gauche du rectangle englobant"},
-        {"x2",    "entier",  "abscisse du coin bas-droit du rectangle englobant"},
-        {"y2",    "entier",  "ordonnée du coin bas-droit du rectangle englobant"},
+        {"x1",    "réel",    "abscisse du coin haut-gauche du rectangle englobant (entier ou réel)"},
+        {"y1",    "réel",    "ordonnée du coin haut-gauche du rectangle englobant (entier ou réel)"},
+        {"x2",    "réel",    "abscisse du coin bas-droit du rectangle englobant (entier ou réel)"},
+        {"y2",    "réel",    "ordonnée du coin bas-droit du rectangle englobant (entier ou réel)"},
         {"fond",  "couleur", "couleur de remplissage (défaut : fond courant)"},
         {"trait", "couleur", "couleur du contour (défaut : stylo courant)"},
         {0}
     };
     static const OwlParam p_arc[] = {
         {"image",   "Image",   "image cible (optionnel si dDébutDessin)"},
-        {"x1",      "entier",  "abscisse du coin haut-gauche du rectangle englobant"},
-        {"y1",      "entier",  "ordonnée du coin haut-gauche du rectangle englobant"},
-        {"x2",      "entier",  "abscisse du coin bas-droit du rectangle englobant"},
-        {"y2",      "entier",  "ordonnée du coin bas-droit du rectangle englobant"},
-        {"x3",      "entier",  "abscisse du point de départ (projeté sur le contour)"},
-        {"y3",      "entier",  "ordonnée du point de départ"},
-        {"x4",      "entier",  "abscisse du point d'arrivée (projeté sur le contour)"},
-        {"y4",      "entier",  "ordonnée du point d'arrivée"},
+        {"x1",      "réel",    "abscisse du coin haut-gauche du rectangle englobant (entier ou réel)"},
+        {"y1",      "réel",    "ordonnée du coin haut-gauche du rectangle englobant (entier ou réel)"},
+        {"x2",      "réel",    "abscisse du coin bas-droit du rectangle englobant (entier ou réel)"},
+        {"y2",      "réel",    "ordonnée du coin bas-droit du rectangle englobant (entier ou réel)"},
+        {"x3",      "réel",    "abscisse du point de départ (projeté sur le contour)"},
+        {"y3",      "réel",    "ordonnée du point de départ"},
+        {"x4",      "réel",    "abscisse du point d'arrivée (projeté sur le contour)"},
+        {"y4",      "réel",    "ordonnée du point d'arrivée"},
         {"couleur", "couleur", "couleur du trait (défaut : stylo courant)"},
         {"largeur", "entier",  "largeur du trait (défaut : largeur du stylo)"},
         {0}
     };
     static const OwlParam p_corde_portion[] = {
         {"image", "Image",   "image cible (optionnel si dDébutDessin)"},
-        {"x1",    "entier",  "abscisse du coin haut-gauche du rectangle englobant"},
-        {"y1",    "entier",  "ordonnée du coin haut-gauche du rectangle englobant"},
-        {"x2",    "entier",  "abscisse du coin bas-droit du rectangle englobant"},
-        {"y2",    "entier",  "ordonnée du coin bas-droit du rectangle englobant"},
-        {"x3",    "entier",  "abscisse du point de départ"},
-        {"y3",    "entier",  "ordonnée du point de départ"},
-        {"x4",    "entier",  "abscisse du point d'arrivée"},
-        {"y4",    "entier",  "ordonnée du point d'arrivée"},
+        {"x1",    "réel",    "abscisse du coin haut-gauche du rectangle englobant (entier ou réel)"},
+        {"y1",    "réel",    "ordonnée du coin haut-gauche du rectangle englobant (entier ou réel)"},
+        {"x2",    "réel",    "abscisse du coin bas-droit du rectangle englobant (entier ou réel)"},
+        {"y2",    "réel",    "ordonnée du coin bas-droit du rectangle englobant (entier ou réel)"},
+        {"x3",    "réel",    "abscisse du point de départ"},
+        {"y3",    "réel",    "ordonnée du point de départ"},
+        {"x4",    "réel",    "abscisse du point d'arrivée"},
+        {"y4",    "réel",    "ordonnée du point d'arrivée"},
         {"fond",  "couleur", "couleur de remplissage (défaut : fond courant)"},
         {"trait", "couleur", "couleur du contour (défaut : stylo courant)"},
         {0}
@@ -2600,21 +2765,21 @@ void stdlib_image_init(void) {
      * acceptent les deux formes canon (count + paires, ou tableau). */
     static const OwlParam p_polygone[] = {
         {"image",       "Image",   "image cible (optionnel si dDébutDessin)"},
-        {"points",      "varié",   "soit nombre de points puis paires x/y, soit tableau d'entiers [x1, y1, ..., xn, yn]"},
+        {"points",      "varié",   "soit nombre de points puis paires x/y (entiers ou réels), soit tableau de coordonnées [x1, y1, ..., xn, yn]"},
         {"fond",        "couleur", "couleur de remplissage (défaut : fond courant)"},
         {"trait",       "couleur", "couleur du contour (défaut : stylo courant)"},
         {0}
     };
     static const OwlParam p_polyligne[] = {
         {"image",       "Image",   "image cible (optionnel si dDébutDessin)"},
-        {"points",      "varié",   "soit nombre de points puis paires x/y, soit tableau d'entiers [x1, y1, ..., xn, yn]"},
+        {"points",      "varié",   "soit nombre de points puis paires x/y (entiers ou réels), soit tableau de coordonnées [x1, y1, ..., xn, yn]"},
         {"couleur",     "couleur", "couleur du trait (défaut : stylo courant)"},
         {0}
     };
     static const OwlParam p_remplissage[] = {
         {"image",        "Image",   "image cible (optionnel si dDébutDessin)"},
-        {"x",            "entier",  "abscisse du point de départ"},
-        {"y",            "entier",  "ordonnée du point de départ"},
+        {"x",            "réel",    "abscisse du point de départ (entier ou réel, arrondie au pixel)"},
+        {"y",            "réel",    "ordonnée du point de départ (entier ou réel, arrondie au pixel)"},
         {"couleur",      "couleur", "couleur de remplissage (défaut : fond courant)"},
         {"bordure",      "couleur", "couleur de bordure : si fournie, le remplissage s'arrête à cette couleur (boundary fill) ; sinon, le remplissage s'étend à tous les pixels de même couleur que (x, y)"},
         {0}
@@ -2714,8 +2879,8 @@ void stdlib_image_init(void) {
     };
     static const OwlParam p_texte[] = {
         {"image",         "Image",   "image cible (optionnel si dDébutDessin)"},
-        {"x",             "entier",  "abscisse du coin haut-gauche du texte"},
-        {"y",             "entier",  "ordonnée du coin haut-gauche du texte"},
+        {"x",             "réel",    "abscisse du coin haut-gauche du texte (entier ou réel, décalage sous-pixel)"},
+        {"y",             "réel",    "ordonnée du coin haut-gauche du texte (entier ou réel)"},
         {"texte",         "chaîne",  "chaîne UTF-8 à dessiner (les nombres sont auto-convertis)"},
         {"couleur",       "couleur", "couleur du texte (défaut : stylo courant)"},
         {"gestion_amp",   "entier",  "gestion du caractère & (réservé pour usage futur)"},
@@ -2728,10 +2893,10 @@ void stdlib_image_init(void) {
     };
     static const OwlParam p_rect_degrade[] = {
         {"image",    "Image",   "image cible (optionnel si dDébutDessin)"},
-        {"x1",       "entier",  "abscisse du coin haut-gauche"},
-        {"y1",       "entier",  "ordonnée du coin haut-gauche"},
-        {"x2",       "entier",  "abscisse du coin bas-droit"},
-        {"y2",       "entier",  "ordonnée du coin bas-droit"},
+        {"x1",       "réel",    "abscisse du coin haut-gauche (entier ou réel)"},
+        {"y1",       "réel",    "ordonnée du coin haut-gauche (entier ou réel)"},
+        {"x2",       "réel",    "abscisse du coin bas-droit (entier ou réel)"},
+        {"y2",       "réel",    "ordonnée du coin bas-droit (entier ou réel)"},
         {"couleur1", "couleur", "couleur de début du dégradé"},
         {"couleur2", "couleur", "couleur de fin du dégradé"},
         {"angle",    "entier",  "angle du dégradé : 0 horizontal (défaut), 90 vertical, 180 et 270 inverses"},
@@ -3021,6 +3186,17 @@ void stdlib_image_init(void) {
             .impl           = fn_dPixelOpacite,
         },
         {
+            .canonical      = "__DebugLitPixelBrut",
+            .canonicalAscii = "__DebugLitPixelBrut",
+            .nameEN         = "__DebugReadRawPixel",
+            .category       = "Test",
+            .flags          = OWL_NAT_INTERNAL,
+            .descFR         = "Lit la couleur du pixel physique du backing aux coordonnées device brutes, sans appliquer l'échelle de dessin (API interne de test).",
+            .descEN         = "Read the backing's physical pixel color at raw device coordinates, ignoring the drawing scale (internal test API).",
+            .signatures     = sig_debug_lit_pixel,
+            .impl           = fn_debug_lit_pixel_brut,
+        },
+        {
             .canonical      = "dPoint",
             .nameEN         = "dDot",
             .category       = "Image",
@@ -3143,8 +3319,8 @@ void stdlib_image_init(void) {
             .canonical      = "dPolygone",
             .nameEN         = "dPolygon",
             .category       = "Image",
-            .descFR         = "Dessine un polygone fermé. Deux formes acceptées : (n, x1, y1, ..., xn, yn) avec le nombre de points en premier, ou un tableau d'entiers contenant directement les coordonnées entrelacées [x1, y1, x2, y2, ...]. Fond + contour suivent les conventions de dRectangle.",
-            .descEN         = "Draw a closed polygon. Two accepted forms: (n, x1, y1, ..., xn, yn) with the point count first, or an integer array containing the interleaved coordinates [x1, y1, x2, y2, ...]. Fill + outline follow dRectangle conventions.",
+            .descFR         = "Dessine un polygone fermé. Deux formes acceptées : (n, x1, y1, ..., xn, yn) avec le nombre de points en premier, ou un tableau contenant directement les coordonnées entrelacées (entiers ou réels) [x1, y1, x2, y2, ...]. Fond + contour suivent les conventions de dRectangle.",
+            .descEN         = "Draw a closed polygon. Two accepted forms: (n, x1, y1, ..., xn, yn) with the point count first, or an array containing the interleaved coordinates (integers or reals) [x1, y1, x2, y2, ...]. Fill + outline follow dRectangle conventions.",
             .signatures     = sig_polygone,
             .impl           = fn_dPolygone,
         },
@@ -3348,4 +3524,11 @@ void stdlib_image_init(void) {
 
 void stdlib_image_reset_globals(void) {
     g_current_instance = NULL;
+    /* Paire avec g_current_instance : l'image courante posée par dDébutDessin
+     * doit aussi être relâchée entre deux cycles VM. Sans ça, un programme qui
+     * laisse une session de dessin ouverte (dDébutDessin sans dFinDessin) fait
+     * fuiter son image courante — pointeur devenu pendouillant après le free du
+     * cycle — vers le programme suivant, qui résoudrait alors un dXXX sans image
+     * explicite sur ce résidu au lieu d'émettre l'erreur attendue. */
+    owl_image_set_current(NULL);
 }

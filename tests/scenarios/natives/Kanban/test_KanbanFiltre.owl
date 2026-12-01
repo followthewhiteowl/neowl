@@ -1,0 +1,220 @@
+// @sujet : KanbanFiltre, KanbanFilter
+// @résumé : restreint la visibilité des cartes d'un tableau Kanban, sous
+// deux formes : une chaîne de filtre (titre/contenu, comparaison "" annule
+// le filtre) ou une procédure de rappel qui reçoit la carte et renvoie
+// booléen. koCarteVisible reflète le filtre actif ; sans filtre (chaîne
+// vide), koCarteVisible redevient égal à koCarteTotal.
+//
+// Ressource DSL : FEN_Kanban.owl (voisin), un tableau Kanban sans colonne
+// à l'ouverture ; chaque scénario peuple ses colonnes et cartes via les
+// natives dédiées avant de filtrer.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_kanban_filtre_chaine_restreint_puis_annule_visibilite()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ       = KanbanAjouteListe(KAN_Principal, "A faire")
+	c1  est un kanbanCarte
+	c1..Titre = "Préparer la démo"
+	c2 est un kanbanCarte
+	c2..Titre = "Relire le contrat"
+	c3 est un kanbanCarte
+	c3..Titre = "Autre démo client"
+	KanbanAjouteCarte(KAN_Principal, col, c1)
+	KanbanAjouteCarte(KAN_Principal, col, c2)
+	KanbanAjouteCarte(KAN_Principal, col, c3)
+
+	KanbanFiltre(KAN_Principal, "démo")
+
+	dbgVérifieEgalité(KanbanOccurrence(KAN_Principal, koCarteVisible), 2, "filtre 'démo' : 2 cartes visibles sur 3")
+	dbgVérifieVrai(KanbanOccurrence(KAN_Principal, koCarteVisible) < KanbanOccurrence(KAN_Principal, koCarteTotal), "après filtre, koCarteVisible < koCarteTotal")
+
+	KanbanFiltre(KAN_Principal, "")
+
+	dbgVérifieEgalité(KanbanOccurrence(KAN_Principal, koCarteVisible), KanbanOccurrence(KAN_Principal, koCarteTotal), "filtre annulé par chaîne vide : koCarteVisible redevient égal à koCarteTotal")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Le filtre matche aussi le contenu (..Texte), pas seulement le titre.
+PROCEDURE PUBLIQUE scenario_kanban_filtre_chaine_matche_le_contenu()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ       = KanbanAjouteListe(KAN_Principal, "A faire")
+	c1  est un kanbanCarte
+	c1..Titre = "Tâche 1"
+	c1..Texte = "Contient le mot urgent dans le corps"
+	c2 est un kanbanCarte
+	c2..Titre = "Tâche 2"
+	c2..Texte = "Rien à voir"
+	KanbanAjouteCarte(KAN_Principal, col, c1)
+	KanbanAjouteCarte(KAN_Principal, col, c2)
+
+	KanbanFiltre(KAN_Principal, "urgent")
+
+	dbgVérifieEgalité(KanbanOccurrence(KAN_Principal, koCarteVisible), 1, "filtre sur le contenu : 1 carte visible")
+	dbgVérifieVrai(col..Carte[1]..Visible, "la carte contenant 'urgent' reste visible")
+	dbgVérifieVrai(Faux = col..Carte[2]..Visible, "la carte ne contenant pas 'urgent' devient non-visible")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Option de comparaison ccSansCasse + ccSansAccent (combinables), réutilise
+// les constantes génériques existantes du registre, aucune constante dédiée.
+PROCEDURE PUBLIQUE scenario_kanban_filtre_chaine_option_sanscasse_sansaccent()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ       = KanbanAjouteListe(KAN_Principal, "A faire")
+	c1  est un kanbanCarte
+	c1..Titre = "Préparer la démo"
+	c2 est un kanbanCarte
+	c2..Titre = "Relire le contrat"
+	KanbanAjouteCarte(KAN_Principal, col, c1)
+	KanbanAjouteCarte(KAN_Principal, col, c2)
+
+	KanbanFiltre(KAN_Principal, "DEMO", ccSansCasse + ccSansAccent)
+
+	dbgVérifieEgalité(KanbanOccurrence(KAN_Principal, koCarteVisible), 1, "'DEMO' + ccSansCasse + ccSansAccent matche 'démo' malgré casse et accent")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Forme callback : une procédure qui reçoit la carte et renvoie booléen
+// (visible si Vrai). Précédent calqué sur fListeFichier/fListeRépertoire
+// (procédure passée nue en argument direct de la native).
+PROCEDURE PUBLIQUE scenario_kanban_filtre_callback_predicat_sur_intervenant()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ       = KanbanAjouteListe(KAN_Principal, "A faire")
+	c1  est un kanbanCarte
+	c1..Titre       = "Carte 1"
+	c1..Intervenant = "Camille"
+	c2 est un kanbanCarte
+	c2..Titre       = "Carte 2"
+	c2..Intervenant = "Dominique"
+	KanbanAjouteCarte(KAN_Principal, col, c1)
+	KanbanAjouteCarte(KAN_Principal, col, c2)
+
+	KanbanFiltre(KAN_Principal, EstAssigneeCamille)
+
+	dbgVérifieEgalité(KanbanOccurrence(KAN_Principal, koCarteVisible), 1, "callback : seule la carte de Camille reste visible")
+	dbgVérifieVrai(col..Carte[1]..Visible, "carte de Camille visible")
+	dbgVérifieVrai(Faux = col..Carte[2]..Visible, "carte de Dominique non-visible")
+
+	Ferme(FEN_Kanban)
+FIN
+
+PROCEDURE EstAssigneeCamille(carte est un kanbanCarte)
+	RENVOYER carte..Intervenant = "Camille"
+FIN
+
+
+// Forme anglaise : KanbanFilter mirrore le même comportement, constante
+// ccIgnoreCase (forme EN de ccSansCasse).
+PROCEDURE PUBLIQUE scenario_kanban_filter_bilingue()
+	Ouvre(FEN_Kanban)
+
+	col   est un Champ      = KanbanAddList(KAN_Principal, "Backlog")
+	card1 est un kanbanCard
+	card1..Title = "Review the demo"
+	card2 est un kanbanCard
+	card2..Title = "Fix the bug"
+	KanbanAddCard(KAN_Principal, col, card1)
+	KanbanAddCard(KAN_Principal, col, card2)
+
+	KanbanFilter(KAN_Principal, "DEMO", ccIgnoreCase)
+
+	dbgCheckEqual(KanbanCount(KAN_Principal, kcCardVisible), 1, "KanbanFilter mirrors KanbanFiltre with ccIgnoreCase")
+
+	KanbanFilter(KAN_Principal, "")
+
+	dbgCheckEqual(KanbanCount(KAN_Principal, kcCardVisible), KanbanCount(KAN_Principal, kcCardTotal), "empty filter string restores all cards visible")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Filtre qui ne matche aucune carte : koCarteVisible tombe à 0, sans crash.
+PROCEDURE PRIVÉE scenario_edge_kanban_filtre_chaine_aucune_correspondance()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ       = KanbanAjouteListe(KAN_Principal, "A faire")
+	c   est un kanbanCarte
+	c..Titre = "Carte normale"
+	KanbanAjouteCarte(KAN_Principal, col, c)
+
+	KanbanFiltre(KAN_Principal, "zzz_introuvable")
+
+	dbgVérifieEgalité(KanbanOccurrence(KAN_Principal, koCarteVisible), 0, "aucune correspondance : koCarteVisible vaut 0")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Filtrer un tableau sans aucune carte ne doit pas planter.
+PROCEDURE PRIVÉE scenario_edge_kanban_filtre_tableau_vide()
+	Ouvre(FEN_Kanban)
+
+	KanbanAjouteListe(KAN_Principal, "Colonne vide")
+
+	KanbanFiltre(KAN_Principal, "quoi que ce soit")
+
+	dbgVérifieEgalité(KanbanOccurrence(KAN_Principal, koCarteVisible), 0, "tableau sans carte : koCarteVisible reste 0 après filtre")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Un deuxième filtre chaîne remplace le premier (pas d'empilement).
+PROCEDURE PRIVÉE scenario_edge_kanban_filtre_chaine_remplace_le_precedent()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ       = KanbanAjouteListe(KAN_Principal, "A faire")
+	c1  est un kanbanCarte
+	c1..Titre = "Alpha"
+	c2 est un kanbanCarte
+	c2..Titre = "Beta"
+	KanbanAjouteCarte(KAN_Principal, col, c1)
+	KanbanAjouteCarte(KAN_Principal, col, c2)
+
+	KanbanFiltre(KAN_Principal, "Alpha")
+	dbgVérifieEgalité(KanbanOccurrence(KAN_Principal, koCarteVisible), 1, "filtre 'Alpha' : 1 carte visible")
+
+	KanbanFiltre(KAN_Principal, "Beta")
+	dbgVérifieEgalité(KanbanOccurrence(KAN_Principal, koCarteVisible), 1, "filtre 'Beta' remplace 'Alpha' : toujours 1 carte visible, mais l'autre")
+	dbgVérifieVrai(Faux = col..Carte[1]..Visible, "Alpha n'est plus visible sous le nouveau filtre")
+	dbgVérifieVrai(col..Carte[2]..Visible, "Beta devient visible sous le nouveau filtre")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Callback qui rejette toutes les cartes : koCarteVisible tombe à 0.
+PROCEDURE PRIVÉE scenario_edge_kanban_filtre_callback_rejette_tout()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ       = KanbanAjouteListe(KAN_Principal, "A faire")
+	c   est un kanbanCarte
+	c..Titre = "Carte quelconque"
+	KanbanAjouteCarte(KAN_Principal, col, c)
+
+	KanbanFiltre(KAN_Principal, RejetteTout)
+
+	dbgVérifieEgalité(KanbanOccurrence(KAN_Principal, koCarteVisible), 0, "callback qui renvoie toujours Faux : aucune carte visible")
+
+	Ferme(FEN_Kanban)
+FIN
+
+PROCEDURE RejetteTout(carte est un kanbanCarte)
+	RENVOYER Faux
+FIN

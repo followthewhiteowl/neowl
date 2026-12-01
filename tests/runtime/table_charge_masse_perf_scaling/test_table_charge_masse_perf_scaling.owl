@@ -1,0 +1,79 @@
+// ============================================
+// DIGUE PERF SCALING (, refonte) : le store headless du Champ Table
+// (table_store_append_row -> table_build_headless_rep, src/stdlib_ui.c)
+// doit rester ~linéaire en nombre de lignes, jusqu'à 80 000+.
+//
+// Pourquoi une refonte : la 1ère version de cette digue (, 1er
+// dépôt) chargeait TAB_10K / TAB_50K / TAB_100K SÉQUENTIELLEMENT dans la
+// MÊME fenêtre jamais fermée. Au moment de mesurer la plus grande table,
+// les lignes des tables précédentes (déjà remplies, toujours vivantes dans
+// la même fenêtre) gonflaient le tas et biaisaient la mesure vers un faux
+// super-linéaire côté widget Qt — ET elle dépendait d'un vrai widget Qt
+// (TestModeHeadless(Faux)), donc sensible au bruit machine (Qt/antivirus/
+// autres agents). Investigation ultérieure (RECADRAGE coordinator + mesure
+// instrumentée implementer) : le socle est linéaire, rien à corriger côté
+// moteur — mais la digue elle-même restait biaisée et flaky, donc refondue
+// ici en garde fiable.
+//
+// Nouvelle méthode : mode HEADLESS (TestModeHeadless(Vrai), le défaut de
+// tout test_*.owl). `TableAjouteLigne` exécute le store OWL
+// (table_store_append_row -> table_build_headless_rep) MÊME sans widget Qt
+// monté (uici existe, uici->widget == NULL) — c'est le chemin qui doit
+// rester O(n), indépendamment de tout bruit Qt/machine. Chaque taille a sa
+// PROPRE fenêtre (ouverte puis fermée juste après la mesure) : pas de table
+// voisine vivante pendant le remplissage, donc pas d'accumulation
+// cross-taille comme dans la 1ère version.
+//
+// Seuil : ratio ms/1000(80k) / ms/1000(20k) < 1,4 (x4 la taille). O(n) idéal
+// -> ratio ~1 (constant). Un store headless est juste des ObjInstance +
+// ObjArray, coût mesuré de l'ordre de 5-6 ms/1000 lignes, quasi insensible
+// à la charge machine (pas de rendu Qt, pas d'I/O).
+// ============================================
+
+TestModeHeadless(Vrai)
+
+N20K est un entier = 20000
+N80K est un entier = 80000
+
+OuvreSoeur(FEN_TableChargeHeadless20K)
+dbgVérifieFaux(ErreurDétectée, "fenêtre 20K ouverte sans erreur")
+
+ChronoDébut()
+POUR i = 1 À N20K
+	TableAjouteLigne(TAB_20K, "CP" + i, "Ville" + i, "Dept" + i)
+FIN
+duree20k est un entier = ChronoFin()
+Trace("charge store headless N=" + N20K + " -> " + duree20k + " ms")
+
+dbgVérifieEgalité(TableOccurrence(TAB_20K), N20K, "TAB_20K contient bien N20K lignes après la boucle")
+
+Ferme(FEN_TableChargeHeadless20K)
+
+OuvreSoeur(FEN_TableChargeHeadless80K)
+dbgVérifieFaux(ErreurDétectée, "fenêtre 80K ouverte sans erreur")
+
+ChronoDébut()
+POUR i = 1 À N80K
+	TableAjouteLigne(TAB_80K, "CP" + i, "Ville" + i, "Dept" + i)
+FIN
+duree80k est un entier = ChronoFin()
+Trace("charge store headless N=" + N80K + " -> " + duree80k + " ms")
+
+dbgVérifieEgalité(TableOccurrence(TAB_80K), N80K, "TAB_80K contient bien N80K lignes après la boucle")
+
+Ferme(FEN_TableChargeHeadless80K)
+
+// ms/1000 à chaque palier (entier, précision suffisante pour le ratio visé)
+msPar1000_20k est un entier = (duree20k * 1000) / N20K
+msPar1000_80k est un entier = (duree80k * 1000) / N80K
+
+Trace("ms/1000 @20k=" + msPar1000_20k + " ms/1000 @80k=" + msPar1000_80k)
+
+// Coeur de la digue : le coût par-ligne du store headless à 80k ne doit pas
+// dépasser 1,4x celui à 20k (O(n) idéal ~1x).
+dbgVérifieVrai(msPar1000_80k < msPar1000_20k * 14 / 10,
+"le coût par-ligne (ms/1000) du store headless à 80k reste sous 1,4x celui à 20k (20k=" +
+msPar1000_20k + " ms/1000, 80k=" + msPar1000_80k +
+" ms/1000) — store OWL attendu O(n)")
+
+dbgBilanTest()

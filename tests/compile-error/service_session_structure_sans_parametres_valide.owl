@@ -1,0 +1,31 @@
+//  — opt-in minimal : une Structure liée via SessionStructure
+// active la session par visiteur, sans SessionParamètres (défauts sains :
+// mode mémoire, cookie "owlsession"). Doit compiler SANS erreur une fois
+// la session implémentée.
+// ROUGE ATTENDU AUJOURD'HUI : SessionStructure n'existe pas encore comme
+// propriété de ServiceREST -- .expected.json capture l'erreur "Propriété
+// 'SessionStructure' inconnue" actuelle ; à régénérer en errors:[] une
+// fois le chantier implémenté.
+ServiceVisiteSimple est un ServiceREST
+stSessionVisite     est une Structure
+	nVues est un entier
+FIN
+
+PROPRIETES
+	UrlBase          = ["api"]
+	SessionStructure = stSessionVisite
+FIN
+
+Visite est une OpérationHTTP
+	PROPRIETES
+		Méthode  = httpGet
+		Chemin   = ["visite"]
+		Réponses = [httpOK]
+		CodeÉtat = httpOK
+	FIN
+	PROCEDURE surRequête() : entier
+		MoiMême..Session.nVues = MoiMême..Session.nVues + 1
+		RENVOYER MoiMême..Session.nVues
+	FIN
+FIN
+FIN

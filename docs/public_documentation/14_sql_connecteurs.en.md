@@ -18,6 +18,14 @@ real server: supported versions, authentication modes, TLS, error
 codes. For the semantics of the constants themselves:
 `owl explain sqlPostgres`, `owl explain tlsVerifyFull`, etc.
 
+> **Availability on Linux.** The external-driver connectors —
+> `sqlHFSQL`, `sqlHFSQLClassic` and `sqlODBC` — are **not available** on
+> the Linux binary: it is fully static and cannot load a dynamic library.
+> On this platform, `Open()` returns `False` and `ErrorInfo()` states it
+> explicitly. Use a native connector instead: `sqlPostgres`, `sqlMySQL`,
+> `sqlMSSQL`, `sqlSQLite` or `sqlDuckDB`. The three connectors concerned
+> remain available on Windows.
+
 ---
 
 ## Which field for which connector
@@ -145,7 +153,7 @@ MARS and bulk insert are not covered.
 | OS | Status |
 |---|---|
 | Windows x86_64 | ✅ |
-| Linux x86_64 | ✅ |
+| Linux x86_64 | ❌ (static binary — see *Availability on Linux*) |
 | macOS | ❌ |
 
 **Transport encryption**: specific to the server engine, **not standard
@@ -175,7 +183,7 @@ engine are embedded in OWL: zero installation on the workstation.
 | OS | Status |
 |---|---|
 | Windows x86_64 | ✅ |
-| Linux x86_64 | ✅ |
+| Linux x86_64 | ❌ (static binary — see *Availability on Linux*) |
 | macOS | ❌ |
 
 **Two mandatory fields**:
@@ -229,7 +237,7 @@ Escape hatch for DBMS not covered by a native connector.
 | OS | Status |
 |---|---|
 | Windows | ✅ (native driver manager since Win 2000) |
-| Linux | ✅ |
+| Linux | ❌ (static binary — see *Availability on Linux*) |
 | macOS | ❌ |
 
 **Validated drivers (Windows)**: ODBC Driver 17/18 for SQL Server,

@@ -7,8 +7,8 @@
 // ne portent pas tous sur la même variable. Lecture naturelle « parmi ces
 // conditions, prends la première qui est vraie ».
 PROCEDURE scenario_cascade_conditions()
-	nAge est un entier = 25
-	bEtudiant est un booléen = Vrai
+	nAge       est un entier  = 25
+	bEtudiant  est un booléen = Vrai
 	sCategorie est une chaîne = ""
 	SELON Vrai
 		CAS nAge < 18           : sCategorie = "mineur"
@@ -33,8 +33,8 @@ FIN
 // composées sans imbriquer des SI. Le court-circuit de ET et OU s'applique
 // normalement à l'intérieur d'un CAS comme dans toute expression.
 PROCEDURE scenario_conditions_combinees()
-	nScore est un entier = 14
-	bReussi est un booléen = Vrai
+	nScore   est un entier  = 14
+	bReussi  est un booléen = Vrai
 	sMention est une chaîne = ""
 	SELON Vrai
 		CAS nScore >= 16                        : sMention = "très bien"
@@ -69,7 +69,7 @@ FIN
 
 PROCEDURE scenario_appel_fonction_en_condition()
 	nAppelsEstAdulte = 0
-	nAge est un entier = 30
+	nAge    est un entier  = 30
 	sStatut est une chaîne = ""
 	SELON Vrai
 		CAS nAge < 13      : sStatut = "enfant"
@@ -96,7 +96,7 @@ FIN
 // d'avertissement. Comportement aligné sur les autres formes de SELON.
 PROCEDURE scenario_aucun_cas_matche_sans_autre()
 	bExecute est un booléen = Faux
-	nValeur est un entier = 5
+	nValeur  est un entier  = 5
 	SELON Vrai
 		CAS nValeur > 100 : bExecute = Vrai
 		CAS nValeur < 0   : bExecute = Vrai
@@ -109,8 +109,8 @@ FIN
 // difficulté avec les autres structures de contrôle. Chaque niveau garde
 // sa propre logique.
 PROCEDURE scenario_imbrication_dans_si()
-	nValeur est un entier = 50
-	bMode est un booléen = Vrai
+	nValeur   est un entier  = 50
+	bMode     est un booléen = Vrai
 	sResultat est une chaîne = ""
 	SI bMode ALORS
 		SELON Vrai

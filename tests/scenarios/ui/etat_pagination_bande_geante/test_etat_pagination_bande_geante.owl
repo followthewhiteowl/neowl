@@ -1,0 +1,29 @@
+// @sujet : Bande plus haute que la zone utile d'une page entière
+// @resume : Une bande Itération (400 mm) qui dépasse à elle seule la zone
+// utile d'une page A4 pleine page (297 mm) ne peut jamais "tenir" nulle
+// part : la pagination automatique doit quand même se terminer — un saut
+// de page par impression de la bande, sans boucle infinie ni blocage.
+//
+// Ressource voisine : ETAT_PaginationBandeGeante.owl.
+
+TestModeHeadless(Vrai)
+
+nPagesFinales est un entier = 0
+
+PROCEDURE callback_fin(nPages est un entier)
+	nPagesFinales = nPages
+FIN
+
+PROCEDURE PUBLIQUE scenario_bande_plus_haute_que_la_page_termine_sans_boucle_infinie()
+	sChemin est une chaîne = fRepTemp() + "\owl_test_etat_pagination_bande_geante.pdf"
+	iDestination(iPDFGénérique, sChemin)
+	iImprimeEtat(ETAT_PaginationBandeGeante)
+	iFinImprime()
+
+	// La bande dépasse la zone utile dès la 1re impression : chacune des 3
+	// impressions déclenche son propre saut -> 3 sauts + la page initiale.
+	dbgVérifieEgalité(nPagesFinales, 4,
+	"3 impressions d'une bande plus haute que la page produisent 4 pages, sans boucle infinie")
+FIN
+
+dbgBilanTest()

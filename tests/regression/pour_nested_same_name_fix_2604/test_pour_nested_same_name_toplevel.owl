@@ -1,0 +1,14 @@
+//  — témoin top-level : des boucles POUR imbriquées portant le même
+// nom de variable de boucle compilent sans erreur. Référence de cohérence
+// pour le cas procédure (test_pour_nested_same_name_procedure.owl, rouge
+// avant  — régression de ).
+
+nCompteurTopLevel est un entier = 0
+POUR i = 1 À 3
+	POUR i = 1 À 3
+		nCompteurTopLevel += 1
+	FIN
+FIN
+dbgVérifieEgalité(nCompteurTopLevel, 9, "boucles POUR imbriquées même nom i, top-level : corps exécuté 9 fois (3x3)")
+
+dbgBilanTest()

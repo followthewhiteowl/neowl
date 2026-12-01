@@ -1,0 +1,5 @@
+//  — la garde « balise vide + Enfants » doit s'appliquer aussi aux
+// balises dont le nom est un mot-clé du langage. `input` est à la fois un
+// mot-clé (alias EN de Saisie) et une balise vide HTML5 : en forme nue, elle
+// ne peut pas déclarer d'enfants, exactement comme `img` (balise identifiant).
+n est un HtmlNœud = {Balise = input, Enfants = ["x"]}

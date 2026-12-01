@@ -1,0 +1,97 @@
+// @sujet : KanbanAjouteListe, KanbanAddList
+// @résumé : ajoute une colonne à un tableau Kanban et renvoie son champ ;
+// couvre au passage les propriétés du champ Kanban observables uniquement
+// une fois une colonne créée (..Liste, ..ModeAffichage) — exception de
+// granularité documentée : le champ et sa première native de peuplement
+// sont indissociables en test (aucune colonne sans l'appel natif).
+//
+// Ressource DSL : FEN_Kanban.owl (voisin), un tableau Kanban sans colonne
+// à l'ouverture.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_kanban_liste_vide_au_demarrage()
+	Ouvre(FEN_Kanban)
+
+	dbgVérifieEgalité(KAN_Principal..Liste.Occurrence, 0, "tableau vide au démarrage : aucune colonne")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_kanban_ajoute_liste_incremente_occurrence()
+	Ouvre(FEN_Kanban)
+
+	colADFaire est un Champ = KanbanAjouteListe(KAN_Principal, "A faire")
+	dbgVérifieEgalité(KAN_Principal..Liste.Occurrence, 1, "..Liste.Occurrence incrémenté après le 1er ajout")
+	dbgVérifieEgalité(colADFaire..Titre, "A faire", "la colonne créée porte le titre donné")
+
+	colEnCours est un Champ = KanbanAjouteListe(KAN_Principal, "En cours")
+	dbgVérifieEgalité(KAN_Principal..Liste.Occurrence, 2, "..Liste.Occurrence incrémenté après le 2e ajout")
+	dbgVérifieEgalité(colEnCours..Titre, "En cours", "la deuxième colonne créée porte le titre donné")
+
+	dbgVérifieEgalité(KAN_Principal..Liste[1]..Titre, "A faire", "..Liste[1] renvoie la première colonne créée")
+	dbgVérifieEgalité(KAN_Principal..Liste[2]..Titre, "En cours", "..Liste[2] renvoie la deuxième colonne créée")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_kanban_mode_affichage_mono_et_multi_liste()
+	Ouvre(FEN_Kanban)
+
+	KAN_Principal..ModeAffichage = modeAffichageKanbanMonoListe
+	dbgVérifieEgalité(KAN_Principal..ModeAffichage, modeAffichageKanbanMonoListe, "mode d'affichage mono-liste lu tel qu'écrit")
+
+	KAN_Principal..ModeAffichage = modeAffichageKanbanMultiListe
+	dbgVérifieEgalité(KAN_Principal..ModeAffichage, modeAffichageKanbanMultiListe, "mode d'affichage multi-liste lu tel qu'écrit")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Forme anglaise : KanbanAddList renvoie la même structure, observable
+// via les mêmes propriétés en anglais.
+PROCEDURE PUBLIQUE scenario_kanban_addList_bilingue()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ = KanbanAddList(KAN_Principal, "Backlog")
+	dbgCheckEqual(KAN_Principal..List.Count, 1, "KanbanAddList incrémente ..List.Count")
+	dbgCheckEqual(col..Title, "Backlog", "the created column carries the given title")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — edge cases
+// ===========================================================================
+
+
+// Un titre de colonne vide est accepté tel quel : aucune valeur par
+// défaut inventée, la colonne est simplement créée avec un titre vide.
+PROCEDURE PRIVÉE scenario_edge_kanban_ajoute_liste_titre_vide()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ = KanbanAjouteListe(KAN_Principal, "")
+	dbgVérifieEgalité(col..Titre, "", "titre vide accepté et restitué tel quel")
+	dbgVérifieEgalité(KAN_Principal..Liste.Occurrence, 1, "la colonne à titre vide compte bien dans ..Liste.Occurrence")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Plusieurs colonnes de même titre sont des colonnes distinctes : pas de
+// déduplication par nom.
+PROCEDURE PRIVÉE scenario_edge_kanban_ajoute_liste_titres_identiques()
+	Ouvre(FEN_Kanban)
+
+	colA est un Champ = KanbanAjouteListe(KAN_Principal, "Doublon")
+	colB est un Champ = KanbanAjouteListe(KAN_Principal, "Doublon")
+
+	dbgVérifieEgalité(KAN_Principal..Liste.Occurrence, 2, "deux colonnes homonymes restent deux colonnes distinctes")
+	dbgVérifieFaux(colA = colB, "les deux colonnes créées sont des champs distincts")
+
+	Ferme(FEN_Kanban)
+FIN

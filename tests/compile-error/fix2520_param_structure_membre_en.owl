@@ -1,0 +1,7 @@
+Client is a Structure
+	Name is a string
+END
+
+PROCEDURE Build(c is a Client) : string
+	RETURN c..Name
+END

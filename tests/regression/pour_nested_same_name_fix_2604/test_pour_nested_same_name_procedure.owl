@@ -1,0 +1,27 @@
+//  — RÉGRESSION  : des boucles POUR imbriquées portant le
+// même nom de variable de boucle, DANS UNE PROCÉDURE, doivent compiler sans
+// erreur — même propriété que le top-level (cf.
+// test_pour_nested_same_name_toplevel.owl).  a fait sur-réagir le
+// check de shadowing : AUJOURD'HUI ce fichier ÉCHOUE à la compilation
+// (erreur de shadowing posée à tort sur la variable de boucle externe).
+// Rouge attendu avant  (échec de compilation), vert après.
+//
+// Non-régression distincte, à ne PAS confondre avec ce fichier : une
+// variable déclarée (`i est un entier`) suivie d'un `POUR i` DANS la même
+// procédure reste à juste titre une erreur de shadowing — comportement
+//  à CONSERVER, déjà verrouillé par
+// tests/compile-error/var_shadows_proc_local_by_for_loop.owl.
+
+PROCEDURE CompteBouclesImbriquees()
+	nCompteur est un entier = 0
+	POUR i = 1 À 3
+		POUR i = 1 À 3
+			nCompteur += 1
+		FIN
+	FIN
+	RENVOYER nCompteur
+FIN
+
+dbgVérifieEgalité(CompteBouclesImbriquees(), 9, "boucles POUR imbriquées même nom i, procédure : corps exécuté 9 fois (3x3)")
+
+dbgBilanTest()

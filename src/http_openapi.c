@@ -382,6 +382,43 @@ static void emit_operation(SB* b, const OwlServiceDecl* svc,
         sb_indent(b, depth + 3); sb_putc(b, '}');   /* media */
         sb_indent(b, depth + 2); sb_putc(b, '}');   /* content */
         sb_indent(b, depth + 1); sb_putc(b, '}');   /* requestBody */
+    } else if (op->formParamCount > 0) {
+        /* corps `Formulaire` : application/x-www-form-urlencoded, frere jumeau
+         * de la branche multipart mais champs scalaires (pas d'upload). Les
+         * champs = params qui ne sont ni path ni query. */
+        sb_putc(b, ',');
+        sb_indent(b, depth + 1); sb_key(b, "requestBody"); sb_putc(b, '{');
+        sb_indent(b, depth + 2); sb_key(b, "required"); sb_puts(b, "true");
+        sb_putc(b, ',');
+        sb_indent(b, depth + 2); sb_key(b, "content"); sb_putc(b, '{');
+        sb_indent(b, depth + 3); sb_key(b, "application/x-www-form-urlencoded"); sb_putc(b, '{');
+        sb_indent(b, depth + 4); sb_key(b, "schema"); sb_putc(b, '{');
+        sb_indent(b, depth + 5); sb_key(b, "type"); sb_jstr(b, "object");
+        sb_putc(b, ',');
+        sb_indent(b, depth + 5); sb_key(b, "properties"); sb_putc(b, '{');
+        int first = 1;
+        for (int i = 0; i < op->procParamCount; i++) {
+            const OwlServiceProcParam* p = &op->procParams[i];
+            if (!p->name) continue;
+            if (is_query_param(op, p->name)) continue;
+            int isPath = 0;
+            char qa[128]; ascii_lower(p->name, qa, sizeof qa);
+            for (int s = 0; s < op->pathSegmentCount; s++) {
+                if (!(op->pathSegmentIsParam && op->pathSegmentIsParam[s])) continue;
+                char pa[128]; ascii_lower(op->pathSegments[s] ? op->pathSegments[s] : "", pa, sizeof pa);
+                if (strcmp(qa, pa) == 0) { isPath = 1; break; }
+            }
+            if (isPath) continue;
+            if (!first) sb_putc(b, ',');
+            first = 0;
+            sb_indent(b, depth + 6); sb_key(b, p->name);
+            emit_type_schema(b, p->typeName, 0);
+        }
+        sb_indent(b, depth + 5); sb_putc(b, '}');   /* properties */
+        sb_indent(b, depth + 4); sb_putc(b, '}');   /* schema */
+        sb_indent(b, depth + 3); sb_putc(b, '}');   /* media */
+        sb_indent(b, depth + 2); sb_putc(b, '}');   /* content */
+        sb_indent(b, depth + 1); sb_putc(b, '}');   /* requestBody */
     } else {
         /* corps structure : premier param scalaire structure, ni path ni query */
         const OwlServiceProcParam* body = NULL;

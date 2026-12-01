@@ -1,0 +1,76 @@
+// @sujet : KanbanIndiceListe, KanbanListIndex
+// @résumé : renvoie l'indice d'édition d'une colonne dans un tableau Kanban,
+// soit en désignant le tableau et la colonne (<Kanban>, <liste>), soit en
+// passant directement la colonne seule (<liste>). Renvoie 0 si la colonne
+// est introuvable (pas -1), indépendamment de sa visibilité.
+//
+// Ressource DSL : FEN_Kanban.owl (voisin), un tableau Kanban sans colonne
+// à l'ouverture ; chaque scénario peuple ses colonnes via KanbanAjouteListe
+// avant d'interroger leur indice.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_kanban_indice_liste_forme_kanban_et_liste()
+	Ouvre(FEN_Kanban)
+
+	colADFaire est un Champ = KanbanAjouteListe(KAN_Principal, "A faire")
+	colEnCours est un Champ = KanbanAjouteListe(KAN_Principal, "En cours")
+	colTermine est un Champ = KanbanAjouteListe(KAN_Principal, "Terminé")
+
+	dbgVérifieEgalité(KanbanIndiceListe(KAN_Principal, colADFaire), 1, "colonne créée en premier : indice 1")
+	dbgVérifieEgalité(KanbanIndiceListe(KAN_Principal, colEnCours), 2, "colonne créée en deuxième : indice 2")
+	dbgVérifieEgalité(KanbanIndiceListe(KAN_Principal, colTermine), 3, "colonne créée en troisième : indice 3")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_kanban_indice_liste_forme_liste_seule()
+	Ouvre(FEN_Kanban)
+
+	colADFaire est un Champ = KanbanAjouteListe(KAN_Principal, "A faire")
+	colEnCours est un Champ = KanbanAjouteListe(KAN_Principal, "En cours")
+
+	dbgVérifieEgalité(KanbanIndiceListe(colADFaire), 1, "forme (<liste>) seule : indice 1 pour la première colonne")
+	dbgVérifieEgalité(KanbanIndiceListe(colEnCours), 2, "forme (<liste>) seule : indice 2 pour la deuxième colonne")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Forme anglaise : KanbanListIndex mirrore le même comportement (forme
+// (<Kanban>, <liste>)).
+PROCEDURE PUBLIQUE scenario_kanban_listIndex_bilingue()
+	Ouvre(FEN_Kanban)
+
+	colBacklog est un Champ = KanbanAddList(KAN_Principal, "Backlog")
+	colDoing   est un Champ = KanbanAddList(KAN_Principal, "Doing")
+
+	dbgCheckEqual(KanbanListIndex(KAN_Principal, colBacklog), 1, "KanbanListIndex mirrors KanbanIndiceListe's return value")
+	dbgCheckEqual(KanbanListIndex(KAN_Principal, colDoing), 2, "KanbanListIndex mirrors KanbanIndiceListe's return value")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Colonne supprimée puis interrogée : introuvable, l'indice renvoyé est 0
+// (pas -1, canon).
+PROCEDURE PRIVÉE scenario_edge_kanban_indice_liste_colonne_introuvable()
+	Ouvre(FEN_Kanban)
+
+	colADFaire est un Champ = KanbanAjouteListe(KAN_Principal, "A faire")
+	colEnCours est un Champ = KanbanAjouteListe(KAN_Principal, "En cours")
+
+	KanbanSupprimeListe(KAN_Principal, colEnCours)
+
+	dbgVérifieEgalité(KanbanIndiceListe(KAN_Principal, colEnCours), 0, "colonne supprimée donc introuvable : indice 0 (pas -1)")
+	dbgVérifieEgalité(KanbanIndiceListe(KAN_Principal, colADFaire), 1, "la colonne restante garde son indice d'origine")
+
+	Ferme(FEN_Kanban)
+FIN

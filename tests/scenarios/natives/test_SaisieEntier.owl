@@ -1,0 +1,65 @@
+// @sujet : SaisieEntier
+// @résumé : Ouvre un dialogue modal demandant un nombre entier à
+// l'utilisateur et retourne la valeur saisie.
+
+// Sans injection : la valeur par défaut proposée est restituée, Validé
+// passe à Faux (comportement déterministe en mode headless, cf.
+// test_SaisieChaine.owl pour le détail du mécanisme).
+PROCEDURE scenario_headless_sans_injection_renvoie_le_defaut()
+	bValide est un booléen = Vrai
+	n       est un entier  = SaisieEntier("Quel âge ?", 18, bValide)
+	dbgVérifieEgalité(n, 18, "Sans injection : la valeur par défaut est restituée")
+	dbgVérifieFaux(bValide, "Sans injection : Validé passe à Faux")
+FIN
+
+
+// Une réponse injectée est restituée telle quelle.
+PROCEDURE scenario_injection_renvoie_la_valeur_simulee()
+	__DebugSaisieInjecte(42)
+	bValide est un booléen = Faux
+	n       est un entier  = SaisieEntier("Quel âge ?", 18, bValide)
+	dbgVérifieEgalité(n, 42, "La valeur injectée est restituée")
+	dbgVérifieVrai(bValide, "Validé reflète l'injection (Vrai par défaut)")
+FIN
+
+
+// Annulation simulée : Validé la reflète.
+PROCEDURE scenario_injection_annulation_simulee()
+	__DebugSaisieInjecte(99, Faux)
+	bValide est un booléen = Vrai
+	n       est un entier  = SaisieEntier("Quel âge ?", 18, bValide)
+	dbgVérifieFaux(bValide, "Validé reflète l'annulation simulée")
+FIN
+
+
+// <Validé> est optionnel.
+PROCEDURE scenario_parametre_valide_omis()
+	n est un entier = SaisieEntier("Quel âge ?", 18)
+	dbgVérifieEgalité(n, 18, "Validé omis : la valeur par défaut est tout de même restituée")
+FIN
+
+
+// Forme anglaise canon : InputInteger.
+PROCEDURE scenario_alias_anglais_inputinteger()
+	__DebugSaisieInjecte(7)
+	n est un entier = InputInteger("How old?", 0)
+	dbgVérifieEgalité(n, 7, "InputInteger est l'alias EN canon de SaisieEntier")
+FIN
+
+
+// Valeur négative : pas de borne basse arbitraire imposée par la native.
+PROCEDURE PRIVÉE scenario_valeur_negative()
+	__DebugSaisieInjecte(-5)
+	n est un entier = SaisieEntier("Variation ?", 0)
+	dbgVérifieEgalité(n,-5, "Une valeur négative injectée est restituée telle quelle")
+FIN
+
+
+// Zéro : valeur sentinelle fréquente, distincte de « rien saisi ».
+PROCEDURE PRIVÉE scenario_valeur_zero()
+	__DebugSaisieInjecte(0)
+	bValide est un booléen = Faux
+	n       est un entier  = SaisieEntier("Quantité ?", 10, bValide)
+	dbgVérifieEgalité(n, 0, "Zéro injecté est restitué tel quel, distinct du défaut")
+	dbgVérifieVrai(bValide, "Zéro injecté reste une validation (Vrai)")
+FIN

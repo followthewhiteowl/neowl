@@ -1,0 +1,28 @@
+// @sujet : Catalogue de propriétés d'un champ Libellé de bande d'état
+// @resume : Les propriétés réellement valides d'un champ Libellé d'état
+// (..Libellé, ..Visible, ..Largeur) et l'affectation nue continuent de
+// compiler et de fonctionner, en parité avec un champ de fenêtre.
+//
+// Ressource voisine : ETAT_LibelleProps.owl (bande Corps, un champ par
+// propriété exercée).
+
+TestModeHeadless(Vrai)
+
+seqObserve est une chaîne = ""
+
+PROCEDURE callback_observe(sEvenement est une chaîne)
+	seqObserve += sEvenement + "|"
+FIN
+
+// Cas nominal : le sous-ensemble réel de propriétés d'un champ Libellé
+// d'état reste accepté au compile et modifie bien le champ au runtime.
+PROCEDURE PUBLIQUE scenario_proprietes_valides_toujours_acceptees()
+	iDestination(iPDFGénérique, fRepTemp() + "\owl_test_etat_libelle_props_valides.pdf")
+	iImprimeEtat(ETAT_LibelleProps)
+	iFinImprime()
+
+	dbgVérifieEgalité(seqObserve, "texte:après|visible:0|largeur:222|",
+	"Les propriétés ..Libellé, ..Visible et ..Largeur d'un champ Libellé d'état s'écrivent et se relisent normalement")
+FIN
+
+dbgBilanTest()

@@ -1,0 +1,70 @@
+//  : ..Count devient la forme EN de ..Occurrence sur les tableaux
+// (ObjArray) et les collections (file/pile/liste, ObjCollection). Comble
+// l'invariant bilingue : ..Vide/..Empty l'était déjà, ..Occurrence ne
+// l'était pas. ..Count renvoie exactement le nombre d'éléments, comme
+// ..Occurrence.
+//
+// ROUGE avant impl : ..Count sur un tableau/collection lève "propriété
+// inconnue" (comportement strict ).
+
+
+// ==================== tableau : ..Count == ..Occurrence ====================
+
+PROCEDURE PUBLIQUE test_tableau_count_egale_occurrence()
+	t est un tableau de 3 entiers
+	t[1] = 10
+	t[2] = 20
+	t[3] = 30
+
+	// Valeur EXACTE : le compte réel du tableau.
+	dbgVérifieEgalité(t..Count, 3, "tableau..Count = nombre d'éléments")
+	dbgVérifieEgalité(t..Occurrence, 3, "tableau..Occurrence = nombre d'éléments")
+	// Convergence FR/EN : les deux formes renvoient la même valeur.
+	dbgVérifieEgalité(t..Count, t..Occurrence, "tableau : ..Count et ..Occurrence convergent")
+FIN
+
+
+PROCEDURE PUBLIQUE test_tableau_vide_count_zero()
+	t est un tableau de entiers = []
+	dbgVérifieEgalité(t..Count, 0, "tableau vide ..Count = 0")
+	dbgVérifieEgalité(t..Count, t..Occurrence, "tableau vide : ..Count == ..Occurrence")
+FIN
+
+
+// ==================== collection (file) : ..Count == ..Occurrence ==========
+
+PROCEDURE PUBLIQUE test_file_count_egale_occurrence()
+	maFile est une file de entiers
+	Enfile(maFile, 1)
+	Enfile(maFile, 2)
+
+	dbgVérifieEgalité(maFile..Count, 2, "file..Count = nombre d'éléments")
+	dbgVérifieEgalité(maFile..Occurrence, 2, "file..Occurrence = nombre d'éléments")
+	dbgVérifieEgalité(maFile..Count, maFile..Occurrence, "file : ..Count et ..Occurrence convergent")
+FIN
+
+
+PROCEDURE PUBLIQUE test_pile_count_egale_occurrence()
+	maPile est une pile de chaînes
+	Empile(maPile, "a")
+	Empile(maPile, "b")
+	Empile(maPile, "c")
+
+	dbgVérifieEgalité(maPile..Count, 3, "pile..Count = nombre d'éléments")
+	dbgVérifieEgalité(maPile..Count, maPile..Occurrence, "pile : ..Count et ..Occurrence convergent")
+FIN
+
+
+// ==================== non-régression : ..Occurrence et ..Vide/..Empty ======
+
+PROCEDURE PUBLIQUE test_non_regression_formes_existantes()
+	t est un tableau de 1 entier
+	t[1] = 42
+	dbgVérifieEgalité(t..Occurrence, 1, "tableau..Occurrence inchangé")
+	dbgVérifieFaux(t..Vide, "tableau..Vide inchangé")
+	dbgVérifieFaux(t..Empty, "tableau..Empty inchangé")
+
+	maFile est une file de entiers
+	dbgVérifieVrai(maFile..Vide, "file..Vide inchangé")
+	dbgVérifieVrai(maFile..Empty, "file..Empty inchangé")
+FIN

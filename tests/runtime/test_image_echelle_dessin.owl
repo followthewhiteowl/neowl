@@ -1,0 +1,94 @@
+// ================================================================
+// Image — EchelleDessin : application réelle aux coordonnées de dessin
+// ( phase 2). Le champ EchelleDessin fait set/get depuis
+//  phase 1 (cf. test_image_fondations.owl), mais aujourd'hui
+// aucune primitive du raster ne le consulte : dRectangle peint
+// toujours aux coordonnées brutes, quelle que soit l'échelle.
+//
+// Piège évité ici : l'échelle est transparente en coordonnées
+// logiques (dPixelCouleur scale lui aussi ses coordonnées en entrée).
+// Lire en logique après avoir dessiné en logique ne prouve donc RIEN
+// (ça retombe toujours sur la même couleur, échelle morte ou pas).
+// Pour vérifier que l'échelle s'applique VRAIMENT, on observe
+// l'espace device brut via le crochet de debug __DebugLitPixelBrut,
+// qui ignore EchelleDessin et lit le pixel physique du backing.
+// ================================================================
+
+// ----- Scénario 1 : coordonnées mises à l'échelle (×2.0) -----
+img1 est une Image = dCréeImage(80, 80, Blanc)
+img1..EchelleDessin = 2.0
+dDébutDessin(img1)
+dRectangle(10, 10, 20, 20, Rouge)
+
+// Centre logique du rectangle (15,15) ×2.0 = centre device (30,30).
+cDeviceScale est un entier = __DebugLitPixelBrut(img1, 30, 30)
+dbgVérifieEgalité(cDeviceScale, Rouge, "EchelleDessin=2.0 : le centre DEVICE scalé (30,30) est peint")
+
+// Centre brut non-scalé (15,15) : ne doit PAS être peint, la preuve
+// que le rectangle n'a pas été rastérisé aux coordonnées logiques
+// brutes mais bien multipliées par l'échelle.
+cDeviceBrut est un entier = __DebugLitPixelBrut(img1, 15, 15)
+dbgVérifieEgalité(cDeviceBrut, Blanc, "EchelleDessin=2.0 : le centre BRUT non-scalé (15,15) reste le fond")
+
+// ----- Scénario 2 : EchelleDessin par défaut (1.0) = identité (non-régression) -----
+img2 est une Image = dCréeImage(80, 80, Blanc)
+dDébutDessin(img2)
+dRectangle(10, 10, 20, 20, Rouge)
+
+cDeviceDefaut est un entier = __DebugLitPixelBrut(img2, 15, 15)
+dbgVérifieEgalité(cDeviceDefaut, Rouge, "EchelleDessin=1.0 (défaut) : centre brut (15,15) peint, comportement inchangé")
+
+// ----- Scénario 3 : relecture dPixelCouleur en coordonnées LOGIQUES -----
+// Canon : dPixelCouleur est elle-même une fonction dXxx, donc ses
+// coordonnées d'entrée sont elles aussi multipliées par EchelleDessin.
+// Dessiner et relire en logique reste cohérent quelle que soit
+// l'échelle — c'est la transparence attendue par l'utilisateur.
+// Déjà vert AUJOURD'HUI (par construction : dessin brut relu en brut,
+// échelle=2.0 inopérante des deux côtés) ET attendu vert APRÈS impl
+// (dessin device scalé relu en logique scalé) — mais le MÉCANISME
+// change. Ce scénario documente le canon, test_1/2 ci-dessus
+// verrouillent le mécanisme réel via le pixel brut.
+img3 est une Image = dCréeImage(80, 80, Blanc)
+img3..EchelleDessin = 2.0
+dDébutDessin(img3)
+dRectangle(10, 10, 20, 20, Rouge)
+
+cLogique est un entier = dPixelCouleur(img3, 15, 15)
+dbgVérifieEgalité(cLogique, Rouge, "EchelleDessin=2.0 : dPixelCouleur en coord logique (15,15) retrouve le centre du rectangle")
+
+// ----- Scénario 4 : accès pixel bracket honore EchelleDessin (×2.0) -----
+// L'accès par crochet MaImage[x,y] (GET et SET) doit mettre ses
+// coordonnées à l'échelle à l'identique de dPixelCouleur/dPoint, afin
+// que les deux chemins de lecture pixel restent cohérents sous échelle.
+img4 est une Image = dCréeImage(80, 80, Blanc)
+img4..EchelleDessin = 2.0
+
+// SET bracket en coord LOGIQUE (15,15) → doit toucher le device (30,30).
+img4[15, 15] = Rouge
+
+// Preuve device : le pixel PHYSIQUE scalé (30,30) est peint.
+cBracketScale est un entier = __DebugLitPixelBrut(img4, 30, 30)
+dbgVérifieEgalité(cBracketScale, Rouge, "bracket SET EchelleDessin=2.0 : le device scalé (30,30) est peint")
+
+// Preuve non-scalé : le brut (15,15) reste le fond (le SET n'a PAS
+// écrit en coordonnées device brutes).
+cBracketBrut est un entier = __DebugLitPixelBrut(img4, 15, 15)
+dbgVérifieEgalité(cBracketBrut, Blanc, "bracket SET EchelleDessin=2.0 : le brut (15,15) reste le fond")
+
+// GET bracket en coord logique cohérent avec dPixelCouleur en coord logique.
+cBracketGet est un entier = img4[15, 15]
+cPixel est un entier = dPixelCouleur(img4, 15, 15)
+dbgVérifieEgalité(cBracketGet, cPixel, "bracket GET et dPixelCouleur convergent sous EchelleDessin=2.0")
+dbgVérifieEgalité(cBracketGet, Rouge, "bracket GET EchelleDessin=2.0 : relit le pixel posé en coord logique")
+
+// ----- Scénario 5 : bracket à EchelleDessin par défaut (1.0) = identité (non-régression) -----
+img5 est une Image = dCréeImage(80, 80, Blanc)
+img5[15, 15] = Rouge
+
+cBracketRegBrut est un entier = __DebugLitPixelBrut(img5, 15, 15)
+dbgVérifieEgalité(cBracketRegBrut, Rouge, "bracket SET EchelleDessin=1.0 (défaut) : écrit en coord brute (15,15), inchangé")
+
+cBracketRegGet est un entier = img5[15, 15]
+dbgVérifieEgalité(cBracketRegGet, Rouge, "bracket GET EchelleDessin=1.0 (défaut) : relit (15,15), inchangé")
+
+dbgBilanTest()

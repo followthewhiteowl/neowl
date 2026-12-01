@@ -1,0 +1,167 @@
+// @sujet : Champ Canevas — surface de dessin programmable temps réel
+// @résumé : Un Champ Canevas déclare l'événement surRendu(dt), appelé une
+// fois par frame, dans lequel on dessine avec le vocabulaire existant
+// (dDébutDessin/dStylo/dRectangle/dPolice/dTexte/dFinDessin). Comme l'écran
+// n'existe pas en headless, le crochet de test __DebugRendCanevas déclenche
+// des rendus synchrones sans dépendre du compositeur ni d'un Timer.
+
+nFrame_obs est un entier = -1
+rDt_obs    est un réel   = -1
+sig_obs    est un entier = -1
+
+PROCEDURE callback_rendu(n est un entier, dt est un réel, sig est un entier)
+	nFrame_obs = n
+	rDt_obs    = dt
+	sig_obs    = sig
+FIN
+
+PROCEDURE PUBLIQUE scenario_declaration_compile_et_ouverture()
+	// Un Champ Canevas se déclare dans une Fenêtre et la fenêtre s'ouvre
+	// sans erreur : la primitive est reconnue par le compilateur et par
+	// le runtime à l'ouverture.
+	Ouvre(FEN_CanevasRendu)
+	dbgVérifieFaux(ErreurDétectée, "ouverture de la fenêtre avec un Champ Canevas sans erreur")
+	Ferme(FEN_CanevasRendu)
+FIN
+
+PROCEDURE PUBLIQUE scenario_surrendu_appele_par_frame_dt_coherent()
+	// Le crochet de test pompe des frames synchrones et surRendu(dt) est
+	// appelé une fois par frame avec un dt strictement positif et plausible
+	// (anim indépendante du FPS, cf. design gelé).
+	Ouvre(FEN_CanevasRendu)
+
+	nFrame_obs = -1
+	rDt_obs    = -1
+
+	nRendues est un entier = __DebugRendCanevas(CNV_Fond, 1)
+
+	dbgVérifieEgalité(nRendues, 1, "une frame synchrone déclenchée")
+	dbgVérifieEgalité(nFrame_obs, 1, "surRendu appelé une fois")
+	dbgVérifieVrai(rDt_obs > 0, "dt transmis à surRendu est strictement positif")
+	dbgVérifieVrai(rDt_obs < 1, "dt transmis à surRendu reste dans un ordre de grandeur plausible (< 1 s)")
+
+	Ferme(FEN_CanevasRendu)
+FIN
+
+PROCEDURE PUBLIQUE scenario_dessin_et_relecture_pixel_temoin()
+	// Dans surRendu, le dessin (dStylo/dRectangle/dPolice/dTexte) peint la
+	// surface, et la relecture pixel (dPixelCouleur) retrouve la couleur
+	// posée pour cette frame précise — valeur exacte, déterministe.
+	Ouvre(FEN_CanevasRendu)
+
+	sig_obs = -1
+
+	__DebugRendCanevas(CNV_Fond, 1)
+
+	dbgVérifieDifférence(sig_obs,-1, "une signature pixel a été relue après le premier rendu")
+	dbgVérifieEgalité(sig_obs, RVB(40, 0, 235), "couleur témoin de la frame 1 conforme au calcul attendu")
+
+	Ferme(FEN_CanevasRendu)
+FIN
+
+PROCEDURE PUBLIQUE scenario_pompe_trois_frames_distinctes()
+	// Le crochet __DebugRendCanevas prouve, sans Timer ni compositeur réel,
+	// qu'au moins trois frames distinctes sont bien repeintes.
+	Ouvre(FEN_CanevasRendu)
+
+	nRendues est un entier = __DebugRendCanevas(CNV_Fond, 3)
+	dbgVérifieEgalité(nRendues, 3, "trois frames synchrones déclenchées")
+	dbgVérifieEgalité(nFrame_obs, 3, "surRendu a bien été appelé trois fois")
+
+	// Comme le pump ne redonne pas la main entre chaque frame, on relit la
+	// dernière signature observée puis on repompe frame par frame pour
+	// capter chacune des trois signatures.
+	Ferme(FEN_CanevasRendu)
+
+	Ouvre(FEN_CanevasRendu)
+	__DebugRendCanevas(CNV_Fond, 1)
+	sig1 est un entier = sig_obs
+	__DebugRendCanevas(CNV_Fond, 1)
+	sig2 est un entier = sig_obs
+	__DebugRendCanevas(CNV_Fond, 1)
+	sig3 est un entier = sig_obs
+	Ferme(FEN_CanevasRendu)
+
+	dbgVérifieDifférence(sig1, sig2, "frames 1 et 2 : états de surface distincts")
+	dbgVérifieDifférence(sig2, sig3, "frames 2 et 3 : états de surface distincts")
+	dbgVérifieDifférence(sig1, sig3, "frames 1 et 3 : états de surface distincts")
+
+	dbgVérifieEgalité(sig1, RVB(40, 0, 235), "frame 1 : couleur témoin attendue")
+	dbgVérifieEgalité(sig2, RVB(80, 0, 215), "frame 2 : couleur témoin attendue")
+	dbgVérifieEgalité(sig3, RVB(120, 0, 195), "frame 3 : couleur témoin attendue")
+FIN
+
+PROCEDURE PUBLIQUE scenario_resolution_device_backing()
+	// Le rendu se fait à la résolution device : la dimension du backing
+	// store suit le ratio device/logique courant, pas un simple upscale
+	// logique. Vérifié par la relation backing = logique * ratio plutôt
+	// que par une valeur de ratio figée (le ratio dépend de l'environnement
+	// d'exécution).
+	Ouvre(FEN_CanevasRendu)
+
+	rRatio          est un réel   = __DebugCanevasRatioDevice(CNV_Fond)
+	nLargeurBacking est un entier = __DebugCanevasLargeurBackingPx(CNV_Fond)
+	nHauteurBacking est un entier = __DebugCanevasHauteurBackingPx(CNV_Fond)
+
+	dbgVérifieVrai(rRatio >= 1.0, "le ratio device/logique est au moins 1")
+
+	rLargeurAttendue est un réel = CNV_Fond..Largeur * rRatio
+	rHauteurAttendue est un réel = CNV_Fond..Hauteur * rRatio
+
+	dbgVérifieVrai(Abs(nLargeurBacking - rLargeurAttendue) < 1.0,
+	"largeur du backing conforme à largeur logique × ratio device")
+	dbgVérifieVrai(Abs(nHauteurBacking - rHauteurAttendue) < 1.0,
+	"hauteur du backing conforme à hauteur logique × ratio device")
+
+	Ferme(FEN_CanevasRendu)
+FIN
+
+PROCEDURE PUBLIQUE scenario_cache_police_handle_stable()
+	// La police chargée dans surRendu ne doit pas être re-parsée à chaque
+	// frame : l'identifiant de police en cache pour le canevas reste
+	// stable sur plusieurs frames consécutives.
+	Ouvre(FEN_CanevasRendu)
+
+	__DebugRendCanevas(CNV_Fond, 1)
+	nHandleApresFrame1 est un entier = __DebugPoliceHandleCanevas(CNV_Fond)
+	dbgVérifieDifférence(nHandleApresFrame1, 0, "une police est bien en cache après la première frame")
+
+	__DebugRendCanevas(CNV_Fond, 5)
+	nHandleApresFrame6 est un entier = __DebugPoliceHandleCanevas(CNV_Fond)
+
+	dbgVérifieEgalité(nHandleApresFrame6, nHandleApresFrame1,
+	"le handle de police en cache est inchangé après 5 frames supplémentaires (pas de re-parse)")
+
+	Ferme(FEN_CanevasRendu)
+FIN
+
+PROCEDURE PUBLIQUE scenario_altitude_fond_anime_et_premier_plan()
+	// ..Altitude positionne le Champ Canevas au fond et le Champ Libellé
+	// au premier plan dans la même fenêtre : les deux champs coexistent,
+	// chacun avec son Altitude propre, sans perturber le rendu du canevas.
+	Ouvre(FEN_CanevasRendu)
+
+	dbgVérifieEgalité(FEN_CanevasRendu.nAltFond, 0, "le Champ Canevas est au fond (Altitude = 0)")
+	dbgVérifieEgalité(FEN_CanevasRendu.nAltDessus, 10, "le Champ Libellé est au premier plan (Altitude = 10)")
+
+	nRendues est un entier = __DebugRendCanevas(CNV_Fond, 1)
+	dbgVérifieEgalité(nRendues, 1, "le canevas de fond continue de se repeindre malgré le champ de premier plan")
+
+	Ferme(FEN_CanevasRendu)
+FIN
+
+PROCEDURE PRIVÉE scenario_edge_zero_frame()
+	// Demander zéro frame ne déclenche aucun appel surRendu et ne casse
+	// rien : cas limite sentinel du crochet de pump.
+	Ouvre(FEN_CanevasRendu)
+
+	nFrame_obs = -1
+	nRendues est un entier = __DebugRendCanevas(CNV_Fond, 0)
+
+	dbgVérifieEgalité(nRendues, 0, "zéro frame demandée, zéro frame rendue")
+	dbgVérifieEgalité(nFrame_obs,-1, "surRendu n'a pas été appelé")
+
+	Ferme(FEN_CanevasRendu)
+FIN
+
+dbgBilanTest()

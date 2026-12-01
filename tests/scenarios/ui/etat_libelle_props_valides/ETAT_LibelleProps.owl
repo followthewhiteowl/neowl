@@ -1,0 +1,68 @@
+// État pur utilisé par test_etat_libelle_props_valides.owl.
+//
+// Verrouille que les propriétés réellement valides d'un champ Libellé de
+// bande d'état continuent de compiler ET de fonctionner après l'ajout de
+// la validation compile-time : écriture ..Libellé, bascule
+// ..Visible, redimensionnement ..Largeur, et affectation nue (écriture de
+// la propriété par défaut du champ).
+
+ETAT_LibelleProps est un État
+	PROPRIETES
+		Format      = formatA4
+		Orientation = orientPortrait
+	FIN
+
+	Corps est un Corps
+		PROPRIETES
+			Hauteur = 80
+		FIN
+
+		RUB_Texte est un Champ Libellé
+			PROPRIETES
+				Libellé = "avant"
+				X       = 10
+				Y       = 10
+				Largeur = 100
+				Hauteur = 20
+			FIN
+			RUB_Texte..Libellé = "après"
+			callback_observe("texte:" + RUB_Texte..Libellé)
+		FIN
+
+		RUB_Masque est un Champ Libellé
+			PROPRIETES
+				Libellé = "masqué ?"
+				X       = 10
+				Y       = 40
+				Largeur = 100
+				Hauteur = 20
+				Visible = Vrai
+			FIN
+			RUB_Masque..Visible = Faux
+			callback_observe("visible:" + RUB_Masque..Visible)
+		FIN
+
+		RUB_Redim est un Champ Libellé
+			PROPRIETES
+				Libellé = "redimensionné"
+				X       = 10
+				Y       = 70
+				Largeur = 100
+				Hauteur = 20
+			FIN
+			RUB_Redim..Largeur = 222
+			callback_observe("largeur:" + RUB_Redim..Largeur)
+		FIN
+
+		RUB_Nu est un Champ Libellé
+			PROPRIETES
+				Libellé = "avant nu"
+				X       = 10
+				Y       = 100
+				Largeur = 100
+				Hauteur = 20
+			FIN
+			RUB_Nu = "écrit en nu"
+		FIN
+	FIN
+FIN

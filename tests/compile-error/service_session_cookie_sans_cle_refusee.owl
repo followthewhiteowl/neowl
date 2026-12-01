@@ -1,0 +1,32 @@
+//  — matrice de compilation : Mode = sessionCookie SANS source de
+// clé (ni CléEnv ni Clé) doit ERRER à la compilation. En mode cookie, la
+// donnée voyage signée HMAC dans le cookie ; sans clé, aucune signature
+// n'est possible -- faille de sécurité, pas un défaut silencieux acceptable.
+// ROUGE ATTENDU AUJOURD'HUI pour une AUTRE raison (SessionStructure /
+// SessionParamètres n'existent pas encore comme propriétés) --
+// .expected.json capture cette erreur actuelle ; à régénérer avec le
+// message ciblé "Mode sessionCookie sans source de clé" une fois
+// l'implémentation posée.
+ServicePanierCookieSansCle est un ServiceREST
+stSessionPanier            est une Structure
+	nArticles est un entier
+FIN
+
+PROPRIETES
+	UrlBase           = ["api"]
+	SessionStructure  = stSessionPanier
+	SessionParamètres = {Mode: sessionCookie}
+FIN
+
+Panier est une OpérationHTTP
+	PROPRIETES
+		Méthode  = httpGet
+		Chemin   = ["panier"]
+		Réponses = [httpOK]
+		CodeÉtat = httpOK
+	FIN
+	PROCEDURE surRequête() : entier
+		RENVOYER MoiMême..Session.nArticles
+	FIN
+FIN
+FIN

@@ -1,0 +1,28 @@
+// Fixture  — preuve empirique que deux visiteurs distincts
+// (identifiés par leur cookie de session, cf. run.sh voisin) obtiennent
+// CHACUN leur propre compteur de vues, jamais partagé entre clients.
+// Couvre aussi la pose automatique du cookie (aucun Set-Cookie écrit à la
+// main dans le handler -- c'est le framework qui le fait).
+ServiceCompteurSession est un ServiceREST
+stSessionCompteur      est une Structure
+	nVues est un entier
+FIN
+
+PROPRIETES
+	UrlBase          = ["api"]
+	SessionStructure = stSessionCompteur
+FIN
+
+LitCompteur est une OpérationHTTP
+	PROPRIETES
+		Méthode  = httpGet
+		Chemin   = ["compteur"]
+		Réponses = [httpOK]
+		CodeÉtat = httpOK
+	FIN
+	PROCEDURE surRequête() : entier
+		MoiMême..Session.nVues = MoiMême..Session.nVues + 1
+		RENVOYER MoiMême..Session.nVues
+	FIN
+FIN
+FIN

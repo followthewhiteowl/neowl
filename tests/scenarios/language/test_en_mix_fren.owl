@@ -30,7 +30,7 @@ FIN
 // EN for loop + FR arithmetic assignment
 PROCEDURE PUBLIQUE scenario_en_for_fr_body()
 	nSomme est un entier = 0
-	i is an integer
+	i      is an integer
 	FOR i = 1 TO 4
 		nSomme = nSomme + i
 	END
@@ -52,7 +52,7 @@ FIN
 // FR native + EN assertion
 PROCEDURE PUBLIQUE scenario_fr_native_en_assert()
 	sSource est une chaîne = "Bonjour le monde"
-	nLen is an integer = Taille(sSource)
+	nLen    is an integer  = Taille(sSource)
 	dbgCheckEqual(nLen, 16, "FR native Taille returns length, EN assertion checks value")
 	sUp is a string = Majuscule(sSource)
 	dbgCheckEqual(sUp, "BONJOUR LE MONDE", "FR native Majuscule + EN assert")
@@ -60,7 +60,7 @@ FIN
 
 // EN native + FR assertion
 PROCEDURE PUBLIQUE scenario_en_native_fr_assert()
-	s is a string = "hello"
+	s   is a string = "hello"
 	sUp is a string = Upper(s)
 	dbgVérifieEgalité(sUp, "HELLO", "EN native Upper + FR assertion")
 FIN

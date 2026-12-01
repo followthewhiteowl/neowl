@@ -1,0 +1,28 @@
+// Ressource État pour le verrou de parité « nom de bande nu » vs « nom de
+// bande en chaîne » passé à iImprimeBloc, même nom, même casse.
+//
+// La ressource vit à côté de test_imprimebloc_nom_bande_nu_parite.owl.
+
+ETAT_ImprimeBlocNomBandeNuParite est un État
+	PROPRIETES
+		Format      = formatA4
+		Orientation = orientPortrait
+	FIN
+
+	Corps est un Corps
+		PROPRIETES
+			Hauteur = 40
+		FIN
+	FIN
+
+	Ligne est une Itération
+		PROPRIETES
+			Hauteur = 10
+		FIN
+	FIN
+
+	PROCEDURE Lecture()
+		callback_resultat_nu(iImprimeBloc(Ligne))
+		callback_resultat_chaine(iImprimeBloc("Ligne"))
+	FIN
+FIN

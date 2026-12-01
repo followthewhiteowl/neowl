@@ -1,12 +1,6 @@
-// Contrat CIBLE  : `PréfixeUrl` d'un montage `FichiersStatiques`
-// doit être une liste de segments NON VIDE. Une liste vide ne désigne
-// aucun préfixe exploitable — refus attendu à la compilation.
-//
-// ROUGE ATTENDU AUJOURD'HUI POUR UNE AUTRE RAISON : `FichiersStatiques`
-// n'existe pas encore comme propriété de `ServiceREST` (seul l'ancien nom
-// `Statique` l'est, break-net à venir) — le golden ci-dessous porte
-// l'erreur accidentelle actuelle (propriété inconnue), pas encore le
-// message dédié de préfixe vide. À régénérer une fois  livré.
+// Contrat : le `PréfixeUrl` d'un montage `FichiersStatiques` doit être une
+// liste de segments NON VIDE. Une liste vide ne désigne aucun préfixe
+// exploitable — refus attendu à la compilation.
 ServiceDocuments est un ServiceREST
 	PROPRIETES
 		UrlBase           = ["api"]

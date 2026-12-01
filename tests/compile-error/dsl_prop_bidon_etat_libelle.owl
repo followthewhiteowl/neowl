@@ -1,0 +1,29 @@
+// Nom de propriété totalement inventé affecté sur un champ Libellé de
+// bande d'état : même parité que dsl_prop_inconnue_etat_libelle.owl, mais
+// avec un nom qui n'existe sur AUCUN catalogue de champ (pas seulement
+// un synonyme d'un autre type). Doit rester une erreur compile.
+
+ETAT_PropBidon est un État
+	PROPRIETES
+		Format      = formatA4
+		Orientation = orientPortrait
+	FIN
+
+	Corps est un Corps
+		PROPRIETES
+			Hauteur = 40
+		FIN
+
+		RUB_No est un Champ Libellé
+			PROPRIETES
+				Libellé = "INIT"
+				X       = 10
+				Y       = 10
+				Largeur = 100
+				Hauteur = 20
+			FIN
+			RUB_No..Zorglub = "VAL"
+			RUB_No..Libellé = "APRES"
+		FIN
+	FIN
+FIN

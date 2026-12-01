@@ -1,0 +1,70 @@
+//  — BoutonCalendrier / CalendarButton sur le Champ de Saisie.
+//
+// La propriété booléenne affiche, sur un champ de saisie de type Date, un petit
+// bouton calendrier qui ouvre un assistant de sélection de date ; la date choisie
+// renseigne le champ en respectant son format d'affichage. Défaut Faux (opt-in).
+//
+// Mesure (le rendu natif du popup Qt relève d'une validation visuelle dev) :
+//   - __DebugBoutonCalendrier(champ) : Vrai si le bouton est réellement armé sur
+//     le widget monté (bouton présent ET pertinent, c.-à-d. champ Date).
+//   - __DebugBoutonCalendrierChoisir(champ, année, mois, jour) : simule la
+//     sélection d'une date dans l'assistant (chemin de remplissage réel du
+//     champ) ; Vrai si le bouton est armé et la date appliquée.
+//
+// Widgets Qt réels montés (TestModeHeadless(Faux) + OuvreSoeur) : sans ça,
+// uici->widget == Null et l'armement du bouton serait invisible.
+
+TestModeHeadless(Faux)
+
+OuvreSoeur(FEN_BoutonCalendrier)
+
+// ===== 1. Présence du bouton selon type + opt-in =====
+
+dbgVérifieVrai(__DebugBoutonCalendrier(SAI_DateCal),
+	"Champ Date + BoutonCalendrier=Vrai : bouton calendrier armé")
+
+dbgVérifieFaux(__DebugBoutonCalendrier(SAI_DateSansCal),
+	"Champ Date sans BoutonCalendrier (défaut Faux) : aucun bouton")
+
+dbgVérifieFaux(__DebugBoutonCalendrier(SAI_TexteCal),
+	"Champ Texte + BoutonCalendrier=Vrai : sans effet (bouton réservé au type Date)")
+
+// ===== 2. Getter de la propriété (valeur posée relue fidèlement) =====
+
+dbgVérifieEgalité(SAI_DateCal..BoutonCalendrier, Vrai,
+	"Getter : BoutonCalendrier=Vrai relu sur le champ Date")
+
+dbgVérifieEgalité(SAI_DateSansCal..BoutonCalendrier, Faux,
+	"Getter : défaut Faux relu")
+
+dbgVérifieEgalité(SAI_TexteCal..BoutonCalendrier, Vrai,
+	"Getter : la propriété conserve la valeur posée même sur un champ non Date")
+
+// ===== 3. Sélection d'une date -> renseigne le champ (format respecté) =====
+
+dbgVérifieVrai(__DebugBoutonCalendrierChoisir(SAI_DateCal, 2026, 5, 12),
+	"Sélection 12/05/2026 appliquée via l'assistant")
+dbgVérifieEgalité(TypeVar(SAI_DateCal..Valeur), owlDate,
+	"Après sélection : ..Valeur est un owlDate")
+sLue est une chaîne = SAI_DateCal..Valeur
+dbgVérifieEgalité(sLue, "20260512",
+	"Après sélection : ..Valeur reflète la date choisie (2026-05-12)")
+
+// Le champ non armé refuse la sélection programmatique.
+dbgVérifieFaux(__DebugBoutonCalendrierChoisir(SAI_TexteCal, 2026, 5, 12),
+	"Champ sans bouton armé : sélection refusée")
+
+// ===== 4. Bascule runtime de la propriété =====
+
+SAI_DateSansCal..BoutonCalendrier = Vrai
+dbgVérifieVrai(__DebugBoutonCalendrier(SAI_DateSansCal),
+	"Activation runtime : bouton armé après ..BoutonCalendrier = Vrai")
+
+SAI_DateCal..BoutonCalendrier = Faux
+dbgVérifieFaux(__DebugBoutonCalendrier(SAI_DateCal),
+	"Désactivation runtime : bouton retiré après ..BoutonCalendrier = Faux")
+dbgVérifieEgalité(SAI_DateCal..BoutonCalendrier, Faux,
+	"Getter : bascule runtime relue")
+
+Ferme(FEN_BoutonCalendrier)
+dbgBilanTest()

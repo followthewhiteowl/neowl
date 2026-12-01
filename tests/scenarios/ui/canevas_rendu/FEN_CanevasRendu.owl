@@ -1,0 +1,69 @@
+// Fenêtre ressource — voisin de test_canevas_rendu.owl.
+// Un Champ Canevas au fond (Altitude basse) peint une forme dépendante du
+// numéro de frame via l'événement surRendu, et un Champ Libellé en premier
+// plan (Altitude haute) coexiste par-dessus sans perturber le rendu.
+
+FEN_CanevasRendu est une Fenêtre
+	PROPRIETES
+		Titre       = "Surface programmable"
+		Largeur     = 360
+		Hauteur     = 160
+		Disposition = dispLibre
+	FIN
+
+	CNV_Fond est un Champ Canevas
+		PROPRIETES
+			X           = 10
+			Y           = 10
+			Largeur     = 320
+			Hauteur     = 100
+			Altitude    = 0
+			CouleurFond = Blanc
+		FIN
+
+		PROCEDURE surRendu(dt est un réel)
+			nFrameRendu += 1
+			rDerniereDt = dt
+
+			// Position et couleur dérivées du numéro de frame : chaque appel
+			// produit un état de surface différent, façon .
+			xPos         est un entier = 5 + (nFrameRendu * 10)
+			couleurFrame est un entier = RVB(nFrameRendu * 40, 0, 255 - (nFrameRendu * 20))
+
+			dDébutDessin(CNV_Fond)
+			dStylo(couleurFrame)
+			dRectangle(xPos, 20, xPos + 20, 60, couleurFrame)
+
+			// Texte témoin : exerce le chargement de police (cache) en plus
+			// du dessin de forme, sans rien inventer côté primitives.
+			dPolice(CNV_Fond, "assets/fonts/DejaVuSans-Regular.ttf", 12, iNormal, 0)
+			dStylo(Noir)
+			dTexte(CNV_Fond, 5, 70, "Frame")
+
+			// Pixel témoin au centre de la forme : signature de la frame
+			// courante, relue directement depuis la surface peinte.
+			sig est un entier = dPixelCouleur(xPos + 10, 40)
+
+			dFinDessin(CNV_Fond)
+
+			callback_rendu(nFrameRendu, dt, sig)
+		FIN
+	FIN
+
+	LIB_Dessus est un Champ Libellé
+		PROPRIETES
+			X        = 10
+			Y        = 10
+			Largeur  = 320
+			Hauteur  = 100
+			Libellé  = "Premier plan"
+			Altitude = 10
+		FIN
+	FIN
+
+	nFrameRendu est un entier = 0
+	rDerniereDt est un réel   = 0
+
+	nAltFond   est un entier = CNV_Fond..Altitude
+	nAltDessus est un entier = LIB_Dessus..Altitude
+FIN

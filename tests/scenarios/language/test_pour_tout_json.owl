@@ -6,7 +6,7 @@
 // membre, la primaire sa valeur. L'ordre des membres suit l'ordre du
 // document source. Comportement calqué sur le tableau associatif.
 PROCEDURE PUBLIQUE scenario_json_objet_cle_valeur()
-	o est un JSON = ChaîneVersJSON(`{"a":10,"b":20,"c":30}`)
+	o      est un JSON    = ChaîneVersJSON(`{"a":10,"b":20,"c":30}`)
 	sTrace est une chaîne = ""
 	POUR TOUT valeur, cle DE o
 		sTrace = sTrace + cle + "=" + valeur + "|"
@@ -18,7 +18,7 @@ FIN
 // JSON objet, forme mono-variable : la variable d'itération reçoit la
 // valeur de chaque membre (pas la clé, pas un index vide).
 PROCEDURE PUBLIQUE scenario_json_objet_valeurs_seules()
-	o est un JSON = ChaîneVersJSON(`{"a":10,"b":20,"c":30}`)
+	o      est un JSON   = ChaîneVersJSON(`{"a":10,"b":20,"c":30}`)
 	nSomme est un entier = 0
 	POUR TOUT valeur DE o
 		nSomme = nSomme + valeur
@@ -30,7 +30,7 @@ FIN
 // JSON objet à valeurs texte : la valeur itérée est la vraie chaîne du
 // membre, non un index numérique ni une chaîne vide.
 PROCEDURE PUBLIQUE scenario_json_objet_valeurs_texte()
-	o est un JSON = ChaîneVersJSON(`{"nom":"owl","langue":"fr"}`)
+	o      est un JSON    = ChaîneVersJSON(`{"nom":"owl","langue":"fr"}`)
 	sTrace est une chaîne = ""
 	POUR TOUT valeur, cle DE o
 		sTrace = sTrace + cle + ":" + valeur + "|"
@@ -42,7 +42,7 @@ FIN
 // NON-RÉGRESSION — JSON tableau : POUR TOUT parcourt les ÉLÉMENTS, pas
 // des paires clé/valeur. La variable d'itération reçoit chaque élément.
 PROCEDURE PUBLIQUE scenario_json_tableau_elements()
-	t est un JSON = ChaîneVersJSON(`[10,20,30]`)
+	t      est un JSON   = ChaîneVersJSON(`[10,20,30]`)
 	nSomme est un entier = 0
 	POUR TOUT elem DE t
 		nSomme = nSomme + elem
@@ -54,7 +54,7 @@ FIN
 // NON-RÉGRESSION — JSON tableau avec variable secondaire : la clé est
 // l'index positionnel 1..N (comportement tableau ordinal, pas objet).
 PROCEDURE PUBLIQUE scenario_json_tableau_index()
-	t est un JSON = ChaîneVersJSON(`["x","y","z"]`)
+	t      est un JSON    = ChaîneVersJSON(`["x","y","z"]`)
 	sTrace est une chaîne = ""
 	POUR TOUT elem, i DE t
 		sTrace = sTrace + i + ":" + elem + "|"
@@ -80,7 +80,7 @@ FIN
 // NON-RÉGRESSION — tableau simple : parcours ordinal des éléments.
 PROCEDURE PUBLIQUE scenario_tableau_simple()
 	tabValeurs est un tableau de entiers = [5, 15, 25]
-	nSomme est un entier = 0
+	nSomme     est un entier             = 0
 	POUR TOUT v DE tabValeurs
 		nSomme = nSomme + v
 	FIN

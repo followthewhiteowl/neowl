@@ -1574,9 +1574,21 @@ static void run_etat_controls_top_level(const OwlEtatDecl* etat,
     }
 }
 
-/* Forward decl : etat_page_break_with_hook utilise plus bas par run_etat_block.
- * Definition complete apres g_current_etat / g_in_page_hook. */
+/* Forward decl : etat_page_break_with_hook utilise plus bas par run_etat_block. */
 static void etat_page_break_with_hook(OwlPdfDoc* d);
+
+/* Etat courant en cours d'impression. Pose par fn_i_imprime_etat au debut,
+ * reset a NULL a la fin. Utilise par fn_i_imprime_bloc pour resoudre le nom
+ * du bloc demande sans repasser par vm_etat_lookup, et par run_etat_block
+ * pour localiser le BasDePage a reserver lors de la pagination automatique. */
+static const OwlEtatDecl* g_current_etat = NULL;
+
+/* Garde-fou anti-recursion pour le hook iSautePage : quand le hook s'execute
+ * (BasDePage -> saut -> HautDePage), un appel iSautePage fait depuis le
+ * code de BasDePage/HautDePage doit faire un saut "brut" sans relancer le
+ * hook (sinon recursion infinie). Gate aussi la pagination automatique :
+ * pendant le replay pied/entete on ne teste PAS le debordement. */
+static bool g_in_page_hook = false;
 
 /* Lookup d'une prop boolean dans les props d'un bloc. dflt si absente. */
 /* Lookup d'une prop de bloc par nom, bilingue FR/EN via le catalogue (meme
@@ -1610,10 +1622,24 @@ static double block_prop_num(const OwlEtatBlockDecl* b, const char* name, double
     return dflt;
 }
 
+/* Place reservee au BasDePage en bas de chaque page, en mm. La pagination
+ * automatique ne laisse pas une bande repetable mordre sur cette
+ * zone. 0 si l'Etat courant ne declare pas de BasDePage. Hauteur par defaut
+ * alignee sur le placement du pied (step 7 de fn_i_imprime_etat). */
+static double etat_reserve_bas(void) {
+    if (!g_current_etat) return 0;
+    const OwlEtatBlockDecl* bp =
+        owl_etat_decl_find_canon_block(g_current_etat, OWL_ETAT_BLOCK_BASPAGE);
+    if (!bp) return 0;
+    return block_prop_num(bp, "Hauteur", 25);
+}
+
 /* Wrapper : appelle le body code canon puis rend les controls WYSIWYG. Respecte
  * les props canon :
  *  - Visible = Faux : bloc skip integralement
  *  - SautDePageApresBloc = Vrai : page break apres l'impression
+ *  - Pagination automatique : une bande repetable (Corps/Iteration) qui
+ *    deborderait le bas de la zone utile saute de page avant son rendu.
  *
  * Sécable : prop acceptee au compile, effet runtime V2.x (necessite gestion
  * d'espace vertical, pas dispo en V2 PoC). Autres props pagination
@@ -1623,11 +1649,38 @@ static void run_etat_block(OwlPdfDoc* d, const OwlEtatBlockDecl* b) {
     /* Respect Visible : Faux = skip total. */
     if (!block_prop_bool(b, "Visible", true)) return;
 
+    double declared_h = block_prop_num(b, "Hauteur", 0);
+
+    /*  — pagination automatique sur debordement d'une bande repetable
+     * de contenu (Corps, Iteration). Si la bande, rendue a la position courante,
+     * depasserait le bas de la zone utile (hauteur utile moins la place reservee
+     * au pied de page), on saute de page AVANT de la rendre : pied de la page
+     * courante -> nouvelle page -> entete de la nouvelle page, puis rendu sur la
+     * page fraiche. iSautePage / SautDePageApresBloc restent inchanges (ils
+     * cassent eux-memes, donc la bande suivante ne deborde plus).
+     *
+     * Jamais pendant le replay pied/entete (g_in_page_hook) : BasDePage/HautDePage
+     * ne sont de toute facon pas repetables, mais le gate evite tout double-saut.
+     *
+     * Edge bande geante (plus haute que la zone utile entiere, ne rentre sur
+     * AUCUNE page) : on saute UNE seule fois puis on rend quand meme — pas de
+     * re-test apres le saut, donc pas de boucle infinie.
+     *
+     * Hauteur=0 : bande sans espace reserve (ex. Corps vide servant de slot) —
+     * elle n'occupe rien et ne peut donc pas deborder, jamais de saut auto. */
+    if (!g_in_page_hook && declared_h > 0 &&
+        (b->kind == OWL_ETAT_BLOCK_CORPS || b->kind == OWL_ETAT_BLOCK_ITERATION)) {
+        double cursor_y = owl_pdf_get_cursor_y(d);
+        double bas_zone_utile = owl_pdf_page_height_mm(d) - etat_reserve_bas();
+        if (cursor_y + declared_h > bas_zone_utile) {
+            etat_page_break_with_hook(d);
+        }
+    }
+
     /* Snapshot Y au debut du bloc pour render les widgets WYSIWYG en local.
      * Le body code canon peut ensuite faire avancer le curseur (iImprime,
      * iSauteLigne) — les widgets WYSIWYG eux restent en local du bloc. */
     double y_start = owl_pdf_get_cursor_y(d);
-    double declared_h = block_prop_num(b, "Hauteur", 0);
 
     /* Dessine d'abord le fond CouleurFond du bloc en absolu (canon).
      * Rectangle plein sur toute la largeur utilisable, hauteur
@@ -1709,17 +1762,6 @@ static void run_etat_block(OwlPdfDoc* d, const OwlEtatBlockDecl* b) {
         etat_page_break_with_hook(d);
     }
 }
-
-/* Etat courant en cours d'impression. Pose par fn_i_imprime_etat au debut,
- * reset a NULL a la fin. Utilise par fn_i_imprime_bloc pour resoudre le nom
- * du bloc demande sans repasser par vm_etat_lookup. */
-static const OwlEtatDecl* g_current_etat = NULL;
-
-/* Garde-fou anti-recursion pour le hook iSautePage : quand le hook s'execute
- * (BasDePage -> saut -> HautDePage), un appel iSautePage fait depuis le
- * code de BasDePage/HautDePage doit faire un saut "brut" sans relancer le
- * hook (sinon recursion infinie). */
-static bool g_in_page_hook = false;
 
 /* Hook multi-page : si on est dans un Etat actif, un saut de page replay
  * automatiquement BasDePage (page courante) -> page_break -> HautDePage

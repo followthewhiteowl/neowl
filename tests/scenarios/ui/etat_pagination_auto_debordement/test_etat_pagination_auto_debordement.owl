@@ -1,0 +1,58 @@
+// @sujet : Pagination automatique sur débordement d'une bande répétable
+// @resume : Une bande Itération répétée par code (sans aucun iSautePage ni
+// SautDePageApresBloc) saute automatiquement de page dès qu'elle déborderait
+// le bas de la zone utile — pied de page courant, nouvelle page, entête
+// nouvelle page — puis se rend sur la page fraîche. Entête et pied sont
+// rejoués à l'identique sur chaque page.
+//
+// Ressource voisine : ETAT_PaginationAuto.owl.
+
+TestModeHeadless(Vrai)
+
+nHaut         est un entier            = 0
+nBas          est un entier            = 0
+nPagesFinales est un entier            = 0
+tabPg         est un tableau d'entiers
+
+PROCEDURE callback_haut()
+	nHaut += 1
+FIN
+
+PROCEDURE callback_bas()
+	nBas += 1
+FIN
+
+PROCEDURE callback_ligne(nPage est un entier)
+	tabPg.Ajoute(nPage)
+FIN
+
+PROCEDURE callback_fin(nPages est un entier)
+	nPagesFinales = nPages
+FIN
+
+// Page A4 pleine page (marges nulles) = 297 mm utiles. Pied réservé à 17 mm
+// => zone utile de bande = 280 mm. Entête = 10 mm, bande Itération = 30 mm :
+// 9 bandes tiennent exactement par page (10 + 9*30 = 280). 27 bandes doivent
+// donc produire EXACTEMENT 3 pages (9 + 9 + 9), sans page vide en trop à la
+// frontière exacte.
+PROCEDURE PUBLIQUE scenario_iteration_repetee_sans_saut_manuel_pagine_automatiquement()
+	sChemin est une chaîne = fRepTemp() + "\owl_test_etat_pagination_auto.pdf"
+	iDestination(iPDFGénérique, sChemin)
+	iImprimeEtat(ETAT_PaginationAuto)
+	iFinImprime()
+
+	dbgVérifieEgalité(nPagesFinales, 3,
+	"27 bandes de 30 mm sur une zone utile de 280 mm (9 par page) produisent 3 pages")
+	dbgVérifieEgalité(nHaut, 3,
+	"HautDePage est rejoué sur chacune des 3 pages")
+	dbgVérifieEgalité(nBas, 3,
+	"BasDePage est rejoué sur chacune des 3 pages")
+	dbgVérifieEgalité(tabPg[1], 1, "La 1re bande s'imprime sur la page 1")
+	dbgVérifieEgalité(tabPg[9], 1, "La 9e bande tient encore sur la page 1 (frontière exacte)")
+	dbgVérifieEgalité(tabPg[10], 2, "La 10e bande déborde et saute sur la page 2")
+	dbgVérifieEgalité(tabPg[18], 2, "La 18e bande tient encore sur la page 2")
+	dbgVérifieEgalité(tabPg[19], 3, "La 19e bande déborde et saute sur la page 3")
+	dbgVérifieEgalité(tabPg[27], 3, "La 27e et dernière bande tient sur la page 3 (frontière exacte)")
+FIN
+
+dbgBilanTest()

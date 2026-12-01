@@ -1,0 +1,1 @@
+{"errors":[{"line":24,"column":37,"message":"Propriété 'Valeur' inconnue pour Libellé. Lister les propriétés autorisées avec « owl explain » suivi du type de l'élément."}],"warnings":[]}

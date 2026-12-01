@@ -1,0 +1,35 @@
+// Fixture  -- famine du statique sous N flux SSE occupant tout le
+// pool de threads de drain VM (OWL_VM_THREADS). Combine une route flux
+// evenementielle (ouvre puis retient longtemps, pour maximiser la retention
+// d'un thread de drain) et un montage statique (, 100% sans VM) qui
+// doit rester rapide pendant que les flux SSE occupent les threads de drain.
+//
+// Note (, retrait du contraste CLI) : cette fixture portait aussi une
+// route VM triviale (Ping) utilisee comme "contraste de non-trivialite" au
+// niveau script -- supprimee car non reproductible de facon fiable (boucle
+// occupee de duree finie cote script, pas de parquage deterministe comme au
+// niveau C). Le verrou de non-trivialite (statique desengorge VS route VM
+// affamee sous les memes flux) reste couvert de maniere deterministe par
+// http_service_flux_test.c::famille_5_anti_famine (F6).
+ServiceFamine est un ServiceREST
+	PROPRIETES
+		UrlBase           = ["api"]
+		FichiersStatiques = {PréfixeUrl: ["static"], DossierSource: "assets"}
+	FIN
+
+	Flux est une OpérationHTTP
+		PROPRIETES
+			Méthode = httpGet
+			Chemin  = ["flux"]
+			Flux    = fluxSSE
+		FIN
+		PROCEDURE surRequête()
+			FluxÉcrit("ouvert")
+			n est un entier = 0
+			TANTQUE n < 40000000
+				n += 1
+			FIN
+			FluxÉcrit("ferme")
+		FIN
+	FIN
+FIN

@@ -1,0 +1,64 @@
+// Fixture  — le Content-Type DÉDUIT des réponses texte doit déclarer
+// `; charset=utf-8`. OWL stocke tout en UTF-8 ; sans charset déclaré ni
+// <meta charset>, le navigateur devine Latin-1 → mojibake sur les accents.
+// 4 routes GET sous /api :
+//   - /html  : RENVOYER un HtmlNœud accentué -> text/html; charset=utf-8
+//   - /texte : RENVOYER une chaîne accentuée  -> text/plain; charset=utf-8
+//   - /json  : RENVOYER une structure         -> application/json (SANS charset)
+//   - /type-explicite : TypeContenu posé à "text/html" -> respecté tel quel
+ServiceCharset est un ServiceREST
+	PROPRIETES
+		UrlBase = ["api"]
+	FIN
+
+	Html est une OpérationHTTP
+		PROPRIETES
+			Méthode  = httpGet
+			Chemin   = ["html"]
+			Réponses = [httpOK]
+			CodeÉtat = httpOK
+		FIN
+		PROCEDURE surRequête()
+			nP est un HtmlNœud = {Balise = p, Enfants = ["Version 1 — édité"]}
+			RENVOYER nP
+		FIN
+	FIN
+
+	Texte est une OpérationHTTP
+		PROPRIETES
+			Méthode  = httpGet
+			Chemin   = ["texte"]
+			Réponses = [httpOK]
+			CodeÉtat = httpOK
+		FIN
+		PROCEDURE surRequête()
+			RENVOYER "Version 1 — édité"
+		FIN
+	FIN
+
+	Json est une OpérationHTTP
+		PROPRIETES
+			Méthode  = httpGet
+			Chemin   = ["json"]
+			Réponses = [httpOK]
+			CodeÉtat = httpOK
+		FIN
+		PROCEDURE surRequête()
+			uneStructure est un JSON = ChaîneVersJSON(`{"Nom":"owl","Valeur":42}`)
+			RENVOYER uneStructure
+		FIN
+	FIN
+
+	TypeExplicite est une OpérationHTTP
+		PROPRIETES
+			Méthode  = httpGet
+			Chemin   = ["type-explicite"]
+			Réponses = [httpOK]
+			CodeÉtat = httpOK
+		FIN
+		PROCEDURE surRequête()
+			MoiMême..Réponse..TypeContenu = "text/html"
+			RENVOYER "<p>brut</p>"
+		FIN
+	FIN
+FIN

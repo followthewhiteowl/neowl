@@ -1,0 +1,41 @@
+// @sujet : ChaîneVersHtmlNœud
+// @résumé : Transforme une chaîne HTML en arbre de nœuds structuré, exploitable programme par programme.
+
+// ============================================================================
+// PROCEDURES PUBLIQUES
+// ============================================================================
+
+// Un HTML imbriqué avec attributs est converti en arbre, puis reconstitué à
+// l'identique par HtmlNœudVersChaîne : la structure (balises, imbrication,
+// attributs) est préservée intégralement dans les deux sens.
+PROCEDURE PUBLIQUE scenario_parse_et_roundtrip()
+	arbre est un HtmlNœud = ChaîneVersHtmlNœud(`<div class="carte"><h1>Titre</h1><p>Contenu</p></div>`)
+	rendu est une chaîne  = HtmlNœudVersChaîne(arbre)
+	dbgVérifieEgalité(rendu, `<div class="carte"><h1>Titre</h1><p>Contenu</p></div>`, "arbre reconstitué à l'identique de l'entrée")
+FIN
+
+// Un HTML mal formé (balise jamais refermée) est rejeté : l'analyse pose une
+// erreur plutôt que de produire un arbre partiel ou incorrect.
+PROCEDURE PUBLIQUE scenario_html_malforme_detecte()
+	ErreurRAZ()
+	arbre    est un HtmlNœud = ChaîneVersHtmlNœud("<section><p>texte")
+	enErreur est un booléen  = ErreurDétectée
+	dbgVérifieVrai(enErreur, "balise jamais refermée : erreur détectée")
+FIN
+
+// Une balise sans contenu ni fermeture (image) est reconnue comme telle :
+// l'arbre reconstitué conserve la balise seule, sans ajouter de fermeture
+// qui n'existait pas dans la source.
+PROCEDURE PUBLIQUE scenario_balise_vide()
+	arbre est un HtmlNœud = ChaîneVersHtmlNœud(`<img src="/a.png">`)
+	rendu est une chaîne  = HtmlNœudVersChaîne(arbre)
+	dbgVérifieEgalité(rendu, `<img src="/a.png">`, "balise sans fermeture reconstituée à l'identique")
+FIN
+
+// Un texte contenant des caractères échappés (chevrons encodés) est décodé
+// à la lecture, puis ré-encodé à l'identique lors de la reconstitution.
+PROCEDURE PUBLIQUE scenario_texte_echappe()
+	arbre est un HtmlNœud = ChaîneVersHtmlNœud("<p>&lt;b&gt;</p>")
+	rendu est une chaîne  = HtmlNœudVersChaîne(arbre)
+	dbgVérifieEgalité(rendu, "<p>&lt;b&gt;</p>", "texte échappé ré-encodé à l'identique")
+FIN

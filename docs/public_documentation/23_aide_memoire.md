@@ -87,6 +87,11 @@ nOcc est un entier = tabNoms..Occurrence
 jDoc est un JSON = ChaîneVersJSON("{}")
 sValeur est une chaîne = "test"
 jDoc.cle = sValeur
+
+// Les tableaux JSON sont indexés en base 1. Ajoute (ou Add) empile une
+// valeur en fin d'un tableau existant et renvoie le tableau pour le chaînage.
+jDoc.liste[1] = 10
+jDoc.liste.Ajoute(20).Ajoute(30)   // liste vaut [10, 20, 30]
 ```
 
 ## Exception

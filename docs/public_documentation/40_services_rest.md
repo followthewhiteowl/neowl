@@ -1514,6 +1514,14 @@ servi : `text/event-stream` pour `fluxSSE`, `application/octet-stream`
 (schéma binaire) pour `fluxOctets`. Les réponses d'erreur restent, elles,
 en `application/problem+json` quel que soit le mode.
 
+**Le corps de requête reflète la source déclarée.** Une opération qui lit un
+`Formulaire` (§ 4.1) est décrite par un `requestBody` en
+`application/x-www-form-urlencoded`, dont le schéma objet liste chaque champ du
+formulaire. Un envoi de fichier (`TypeContenu = typeMimeFormulaireMultiPartie`,
+§ 5) produit un `requestBody` en `multipart/form-data`. Le montage
+`FichiersStatiques` (§ 7) n'est pas une opération : il n'apparaît pas dans
+`paths` et ne génère aucune entrée dans le document.
+
 **Exclure une opération du document.** Toute route sert par défaut de source à
 sa propre description. La propriété `ExclureDeOpenAPI` sur une `OpérationHTTP`
 retire l'opération du document généré **sans changer son routage** : à `Vrai`,

@@ -1,0 +1,1 @@
+{"errors":[{"line":18,"column":2,"message":"Mode sessionCookie : la session voyage signée dans le cookie, une source de clé est obligatoire. Ajouter CléEnv: \"NOM_VARIABLE\" (recommandé) ou Clé: \"...\" à SessionParamètres."}],"warnings":[]}

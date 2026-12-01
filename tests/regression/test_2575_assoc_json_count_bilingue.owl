@@ -1,0 +1,69 @@
+//  : ..Count devient la forme EN de ..Occurrence sur les tableaux
+// associatifs (ObjAssocArray) et les documents JSON (ObjJson). Comble
+// l'invariant bilingue, dans la continuité de  (tableaux +
+// collections). ..Count renvoie exactement le nombre de clés (assoc) ou
+// d'éléments/membres (JSON), comme ..Occurrence.
+//
+// ROUGE avant impl : ..Count sur un tableau associatif lève "propriété
+// inconnue" (strictness ) ; sur un JSON il renvoyait Null (fallback
+// membre absent).
+
+
+// ============ tableau associatif : ..Count == ..Occurrence ============
+
+PROCEDURE PUBLIQUE test_assoc_count_egale_occurrence()
+	aTab est un tableau associatif de chaînes
+	aTab["nom"] = "Alice"
+	aTab["ville"] = "Paris"
+
+	// Valeur EXACTE : nombre de clés.
+	dbgVérifieEgalité(aTab..Count, 2, "assoc..Count = nombre de clés")
+	dbgVérifieEgalité(aTab..Occurrence, 2, "assoc..Occurrence = nombre de clés")
+	// Convergence FR/EN.
+	dbgVérifieEgalité(aTab..Count, aTab..Occurrence, "assoc : ..Count et ..Occurrence convergent")
+FIN
+
+
+PROCEDURE PUBLIQUE test_assoc_vide_count_zero()
+	aTab est un tableau associatif de entiers
+	dbgVérifieEgalité(aTab..Count, 0, "assoc vide ..Count = 0")
+	dbgVérifieEgalité(aTab..Count, aTab..Occurrence, "assoc vide : ..Count == ..Occurrence")
+FIN
+
+
+// ============ JSON objet : ..Count == ..Occurrence ============
+
+PROCEDURE PUBLIQUE test_json_objet_count_egale_occurrence()
+	jObj est un JSON = ChaineVersJSON("{""nom"":""Roger"",""age"":45,""actif"":true}")
+
+	dbgVérifieEgalité(jObj..Count, 3, "JSON objet ..Count = nombre de membres")
+	dbgVérifieEgalité(jObj..Occurrence, 3, "JSON objet ..Occurrence = nombre de membres")
+	dbgVérifieEgalité(jObj..Count, jObj..Occurrence, "JSON objet : ..Count et ..Occurrence convergent")
+FIN
+
+
+// ============ JSON tableau : ..Count == ..Occurrence ============
+
+PROCEDURE PUBLIQUE test_json_tableau_count_egale_occurrence()
+	jArr est un JSON = ChaineVersJSON("[10, 20, 30, ""hello""]")
+
+	dbgVérifieEgalité(jArr..Count, 4, "JSON tableau ..Count = nombre d'éléments")
+	dbgVérifieEgalité(jArr..Occurrence, 4, "JSON tableau ..Occurrence = nombre d'éléments")
+	dbgVérifieEgalité(jArr..Count, jArr..Occurrence, "JSON tableau : ..Count et ..Occurrence convergent")
+FIN
+
+
+// ============ non-régression : ..Occurrence et ..Vide/..Empty ============
+
+PROCEDURE PUBLIQUE test_non_regression_formes_existantes()
+	aTab est un tableau associatif de chaînes
+	aTab["x"] = "1"
+	dbgVérifieEgalité(aTab..Occurrence, 1, "assoc..Occurrence inchangé")
+	dbgVérifieFaux(aTab..Vide, "assoc..Vide inchangé")
+	dbgVérifieFaux(aTab..Empty, "assoc..Empty inchangé")
+
+	jObj est un JSON = ChaineVersJSON("{}")
+	dbgVérifieEgalité(jObj..Occurrence, 0, "JSON objet vide ..Occurrence inchangé")
+	dbgVérifieVrai(jObj..Vide, "JSON objet vide ..Vide inchangé")
+	dbgVérifieVrai(jObj..Empty, "JSON objet vide ..Empty inchangé")
+FIN

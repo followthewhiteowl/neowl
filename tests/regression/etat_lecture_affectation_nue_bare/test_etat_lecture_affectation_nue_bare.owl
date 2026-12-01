@@ -1,0 +1,26 @@
+// @sujet : Affectation nue dans PROCEDURE Lecture d'un État
+// @resume : `RUB_X = valeur` posée dans PROCEDURE Lecture écrit la
+// propriété par défaut du champ visé (comportement de référence,
+//  — non-régression à préserver quand le corps de champ est
+// corrigé pour aligner son comportement sur celui-ci).
+//
+// Ressource voisine : ETAT_LectureAffectationNueBare.owl.
+
+TestModeHeadless(Vrai)
+
+seqObserve est une chaîne = ""
+
+PROCEDURE callback_observe(sEvenement est une chaîne)
+	seqObserve += sEvenement + "|"
+FIN
+
+PROCEDURE PUBLIQUE scenario_affectation_nue_lecture_ecrit_la_propriete()
+	iDestination(iPDFGénérique, fRepTemp() + "\owl_test_etat_lecture_affectation_nue_bare.pdf")
+	iImprimeEtat(ETAT_LectureAffectationNueBare)
+	iFinImprime()
+
+	dbgVérifieEgalité(seqObserve, "lecture:après lecture|",
+	"Une affectation nue dans PROCEDURE Lecture écrit la propriété par défaut du champ visé")
+FIN
+
+dbgBilanTest()

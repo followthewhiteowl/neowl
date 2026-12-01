@@ -29,8 +29,8 @@ PROCEDURE PUBLIQUE scenario_logical_not()
 FIN
 
 PROCEDURE PUBLIQUE scenario_combined_logical()
-	p is an integer = 8
-	bResult is a boolean = (p > 0) AND (p < 10)
+	p       is an integer = 8
+	bResult is a boolean  = (p > 0) AND (p < 10)
 	dbgCheckTrue(bResult, "8 is in range 0..10 via AND")
 	bResult = (p < 0) OR (p > 5)
 	dbgCheckTrue(bResult, "8 > 5 triggers OR to true")
@@ -61,8 +61,8 @@ PROCEDURE PUBLIQUE scenario_comparisons()
 FIN
 
 PROCEDURE PUBLIQUE scenario_string_concat()
-	s1 is a string = "Hello"
-	s2 is a string = " World"
+	s1      is a string = "Hello"
+	s2      is a string = " World"
 	sResult is a string = s1 + s2
 	dbgCheckEqual(sResult, "Hello World", "string concatenation with + operator")
 	dbgCheckEqual(Length(sResult), 11, "length of concatenated string is 11")

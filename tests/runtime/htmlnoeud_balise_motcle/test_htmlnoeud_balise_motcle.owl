@@ -1,0 +1,35 @@
+// Balises HTML homonymes de mots-clés réservés en position valeur de Balise/Tag
+// d'un littéral HtmlNœud. Ces noms (table, label, input, button, time, object)
+// sont des mots-clés du langage (widgets, types) : avant correction ils ne
+// pouvaient s'écrire qu'en chaîne (`Balise = "table"`). Ils doivent désormais
+// s'accepter en forme nue, exactement comme div/p/a, et rendre leur balise.
+//
+// Le compagnon FEN_MotCleWidgetNonReg.owl (même dossier) verrouille la
+// non-régression : l'usage widget du mot-clé (`Champ Table`, `Colonne`) reste
+// intact — le mot-clé n'est élargi QUE dans la position valeur Balise/Tag.
+
+// --- table : mot-clé widget Table, identique FR/EN ---
+nTable est un HtmlNœud = {Balise = table, Enfants = ["x"]}
+dbgVérifieEgalité(HtmlNœudVersChaîne(nTable), "<table>x</table>", "balise table (mot-clé widget) en forme nue")
+
+// --- label : mot-clé (alias EN de Libellé) ---
+nLabel est un HtmlNœud = {Balise = label, Enfants = ["Nom"]}
+dbgVérifieEgalité(HtmlNœudVersChaîne(nLabel), "<label>Nom</label>", "balise label (mot-clé) en forme nue")
+
+// --- button : mot-clé (alias EN de Bouton) ---
+nButton est un HtmlNœud = {Balise = button, Enfants = ["OK"]}
+dbgVérifieEgalité(HtmlNœudVersChaîne(nButton), "<button>OK</button>", "balise button (mot-clé) en forme nue")
+
+// --- object : mot-clé (alias EN de Objet) ---
+nObject est un HtmlNœud = {Balise = object, Enfants = ["o"]}
+dbgVérifieEgalité(HtmlNœudVersChaîne(nObject), "<object>o</object>", "balise object (mot-clé) en forme nue")
+
+// --- time : mot-clé (alias EN de Heure) ---
+nTime est un HtmlNœud = {Balise = time, Enfants = ["12h"]}
+dbgVérifieEgalité(HtmlNœudVersChaîne(nTime), "<time>12h</time>", "balise time (mot-clé) en forme nue")
+
+// --- input : mot-clé (alias EN de Saisie) ET balise vide -> rendu auto-fermé ---
+nInput est un HtmlNœud = {Balise = input, Attributs = {"type":"text"}}
+dbgVérifieEgalité(HtmlNœudVersChaîne(nInput), `<input type="text">`, "balise input (mot-clé vide) sans fermeture")
+
+dbgBilanTest()

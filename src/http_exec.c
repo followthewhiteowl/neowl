@@ -29,6 +29,8 @@
 #include "http_multipart.h"        /*  : parseur multipart/form-data */
 #include "service_decl.h"          /*  : AST du service pour /openapi.json */
 #include "http_openapi.h"          /*  : generateur du document OpenAPI 3 */
+#include "session_store.h"         /*  : store de session par visiteur (memoire) */
+#include "sentinels.h"             /*  : OWL_SESSION_MEMOIRE/FICHIER/COOKIE */
 /* scanner.h n'est PAS inclus ici : son enum TokenType entre en collision avec
  * winnt.h (windows.h, tire par l'abstraction thread). On declare le seul
  * symbole utile (lecture accent-insensible des champs de reponse). */
@@ -361,6 +363,17 @@ int         owl_http_rep_statut(const OwlHttpRep* r)       { return r ? r->statu
 const char* owl_http_rep_type_contenu(const OwlHttpRep* r) { return r ? r->type : ""; }
 size_t      owl_http_rep_longueur(const OwlHttpRep* r)     { return r ? r->corps_len : 0; }
 
+const char* owl_http_rep_corps_tampon(const OwlHttpRep* r, size_t* len) {
+    /* Mode A uniquement : un fichier (mode B) ou un flux (mode C) n'a pas de
+     * tampon contigu en memoire. */
+    if (!r || r->est_flux || r->fichier || !r->corps || r->corps_len == 0) {
+        if (len) *len = 0;
+        return NULL;
+    }
+    if (len) *len = r->corps_len;
+    return r->corps;
+}
+
 int owl_http_rep_ecrit(const OwlHttpRep* r, const OwlHttpPuits* puits) {
     if (!r || !puits || !puits->ecrit) return -1;
 
@@ -592,6 +605,13 @@ void owl_http_rep_flux_relache(OwlHttpRep* r) {
     int reste = --r->refcount;
     hx_deverrouille(&r->fmx);
     if (reste == 0) flux_detruit(r);
+}
+
+void owl_http_rep_flux_retiens(OwlHttpRep* r) {
+    if (!r || !r->est_flux) return;
+    hx_verrouille(&r->fmx);
+    r->refcount++;
+    hx_deverrouille(&r->fmx);
 }
 
 OwlHttpFluxAmorce owl_http_rep_flux_attend_premier(OwlHttpRep* r) {
@@ -1237,6 +1257,15 @@ extern int owl_json_bind_body(const char* typeName, const char* body,
 /*  — serialise une Value OWL en JSON (buffer malloc'd, a liberer). */
 extern char* owl_json_serialize_value(Value v, size_t* outLen);
 
+/*  — rendu implicite d'un HtmlNœud pose en MoiMême..Réponse..Corps :
+ * predicat de type + restitution de l'arbre (buffer malloc'd, a liberer). */
+extern bool  owl_html_value_est_noeud(Value v);
+extern char* owl_html_render_to_cstr(ObjInstance* inst, size_t* outLen);
+/*  — meme rendu implicite sur le chemin RENVOYER : un HtmlNœud isole
+ * (predicat ci-dessus) ou un tableau de HtmlNœud (fragment multi-racines). */
+extern bool  owl_html_value_est_fragment(Value v);
+extern char* owl_html_render_fragment_to_cstr(Value v, size_t* outLen);
+
 /* Coercion souple d'un segment/valeur texte vers le type declare du parametre.
  * Type inconnu ou chaine -> ObjString brut. La valeur retournee doit etre
  * pushee IMMEDIATEMENT (racine GC) : aucune alloc entre ici et le push. */
@@ -1528,6 +1557,12 @@ static OwlHttpRep* service_rep_depuis_moimeme(ObjInstance* rep, int statutDefaut
     char   type[128]; type[0] = '\0';
     const char* corps = "";
     size_t corps_len = 0;
+    char*  html_buf = NULL;                  /* possede : libere en fin */
+    /*  — OWL stocke tout en UTF-8 : un Content-Type texte DÉDUIT
+     * (text/html, text/plain) declare `; charset=utf-8`, sinon le navigateur
+     * devine Latin-1 -> mojibake sur les accents. application/json (UTF-8 par
+     * spec) et un TypeContenu explicite (type[0]) restent intacts. */
+    const char* type_deduit = "text/plain; charset=utf-8";  /* defaut si rien n'est deduit */
 
     ObjInstance* subRep = service_lit_sous_instance(rep, nomsReponse);
     Value v;
@@ -1538,17 +1573,31 @@ static OwlHttpRep* service_rep_depuis_moimeme(ObjInstance* rep, int statutDefaut
         snprintf(type, sizeof(type), "%s", AS_CSTRING(v));
     }
     if (subRep != NULL && service_lit_champ(subRep, nomsCorps, &v)) {
-        /* value_as_bytes unifie chaine ET Buffer : un hook surErreur/
-         * surAuthentification peut poser un corps binaire brut sans troncature. */
-        const unsigned char* b; int bl;
-        if (value_as_bytes(v, &b, &bl)) {
-            corps     = (const char*)b;
-            corps_len = (size_t)bl;
+        if (owl_html_value_est_noeud(v)) {
+            /* Un HtmlNœud pose par un hook se rend tout seul, text/html par
+             * defaut (sauf TypeContenu explicite, qui gagne via type[0]). */
+            size_t hlen = 0;
+            html_buf = owl_html_render_to_cstr(AS_INSTANCE(v), &hlen);
+            if (html_buf != NULL) {
+                corps       = html_buf;
+                corps_len   = hlen;
+                type_deduit = "text/html; charset=utf-8";
+            }
+        } else {
+            /* value_as_bytes unifie chaine ET Buffer : un hook surErreur/
+             * surAuthentification peut poser un corps binaire brut sans troncature. */
+            const unsigned char* b; int bl;
+            if (value_as_bytes(v, &b, &bl)) {
+                corps     = (const char*)b;
+                corps_len = (size_t)bl;
+            }
         }
     }
     if (statut < 100 || statut > 599) statut = 500;
-    if (type[0] == '\0') snprintf(type, sizeof(type), "%s", "text/plain");
-    return owl_http_rep_cree_tampon(statut, type, corps, corps_len);
+    if (type[0] == '\0') snprintf(type, sizeof(type), "%s", type_deduit);
+    OwlHttpRep* out = owl_http_rep_cree_tampon(statut, type, corps, corps_len);
+    free(html_buf);
+    return out;
 }
 
 /*  — journalise la RAISON d'un rejet d'auth sur la sortie serveur
@@ -1965,6 +2014,11 @@ static int chemin_est_openapi(const char* chemin) {
  * chemin existe hors du montage.
  * ================================================================ */
 
+/* tinfl est fourni par miniz (linke dans owl_core : natives de compression).
+ * Forward-declare le seul symbole requis plutot que d'inclure miniz.h ici. */
+extern void* tinfl_decompress_mem_to_heap(const void* pSrc_buf,
+    size_t src_buf_len, size_t* pOut_len, int flags);
+
 /* Tente de servir `chemin` depuis un montage statique. Retourne NULL si aucun
  * montage n'apparie (l'appelant retombe sur son 404 generique). Sinon rend une
  * reponse : 200 + octets du fichier lu tel quel, ou 404 UNIFORME pour tout
@@ -1974,6 +2028,30 @@ static OwlHttpRep* try_serve_static(const char* chemin, int head) {
     char suffix[1024];
     const char* root = owl_service_static_mount_match(chemin, suffix, sizeof(suffix));
     if (root == NULL) return NULL;   /* aucun montage -> 404 generique amont */
+
+    /*  — asset embarque (exe mono-fichier produit par owl-build) :
+     * servi depuis la memoire AVANT toute lecture disque, car le rootDir bake au
+     * build est absent sur une autre machine. Registre vide hors exe packagE
+     * (owl serve / owl dev) -> on retombe sur le fopen disque ci-dessous. Le MIME
+     * derive du relpath de l'asset, pas du chemin disque resolu. */
+    {
+        const OwlEmbeddedAsset* emb = owl_service_static_embedded_find(chemin);
+        if (emb != NULL) {
+            const char* ct = owl_http_politique_type_mime(emb->relpath);
+            if (head || emb->origLen == 0)
+                return owl_http_rep_cree_tampon(200, ct, NULL, 0);
+            size_t outLen = 0;
+            void* plain = tinfl_decompress_mem_to_heap(
+                emb->deflated, (size_t)emb->compLen, &outLen, 0 /* raw deflate */);
+            if (plain == NULL || outLen != (size_t)emb->origLen) {
+                free(plain);
+                return owl_http_rep_cree_tampon(500, "text/plain", NULL, 0);
+            }
+            OwlHttpRep* rep = owl_http_rep_cree_tampon(200, ct, plain, outLen);
+            free(plain);
+            return rep;
+        }
+    }
 
     /* La racine du montage est resolue canoniquement une fois par requete :
      * cout = l'ouverture d'un handle sur le dossier. Echec (dossier absent /
@@ -2022,9 +2100,17 @@ static OwlHttpRep* try_serve_static(const char* chemin, int head) {
     return rep;
 }
 
-static OwlHttpRep* execute_service_job(OwlHttpExecuteur* x, OwlHttpJeton* j) {
+/*  — service « sans VM » partage. Point de verite UNIQUE de la
+ * precedence openapi -> route metier -> statique : lu par l'executeur
+ * (execute_service_job) ET par le bypass de la FIFO (owl_http_exec_handler_rep).
+ * Rend une reponse 100% C (ni VM ni GC) pour openapi / statique / 308, ou NULL
+ * quand la requete exige la VM (route metier resolue) OU ne correspond a aucun
+ * service sans-VM (le 404 terminal reste a l'appelant). Lecture seule du
+ * registre ; cote owl dev, l'appelant serialise par le verrou d'echange. */
+OwlHttpRep* owl_http_service_sans_vm(const char* methode, const char* chemin,
+                                     int est_head) {
     /* GET /openapi.json : document OpenAPI, avant le routage metier. */
-    if (chemin_est_openapi(j->chemin) && strcasecmp(j->methode, "GET") == 0) {
+    if (chemin_est_openapi(chemin) && strcasecmp(methode, "GET") == 0) {
         if (owl_service_registry_count() >= 1) {
             char* doc = owl_openapi_generate(owl_service_registry_at(0));
             if (doc != NULL) {
@@ -2038,29 +2124,138 @@ static OwlHttpRep* execute_service_job(OwlHttpExecuteur* x, OwlHttpJeton* j) {
     }
 
     OwlServiceResolveResult res;
-    owl_service_runtime_resolve(j->methode, j->chemin, &res);
+    owl_service_runtime_resolve(methode, chemin, &res);
 
-    /* Route non resolue -> 404. C'est le CONTROLE NEGATIF : sans handler a
-     * invoquer, rien ne prouve le cablage — un test doit rougir ici si la
-     * resolution casse. */
-    if (res.kind == OWL_SVC_RESOLVE_NONE) {
-        /*  — montage statique : GET/HEAD sur un prefixe monte sert le
-         * fichier du dossier (avec garde anti-traversee). Une route metier plus
-         * specifique a deja gagne (on n'est ici que sur un NONE). */
-        if (strcasecmp(j->methode, "GET") == 0 ||
-            strcasecmp(j->methode, "HEAD") == 0) {
-            OwlHttpRep* st = try_serve_static(j->chemin,
-                                              strcasecmp(j->methode, "HEAD") == 0);
-            if (st != NULL) return st;
-        }
-        return owl_http_rep_cree_tampon(404, "text/plain", NULL, 0);
-    }
     /* Casse divergente (ASCII pur) -> 308 vers la forme canonique. Un desaccord
      * de casse ne peut plus contourner une regle en aval. */
     if (res.kind == OWL_SVC_RESOLVE_REDIRECT) {
         OwlHttpRep* red = owl_http_rep_cree_tampon(308, "text/plain", NULL, 0);
         owl_http_rep_ajoute_entete(red, "Location", res.canonical);
         return red;
+    }
+
+    /* Route non resolue : GET/HEAD sur un prefixe monte sert le fichier (garde
+     * anti-traversee dans la politique). Une route metier plus specifique a deja
+     * gagne (on n'est ici que sur un NONE). Aucun montage apparie -> NULL : le
+     * 404 terminal (ou le handler non-service) reste a l'appelant. */
+    if (res.kind == OWL_SVC_RESOLVE_NONE) {
+        if (strcasecmp(methode, "GET") == 0 || strcasecmp(methode, "HEAD") == 0) {
+            OwlHttpRep* st = try_serve_static(chemin, est_head);
+            if (st != NULL) return st;
+        }
+        return NULL;
+    }
+
+    /* MATCH : route metier -> exige la VM. */
+    return NULL;
+}
+
+/*  — vrai ssi (methode, chemin) resout vers une route metier portant un
+ * Flux (SSE/octets). Base du handoff async selectif du transport. */
+bool owl_http_service_route_est_flux(const char* methode, const char* chemin) {
+    OwlServiceResolveResult res;
+    owl_service_runtime_resolve(methode, chemin, &res);
+    return res.kind == OWL_SVC_RESOLVE_MATCH && res.route != NULL
+        && res.route->flux != NULL;
+}
+
+/*  — configuration de session effective (v1 : session per-service, 1er
+ * service declarant une SessionStructure). Lue depuis le registre de compilation
+ * (durable au serve-time), avec les defauts du design pour les champs non poses.
+ * La cle HMAC est resolue ici (litterale directe ; CleEnv -> variable d'env).
+ * `active` = false si aucune session declaree. */
+typedef struct {
+    bool        active;
+    const char* structName;
+    int         mode;         /* OWL_SESSION_MEMOIRE / FICHIER / COOKIE */
+    const char* cookieName;   /* jamais NULL une fois active */
+    int         secure;       /* 0 = pas de flag Secure, 1 = Secure */
+    const char* sameSite;     /* jamais NULL ("Lax" par defaut) */
+    long        duration;     /* <= 0 = pas de TTL (cookie de session) */
+    char        key[512];     /* cle HMAC resolue (octets) */
+    size_t      keyLen;
+    bool        haveKey;
+} SessionSvcCfg;
+
+static bool session_read_config(SessionSvcCfg* c) {
+    memset(c, 0, sizeof(*c));
+    int n = owl_service_registry_count();
+    for (int i = 0; i < n; i++) {
+        OwlServiceDecl* d = owl_service_registry_at(i);
+        if (d == NULL || d->sessionStructName == NULL) continue;
+        c->active     = true;
+        c->structName = d->sessionStructName;
+        c->mode = OWL_SESSION_MEMOIRE;
+        if (d->sessionMode != NULL) {
+            if (strcmp(d->sessionMode, "sessionCookie") == 0)       c->mode = OWL_SESSION_COOKIE;
+            else if (strcmp(d->sessionMode, "sessionFichier") == 0) c->mode = OWL_SESSION_FICHIER;
+        }
+        c->cookieName = (d->sessionCookieName && d->sessionCookieName[0])
+                        ? d->sessionCookieName : "owlsession";
+        c->secure   = d->sessionSecure == 1 ? 1 : 0;
+        c->sameSite = (d->sessionSameSite && d->sessionSameSite[0])
+                      ? d->sessionSameSite : "Lax";
+        c->duration = d->sessionDuration;
+        /* Cle HMAC : litterale directe, sinon variable d'environnement (CleEnv).
+         * L'absence d'une variable d'env est refusee au demarrage (owl_serve),
+         * donc ici owl_session_env_copy reussit si CleEnv etait pose. */
+        if (d->sessionKeyLitteral != NULL && d->sessionKeyLitteral[0]) {
+            size_t kl = strlen(d->sessionKeyLitteral);
+            if (kl >= sizeof(c->key)) kl = sizeof(c->key) - 1;
+            memcpy(c->key, d->sessionKeyLitteral, kl);
+            c->key[kl] = '\0';
+            c->keyLen  = kl;
+            c->haveKey = true;
+        } else if (d->sessionKeyEnv != NULL && d->sessionKeyEnv[0]) {
+            if (owl_session_env_copy(d->sessionKeyEnv, c->key, sizeof(c->key))) {
+                c->keyLen  = strlen(c->key);
+                c->haveKey = true;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+/* Taille max de la VALEUR du cookie de session (mode cookie, stateless).
+ * Au-delà : erreur runtime claire (500), jamais de troncature muette. Les
+ * navigateurs plafonnent un cookie autour de 4 Ko (nom + valeur). */
+#define OWL_SESSION_COOKIE_MAX 4096
+
+/* Compose l'en-tete Set-Cookie (nom configuré + valeur + flags du design :
+ * Path=/, HttpOnly, SameSite, Secure si posé, Max-Age si Durée > 0). */
+static void session_build_set_cookie(const SessionSvcCfg* c, const char* value,
+                                     char* out, size_t cap) {
+    int n = snprintf(out, cap, "%s=%s; Path=/; HttpOnly; SameSite=%s",
+                     c->cookieName, value, c->sameSite);
+    if (n < 0 || (size_t)n >= cap) { if (cap) out[cap - 1] = '\0'; return; }
+    if (c->secure) {
+        size_t cur = strlen(out);
+        snprintf(out + cur, cap - cur, "; Secure");
+    }
+    if (c->duration > 0) {
+        size_t cur = strlen(out);
+        snprintf(out + cur, cap - cur, "; Max-Age=%ld", c->duration);
+    }
+}
+
+static OwlHttpRep* execute_service_job(OwlHttpExecuteur* x, OwlHttpJeton* j) {
+    /*  — service sans VM (openapi / statique / redirection 308) : point
+     * de verite UNIQUE, partage avec le bypass FIFO du transport. La precedence
+     * openapi -> route metier -> statique vit entierement dans ce helper. */
+    OwlHttpRep* sansVm = owl_http_service_sans_vm(
+        j->methode, j->chemin, strcasecmp(j->methode, "HEAD") == 0);
+    if (sansVm != NULL) return sansVm;
+
+    OwlServiceResolveResult res;
+    owl_service_runtime_resolve(j->methode, j->chemin, &res);
+
+    /* sans_vm a deja repondu pour openapi/statique/308 ; un NULL ne laisse que la
+     * route metier (MATCH -> VM) ou le CONTROLE NEGATIF (rien de resolu ni de
+     * monte -> 404 terminal : sans handler a invoquer, un test doit rougir ici
+     * si la resolution casse). */
+    if (res.kind != OWL_SVC_RESOLVE_MATCH) {
+        return owl_http_rep_cree_tampon(404, "text/plain", NULL, 0);
     }
 
     const OwlServiceRuntimeRoute* route = res.route;
@@ -2177,6 +2372,88 @@ static OwlHttpRep* execute_service_job(OwlHttpExecuteur* x, OwlHttpJeton* j) {
             obj_assoc_set(reqHdr, k, OBJ_VAL(v));
             vm_pop();                            /* v */
             vm_pop();                            /* k */
+        }
+    }
+
+    /*  — session typée par visiteur (3 backends : mémoire / fichier /
+     * cookie). Semée APRES le pre-seed Requête/Réponse et AVANT auth/binding/
+     * handler : le hook comme surRequête accèdent MoiMême..Session.champ par
+     * membre typé. Le cookie de session (nom configurable) porte, selon le mode,
+     * un id opaque (modes serveur -> on recharge l'instance VIVANTE/du fichier)
+     * ou la donnée elle-même signée HMAC (mode cookie, stateless -> on vérifie
+     * la signature ; trafiquée => session fraîche, jamais la donnée trafiquée).
+     * Sinon instance FRAICHE aux défauts de la Structure liée. rep est racine
+     * (event_sender) : le lien Session sauve l'instance d'un GC. */
+    SessionSvcCfg scfg;
+    bool   sessConfigured = session_read_config(&scfg);
+    char   sessId[64]; sessId[0] = '\0';
+    bool   sessActive = false;
+    bool   sessFresh  = false;
+    int    sessMode   = OWL_SESSION_MEMOIRE;
+    if (sessConfigured) {
+        sessMode = scfg.mode;
+        /* Valeur brute du cookie de session entrant (id en modes serveur, donnée
+         * signée en mode cookie — d'où un tampon large). */
+        char cookieVal[8192]; cookieVal[0] = '\0';
+        for (size_t hi = 0; hi < j->nb_entetes; hi++) {
+            if (j->entetes[hi].nom
+                && strcasecmp(j->entetes[hi].nom, "Cookie") == 0
+                && j->entetes[hi].valeur
+                && owl_session_cookie_extract(j->entetes[hi].valeur, scfg.cookieName,
+                                              cookieVal, sizeof(cookieVal))) {
+                break;
+            }
+        }
+
+        Value sessInst = NIL_VAL;
+        bool  loaded   = false;
+
+        if (sessMode == OWL_SESSION_COOKIE) {
+            /* Stateless : la donnée EST le cookie. Signature invalide/absente de
+             * clé => on ignore (session fraîche). */
+            if (cookieVal[0] != '\0' && scfg.haveKey
+                && owl_session_cookie_decode(cookieVal, scfg.key, scfg.keyLen,
+                                             scfg.structName, &sessInst)
+                && IS_INSTANCE(sessInst)) {
+                loaded = true;
+            }
+        } else if (cookieVal[0] != '\0') {
+            /* Modes serveur : le cookie porte un id opaque. */
+            snprintf(sessId, sizeof(sessId), "%s", cookieVal);
+            bool got = (sessMode == OWL_SESSION_FICHIER)
+                       ? owl_session_file_load(sessId, scfg.structName, &sessInst)
+                       : owl_session_store_get(sessId, &sessInst);
+            if (got && IS_INSTANCE(sessInst)) {
+                loaded = true;
+            } else {
+                sessId[0] = '\0';   /* id inconnu/illisible -> session fraîche */
+            }
+        }
+
+        if (!loaded) {
+            /* owl_clone_global_template rend une instance fraiche aux défauts
+             * déclarés (entier 0, chaîne "", booléen Faux, tableau vide) ;
+             * owl_session_generate_id n'alloue aucun objet OWL (écrit un tampon
+             * C), donc pas de fenêtre GC entre le clone et inst_field_set_value
+             * (canon, roote la valeur). */
+            sessInst = owl_clone_global_template(scfg.structName);
+            if (IS_INSTANCE(sessInst)) {
+                sessFresh = true;
+                if (sessMode != OWL_SESSION_COOKIE
+                    && owl_session_generate_id(sessId, sizeof(sessId)) != 0) {
+                    sessInst  = NIL_VAL;
+                    sessId[0] = '\0';
+                    sessFresh = false;
+                }
+            } else {
+                sessInst = NIL_VAL;
+            }
+        }
+
+        if (IS_INSTANCE(sessInst)
+            && (sessMode == OWL_SESSION_COOKIE || sessId[0] != '\0')) {
+            inst_field_set_value(rep, "Session", sessInst);  /* lie + root via rep */
+            sessActive = true;
         }
     }
 
@@ -2659,7 +2936,12 @@ static OwlHttpRep* execute_service_job(OwlHttpExecuteur* x, OwlHttpJeton* j) {
     const char* corps = "";
     size_t corps_len = 0;
     char*  json_buf = NULL;                  /* possede : libere en fin */
-    const char* type_deduit = "text/plain";  /* defaut si rien n'est deduit */
+    char*  html_buf = NULL;                  /* possede : libere en fin */
+    /*  — OWL stocke tout en UTF-8 : un Content-Type texte DÉDUIT
+     * (text/html, text/plain) declare `; charset=utf-8`, sinon le navigateur
+     * devine Latin-1 -> mojibake sur les accents. application/json (UTF-8 par
+     * spec) et un TypeContenu explicite (type[0]) restent intacts. */
+    const char* type_deduit = "text/plain; charset=utf-8";  /* defaut si rien n'est deduit */
 
     /*  — statut/corps/type se lisent desormais dans la sous-instance
      * Réponse (semee plus haut), plus sur `rep` directement. */
@@ -2674,16 +2956,31 @@ static OwlHttpRep* execute_service_job(OwlHttpExecuteur* x, OwlHttpJeton* j) {
         snprintf(type, sizeof(type), "%s", AS_CSTRING(v));
     }
     if (subRep != NULL && service_lit_champ(subRep, nomsCorps, &v)) {
-        /* MoiMême..Réponse..Corps pose -> override explicite, gagne sur le retour.
-         * value_as_bytes unifie chaine ET Buffer en octets bruts : un corps binaire
-         * (octets non-UTF-8) traverse intact, la ou AS_CSTRING l'aurait tronque au
-         * premier octet nul / mange par validation UTF-8. Un Buffer explicitement
-         * pose (meme vide, bl==0) reste un corps voulu -> corpsPose. */
-        const unsigned char* b; int bl;
-        if (value_as_bytes(v, &b, &bl)) {
-            corps     = (const char*)b;
-            corps_len = (size_t)bl;
-            corpsPose = true;
+        /* MoiMême..Réponse..Corps pose -> override explicite, gagne sur le retour. */
+        if (owl_html_value_est_noeud(v)) {
+            /* Un HtmlNœud se rend tout seul (HtmlNœudVersChaîne implicite) : le
+             * corps servi est l'arbre rendu, text/html par defaut (sauf
+             * TypeContenu explicite pose plus haut, qui gagne via type[0]). */
+            size_t hlen = 0;
+            html_buf = owl_html_render_to_cstr(AS_INSTANCE(v), &hlen);
+            if (html_buf != NULL) {
+                corps       = html_buf;
+                corps_len   = hlen;
+                type_deduit = "text/html; charset=utf-8";
+                corpsPose   = true;
+            }
+        } else {
+            /* value_as_bytes unifie chaine ET Buffer en octets bruts : un corps
+             * binaire (octets non-UTF-8) traverse intact, la ou AS_CSTRING
+             * l'aurait tronque au premier octet nul / mange par validation UTF-8.
+             * Un Buffer explicitement pose (meme vide, bl==0) reste un corps
+             * voulu -> corpsPose. */
+            const unsigned char* b; int bl;
+            if (value_as_bytes(v, &b, &bl)) {
+                corps     = (const char*)b;
+                corps_len = (size_t)bl;
+                corpsPose = true;
+            }
         }
     }
     if (!corpsPose && IS_STRING(retVal)) {
@@ -2699,6 +2996,28 @@ static OwlHttpRep* execute_service_job(OwlHttpExecuteur* x, OwlHttpJeton* j) {
             corps       = (const char*)b;
             corps_len   = (size_t)bl;
             type_deduit = "application/octet-stream";
+        }
+    } else if (!corpsPose && owl_html_value_est_noeud(retVal)) {
+        /* RENVOYER HtmlNœud -> arbre rendu, text/html par defaut (meme discipline
+         * que le chemin Corps : html_buf possede, libere en fin ; TypeContenu
+         * explicite pose plus haut gagne via type[0]). . */
+        size_t hlen = 0;
+        html_buf = owl_html_render_to_cstr(AS_INSTANCE(retVal), &hlen);
+        if (html_buf != NULL) {
+            corps       = html_buf;
+            corps_len   = hlen;
+            type_deduit = "text/html; charset=utf-8";
+        }
+    } else if (!corpsPose && owl_html_value_est_fragment(retVal)) {
+        /* RENVOYER tableau de HtmlNœud -> fragment multi-racines concatene (pas
+         * d'enveloppe), text/html. Doit passer AVANT le fallback JSON (un tableau
+         * y serait sinon serialise). . */
+        size_t hlen = 0;
+        html_buf = owl_html_render_fragment_to_cstr(retVal, &hlen);
+        if (html_buf != NULL) {
+            corps       = html_buf;
+            corps_len   = hlen;
+            type_deduit = "text/html; charset=utf-8";
         }
     } else if (!corpsPose && !IS_NIL(retVal)) {
         /* RENVOYER structure / autre valeur -> JSON, application/json. */
@@ -2719,6 +3038,7 @@ static OwlHttpRep* execute_service_job(OwlHttpExecuteur* x, OwlHttpJeton* j) {
      * alors depiler rep + retVal (unroot) et forcer le GC de frontiere. */
     OwlHttpRep* out = owl_http_rep_cree_tampon(statut, type, corps, corps_len);
     free(json_buf);
+    free(html_buf);
 
     /*  — emission des en-tetes de reponse custom poses par le handler
      * via MoiMême..Réponse..Entêtes["Nom"] = "Valeur". On itere l'assoc frais
@@ -2756,6 +3076,58 @@ static OwlHttpRep* execute_service_job(OwlHttpExecuteur* x, OwlHttpJeton* j) {
                 continue;  /* Null / tableau / instance : non coercible */
             }
             owl_http_rep_ajoute_entete(out, k->chars, sval);  /* code ignore */
+        }
+    }
+
+    /*  — sauvegarde de session + Set-Cookie automatique (chemin succès ;
+     * sauvegarde en cas de crash/rejet = limite v1 documentée). L'instance a été
+     * mutée en place par le handler. Dispatch par mode :
+     *   - mémoire/fichier : (re)dépose sous l'id ; Set-Cookie (porte l'id) posé
+     *     UNIQUEMENT au 1er contact (session fraîche, l'id ne change plus) ;
+     *   - cookie (stateless) : sérialise + signe => Set-Cookie RÉÉMIS À CHAQUE
+     *     réponse (la donnée change). Dépassement ~4 Ko => 500 clair (pas de
+     *     troncature muette). Le handler n'écrit jamais Set-Cookie lui-même.
+     * rep est encore racine (event_sender) : la sous-instance Session liée reste
+     * vivante pendant la (sé)rialisation. */
+    if (sessActive) {
+        static const char* const nomsSession[] = { "Session", NULL };
+        ObjInstance* sessInst2 = service_lit_sous_instance(rep, nomsSession);
+        if (sessInst2 != NULL) {
+            Value sv = OBJ_VAL(sessInst2);
+            if (sessMode == OWL_SESSION_COOKIE) {
+                size_t clen = 0;
+                bool   oversize = false;
+                char*  cval = scfg.haveKey
+                    ? owl_session_cookie_encode(sv, scfg.key, scfg.keyLen,
+                                                OWL_SESSION_COOKIE_MAX,
+                                                &clen, &oversize)
+                    : NULL;
+                if (cval != NULL) {
+                    char* hdr = (char*)malloc(clen + 256);
+                    if (hdr != NULL) {
+                        session_build_set_cookie(&scfg, cval, hdr, clen + 256);
+                        owl_http_rep_ajoute_entete(out, "Set-Cookie", hdr);
+                        free(hdr);
+                    }
+                    free(cval);
+                } else if (oversize) {
+                    static const char kTrop[] =
+                        "session trop volumineuse pour un cookie (max ~4 Ko)";
+                    owl_http_rep_libere(out);
+                    out = owl_http_rep_cree_tampon(500, "text/plain",
+                                                   kTrop, sizeof(kTrop) - 1);
+                }
+            } else {
+                if (sessMode == OWL_SESSION_FICHIER)
+                    owl_session_file_save(sessId, sv);
+                else
+                    owl_session_store_save(sessId, sv);
+                if (sessFresh) {
+                    char cookie[256];
+                    session_build_set_cookie(&scfg, sessId, cookie, sizeof(cookie));
+                    owl_http_rep_ajoute_entete(out, "Set-Cookie", cookie);
+                }
+            }
         }
     }
 
@@ -3370,6 +3742,19 @@ OwlHttpRep* owl_http_exec_handler_rep(const OwlHttpRequete* req, void* user) {
         OwlHttpRep* fp = controle_inline(x, req);
         if (fp) return fp;
         return owl_http_rep_cree_tampon(404, NULL, NULL, 0);
+    }
+
+    /*  — bypass VM-free du data-plane de SERVICE (statique/openapi/
+     * redirection) : 100% C (ni VM ni GC), servi sur le thread APPELANT (worker
+     * de transport), hors FIFO et hors pool de drain VM -> jamais affame par des
+     * flux qui occupent tous les threads de drain. Meme definition que
+     * l'executeur (owl_http_service_sans_vm) -> aucune divergence de precedence.
+     * Cote owl dev, cet appel se fait sous le verrou d'echange (dev_wrapper_rep)
+     * -> lecture du registre serialisee avec le reload. */
+    if (x->cfg.service_mode) {
+        OwlHttpRep* sansVm = owl_http_service_sans_vm(req->methode, req->chemin,
+                                                      req->est_head ? 1 : 0);
+        if (sansVm != NULL) return sansVm;
     }
 
     OwlHttpRep* r = NULL;

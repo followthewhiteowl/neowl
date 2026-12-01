@@ -1,0 +1,18 @@
+// Harnais CLI (non découvert par le walk global : pas de préfixe test_).
+// Lancé par run.sh avec des variables d'environnement posées :
+//   OWL_TEST_MYVAR=hello   OWL_TEST_NOM_LONG=x   (OWL_TEST_NOM NON posée)
+// Vérifie la lecture d'une variable réellement présente et la correspondance EXACTE.
+
+PROCEDURE scenario_variable_posee()
+	valeur est une chaîne = SysVariableEnvironnement("OWL_TEST_MYVAR")
+	dbgVérifieEgalité(valeur, "hello", "variable posée lue à l'identique")
+FIN
+
+PROCEDURE scenario_match_exact()
+	// OWL_TEST_NOM_LONG est posée, OWL_TEST_NOM ne l'est pas.
+	// Correspondance EXACTE : "OWL_TEST_NOM" ne doit PAS renvoyer la valeur de "OWL_TEST_NOM_LONG".
+	prefixe est une chaîne = SysVariableEnvironnement("OWL_TEST_NOM")
+	dbgVérifieEgalité(prefixe, "", "pas de correspondance par préfixe")
+	exact est une chaîne = SysVariableEnvironnement("OWL_TEST_NOM_LONG")
+	dbgVérifieEgalité(exact, "x", "nom exact renvoie sa valeur")
+FIN

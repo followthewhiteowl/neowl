@@ -86,6 +86,11 @@ nOcc is an integer = tabNames..Occurrence
 jDoc is a JSON = StringToJSON("{}")
 sValue is a string = "test"
 jDoc.key = sValue
+
+// JSON arrays are 1-based. Add (or Ajoute) appends a value to the end of an
+// existing array and returns the array for chaining.
+jDoc.list[1] = 10
+jDoc.list.Add(20).Add(30)   // list is [10, 20, 30]
 ```
 
 ## Exception

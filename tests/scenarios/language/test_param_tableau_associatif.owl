@@ -44,21 +44,21 @@ FIN
 PROCEDURE PUBLIQUE scenario_param_assoc_ajout_dans_corps()
 	// Le paramètre sert à alimenter un assoc local puis à le relire.
 	dbgVérifieEgalité(ajouterPuisLire("langue", "OWL"), "OWL",
-		"param assoc : ajout d'une clé dans le corps puis relecture")
+	"param assoc : ajout d'une clé dans le corps puis relecture")
 FIN
 
 PROCEDURE PUBLIQUE scenario_param_assoc_json_repro()
 	// Type exact ayant déclenché le bug : `tableau associatif de JSON`.
 	reqs est un tableau associatif de JSON
 	dbgVérifieEgalité(compterEntréesJSON(reqs), 0,
-		"param assoc de JSON (type de la repro) : compile et Occurrence lisible")
+	"param assoc de JSON (type de la repro) : compile et Occurrence lisible")
 FIN
 
 PROCEDURE PUBLIQUE scenario_param_assoc_ordre_calque()
 	m est un tableau associatif de chaînes
 	m["clé"] = "valeur"
 	dbgVérifieEgalité(lireCléCalque(m, "clé"), "valeur",
-		"param assoc ordre calque EN : lecture clé")
+	"param assoc ordre calque EN : lecture clé")
 FIN
 
 PROCEDURE PUBLIQUE scenario_parite_param_et_variable_locale()
@@ -67,5 +67,5 @@ PROCEDURE PUBLIQUE scenario_parite_param_et_variable_locale()
 	varLocale["a"] = "1"
 	dbgVérifieEgalité(varLocale["a"], "1", "variable locale assoc : lecture directe")
 	dbgVérifieEgalité(lireCléChaine(varLocale, "a"), "1",
-		"parité : la variable locale assoc est acceptée comme argument du paramètre assoc")
+	"parité : la variable locale assoc est acceptée comme argument du paramètre assoc")
 FIN

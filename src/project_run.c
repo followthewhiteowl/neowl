@@ -18,6 +18,9 @@
 #include "miniz.h"       /* deflate du source embarque dans le bundle genere (spike ) */
 /* owl_service_registry_count : detection ServiceREST au build */
 #include "service_decl.h"
+/* owl_service_static_mount_* : enumeration des montages statiques a embarquer
+ * dans l'exe serveur. */
+#include "http_service_runtime.h"
 
 /* boot i18n depuis les metadonnees de projet.owl (defini dans stdlib_i18n.c).
  * Declare ici pour eviter de tirer owl_stdlib.h complet.  : pose la
@@ -42,6 +45,72 @@ static void owl_boot_project_i18n(void) {
     } else {
         owl_i18n_set_project_languages(NULL, 0);
     }
+}
+
+/*  — rend le message d'erreur « police introuvable » dans la langue
+ * active, en pointant le chemin tel que declare. */
+static const char* owl_boot_police_error(const char* rel) {
+    return owl_error_render_lang_is_en()
+        ? owl_error_render_en(E_RT_PROJET_POLICE_INTROUVABLE, "path", rel, NULL)
+        : owl_error_render_fr(E_RT_PROJET_POLICE_INTROUVABLE, "path", rel, NULL);
+}
+
+/*  — charge au boot les polices declarees dans le champ Polices/Fonts
+ * du bloc `est un Projet`, AVANT tout top-level (compagnons + orchestrateur).
+ * Chemins relatifs a la frontiere projet (project->rootDir). Fichier absent ou
+ * illisible => erreur claire pointant le chemin + echec du lancement (fail-loud,
+ * coherent break-net). owl_core reste Qt-free : la verif d'existence (fopen) est
+ * faite ici, independante de Qt, et le chargement reel est delegue a la native
+ * PoliceCharge (resolue via vm.globals, enregistree seulement en build GUI),
+ * comme owl_run_startup_window delegue a Ouvre. En build console (pas de
+ * PoliceCharge), la verif d'existence suffit a garantir le fail-loud. Retourne
+ * true si tout est charge, false sur la 1ere police introuvable/illisible. */
+static bool owl_boot_project_fonts(const Project* project) {
+    int n = compiler_projet_polices_count();
+    if (n <= 0) return true;
+    const char* root = (project->rootDir && project->rootDir[0])
+                           ? project->rootDir : ".";
+
+    /* Resolution unique de la native PoliceCharge (absente en build console). */
+    ObjString* fnName = obj_copy_string("PoliceCharge", 12);
+    vm_push(OBJ_VAL(fnName));  /* root pendant le lookup */
+    Value fn;
+    bool hasFn = table_get(&vm.globals, fnName, &fn);
+    vm_pop();
+
+    for (int i = 0; i < n; i++) {
+        const char* rel = compiler_projet_polices_path(i);
+        if (rel == NULL || rel[0] == '\0') continue;
+
+        char abs[1024];
+        snprintf(abs, sizeof(abs), "%s/%s", root, rel);
+
+        /* Verif d'existence independante de Qt (fail-loud meme sans GUI). */
+        FILE* f = fopen(abs, "rb");
+        if (f == NULL) {
+            fprintf(stderr, "%s\n", owl_boot_police_error(rel));
+            return false;
+        }
+        fclose(f);
+
+        if (!hasFn) continue;  /* build console : existence verifiee, pas de GUI */
+
+        /* Delegue le chargement reel a PoliceCharge(abs) : la native pousse son
+         * resultat (nom de famille, "" si format illisible). Miroir de
+         * owl_run_startup_window : callee + arg sur la pile, puis reentrant. */
+        ObjString* arg = obj_copy_string(abs, (int)strlen(abs));
+        vm_push(fn);
+        vm_push(OBJ_VAL(arg));
+        InterpretResult r = vm_call_reentrant(fn, 1);
+        Value fam = (r == INTERPRET_OK) ? vm_pop() : NIL_VAL;
+        bool loaded = (r == INTERPRET_OK) && IS_STRING(fam)
+                      && AS_STRING(fam)->length > 0;
+        if (!loaded) {
+            fprintf(stderr, "%s\n", owl_boot_police_error(rel));
+            return false;
+        }
+    }
+    return true;
 }
 
 #include <ctype.h>
@@ -284,6 +353,12 @@ static InterpretResult project_run_ex(Project* project, bool runTeardown,
         }
         if (project->isProjectMode && entryIsProjet) {
             owl_boot_project_i18n();
+            /*  — charge les polices du projet AVANT le top-level. Un
+             * chemin absent/illisible interrompt le lancement (fail-loud). */
+            if (!owl_boot_project_fonts(project)) {
+                symtable_destroy(symbols);
+                return INTERPRET_RUNTIME_ERROR;
+            }
         }
         /* Code de sortie du process (, modele projet corrige ).
          * SCRIPT (fichier lance, pas projet.owl) : son RENVOYER <entier> top-
@@ -599,6 +674,16 @@ static InterpretResult project_run_ex(Project* project, bool runTeardown,
         return result;
     }
 
+    /*  — charge les polices du projet AVANT tout corps imperatif
+     * (collections 2.pre, compagnons 2.a, fichier lance 2.b, projet.owl 2.c).
+     * Un chemin absent/illisible interrompt le lancement (fail-loud). */
+    if (project->isProjectMode && projetIdx >= 0
+            && !owl_boot_project_fonts(project)) {
+        while (rootCount-- > 0) vm_pop();
+        symtable_destroy(symbols);
+        return INTERPRET_RUNTIME_ERROR;
+    }
+
     /* 2.pre corps des collections EN PREMIER. Elles definissent les
      * globales/procs consommees en nom nu par les compagnons (2.a), le fichier
      * lance (2.b) et le corps de projet.owl (2.c). Ordre companionOrder (= ordre
@@ -841,6 +926,121 @@ static void owl_build_print_no_project(const char* dir) {
           "    FIN\n", dir);
 }
 
+/* ================================================================
+ *  — embarquement des assets statiques dans l'exe owl-build
+ *
+ * Meme principe que le source embarque (blobs deflate raw -15 reinfles au
+ * demarrage), applique aux fichiers des montages `FichiersStatiques`. Walk
+ * recursif des dossiers montes au BUILD (chemins disque resolus au portail de
+ * compile), un _sblob_N par fichier + une table _static_assets[] (prefixe URL,
+ * chemin relatif forme URL, blob, tailles). L'exe produit les enregistre au
+ * registre serve-time et les sert depuis la memoire (try_serve_static).
+ * ================================================================ */
+typedef struct {
+    FILE*  out;
+    const char* prefix;   /* prefixe URL du montage courant (chaine C brute) */
+    int    idx;           /* index courant de blob (_sblob_N), = nb d'assets emis */
+    char*  rows;          /* lignes de la table _static_assets accumulees */
+    size_t rowsCap;
+    size_t rowsLen;
+    int    error;         /* 1 si echec IO/deflate -> abandon du build */
+} StaticAssetEmit;
+
+static void static_rows_append(StaticAssetEmit* e, const char* s) {
+    size_t n = strlen(s);
+    if (e->rowsLen + n + 1 > e->rowsCap) {
+        size_t cap = e->rowsCap ? e->rowsCap : 1024;
+        while (cap < e->rowsLen + n + 1) cap *= 2;
+        e->rows = (char*)realloc(e->rows, cap);
+        e->rowsCap = cap;
+    }
+    memcpy(e->rows + e->rowsLen, s, n + 1);
+    e->rowsLen += n;
+}
+
+/* Appende un litteral chaine C echappe. Echappe " et \, et tout octet non
+ * imprimable en octal a 3 chiffres (evite la voracite de \xHH). */
+static void static_rows_append_cstr(StaticAssetEmit* e, const char* s) {
+    static_rows_append(e, "\"");
+    char tmp[8];
+    for (const unsigned char* p = (const unsigned char*)s; *p; p++) {
+        unsigned char c = *p;
+        if (c == '"' || c == '\\') { tmp[0] = '\\'; tmp[1] = (char)c; tmp[2] = '\0'; static_rows_append(e, tmp); }
+        else if (c >= 0x20 && c < 0x7f) { tmp[0] = (char)c; tmp[1] = '\0'; static_rows_append(e, tmp); }
+        else { snprintf(tmp, sizeof(tmp), "\\%03o", (unsigned)c); static_rows_append(e, tmp); }
+    }
+    static_rows_append(e, "\"");
+}
+
+/* Walk recursif d'un dossier de montage : deflate chaque fichier en _sblob_N et
+ * accumule sa ligne de table. relDir = chemin relatif (forme URL) du dossier
+ * courant sous le rootDir du montage ("" a la racine). */
+static void static_assets_walk(StaticAssetEmit* e, const char* diskDir,
+                               const char* relDir) {
+    DIR* d = opendir(diskDir);
+    if (d == NULL) return;   /* dossier absent/illisible au build : rien a embarquer */
+    struct dirent* ent;
+    while (!e->error && (ent = readdir(d)) != NULL) {
+        const char* nm = ent->d_name;
+        if (strcmp(nm, ".") == 0 || strcmp(nm, "..") == 0) continue;
+        char diskPath[2048];
+        snprintf(diskPath, sizeof(diskPath), "%s/%s", diskDir, nm);
+        char relPath[2048];
+        if (relDir[0] == '\0') snprintf(relPath, sizeof(relPath), "%s", nm);
+        else                   snprintf(relPath, sizeof(relPath), "%s/%s", relDir, nm);
+
+        struct stat st;
+        if (stat(diskPath, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) { static_assets_walk(e, diskPath, relPath); continue; }
+        if (!S_ISREG(st.st_mode)) continue;
+
+        FILE* f = fopen(diskPath, "rb");
+        if (f == NULL) continue;
+        if (fseek(f, 0, SEEK_END) != 0) { fclose(f); continue; }
+        long sz = ftell(f);
+        if (sz < 0) { fclose(f); continue; }
+        rewind(f);
+        size_t origLen = (size_t)sz;
+        unsigned char* data = (unsigned char*)malloc(origLen > 0 ? origLen : 1);
+        if (data == NULL) { fclose(f); e->error = 1; break; }
+        size_t rd = fread(data, 1, origLen, f);
+        int ferr = ferror(f);
+        fclose(f);
+        if (ferr) { free(data); continue; }
+        origLen = rd;
+
+        fprintf(e->out, "static const unsigned char _sblob_%d[] = {", e->idx);
+        size_t compLen = 0;
+        if (origLen > 0) {
+            mz_uint flags = tdefl_create_comp_flags_from_zip_params(9, -15, 0);
+            void* comp = tdefl_compress_mem_to_heap(data, origLen, &compLen, flags);
+            if (comp == NULL) { free(data); e->error = 1; break; }
+            const unsigned char* cp = (const unsigned char*)comp;
+            for (size_t b = 0; b < compLen; b++) {
+                if (b % 20 == 0) fprintf(e->out, "\n    ");
+                fprintf(e->out, "%u,", (unsigned)cp[b]);
+            }
+            free(comp);
+        } else {
+            /* Fichier vide : blob sentinelle, jamais inflate (origLen=0 au serve). */
+            fprintf(e->out, " 0");
+        }
+        fprintf(e->out, "\n};\n");
+        free(data);
+
+        static_rows_append(e, "    { ");
+        static_rows_append_cstr(e, e->prefix);
+        static_rows_append(e, ", ");
+        static_rows_append_cstr(e, relPath);
+        char num[128];
+        snprintf(num, sizeof(num), ", _sblob_%d, %zu, %zu },\n",
+                 e->idx, compLen, origLen);
+        static_rows_append(e, num);
+        e->idx++;
+    }
+    closedir(d);
+}
+
 int build_project(const char* dir, const char* outputName,
                   const char* owlInstallRoot, const char* target) {
     /* 0. Garde de frontiere. Avant tout scan, verifier qu'il y a un
@@ -919,6 +1119,12 @@ int build_project(const char* dir, const char* outputName,
      * FenetreDemarrage : son main de montage garde sa sortie (logs + erreurs de
      * demarrage sur stdout/stderr) -> exclusion `&& !declaresService`. */
     bool projetIsGui = false;
+    /*  — montages statiques captures DANS le portail, AVANT
+     * compiler_reset_poo_state (qui vide le registre runtime) : l'embarquement
+     * des assets (plus bas) walk ces dossiers disque resolus au compile. */
+    int    capMountCount  = 0;
+    char** capMountPrefix = NULL;
+    char** capMountRoot   = NULL;
     {
         /* project_discover laisse entryIndex=-1 ; le programme = le top-level de
          * projet.owl (meme choix que le bundle genere, _entryIndex). */
@@ -931,6 +1137,24 @@ int build_project(const char* dir, const char* outputName,
         declaresService = (owl_service_registry_count() > 0);
         const char* startupWin = compiler_projet_designated_startup_window();
         projetIsGui = (startupWin != NULL && startupWin[0] != '\0') && !declaresService;
+        /*  — capture les montages statiques (prefixe + dossier disque
+         * resolu) tant que le registre runtime est vivant : compiler_reset_poo_state
+         * ci-dessous le vide. Copie profonde (les chaines du registre sont liberees
+         * au reset). */
+        if (declaresService) {
+            int mc = owl_service_static_mount_count();
+            if (mc > 0) {
+                capMountPrefix = (char**)malloc(sizeof(char*) * (size_t)mc);
+                capMountRoot   = (char**)malloc(sizeof(char*) * (size_t)mc);
+                for (int mi = 0; mi < mc; mi++) {
+                    const OwlServiceStaticMount* m = owl_service_static_mount_at(mi);
+                    if (m == NULL) continue;
+                    capMountPrefix[capMountCount] = safe_strdup(m->urlPrefix);
+                    capMountRoot[capMountCount]   = safe_strdup(m->rootDir);
+                    capMountCount++;
+                }
+            }
+        }
         vm_free();
         compiler_reset_poo_state();  /* libere le registre compile-time du portail */
         /* Portail limite aux erreurs de COMPILATION (scope du ticket : "projet
@@ -1073,6 +1297,52 @@ int build_project(const char* dir, const char* outputName,
         free(lensBuf);
         free(origsBuf);
     }
+
+    /*  — assets statiques embarques (exe serveur uniquement). Walk des
+     * montages captures : un _sblob_N deflate par fichier + une table
+     * _static_assets[]. Toujours emise (avec une ligne sentinelle) pour que le
+     * helper d'enregistrement compile meme sans asset. */
+    if (declaresService) {
+        StaticAssetEmit em;
+        memset(&em, 0, sizeof(em));
+        em.out = out;
+        for (int mi = 0; mi < capMountCount && !em.error; mi++) {
+            em.prefix = capMountPrefix[mi];
+            static_assets_walk(&em, capMountRoot[mi], "");
+        }
+        if (em.error) {
+            fprintf(stderr, owl_error_render_lang_is_en()
+                    ? "owl build: failed to embed static assets\n"
+                    : "owl build: echec de l'embarquement des assets statiques\n");
+            free(em.rows);
+            for (int mi = 0; mi < capMountCount; mi++) { free(capMountPrefix[mi]); free(capMountRoot[mi]); }
+            free(capMountPrefix); free(capMountRoot);
+            fclose(out);
+            project_free(&project);
+            return 65;
+        }
+        fprintf(out,
+            "static const struct { const char* prefix; const char* relpath;"
+            " const unsigned char* blob; unsigned compLen; unsigned origLen; }"
+            " _static_assets[] = {\n%s    { 0, 0, 0, 0, 0 }\n};\n",
+            em.rows ? em.rows : "");
+        fprintf(out, "static const int _static_asset_count = %d;\n\n", em.idx);
+        /* Helper d'enregistrement serve-time (appele par le main de montage). */
+        fprintf(out,
+            "extern void owl_service_static_embedded_add(const char* urlPrefix,\n"
+            "    const char* relpath, const unsigned char* deflated,\n"
+            "    unsigned compLen, unsigned origLen);\n"
+            "static void _register_static_assets(void) {\n"
+            "    for (int i = 0; i < _static_asset_count; i++) {\n"
+            "        owl_service_static_embedded_add(_static_assets[i].prefix,\n"
+            "            _static_assets[i].relpath, _static_assets[i].blob,\n"
+            "            _static_assets[i].compLen, _static_assets[i].origLen);\n"
+            "    }\n"
+            "}\n\n");
+        free(em.rows);
+    }
+    for (int mi = 0; mi < capMountCount; mi++) { free(capMountPrefix[mi]); free(capMountRoot[mi]); }
+    free(capMountPrefix); free(capMountRoot);
 
     /* tinfl est fourni par miniz, deja linke dans tout exe produit (natives de
      * compression). On forward-declare le seul symbole requis plutot que
@@ -1236,6 +1506,10 @@ int build_project(const char* dir, const char* outputName,
             "        fprintf(stderr, \"%%s\\n\", err[0] ? err : \"owl: server mount failed\");\n"
             "        return 1;\n"
             "    }\n"
+            /*  — assets statiques servis depuis la memoire (deploiement
+             * mono-exe). Enregistres APRES la compile de montage (qui a peuple les
+             * montages disque) et AVANT l'acceptation des connexions. */
+            "    _register_static_assets();\n"
             "    owl_tcp_server_installe_arret();\n"
             "    if (!owl_serve_demarre(m, 0, stdout)) {\n"
             "        fprintf(stderr, \"owl: server start failed\\n\");\n"

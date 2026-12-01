@@ -1,0 +1,145 @@
+// @sujet : KanbanDéplaceCarte, KanbanMoveCard
+// @résumé : déplace une carte dans sa colonne (réordonnancement) ou vers
+// une autre colonne du même tableau Kanban (changement de liste),
+// renvoie un booléen de succès.
+//
+// Ressource DSL : FEN_Kanban.owl (voisin), un tableau Kanban sans colonne
+// à l'ouverture ; chaque scénario crée ses colonnes via KanbanAjouteListe
+// et les peuple via KanbanAjouteCarte avant de déplacer.
+
+TestModeHeadless(Vrai)
+
+
+// Forme (<Kanban>, <carte>, <position>) : réordonnancement dans la même
+// colonne, la liste d'appartenance ne change pas.
+PROCEDURE PUBLIQUE scenario_kanban_deplace_carte_reordonne_meme_liste()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ       = KanbanAjouteListe(KAN_Principal, "A faire")
+	c1  est un kanbanCarte
+	c1..Titre = "Carte 1"
+	c2 est un kanbanCarte
+	c2..Titre = "Carte 2"
+	c3 est un kanbanCarte
+	c3..Titre = "Carte 3"
+	KanbanAjouteCarte(KAN_Principal, col, c1)
+	KanbanAjouteCarte(KAN_Principal, col, c2)
+	KanbanAjouteCarte(KAN_Principal, col, c3)
+
+	cible est un kanbanCarte = col..Carte[1]
+	bOk   est un booléen     = KanbanDéplaceCarte(KAN_Principal, cible, 3)
+
+	dbgVérifieEgalité(bOk, Vrai, "déplacement intra-liste réussi")
+	dbgVérifieEgalité(col..Occurrence, 3, "..Occurrence inchangée (même liste)")
+	dbgVérifieEgalité(col..Carte[3]..Titre, "Carte 1", "Carte 1 déplacée en position 3")
+	dbgVérifieEgalité(col..Carte[1]..Titre, "Carte 2", "Carte 2 décalée en position 1")
+	dbgVérifieEgalité(col..Carte[3]..NomListe, "A faire", "..NomListe inchangée (toujours la même liste)")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Forme (<Kanban>, <carte>, <liste dest>) : changement de liste, la carte
+// passe en fin de la colonne destination, ..NomListe reflète la
+// destination, comptages des 2 colonnes cohérents.
+PROCEDURE PUBLIQUE scenario_kanban_deplace_carte_vers_autre_liste()
+	Ouvre(FEN_Kanban)
+
+	colOrigine est un Champ       = KanbanAjouteListe(KAN_Principal, "A faire")
+	colDest    est un Champ       = KanbanAjouteListe(KAN_Principal, "Fait")
+	c1         est un kanbanCarte
+	c1..Titre = "Carte 1"
+	c2 est un kanbanCarte
+	c2..Titre = "Carte 2"
+	KanbanAjouteCarte(KAN_Principal, colOrigine, c1)
+	KanbanAjouteCarte(KAN_Principal, colOrigine, c2)
+
+	cible est un kanbanCarte = colOrigine..Carte[1]
+	bOk   est un booléen     = KanbanDéplaceCarte(KAN_Principal, cible, colDest)
+
+	dbgVérifieEgalité(bOk, Vrai, "déplacement inter-liste réussi")
+	dbgVérifieEgalité(colOrigine..Occurrence, 1, "colonne d'origine décrémentée")
+	dbgVérifieEgalité(colDest..Occurrence, 1, "colonne destination incrémentée")
+	dbgVérifieEgalité(colOrigine..Carte[1]..Titre, "Carte 2", "Carte 2 réindexée en position 1 d'origine")
+	dbgVérifieEgalité(colDest..Carte[1]..Titre, "Carte 1", "Carte 1 présente dans la colonne destination")
+	dbgVérifieEgalité(colDest..Carte[1]..NomListe, "Fait", "..NomListe reflète la liste destination")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Forme (<Kanban>, <carte>, <liste dest>, <position>) : changement de
+// liste avec position explicite dans la colonne destination.
+PROCEDURE PUBLIQUE scenario_kanban_deplace_carte_vers_autre_liste_avec_position()
+	Ouvre(FEN_Kanban)
+
+	colOrigine est un Champ       = KanbanAjouteListe(KAN_Principal, "A faire")
+	colDest    est un Champ       = KanbanAjouteListe(KAN_Principal, "Fait")
+	cO         est un kanbanCarte
+	cO..Titre = "Carte origine"
+	cD1 est un kanbanCarte
+	cD1..Titre = "Déjà faite 1"
+	cD2 est un kanbanCarte
+	cD2..Titre = "Déjà faite 2"
+	KanbanAjouteCarte(KAN_Principal, colOrigine, cO)
+	KanbanAjouteCarte(KAN_Principal, colDest, cD1)
+	KanbanAjouteCarte(KAN_Principal, colDest, cD2)
+
+	cible est un kanbanCarte = colOrigine..Carte[1]
+	bOk   est un booléen     = KanbanDéplaceCarte(KAN_Principal, cible, colDest, 1)
+
+	dbgVérifieEgalité(bOk, Vrai, "déplacement inter-liste avec position réussi")
+	dbgVérifieEgalité(colOrigine..Occurrence, 0, "colonne d'origine vidée")
+	dbgVérifieEgalité(colDest..Occurrence, 3, "colonne destination à 3 cartes")
+	dbgVérifieEgalité(colDest..Carte[1]..Titre, "Carte origine", "carte déplacée en position 1 explicite")
+	dbgVérifieEgalité(colDest..Carte[2]..Titre, "Déjà faite 1", "cartes existantes décalées")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Forme anglaise : KanbanMoveCard mirrore le changement de liste.
+PROCEDURE PUBLIQUE scenario_kanban_moveCard_bilingue()
+	Ouvre(FEN_Kanban)
+
+	colOrigin est un Champ      = KanbanAddList(KAN_Principal, "To do")
+	colDest   est un Champ      = KanbanAddList(KAN_Principal, "Done")
+	c         est un kanbanCard
+	c..Title = "A card"
+	KanbanAddCard(KAN_Principal, colOrigin, c)
+
+	target est un kanbanCard = colOrigin..Card[1]
+	bOk    est un booléen    = KanbanMoveCard(KAN_Principal, target, colDest)
+
+	dbgCheckEqual(bOk, True, "KanbanMoveCard mirrors KanbanDéplaceCarte's return value")
+	dbgCheckEqual(colOrigin..Count, 0, "origin column count mirrors ..Occurrence")
+	dbgCheckEqual(colDest..Card[1]..ListName, "Done", "..ListName reflects the destination list")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Déplacement vers une colonne destination vide : la carte devient la
+// seule carte de la colonne (position 1).
+PROCEDURE PRIVÉE scenario_edge_deplace_vers_colonne_destination_vide()
+	Ouvre(FEN_Kanban)
+
+	colOrigine est un Champ       = KanbanAjouteListe(KAN_Principal, "A faire")
+	colDest    est un Champ       = KanbanAjouteListe(KAN_Principal, "Vide")
+	c          est un kanbanCarte
+	c..Titre = "Seule carte déplacée"
+	KanbanAjouteCarte(KAN_Principal, colOrigine, c)
+
+	cible est un kanbanCarte = colOrigine..Carte[1]
+	KanbanDéplaceCarte(KAN_Principal, cible, colDest)
+
+	dbgVérifieEgalité(colDest..Occurrence, 1, "colonne destination vide reçoit l'unique carte")
+	dbgVérifieEgalité(colDest..Carte[1]..NomListe, "Vide", "..NomListe reflète la colonne destination")
+
+	Ferme(FEN_Kanban)
+FIN

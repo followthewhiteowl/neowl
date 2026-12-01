@@ -1,0 +1,31 @@
+//  — Clé littérale (Clé: "...") tolérée en mode cookie (dev/POC)
+// mais DOIT émettre un warning bruyant (clé en dur dans le code = mauvaise
+// pratique prod, cf. design calé). Pas d'erreur : compile avec warnings:[…].
+// ROUGE ATTENDU AUJOURD'HUI pour une AUTRE raison (SessionStructure /
+// SessionParamètres n'existent pas encore comme propriétés) --
+// .expected.json capture cette erreur actuelle ; à régénérer avec
+// errors:[] + un warning ciblé sur la clé littérale une fois
+// l'implémentation posée.
+ServicePanierCleLitterale est un ServiceREST
+stSessionPanier           est une Structure
+	nArticles est un entier
+FIN
+
+PROPRIETES
+	UrlBase           = ["api"]
+	SessionStructure  = stSessionPanier
+	SessionParamètres = {Mode: sessionCookie, Clé: "clé-de-démo-non-secrète"}
+FIN
+
+Panier est une OpérationHTTP
+	PROPRIETES
+		Méthode  = httpGet
+		Chemin   = ["panier"]
+		Réponses = [httpOK]
+		CodeÉtat = httpOK
+	FIN
+	PROCEDURE surRequête() : entier
+		RENVOYER MoiMême..Session.nArticles
+	FIN
+FIN
+FIN

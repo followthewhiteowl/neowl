@@ -622,6 +622,17 @@ void owl_ui_table_set_cell_color(OwlControl* table, int row_1based,
 void owl_ui_table_set_column_color(OwlControl* table, int col_1based,
                                    int is_background, int bgr, int alpha);
 
+/*  — alignement du CONTENU des cellules par COLONNE : cadrage horizontal
+ * (h) ou vertical (v), sentinels OWL (OWL_CH_* / OWL_CV_*). Appliqué à toute la
+ * colonne (lignes présentes et futures), persisté sur le view. col_1based hors
+ * bornes = no-op. owl_ui_table_cell_align relit (test-only) l'alignement RÉEL
+ * d'une cellule (TextAlignmentRole) reconverti en sentinel OWL : vertical != 0 =
+ * axe vertical, sinon horizontal ; -1 si cellule introuvable. */
+void owl_ui_table_set_column_h_align(OwlControl* table, int col_1based, int h);
+void owl_ui_table_set_column_v_align(OwlControl* table, int col_1based, int v);
+int  owl_ui_table_cell_align(OwlControl* table, int row_1based, int col_1based,
+                             int vertical);
+
 /*  — masque de saisie par COLONNE : stocke la forme canon sur le view et
  * installe le delegate d'edition masquant (createEditor pose le masque via la
  * conversion Saisie reutilisee). owl_ui_table_cell_editor_mask relit (test-only)
@@ -1277,6 +1288,39 @@ void owl_ui_image_field_on_deplacement       (OwlControl* w, OwlEventCb2i cb, vo
 void owl_ui_image_field_on_changement_taille (OwlControl* w, OwlEventCb2i cb, void* d);
 
 /* ============================================================
+ * Champ Canevas — surface de dessin temps réel.
+ *
+ * Backend : OwlCanevasWidget, sous-classe d'OwlImageLabel (hérite
+ * souris/clavier/zoom). Ajoute :
+ *   - une cadence QTimer (~16 ms) qui appelle `tick(sender, ud, dt)` avec
+ *     le temps réel écoulé (secondes) depuis la frame précédente, puis
+ *     demande un repaint ;
+ *   - un paintEvent qui blit le backing À LA RÉSOLUTION DEVICE (net, non
+ *     upscalé) — les pixels sont lus via `backing(sender, ud)` sans aucune
+ *     allocation côté GC.
+ * La boucle n'est active qu'en exécution GUI réelle (jamais sous test
+ * unitaire : les frames y sont pompées synchroniquement par le crochet de
+ * test). ============================================================ */
+typedef void (*OwlCanevasTickCb)(OwlControl* sender, void* userdata, double dt_seconds);
+typedef const struct OwlImage* (*OwlCanevasBackingCb)(OwlControl* sender, void* userdata);
+/* Appelé à chaque redimensionnement EFFECTIF du widget (taille réellement
+ * changée) : réalloue le backing à la taille live et repeint une frame nette. */
+typedef void (*OwlCanevasResizeCb)(OwlControl* sender, void* userdata);
+
+OwlControl* owl_ui_canevas_create(OwlWindow* parent, int x, int y, int w, int h);
+
+/* Câble la boucle de rendu (cadence + lecture du backing + resize). Démarre le
+ * timer si le widget est déjà visible (hors test unitaire). */
+void owl_ui_canevas_set_render(OwlControl* w, OwlCanevasTickCb tick,
+                               OwlCanevasBackingCb backing,
+                               OwlCanevasResizeCb resize, void* userdata);
+
+/* Ratio pixels device / pixels logiques du widget monté (devicePixelRatioF).
+ * 1.0 si `w` est NULL ou le ratio indisponible. Sert à dimensionner le backing
+ * du Champ Canevas à la résolution physique de l'écran. */
+double owl_ui_control_device_pixel_ratio(OwlControl* w);
+
+/* ============================================================
  * Champ Liste — V1 mono-colonne texte simple.
  *
  * Backend : QListWidget. Items sont des chaines UTF-8. Index canon
@@ -1879,6 +1923,40 @@ int  owl_ui_tree_node_icon_width(OwlControl* t, const char* path);
  * sur le controle sinon foreground de la palette Qt ; -1 si non monte. */
 int  owl_ui_tree_effective_text_color_bgr(OwlControl* t);
 
+/* ============================================================
+ * Champ Kanban — board de colonnes (QScrollArea horizontal). Le modele
+ * OWL (colonnes + cartes) est la source de verite ; kanban_sync_widget
+ * reconstruit le board Qt depuis ce modele a chaque mutation. Increment
+ * visuel 1 : colonnes cote a cote, carte = Titre/Texte/Date/Intervenant.
+ * ============================================================ */
+OwlControl* owl_ui_kanban_create(OwlWindow* parent, int x, int y, int w, int h);
+/* Retire toutes les colonnes (prelude a une reconstruction complete). */
+void owl_ui_kanban_clear(OwlControl* k);
+/* Ajoute une colonne (en-tete = titre) a droite des existantes et renvoie son
+ * ordinal 0-based, a passer tel quel a owl_ui_kanban_add_card. -1 si non monte.
+ * `bgColor` = CouleurFond de la colonne en entier RVB (R octet de poids faible) ;
+ * -1 = pas de couleur posee -> fond par defaut (palette). */
+int  owl_ui_kanban_add_column(OwlControl* k, const char* title, int bgColor);
+/* Ajoute une carte en fin de la colonne `col` (ordinal rendu par add_column).
+ * `texte` est rendu en Markdown (gras/italique/listes) ; les 3 autres champs
+ * sont du texte brut. */
+void owl_ui_kanban_add_card(OwlControl* k, int col, const char* titre,
+                            const char* texte, const char* date,
+                            const char* intervenant);
+/*  — appelee par le backend Qt au drop d'une carte : deplace la carte
+ * de (srcOrd,srcRow) vers (destOrd,destRow) dans le MODELE OWL du board designe
+ * par son widget (`boardWidget` = l'OwlControl rendu par owl_ui_kanban_create),
+ * reindexe les deux colonnes puis re-synchronise la vue. Ordinaux de colonne et
+ * positions de carte 0-based (indices Qt). No-op si le board n'est pas resolu. */
+void owl_kanban_on_drop(void* boardWidget, int srcOrd, int srcRow,
+                        int destOrd, int destRow);
+
+/*  — appelee par le backend Qt au DEMARRAGE du glisse d'une carte :
+ * tire surDebutDeplacementCarte(carte) sur le board si l'event est declare. La
+ * carte est l'instance a (srcOrd,srcRow) dans le MODELE OWL (indices 0-based Qt).
+ * Appel synchrone avant la boucle modale de drag ; no-op si rien ne resout. */
+void owl_kanban_on_drag_start(void* boardWidget, int srcOrd, int srcRow);
+
 /* Plage [min, max]. La Valeur courante est re-clampee par Qt. */
 void owl_ui_jauge_set_range(OwlControl* g, int min_val, int max_val);
 int  owl_ui_jauge_get_min(OwlControl* g);
@@ -2020,6 +2098,60 @@ typedef struct {
  * la spec pour re-styler chaque rep (fond parite/selection/survol, CadreInterne,
  * Séparateur), y compris les reps ajoutees ensuite via AjouteLigne. */
 void owl_ui_zr_set_style(OwlControl* zr, const OwlZrStyleSpec* s);
+
+/*  — style typé du Champ Kanban (styleKanban). La spec est memorisee
+ * sur le board et re-appliquee : QSS du board/colonnes/en-tetes/listes, et le
+ * delegate carte la lit pour peindre fond/bordure/arrondi/padding, les textes
+ * (titre/texte/pied), l'etat selectionne et l'etat survole (State_MouseOver).
+ * L'opacite du drag et la couleur de la ligne d'insertion sont lues par chaque
+ * OwlKanbanList. Sentinelles -1 = feuille non posee (defaut Qt inchange).
+ * Couleurs : RVB packé BGR. */
+typedef struct {
+    /* Board -> fond du tableau derriere les colonnes. */
+    int board_bg;
+    int board_bg_alpha;      /* 0-255, 255 = opaque */
+    int board_margin;        /* marge interieure px, -1 = defaut */
+    int board_spacing;       /* ecart entre colonnes px, -1 = defaut */
+    /* Colonne. */
+    int col_bg;
+    int col_bg_alpha;
+    int col_width;           /* largeur plancher px (min), -1 = defaut */
+    int col_width_max;       /* largeur plafond px (max), -1 = non pose */
+    int col_border;          /* couleur bordure, -1 = defaut */
+    int col_radius;          /* arrondi px, -1 = defaut */
+    int header_bg;           /* fond du bandeau en-tete */
+    int header_bg_alpha;
+    int header_fg;           /* couleur du titre d'en-tete */
+    int header_fg_alpha;
+    /* Carte (etat de base). */
+    int card_bg;
+    int card_bg_alpha;
+    int card_border;         /* couleur bordure, -1 = defaut */
+    int card_radius;         /* arrondi px, -1 = defaut */
+    int card_padding;        /* marge interieure px, -1 = defaut */
+    int title_fg;            /* couleur titre de carte */
+    int title_fg_alpha;
+    int text_fg;             /* couleur corps de carte */
+    int text_fg_alpha;
+    int footer_fg;           /* couleur pied de carte */
+    int footer_fg_alpha;
+    /* CarteSélectionnée. */
+    int sel_bg;
+    int sel_bg_alpha;
+    int sel_border;          /* couleur bordure, -1 = defaut */
+    /* CarteSurvolée. */
+    int hover_bg;
+    int hover_bg_alpha;
+    int hover_border;        /* couleur bordure, -1 = defaut */
+    /* CarteEnDéplacement. */
+    int drag_opacity;        /* 0..100, -1 = defaut (65) */
+    int insertion_color;     /* couleur ligne d'insertion, -1 = defaut */
+    int insertion_color_alpha;
+} OwlKanbanStyleSpec;
+
+/* Applique le styleKanban : memorise la spec sur le board et re-style colonnes,
+ * en-tetes, listes et cartes (delegate). */
+void owl_ui_kanban_set_style(OwlControl* kanban, const OwlKanbanStyleSpec* s);
 
 /* Helpers transverses pour identification + walk des QWidget enfants.
  * Utilises par l'indexation ZR[i].sub..prop : chaque sous-widget d'une
@@ -2352,6 +2484,23 @@ const char* owl_ui_lineedit_get_mask(OwlControl* edit);
 void        owl_ui_lineedit_set_date_time_validator(OwlControl* edit,
                                                     const char* fmt);
 
+/*  — bouton calendrier d'un champ de saisie. `enabled` memorise la
+ * propriete sur le widget (relue par le getter quel que soit le type) ; le
+ * bouton n'est materialise que si le champ est de type Date. `date_fmt` est le
+ * format d'affichage effectif (jetons JJ/MM/AAAA...) servant a formater la date
+ * choisie dans l'assistant. */
+void        owl_ui_lineedit_set_calendar_button(OwlControl* edit, int enabled,
+                                                const char* date_fmt);
+int         owl_ui_lineedit_get_calendar_button(OwlControl* edit);
+/* Vrai si le bouton calendrier est reellement materialise sur le widget monte
+ * (propriete activee ET champ de type Date). Distinct du getter, qui relit la
+ * valeur posee quel que soit le type. Test-only (sonde __DebugBoutonCalendrier). */
+int         owl_ui_lineedit_calendar_button_armed(OwlControl* edit);
+/* Simule la selection d'une date dans l'assistant (chemin de remplissage reel) :
+ * renvoie 1 si le bouton est arme et la date appliquee, 0 sinon. Test-only. */
+int         owl_ui_lineedit_calendar_pick(OwlControl* edit, int year, int month,
+                                          int day);
+
 /*  — validateur de plages DURÉE (typSaisieDurée). Bornes durée : HH
  * n'est PAS plafonné à 23 (0-99), MM/SS 0-59, JJ 0-99. Format variable (J seul,
  * +N) -> retire le validateur (saisie libre). */
@@ -2392,6 +2541,45 @@ int owl_ui_message_yesno(const char* title_utf8,
 int owl_ui_message_confirm(const char* title_utf8,
                             const char* message_utf8,
                             int default_button);
+
+/*  — dialogues modaux de saisie d'une valeur (famille Saisie<Type>).
+ *
+ * owl_ui_input_text : demande une ligne de texte. Retourne le texte saisi
+ *   (malloc, le caller libère via free) ou NULL si annulé. *validated = true
+ *   si validé, false si annulé/fermé.
+ * owl_ui_input_boolean : demande un booléen via une case à cocher. Retourne
+ *   l'état choisi ; *validated = false si annulé (l'état retourné vaut alors
+ *   la valeur par défaut). */
+char* owl_ui_input_text(const char* title_utf8, const char* prompt_utf8,
+                        const char* default_utf8, bool* validated);
+bool owl_ui_input_boolean(const char* title_utf8, const char* prompt_utf8,
+                          bool default_value, bool* validated);
+
+/*  — dialogue de saisie date via un QLineEdit configuré en champ Date
+ * (type + masque de frappe + validateur de plages, comme le Champ Saisie Date)
+ * avec l'icône calendrier posée en action de fin de ligne et un popup
+ * QCalendarWidget (mécanisme prouvé du BoutonCalendrier, ).
+ *   owl_fmt_utf8 : format à jetons OWL résolu (JJ/MM/AAAA...).
+ *   wl_mask_utf8 : masque de frappe canon ("99/99/9999", "" => saisie libre),
+ *                  dérivé par le caller via la machinerie du Champ Saisie.
+ * Rend la date saisie telle quelle (le->text(), malloc, free par le caller) ou
+ * NULL si annulé. Le caller la reparse par son chemin de coercition existant. */
+char* owl_ui_input_date(const char* title_utf8, const char* prompt_utf8,
+                        const char* default_date_utf8, const char* owl_fmt_utf8,
+                        const char* wl_mask_utf8, bool* validated);
+
+/*  — dialogue de saisie d'un nombre : QLineEdit contraint par un
+ * validateur de forme (pas de spinbox, qui perdrait l'exactitude décimale /
+ * déborderait un entier 64 bits). integer=true : seuls [-]chiffres sont
+ * acceptés ; integer=false : forme décimale [-]chiffres[sep]chiffres, où `sep`
+ * est le séparateur décimal résolu (NULL/"" => '.', celui que le parseur
+ * numérique natif reparse). Le caller normalise ensuite la chaîne rendue vers
+ * le point avant la coercition exacte. La chaîne saisie est rendue telle quelle
+ * (malloc, free par le caller) pour coercition exacte côté C, ou NULL si
+ * annulé. */
+char* owl_ui_input_number(const char* title_utf8, const char* prompt_utf8,
+                          const char* default_utf8, bool integer,
+                          const char* dec_sep_utf8, bool* validated);
 
 /* ------- Selecteurs fichier / repertoire (QFileDialog) -------
  *

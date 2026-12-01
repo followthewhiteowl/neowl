@@ -1,0 +1,30 @@
+//  — valeurs sentinelles injectées : chaîne vide, entiers
+// limites, décimal à forte précision. Couverture edge-case au-delà de la
+// matrice de base (mandat tests/runtime/).
+//
+// ROUGE attendu : symboles Saisie<Type> / __DebugSaisieInjecte inconnus.
+
+// Chaîne vide injectée : distincte d'une annulation, restituée telle
+// quelle.
+__DebugSaisieInjecte("")
+bValide1 est un booléen = Faux
+s        est une chaîne = SaisieChaîne("Commentaire ?", "(aucun)", bValide1)
+dbgVérifieEgalité(s, "", "Chaîne vide injectée : restituée telle quelle, pas confondue avec le défaut")
+dbgVérifieVrai(bValide1, "Chaîne vide injectée reste une validation (Vrai)")
+
+// Entier négatif aux limites 32 bits.
+__DebugSaisieInjecte(-2147483648)
+n1 est un entier = SaisieEntier("Delta ?", 0)
+dbgVérifieEgalité(n1,-2147483648, "INT32_MIN injecté restitué sans troncature")
+
+__DebugSaisieInjecte(2147483647)
+n2 est un entier = SaisieEntier("Delta ?", 0)
+dbgVérifieEgalité(n2, 2147483647, "INT32_MAX injecté restitué sans troncature")
+
+// Numérique à forte précision décimale : le type numérique est un
+// décimal exact, pas un flottant approximatif.
+__DebugSaisieInjecte(0n0.1)
+m1 est un numérique = SaisieNumérique("Taux ?", 0n0)
+dbgVérifieEgalité(m1, 0n0.1, "0n0.1 injecté restitué en décimal exact (pas d'approximation binaire)")
+
+dbgBilanTest()

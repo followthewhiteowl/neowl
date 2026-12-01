@@ -700,6 +700,10 @@ typedef struct {
     int character;    /* 0-based */
     int kind;         /* LSP CompletionItemKind: 3=Function, 6=Variable, 22=Struct, 13=Enum */
     char detail[256]; /* Extra info */
+    char elementType[128]; /*  — type d'element d'un `tableau de Y` (sinon ""),
+                            * pour la completion des membres apres `tab[i].` sur un
+                            * tableau de structures. Champ dedie : `detail` reste un
+                            * nom de type simple (hover, resolution receiverType). */
     int docIndex;     /* Which document it came from */
     bool isGlobal;    /* true si declare au top-level fichier (Main/Collection),
                        * hors PROCEDURE/FONCTION/CLASSE/STRUCTURE/etc.
@@ -902,6 +906,9 @@ static void window_def_record(const Token* nameTok, int docIndex,
 typedef struct {
     char name[64];
     char type[64];
+    char elementType[64]; /*  — `tableau de Y` → Y (sinon ""), pour le
+                           * resolveur de receveur chaine via un champ tableau
+                           * de structures (`o.arr[1].`). */
 } UserStructField;
 typedef struct {
     char name[128];
@@ -928,6 +935,9 @@ static UserStructInfo* user_struct_lookup(const char* name) {
 typedef struct {
     char name[64];
     char type[64];      /* declared type for fields, "" for methods */
+    char elementType[64]; /*  — `tableau de Y` → Y (sinon ""), pour le
+                           * resolveur de receveur chaine via un membre tableau
+                           * de structures (`:m_arr[1].`). */
     char vis;           /* 'U' = public, 'R' = private, 'P' = protected */
     bool isMethod;      /* false = field, true = method (PROCEDURE/FONCTION) */
     int line;           /*  : 0-based ligne de la declaration du membre */
@@ -1072,6 +1082,7 @@ static void scan_class_body(Scanner* sc, Token classNameTok, int docIndex,
                 memcpy(m->name, mn.start, ml);
                 m->name[ml] = '\0';
                 m->type[0] = '\0';
+                m->elementType[0] = '\0';
                 m->vis = curVis;
                 m->isMethod = true;
                 m->line = mn.line - 1;
@@ -1127,6 +1138,32 @@ static void scan_class_body(Scanner* sc, Token classNameTok, int docIndex,
                     m->type[tl] = '\0';
                 } else {
                     m->type[0] = '\0';
+                }
+                m->elementType[0] = '\0';
+                /*  — membre `tableau de Y` : capture Y et CONSOMME le
+                 * `[associatif] [tableau] de Y` sur `sc`. Sans ça la boucle
+                 * re-lit `de Y` et prend le FIN/la PROCEDURE suivante pour un
+                 * champ (resync qui sur-consomme, cf dsl-parser-guards §2). On
+                 * mesure d'abord sur un clone et on n'avance `sc` que sur un
+                 * `… de <IDENT>` complet (un `tableau` nu ne desync pas). */
+                if (tt.type == TOKEN_TABLEAU || tt.type == TOKEN_ASSOCIATIF) {
+                    Scanner pk = *sc;
+                    int skip = 0;
+                    Token et = scanner_scan_token(&pk);
+                    while (et.type == TOKEN_TABLEAU || et.type == TOKEN_ASSOCIATIF) {
+                        skip++; et = scanner_scan_token(&pk);
+                    }
+                    if (et.type == TOKEN_DE) {
+                        skip++;
+                        Token elem = scanner_scan_token(&pk);
+                        if (elem.type == TOKEN_IDENTIFIER) {
+                            skip++;
+                            int el = elem.length < 63 ? elem.length : 63;
+                            memcpy(m->elementType, elem.start, el);
+                            m->elementType[el] = '\0';
+                            for (int k = 0; k < skip; k++) scanner_scan_token(sc);
+                        }
+                    }
                 }
                 m->vis = curVis;
                 m->isMethod = false;
@@ -2367,6 +2404,8 @@ static void scan_one_source_for_user_symbols(const char* source, int docIndex,
                     Token typeToken = scanner_scan_token(&sc);
                     int kind = 0;
                     const char* detail = NULL;
+                    const char* elementType = NULL; /*  */
+                    static char elemTypeBuf[128];
 
                     /*  — copule EN `is a/an <type>` : saute l'article
                      * sinon typeToken reste sur "a"/"an" et la detection de
@@ -2414,8 +2453,13 @@ static void scan_one_source_for_user_symbols(const char* source, int docIndex,
                     }
                     bool isImageType = tokenIsWidget && tokenKind == OWL_CONTROL_IMAGE;
                     bool isListeType = (typeToken.type == TOKEN_LISTE);
+                    /*  — CodeBarres est AMBIGU (widget ET type variable
+                     * reifie homonyme). Comme Image/Liste, il exige un indice de
+                     * declaration de champ (prefixe `Champ` ou bloc PROPRIETES)
+                     * pour ne pas happer `x est un CodeBarres` (variable). */
+                    bool isCodeBarreType = tokenIsWidget && tokenKind == OWL_CONTROL_CODEBARRE;
                     bool sawProprietesPeek = false;
-                    if ((isImageType || isListeType) && !sawChampPrefix) {
+                    if ((isImageType || isListeType || isCodeBarreType) && !sawChampPrefix) {
                         Scanner peek = sc;
                         /* Skip les TOKEN_NEWLINE significatifs entre la fin
                          * de la ligne `est une Liste/Image` et le bloc
@@ -2454,6 +2498,25 @@ static void scan_one_source_for_user_symbols(const char* source, int docIndex,
                      * le nom) -> ARBRE_X colore variable (vert clair) au lieu
                      * de property (vert fonce). */
                     bool isArbreKind        = tokenIsWidget && tokenKind == OWL_CONTROL_ARBRE;
+                    /*  — Champ Canevas : meme cas que l'Arbre (widget
+                     * is_widget=true reconnu par owl_control_kind_from_token).
+                     * Sans cette detection, `CNV est un Champ Canevas`
+                     * retombait dans le filet sawChampPrefix (N'enregistre PAS
+                     * le nom) -> CNV colore variable (vert clair) au lieu de
+                     * property (vert fonce), a la decl comme a l'usage. */
+                    bool isCanevasKind      = tokenIsWidget && tokenKind == OWL_CONTROL_CANEVAS;
+                    /*  — Champ Kanban : widget non ambigu (Kanban n'est
+                     * pas aussi un type variable). Meme traitement qu'Arbre /
+                     * Canevas : sans cette detection, `KAN est un Champ Kanban`
+                     * retombait dans le filet sawChampPrefix (N'enregistre PAS le
+                     * nom) -> KAN colore variable (vert clair) a la decl comme a
+                     * l'usage, y compris en argument de native. */
+                    bool isKanbanKind       = tokenIsWidget && tokenKind == OWL_CONTROL_KANBAN;
+                    /*  — Champ CodeBarres : widget MAIS nom ambigu (cf.
+                     * isCodeBarreType). Gate comme Image : seul le prefixe `Champ`
+                     * ou un bloc PROPRIETES en fait un widget. */
+                    bool isCodeBarreKind    = isCodeBarreType
+                                              && (sawChampPrefix || sawProprietesPeek);
                     bool typeIsProjet = (typeToken.type == TOKEN_IDENTIFIER)
                                         && is_projet_type_token(&typeToken);
                     /*  — `X est un ServiceREST` / `Y est une
@@ -2550,7 +2613,10 @@ static void scan_one_source_for_user_symbols(const char* source, int docIndex,
                              || isZrKind
                              || isJaugeKind
                              || isOngletKind
-                             || isArbreKind)
+                             || isArbreKind
+                             || isCanevasKind
+                             || isKanbanKind
+                             || isCodeBarreKind)
                                && userControlCount < 1024) {
                         int n = tok.length < 127 ? tok.length : 127;
                         memcpy(userControls[userControlCount].name, tok.start, n);
@@ -2570,6 +2636,9 @@ static void scan_one_source_for_user_symbols(const char* source, int docIndex,
                             : isJaugeKind                       ? 'J'
                             : isOngletKind                      ? 'N'
                             : isArbreKind                       ? 'A'
+                            : isCanevasKind                     ? 'W'
+                            : isKanbanKind                      ? 'H'
+                            : isCodeBarreKind                   ? 'D'
                             : '?';
                         userControlCount++;
                         /*  — memorise le dernier Champ Table ouvert :
@@ -2710,6 +2779,33 @@ static void scan_one_source_for_user_symbols(const char* source, int docIndex,
                                 } else {
                                     f->type[0] = '\0';
                                 }
+                                f->elementType[0] = '\0';
+                                /*  — champ `tableau de Y` : capture Y et
+                                 * CONSOMME `[associatif] [tableau] de Y` sur `sc`.
+                                 * Sans ça la boucle re-lit `de Y` et prend le FIN
+                                 * suivant pour un champ (resync sur-consommante,
+                                 * cf dsl-parser-guards §2). Mesure sur un clone,
+                                 * avance `sc` uniquement sur un `… de <IDENT>`
+                                 * complet (un `tableau` nu ne desync pas). */
+                                if (tt.type == TOKEN_TABLEAU || tt.type == TOKEN_ASSOCIATIF) {
+                                    Scanner pk = sc;
+                                    int skip = 0;
+                                    Token et = scanner_scan_token(&pk);
+                                    while (et.type == TOKEN_TABLEAU || et.type == TOKEN_ASSOCIATIF) {
+                                        skip++; et = scanner_scan_token(&pk);
+                                    }
+                                    if (et.type == TOKEN_DE) {
+                                        skip++;
+                                        Token elem = scanner_scan_token(&pk);
+                                        if (elem.type == TOKEN_IDENTIFIER) {
+                                            skip++;
+                                            int el = elem.length < 63 ? elem.length : 63;
+                                            memcpy(f->elementType, elem.start, el);
+                                            f->elementType[el] = '\0';
+                                            for (int k = 0; k < skip; k++) scanner_scan_token(&sc);
+                                        }
+                                    }
+                                }
                             }
                             /* sc consumed FIN already; control returns. */
                         }
@@ -2833,6 +2929,33 @@ static void scan_one_source_for_user_symbols(const char* source, int docIndex,
                             case TOKEN_IDENTIFIER: typeName = NULL; break; /* struct type name - already handled by struct instantiation */
                             default: break;
                         }
+                        /*  — tableau de struct : capture le type d'element Y
+                         * pour la completion des membres apres `tab[i].`. Formes :
+                         *   tableau [associatif] de Y   (FR : TABLEAU [ASSOCIATIF] DE IDENT)
+                         *   array of Y                  (EN : TABLEAU DE IDENT)
+                         *   associative array of Y      (EN : ASSOCIATIF TABLEAU DE IDENT)
+                         * (l'article un/an est deja strippe par le scanner). Lecture
+                         * sur un clone du scanner — `sc` n'est pas avance, le reste de
+                         * la boucle re-lit ces tokens comme avant (zero regression).
+                         * On force typeName pour que la forme EN a token de tete
+                         * ASSOCIATIF soit tout de meme enregistree en kind 6. */
+                        if (typeToken.type == TOKEN_TABLEAU
+                            || typeToken.type == TOKEN_ASSOCIATIF) {
+                            typeName = "tableau";
+                            Scanner peek = sc;
+                            Token t = scanner_scan_token(&peek);
+                            while (t.type == TOKEN_TABLEAU || t.type == TOKEN_ASSOCIATIF)
+                                t = scanner_scan_token(&peek);
+                            if (t.type == TOKEN_DE) {
+                                Token elem = scanner_scan_token(&peek);
+                                if (elem.type == TOKEN_IDENTIFIER) {
+                                    int el = elem.length < 127 ? elem.length : 127;
+                                    memcpy(elemTypeBuf, elem.start, el);
+                                    elemTypeBuf[el] = '\0';
+                                    elementType = elemTypeBuf;
+                                }
+                            }
+                        }
                         if (typeName != NULL) {
                             kind = 6; /* Variable */
                             detail = typeName;
@@ -2864,6 +2987,8 @@ static void scan_one_source_for_user_symbols(const char* source, int docIndex,
                         sym->character = tok.column > 0 ? tok.column - 1 : 0;
                         sym->kind = kind;
                         snprintf(sym->detail, sizeof(sym->detail), "%s", detail);
+                        snprintf(sym->elementType, sizeof(sym->elementType), "%s",
+                                 elementType ? elementType : ""); /*  */
                         sym->docIndex = docIndex;
                         /*  — une variable confinee (mode LOCAL) n'est
                          * PAS globale : token variable sans modifier `global`. */
@@ -3867,6 +3992,12 @@ static const DslKindCharMap DSL_KIND_CHARS[] = {
     {'N', OWL_CONTROL_ONGLET},       /* N = oNglet (O pris par cOnteneur) */
     {'V', OWL_CONTROL_VOLET},        /* V = Volet */
     {'A', OWL_CONTROL_ARBRE},        /* A = Arbre */
+    {'W', OWL_CONTROL_CANEVAS},      /* W = caneWas (C pris par colonne) */
+    {'H', OWL_CONTROL_KANBAN},       /* H = kanbaH (K pris par Combo) */
+    {'U', OWL_CONTROL_KANBAN_COLONNE}, /* U = colonne de kanban (ListeKanban,
+                                        * receveur runtime non declarable : jamais
+                                        * pousse par detect_dsl_context_ex, mais le
+                                        * char rend ses props adressables au catalogue). */
 };
 #define DSL_KIND_CHARS_N (int)(sizeof(DSL_KIND_CHARS)/sizeof(DSL_KIND_CHARS[0]))
 
@@ -6615,6 +6746,10 @@ JsonValue* handle_completion(JsonValue* params) {
                  * receveur finit au `.` (dotReceiverEnd), pas à character-dotLen. */
                 int end = (dotReceiverEnd >= 0) ? dotReceiverEnd
                                                 : (character - dotLen);
+                /*  — fin du receveur AVANT les walks `)`/`]` ci-dessous
+                 * (qui ecrasent `end` en le repliant sur la racine). Le
+                 * resolveur unifie re-parse la chaine complete depuis ici. */
+                int chainEnd = end;
 
                 /* If previous char is ')', walk back through the balanced call:
                  * skip ')'...'(' and the identifier before '(' (the method name).
@@ -6844,6 +6979,141 @@ JsonValue* handle_completion(JsonValue* params) {
                                     sizeof(receiverType)-1);
                         }
                     }
+                    /*  — resolveur de receveur UNIFIE. Chaine
+                     * d'indirections de profondeur quelconque
+                     * `racine (.champ | [i])*`, ou `racine` est une variable
+                     * top-level OU un membre de la classe englobante (prefixe `:`
+                     * ou nom nu dans une methode). Subsume les fix single-hop
+                     * 2518 (`tab[i].`), 2521 (`o.inner.`) et 2522 (`:m_s.`).
+                     *
+                     * On re-parse la chaine complete depuis le receveur
+                     * (`chainEnd`, capture AVANT les walks `)`/`]`) vers la
+                     * racine, independamment de varName/bracketWalked. On resout
+                     * le type de la racine (type + type d'element si tableau),
+                     * puis on descend accesseur par accesseur :
+                     *   [i]     -> exige un tableau ; type courant = elementType.
+                     *   .champ  -> exige une struct ; type courant = field.type
+                     *              (+ field.elementType si le champ est tableau).
+                     * receiverType n'est posé QUE si le type final est une
+                     * structure user — un scalaire en bout (`...sNom.`) laisse
+                     * receiverType vide, les natifs/DSL reprennent.
+                     *
+                     * Garde-fous (cf dsl-parser-guards) : POINT SIMPLE seulement
+                     * (`..` = propriete, pas membre struct -> on ne s'active pas
+                     * en doubleDotContext). Walk de crochet a compteur de
+                     * profondeur, bail sur crochet non apparie. Tout caractere
+                     * non-chaine (`)`, `=`, espace) -> bail, les chemins methode
+                     * et DSL existants gerent. On ne touche a rien si la racine
+                     * ou un hop ne resout pas. */
+                    if (singleDotContext && !doubleDotContext &&
+                        receiverType[0] == '\0') {
+                        #define OWL2550_IDCH(x) (((x) >= 'a' && (x) <= 'z') || \
+                                                 ((x) >= 'A' && (x) <= 'Z') || \
+                                                 ((x) >= '0' && (x) <= '9') || \
+                                                 (x) == '_' || (unsigned char)(x) >= 0x80)
+                        /* Accesseurs collectes feuille -> racine. */
+                        struct { char kind; char name[64]; } acc[32];
+                        int nacc = 0;
+                        char rootName[64] = "";
+                        bool rootIsMember = false;
+                        bool parseOk = true;
+                        int p = chainEnd;
+                        for (;;) {
+                            if (p <= 0) { parseOk = false; break; } /* pas de racine */
+                            char ch = lp[p-1];
+                            if (ch == ']') {
+                                int depth = 1, q = p - 2;
+                                while (q >= 0 && depth > 0) {
+                                    if (lp[q] == ']') depth++;
+                                    else if (lp[q] == '[') depth--;
+                                    if (depth > 0) q--;
+                                }
+                                if (q < 0) { parseOk = false; break; } /* crochet non apparie */
+                                if (nacc >= 32) { parseOk = false; break; }
+                                acc[nacc].kind = '['; acc[nacc].name[0] = '\0';
+                                nacc++;
+                                p = q; /* sur le `[` ; un identifiant le precede */
+                                continue;
+                            }
+                            if (OWL2550_IDCH(ch)) {
+                                int e = p, s = p;
+                                while (s > 0 && OWL2550_IDCH(lp[s-1])) s--;
+                                int len = e - s;
+                                if (len >= 64) { parseOk = false; break; }
+                                if (s > 0 && lp[s-1] == '.') {
+                                    if (s >= 2 && lp[s-2] == '.') { parseOk = false; break; } /* `..` */
+                                    if (nacc >= 32) { parseOk = false; break; }
+                                    acc[nacc].kind = '.';
+                                    memcpy(acc[nacc].name, lp + s, len);
+                                    acc[nacc].name[len] = '\0';
+                                    nacc++;
+                                    p = s - 1; /* sur le `.` ; la chaine continue */
+                                    continue;
+                                }
+                                memcpy(rootName, lp + s, len);
+                                rootName[len] = '\0';
+                                rootIsMember = (s > 0 && lp[s-1] == ':');
+                                break; /* racine atteinte */
+                            }
+                            parseOk = false; break; /* `)`, `=`, espace... : pas une chaine struct */
+                        }
+                        if (parseOk && rootName[0]) {
+                            char curType[64] = "", curElem[64] = "";
+                            bool resolved = false;
+                            /* Racine : variable top-level (sauf prefixe `:`
+                             * explicite), puis repli sur un membre de classe. */
+                            if (!rootIsMember) {
+                                for (int i = 0; i < userSymbolCount; i++) {
+                                    if (userSymbols[i].kind == 6 &&
+                                        strcasecmp(rootName, userSymbols[i].name) == 0) {
+                                        snprintf(curType, sizeof(curType), "%s",
+                                                 userSymbols[i].detail);
+                                        snprintf(curElem, sizeof(curElem), "%s",
+                                                 userSymbols[i].elementType);
+                                        resolved = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (!resolved && enclosingClass != NULL) {
+                                for (int i = 0; i < enclosingClass->memberCount; i++) {
+                                    const UserClassMember* m = &enclosingClass->members[i];
+                                    if (m->isMethod) continue;
+                                    if (strcasecmp(rootName, m->name) != 0) continue;
+                                    snprintf(curType, sizeof(curType), "%s", m->type);
+                                    snprintf(curElem, sizeof(curElem), "%s", m->elementType);
+                                    resolved = true;
+                                    break;
+                                }
+                            }
+                            /* Descente racine -> feuille (accesseurs en ordre inverse). */
+                            for (int a = nacc - 1; a >= 0 && resolved; a--) {
+                                if (acc[a].kind == '[') {
+                                    if (curElem[0] == '\0') { resolved = false; break; } /* pas un tableau */
+                                    snprintf(curType, sizeof(curType), "%s", curElem);
+                                    curElem[0] = '\0';
+                                } else {
+                                    UserStructInfo* si = user_struct_lookup(curType);
+                                    if (!si) { resolved = false; break; }
+                                    bool found = false;
+                                    for (int f = 0; f < si->fieldCount; f++) {
+                                        if (strcasecmp(si->fields[f].name, acc[a].name) == 0) {
+                                            snprintf(curElem, sizeof(curElem), "%s",
+                                                     si->fields[f].elementType);
+                                            snprintf(curType, sizeof(curType), "%s",
+                                                     si->fields[f].type);
+                                            found = true;
+                                            break;
+                                        }
+                                    }
+                                    if (!found) { resolved = false; break; }
+                                }
+                            }
+                            if (resolved && curType[0] && user_struct_lookup(curType))
+                                strncpy(receiverType, curType, sizeof(receiverType)-1);
+                        }
+                        #undef OWL2550_IDCH
+                    }
                     /* Look up variable type in userSymbols */
                     if (receiverType[0] == '\0') {
                         for (int i = 0; i < userSymbolCount; i++) {
@@ -6963,7 +7233,18 @@ JsonValue* handle_completion(JsonValue* params) {
                              * Table, le receveur est bien une cellule. */
                             strncpy(receiverType, "DSL_k",
                                     sizeof(receiverType)-1);
+                        } else if (user_struct_lookup(receiverType)) {
+                            /*  — receveur indexe resolu en POINT SIMPLE
+                             * vers une STRUCTURE user par le resolveur unifie
+                             * (`tab[i].`, `o.arr[i].`, `:m_arr[i].`) : le receveur
+                             * EST cet element, on le conserve. Le `..` (propriete)
+                             * ne passe pas ici (le resolveur ne s'arme qu'en point
+                             * simple), donc `tab[i]..` reste a 0 champ struct. */
                         } else {
+                            /*  — tout autre receveur indexe (element
+                             * non-struct, ZoneRepetee, variable) : l'element
+                             * indexe n'est PAS le receveur, proposer ses
+                             * proprietes serait une fausse surface -> clear. */
                             receiverType[0] = '\0';
                         }
                     }

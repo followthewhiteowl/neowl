@@ -1,0 +1,15 @@
+//  — le format LOCAL passé à SaisieDate l'emporte sur FormatDate
+// du projet (précédence  : local > projet > défaut). Même
+// FormatDate projet que "pilote" (MM/JJ/AAAA), mais ce test fournit un
+// format local JJ/MM/AAAA : la MÊME saisie ambiguë doit donner un
+// résultat DIFFÉRENT du dossier "pilote".
+//
+// ROUGE attendu : SaisieDate n'existe pas encore (symbole inconnu).
+
+__DebugSaisieInjecte("05/12/2026")
+bValide est un booléen = Faux
+d       est une date   = SaisieDate("Date de naissance ?", ChaîneVersDate("20260101"), bValide, "JJ/MM/AAAA")
+s       est une chaîne = d
+dbgVérifieEgalité(s, "20261205", "Format local JJ/MM/AAAA gagne sur FormatDate projet MM/JJ/AAAA : interprété comme 5 décembre 2026")
+
+dbgBilanTest()

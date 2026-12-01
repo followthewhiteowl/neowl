@@ -1,0 +1,36 @@
+// Fixture  — document OpenAPI d'un service déclarant un corps
+// `Formulaire` (application/x-www-form-urlencoded, ). Couvre aussi
+// une opération multipart existante pour vérifier qu'elle garde son propre
+// content-type (non-régression).
+ServiceFormulaireOpenAPI est un ServiceREST
+	PROPRIETES
+		UrlBase = ["api"]
+	FIN
+
+	Inscription est une OpérationHTTP
+		PROPRIETES
+			Méthode    = httpPost
+			Chemin     = ["inscription"]
+			Formulaire = [nom, email, âge]
+			Réponses   = [httpOK]
+			CodeÉtat   = httpOK
+		FIN
+		PROCEDURE surRequête(nom est une chaîne, email est une chaîne, âge est un entier) : chaîne
+			RENVOYER nom + " (" + âge + ")"
+		FIN
+	FIN
+
+	TéléverseAvatar est une OpérationHTTP
+		PROPRIETES
+			Méthode     = httpPost
+			Chemin      = ["avatar"]
+			Réponses    = [httpOK]
+			CodeÉtat    = httpOK
+			ContentType = typeMimeFormulaireMultiPartie
+		FIN
+		PROCEDURE surRequête(avatar est un FichierTéléversé)
+			MoiMême..Réponse..CodeÉtat = httpOK
+			MoiMême..Réponse..Corps    = avatar..NomFichier
+		FIN
+	FIN
+FIN

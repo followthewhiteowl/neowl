@@ -2479,6 +2479,422 @@ static void test_completion_table_columns_single_dot(void) {
     json_free(i3); json_free(p3);
 }
 
+/*  — completion des membres apres `tab[i].` quand `tab` est un
+ * TABLEAU DE STRUCTURES (fixe ou associatif, index numerique ou cle chaine,
+ * FR et EN). Le receveur indexe se resout aujourd'hui soit vers un type
+ * "tableau" generique (element perdu a la declaration), soit est efface
+ * par le clear volontaire  (bracketWalked sur receveur non-Table).
+ * Les 5 cas ci-dessous sont ROUGES tant que (a) le type d'element n'est pas
+ * capture a la declaration et (b) le clear  ne bascule pas sur le
+ * type d'element pour un tableau de struct. */
+static void test_completion_array_of_struct_members(void) {
+    printf("\n[TEST] fix/2518 : completion membres apres tab[i]. sur tableau de structures\n");
+    const char* src =
+        "stLink est une Structure\n"             /* L0 */
+        "\tsNom est une chaine\n"                 /* L1 */
+        "\tsVal est une chaine\n"                 /* L2 */
+        "FIN\n"                                   /* L3 */
+        "tabFixFr est un tableau de stLink\n"     /* L4 */
+        "x = tabFixFr[1].\n"                      /* L5 */
+        "tabFixEn is an array of stLink\n"        /* L6 */
+        "y = tabFixEn[1].\n"                      /* L7 */
+        "tabAssocFr est un tableau associatif de stLink\n" /* L8 */
+        "z = tabAssocFr[1].\n"                    /* L9 */
+        "tabAssocEn is an associative array of stLink\n"   /* L10 */
+        "w = tabAssocEn[1].\n"                    /* L11 */
+        "v = tabAssocFr[\"clef\"].\n";             /* L12 */
+    setup_doc(URI, src);
+
+    /* Cas 1 : FR, tableau fixe, index numerique. */
+    JsonValue* p1 = make_completion_params(URI, 5, 16);
+    JsonValue* i1 = handle_completion(p1);
+    ASSERT_HAS(i1, "sNom", "2518 FR fixe : tabFixFr[1]. propose sNom");
+    ASSERT_HAS(i1, "sVal", "2518 FR fixe : tabFixFr[1]. propose sVal");
+    json_free(i1); json_free(p1);
+
+    /* Cas 2 : EN, tableau fixe, index numerique. */
+    JsonValue* p2 = make_completion_params(URI, 7, 16);
+    JsonValue* i2 = handle_completion(p2);
+    ASSERT_HAS(i2, "sNom", "2518 EN fixe : tabFixEn[1]. propose sNom");
+    ASSERT_HAS(i2, "sVal", "2518 EN fixe : tabFixEn[1]. propose sVal");
+    json_free(i2); json_free(p2);
+
+    /* Cas 3 : FR, tableau associatif, index numerique. */
+    JsonValue* p3 = make_completion_params(URI, 9, 18);
+    JsonValue* i3 = handle_completion(p3);
+    ASSERT_HAS(i3, "sNom", "2518 FR associatif : tabAssocFr[1]. propose sNom");
+    ASSERT_HAS(i3, "sVal", "2518 FR associatif : tabAssocFr[1]. propose sVal");
+    json_free(i3); json_free(p3);
+
+    /* Cas 4 : EN, tableau associatif, index numerique. */
+    JsonValue* p4 = make_completion_params(URI, 11, 18);
+    JsonValue* i4 = handle_completion(p4);
+    ASSERT_HAS(i4, "sNom", "2518 EN associatif : tabAssocEn[1]. propose sNom");
+    ASSERT_HAS(i4, "sVal", "2518 EN associatif : tabAssocEn[1]. propose sVal");
+    json_free(i4); json_free(p4);
+
+    /* Cas 5 : FR, tableau associatif, index par cle chaine. */
+    JsonValue* p5 = make_completion_params(URI, 12, 23);
+    JsonValue* i5 = handle_completion(p5);
+    ASSERT_HAS(i5, "sNom", "2518 FR associatif cle : tabAssocFr[\"clef\"]. propose sNom");
+    ASSERT_HAS(i5, "sVal", "2518 FR associatif cle : tabAssocFr[\"clef\"]. propose sVal");
+    json_free(i5); json_free(p5);
+}
+
+/*  — non-regression : trois cas ou la completion doit rester telle
+ * qu'avant le fix.
+ *  - Case 6 : Champ Table (`TABLE_X[1].`) continue a proposer les COLONNES
+ *    (comportement , meme montage que
+ *    test_completion_table_columns_single_dot).
+ *  - Case 7 : tableau de type NON-struct (`entier`) : pas de faux membre
+ *    struct (anti-sur-declenchement).
+ *  - Case 8 : double-point sur tableau de struct (`tab[1]..`) : `..` n'est
+ *    pas l'operateur membre de structure, reste a 0 item de champ struct. */
+static void test_completion_array_of_struct_members_negative(void) {
+    printf("\n[TEST] fix/2518 : non-regression (Table colonnes / tableau non-struct / double-point)\n");
+
+    /* Case 6 : Champ Table, meme montage que test_completion_table_columns_single_dot. */
+    const char* srcTable =
+        "FEN_X est une Fenetre\n"               /* L0 */
+        "\tTABLE_X est un Champ Table\n"         /* L1 */
+        "\t\tCOL_A est une Colonne\n"             /* L2 */
+        "\t\t\tType = colTypeNumerique\n"         /* L3 */
+        "\t\tFIN\n"                               /* L4 */
+        "\tFIN\n"                                 /* L5 */
+        "\n"                                      /* L6 */
+        "\ty = TABLE_X[1].\n"                     /* L7 */
+        "FIN\n";                                  /* L8 */
+    setup_doc(URI, srcTable);
+    JsonValue* p6 = make_completion_params(URI, 7, 16);
+    JsonValue* i6 = handle_completion(p6);
+    ASSERT_HAS(i6, "COL_A", "2518 non-reg : TABLE_X[1]. propose toujours COL_A (feat/1452)");
+    json_free(i6); json_free(p6);
+
+    /* Case 7 + 8 : tableau de non-struct, et double-point sur tableau de struct. */
+    const char* srcNeg =
+        "tabInt est un tableau de entier\n"      /* L0 */
+        "q = tabInt[1].\n"                        /* L1 */
+        "stLink2 est une Structure\n"            /* L2 */
+        "\tsNom est une chaine\n"                 /* L3 */
+        "\tsVal est une chaine\n"                 /* L4 */
+        "FIN\n"                                   /* L5 */
+        "tabStruct est un tableau de stLink2\n"  /* L6 */
+        "r = tabStruct[1]..\n";                   /* L7 */
+    setup_doc(URI, srcNeg);
+
+    JsonValue* p7 = make_completion_params(URI, 1, 14);
+    JsonValue* i7 = handle_completion(p7);
+    ASSERT_NOT_HAS(i7, "sNom", "2518 non-reg : tabInt[1]. (tableau d'entiers) sans sNom");
+    ASSERT_NOT_HAS(i7, "sVal", "2518 non-reg : tabInt[1]. (tableau d'entiers) sans sVal");
+    json_free(i7); json_free(p7);
+
+    JsonValue* p8 = make_completion_params(URI, 7, 18);
+    JsonValue* i8 = handle_completion(p8);
+    ASSERT_NOT_HAS(i8, "sNom", "2518 non-reg : tabStruct[1].. (double-point) sans sNom");
+    json_free(i8); json_free(p8);
+}
+
+/*  — completion des membres apres une CHAINE de champs de
+ * structure `o.inner.` quand `inner` est lui-meme un champ struct (pas un
+ * tableau, pas un membre de classe : cf.  /  hors-scope).
+ * L'extraction du receveur dans handle_completion ne gere que les chaines
+ * d'appels `)` / crochets `]` ; sur une chaine de `.`, elle ne capture que
+ * le dernier segment ("inner"), cherche comme variable top-level ->
+ * introuvable -> 0 item. Aucune resolution multi-hop du type de champ.
+ * Cas 1-3 : ROUGES tant que la resolution multi-hop n'existe pas.
+ * Cas 4-5 : non-regression, DOIVENT rester VERTS (deja fonctionnels). */
+static void test_completion_nested_struct_field_chain(void) {
+    printf("\n[TEST] fix/2521 : completion membres apres chaine de champs struct o.inner.\n");
+    const char* src =
+        "stInner est une Structure\n"      /* L0 */
+        "\tsNom est une chaine\n"            /* L1 */
+        "\tsVal est une chaine\n"            /* L2 */
+        "FIN\n"                              /* L3 */
+        "stOuter est une Structure\n"       /* L4 */
+        "\tsTag est une chaine\n"            /* L5 */
+        "\tinner est un stInner\n"           /* L6 */
+        "FIN\n"                              /* L7 */
+        "stA est une Structure\n"           /* L8 */
+        "\tb est un stOuter\n"               /* L9 */
+        "FIN\n"                              /* L10 */
+        "o est un stOuter\n"                /* L11 */
+        "x = o.inner.\n"                     /* L12 */
+        "o2 is a stOuter\n"                  /* L13 */
+        "x2 = o2.inner.\n"                   /* L14 */
+        "o3 est un stA\n"                    /* L15 */
+        "y = o3.b.inner.\n"                  /* L16 */
+        "s est un stInner\n"                 /* L17 */
+        "s.\n"                               /* L18 */
+        "sStr est une chaine\n"              /* L19 */
+        "z = sStr.\n";                       /* L20 */
+    setup_doc(URI, src);
+
+    /* Cas 1 : FR imbrique 1 niveau. `o.inner.` -> champs de stInner,
+     * jamais ceux de stOuter (sTag/inner). RED attendu. */
+    JsonValue* p1 = make_completion_params(URI, 12, 12);
+    JsonValue* i1 = handle_completion(p1);
+    ASSERT_HAS    (i1, "sNom",  "2521 FR imbrique : o.inner. propose sNom");
+    ASSERT_HAS    (i1, "sVal",  "2521 FR imbrique : o.inner. propose sVal");
+    ASSERT_NOT_HAS(i1, "sTag",  "2521 FR imbrique : o.inner. sans sTag (champ de stOuter)");
+    ASSERT_NOT_HAS(i1, "inner", "2521 FR imbrique : o.inner. sans inner (champ de stOuter)");
+    json_free(i1); json_free(p1);
+
+    /* Cas 2 : EN imbrique 1 niveau (declaration EN `is a`). RED attendu. */
+    JsonValue* p2 = make_completion_params(URI, 14, 14);
+    JsonValue* i2 = handle_completion(p2);
+    ASSERT_HAS    (i2, "sNom",  "2521 EN imbrique : o2.inner. propose sNom");
+    ASSERT_HAS    (i2, "sVal",  "2521 EN imbrique : o2.inner. propose sVal");
+    ASSERT_NOT_HAS(i2, "sTag",  "2521 EN imbrique : o2.inner. sans sTag");
+    json_free(i2); json_free(p2);
+
+    /* Cas 3 : chaine a 2 niveaux `o3.b.inner.` -> champs de stInner (via
+     * stA.b -> stOuter.inner -> stInner). RED attendu. */
+    JsonValue* p3 = make_completion_params(URI, 16, 15);
+    JsonValue* i3 = handle_completion(p3);
+    ASSERT_HAS    (i3, "sNom",  "2521 2 niveaux : o3.b.inner. propose sNom");
+    ASSERT_HAS    (i3, "sVal",  "2521 2 niveaux : o3.b.inner. propose sVal");
+    json_free(i3); json_free(p3);
+
+    /* Cas 4 : non-regression, struct simple `s.` -> deja fonctionnel.
+     * GREEN attendu DES MAINTENANT. */
+    JsonValue* p4 = make_completion_params(URI, 18, 2);
+    JsonValue* i4 = handle_completion(p4);
+    ASSERT_HAS(i4, "sNom", "2521 non-reg : s. (struct simple) propose sNom");
+    ASSERT_HAS(i4, "sVal", "2521 non-reg : s. (struct simple) propose sVal");
+    json_free(i4); json_free(p4);
+
+    /* Cas 5 : non-regression, point simple natif chaine -> deja
+     * fonctionnel (prouve que le walk n'est pas globalement casse).
+     * GREEN attendu DES MAINTENANT. */
+    JsonValue* p5 = make_completion_params(URI, 20, 9);
+    JsonValue* i5 = handle_completion(p5);
+    ASSERT_HAS(i5, "Majuscule", "2521 non-reg : sStr. (chaine native) propose Majuscule");
+    json_free(i5); json_free(p5);
+}
+
+/*  — completion des membres apres `:m_s.` quand `m_s` est un CHAMP
+ * MEMBRE DE CLASSE (pas une variable top-level kind 6) de type structure,
+ * dans le corps d'une methode. La resolution du receveur (walk arriere sur
+ * les caracteres d'identifiant) s'arrete a `m_s` et ne regarde jamais si le
+ * caractere precedent est `:` pour aller chercher le type du champ dans
+ * enclosingClass->members[] (UserClassMember.type) -> 0 item.
+ * Hors-scope : tableau de struct, struct imbriquee o.inner.
+ *. Montage mono-fichier (struct + 2 classes) : precedent deja
+ * etabli par test_dot_on_class_var_proposes_public_members qui
+ * mixe classe + variable top-level dans le meme buffer ; aucune frontiere
+ * cross-fichier n'est requise ici, userStructs/userClasses partagent le
+ * meme docIndex.
+ * Cas 1-2 : ROUGES tant que la resolution champ-de-classe -> struct n'existe
+ * pas. Cas 3-4 : non-regression, DOIVENT rester VERTS (deja fonctionnels). */
+static void test_completion_class_member_struct_field(void) {
+    printf("\n[TEST] fix/2522 : completion membres apres :m_s. (champ struct membre de classe)\n");
+    const char* src =
+        "stLink est une Structure\n"     /* L0 */
+        "\tsNom est une chaine\n"          /* L1 */
+        "\tsVal est une chaine\n"          /* L2 */
+        "FIN\n"                            /* L3 */
+        "stLinkEn is a Structure\n"       /* L4 */
+        "\tsNom est une chaine\n"          /* L5 */
+        "\tsVal est une chaine\n"          /* L6 */
+        "FIN\n"                            /* L7 */
+        "cFoo est une Classe\n"           /* L8 */
+        "PUBLIC\n"                         /* L9 */
+        "\tm_s est un stLink\n"            /* L10 */
+        "\tm_n est un entier\n"            /* L11 */
+        "\tPROCEDURE Lire()\n"             /* L12 */
+        "\t\t:m_s.\n"                      /* L13 */
+        "\t\t:m_n.\n"                      /* L14 */
+        "\t\t:\n"                          /* L15 */
+        "\tFIN\n"                          /* L16 */
+        "FIN\n"                            /* L17 */
+        "cBar is a Class\n"               /* L18 */
+        "PUBLIC\n"                         /* L19 */
+        "\tm_s2 is a stLinkEn\n"           /* L20 */
+        "\tPROCEDURE Read()\n"             /* L21 */
+        "\t\t:m_s2.\n"                     /* L22 */
+        "\tFIN\n"                          /* L23 */
+        "FIN\n";                           /* L24 */
+    setup_doc(URI, src);
+
+    /* Cas 1 : FR, `m_s` champ membre de classe de type stLink. RED attendu. */
+    JsonValue* p1 = make_completion_params(URI, 13, 7);
+    JsonValue* i1 = handle_completion(p1);
+    ASSERT_HAS(i1, "sNom", "2522 FR : :m_s. (champ struct membre classe) propose sNom");
+    ASSERT_HAS(i1, "sVal", "2522 FR : :m_s. (champ struct membre classe) propose sVal");
+    json_free(i1); json_free(p1);
+
+    /* Cas 2 : EN, declaration EN du champ (`m_s2 is a stLinkEn`) et de la
+     * classe (`is a Class`). RED attendu. */
+    JsonValue* p2 = make_completion_params(URI, 22, 8);
+    JsonValue* i2 = handle_completion(p2);
+    ASSERT_HAS(i2, "sNom", "2522 EN : :m_s2. (champ struct membre classe EN) propose sNom");
+    ASSERT_HAS(i2, "sVal", "2522 EN : :m_s2. (champ struct membre classe EN) propose sVal");
+    json_free(i2); json_free(p2);
+
+    /* Cas 3 : non-regression, `:` seul dans une methode propose toujours les
+     * membres de la classe courante. GREEN attendu DES MAINTENANT. */
+    JsonValue* p3 = make_completion_params(URI, 15, 3);
+    JsonValue* i3 = handle_completion(p3);
+    ASSERT_HAS(i3, "m_s",  "2522 non-reg : ':' seul propose m_s (membre classe)");
+    ASSERT_HAS(i3, "m_n",  "2522 non-reg : ':' seul propose m_n (membre classe)");
+    ASSERT_HAS(i3, "Lire", "2522 non-reg : ':' seul propose Lire (methode classe)");
+    json_free(i3); json_free(p3);
+
+    /* Cas 4 : non-regression / anti-sur-declenchement, `m_n` est un champ
+     * SCALAIRE (entier, pas une structure) : pas de faux membres struct.
+     * GREEN attendu DES MAINTENANT. */
+    JsonValue* p4 = make_completion_params(URI, 14, 7);
+    JsonValue* i4 = handle_completion(p4);
+    ASSERT_NOT_HAS(i4, "sNom", "2522 non-reg : :m_n. (champ entier) sans sNom");
+    ASSERT_NOT_HAS(i4, "sVal", "2522 non-reg : :m_n. (champ entier) sans sVal");
+    json_free(i4); json_free(p4);
+}
+
+/*  — resolveur de receveur unifie : les combinaisons d'indirections
+ * (membre de classe, champ struct imbrique, element de tableau) DOIVENT se
+ * composer dans n'importe quel ordre et a n'importe quelle profondeur.
+ * Mesure (fork) : chaque facette single-hop ( tableau, 
+ * imbrique,  membre classe) fonctionne isolement, mais toute
+ * COMBINAISON de 2+ indirections rend 0 item (type d'element non propage
+ * au-dela du premier hop). Cas 1-5 : ROUGES tant que le resolveur unifie
+ * n'existe pas. Cas 6-9 : non-regression / anti-sur-declenchement, DOIVENT
+ * rester VERTS des maintenant. */
+static void test_completion_chained_indirections_combo(void) {
+    printf("\n[TEST] fix/2550 : resolveur receveur unifie, combinaisons d'indirections chainees\n");
+    const char* src =
+        "stInner est une Structure\n"              /* L0 */
+        "\tsNom est une chaine\n"                    /* L1 */
+        "\tsVal est une chaine\n"                    /* L2 */
+        "FIN\n"                                      /* L3 */
+        "stOuter est une Structure\n"                /* L4 */
+        "\tinner est un stInner\n"                   /* L5 */
+        "\tarr est un tableau de stInner\n"          /* L6 */
+        "FIN\n"                                      /* L7 */
+        "stDeep est une Structure\n"                 /* L8 */
+        "\tarr2 est un tableau de stOuter\n"         /* L9 */
+        "FIN\n"                                      /* L10 */
+        "cChain est une Classe\n"                    /* L11 */
+        "PUBLIC\n"                                    /* L12 */
+        "\tm_s2b est un stOuter\n"                   /* L13 */
+        "\tm_arr est un tableau de stInner\n"        /* L14 */
+        "\tPROCEDURE Lire()\n"                        /* L15 */
+        "\t\t:m_s2b.inner.\n"                        /* L16 */
+        "\t\t:m_arr[1].\n"                            /* L17 */
+        "\tFIN\n"                                     /* L18 */
+        "FIN\n"                                       /* L19 */
+        "cChainEn is a Class\n"                      /* L20 */
+        "PUBLIC\n"                                    /* L21 */
+        "\tm_s2bEn is a stOuter\n"                   /* L22 */
+        "\tPROCEDURE Read()\n"                        /* L23 */
+        "\t\t:m_s2bEn.inner.\n"                      /* L24 */
+        "\tFIN\n"                                     /* L25 */
+        "FIN\n"                                       /* L26 */
+        "tab est un tableau de stOuter\n"            /* L27 */
+        "x = tab[1].inner.\n"                        /* L28 */
+        "tabEn is an array of stOuter\n"             /* L29 */
+        "y = tabEn[1].inner.\n"                       /* L30 */
+        "o est un stOuter\n"                         /* L31 */
+        "z = o.arr[1].\n"                             /* L32 */
+        "o.inner.\n"                                   /* L33 */
+        "dd est un stDeep\n"                          /* L34 */
+        "w = dd.arr2[1].inner.\n"                     /* L35 */
+        "v = tab[1].inner..\n"                        /* L36 */
+        "u = o.arr[1]..\n"                            /* L37 */
+        "t = tab[1].inner.sNom.\n";                   /* L38 */
+    setup_doc(URI, src);
+
+    /* Cas 1 : classe membre -> imbriquee, FR. `:m_s2b.inner.` resout
+     * m_s2b (membre classe, type stOuter) puis inner (champ, type stInner).
+     * RED attendu. */
+    JsonValue* p1 = make_completion_params(URI, 16, 15);
+    JsonValue* i1 = handle_completion(p1);
+    ASSERT_HAS(i1, "sNom", "2550 FR classe->imbriquee : :m_s2b.inner. propose sNom");
+    ASSERT_HAS(i1, "sVal", "2550 FR classe->imbriquee : :m_s2b.inner. propose sVal");
+    json_free(i1); json_free(p1);
+
+    /* Cas 1bis : meme combo en EN (`is a`, `:m_s2bEn.inner.`). RED attendu. */
+    JsonValue* p1b = make_completion_params(URI, 24, 17);
+    JsonValue* i1b = handle_completion(p1b);
+    ASSERT_HAS(i1b, "sNom", "2550 EN classe->imbriquee : :m_s2bEn.inner. propose sNom");
+    ASSERT_HAS(i1b, "sVal", "2550 EN classe->imbriquee : :m_s2bEn.inner. propose sVal");
+    json_free(i1b); json_free(p1b);
+
+    /* Cas 2 : tableau -> imbriquee, FR. `tab[1].inner.` resout tab[1]
+     * (element, type stOuter) puis inner (champ, type stInner). RED attendu. */
+    JsonValue* p2 = make_completion_params(URI, 28, 17);
+    JsonValue* i2 = handle_completion(p2);
+    ASSERT_HAS(i2, "sNom", "2550 FR tableau->imbriquee : tab[1].inner. propose sNom");
+    ASSERT_HAS(i2, "sVal", "2550 FR tableau->imbriquee : tab[1].inner. propose sVal");
+    json_free(i2); json_free(p2);
+
+    /* Cas 2bis : meme combo en EN (`is an array of`, `tabEn[1].inner.`).
+     * RED attendu. */
+    JsonValue* p2b = make_completion_params(URI, 30, 19);
+    JsonValue* i2b = handle_completion(p2b);
+    ASSERT_HAS(i2b, "sNom", "2550 EN tableau->imbriquee : tabEn[1].inner. propose sNom");
+    ASSERT_HAS(i2b, "sVal", "2550 EN tableau->imbriquee : tabEn[1].inner. propose sVal");
+    json_free(i2b); json_free(p2b);
+
+    /* Cas 3 : classe membre -> tableau, FR. `:m_arr[1].` resout m_arr
+     * (membre classe, type tableau de stInner) puis [1] (element stInner).
+     * RED attendu. */
+    JsonValue* p3 = make_completion_params(URI, 17, 12);
+    JsonValue* i3 = handle_completion(p3);
+    ASSERT_HAS(i3, "sNom", "2550 FR classe->tableau : :m_arr[1]. propose sNom");
+    ASSERT_HAS(i3, "sVal", "2550 FR classe->tableau : :m_arr[1]. propose sVal");
+    json_free(i3); json_free(p3);
+
+    /* Cas 4 : imbriquee -> tableau, FR. `o.arr[1].` resout o.arr (champ,
+     * type tableau de stInner) puis [1] (element stInner). RED attendu. */
+    JsonValue* p4 = make_completion_params(URI, 32, 13);
+    JsonValue* i4 = handle_completion(p4);
+    ASSERT_HAS(i4, "sNom", "2550 FR imbriquee->tableau : o.arr[1]. propose sNom");
+    ASSERT_HAS(i4, "sVal", "2550 FR imbriquee->tableau : o.arr[1]. propose sVal");
+    json_free(i4); json_free(p4);
+
+    /* Cas 5 : profondeur >= 3. `dd.arr2[1].inner.` resout dd.arr2 (champ
+     * tableau de stOuter) puis [1] (element stOuter) puis inner (champ
+     * stInner) : 3 hops. RED attendu. */
+    JsonValue* p5 = make_completion_params(URI, 35, 21);
+    JsonValue* i5 = handle_completion(p5);
+    ASSERT_HAS(i5, "sNom", "2550 profondeur 3 : dd.arr2[1].inner. propose sNom");
+    ASSERT_HAS(i5, "sVal", "2550 profondeur 3 : dd.arr2[1].inner. propose sVal");
+    json_free(i5); json_free(p5);
+
+    /* Cas 6 : non-regression, temoin single-hop `o.inner.` --
+     * prouve que le harness est sain. GREEN attendu DES MAINTENANT. */
+    JsonValue* p6 = make_completion_params(URI, 33, 8);
+    JsonValue* i6 = handle_completion(p6);
+    ASSERT_HAS(i6, "sNom", "2550 non-reg temoin : o.inner. propose sNom");
+    ASSERT_HAS(i6, "sVal", "2550 non-reg temoin : o.inner. propose sVal");
+    json_free(i6); json_free(p6);
+
+    /* Cas 7 : non-regression, double-point sur combo tableau->imbriquee
+     * (`tab[1].inner..`) : `..` n'est pas l'operateur membre de structure,
+     * reste a 0 champ struct. GREEN attendu DES MAINTENANT. */
+    JsonValue* p7 = make_completion_params(URI, 36, 18);
+    JsonValue* i7 = handle_completion(p7);
+    ASSERT_NOT_HAS(i7, "sNom", "2550 non-reg : tab[1].inner.. (double-point) sans sNom");
+    json_free(i7); json_free(p7);
+
+    /* Cas 8 : non-regression, double-point sur combo imbriquee->tableau
+     * (`o.arr[1]..`). GREEN attendu DES MAINTENANT. */
+    JsonValue* p8 = make_completion_params(URI, 37, 14);
+    JsonValue* i8 = handle_completion(p8);
+    ASSERT_NOT_HAS(i8, "sNom", "2550 non-reg : o.arr[1].. (double-point) sans sNom");
+    json_free(i8); json_free(p8);
+
+    /* Cas 9 : non-regression / anti-sur-declenchement, chaine se terminant
+     * sur un champ SCALAIRE (`tab[1].inner.sNom.` -- sNom est une chaine,
+     * pas une structure) : pas de faux champs struct proposes en bout de
+     * chaine. GREEN attendu DES MAINTENANT. */
+    JsonValue* p9 = make_completion_params(URI, 38, 22);
+    JsonValue* i9 = handle_completion(p9);
+    ASSERT_NOT_HAS(i9, "sNom", "2550 non-reg : tab[1].inner.sNom. (scalaire en bout) sans sNom");
+    ASSERT_NOT_HAS(i9, "sVal", "2550 non-reg : tab[1].inner.sNom. (scalaire en bout) sans sVal");
+    json_free(i9); json_free(p9);
+}
+
 /*  L3 — methodes point FR-only DANS LES DEUX LANGUES : l'emission
  * saute les entrees isAlias (les formes EN sont justement des alias), donc
  * jamais proposees, meme en mode EN. */
@@ -10296,6 +10712,181 @@ static void test_semantic_arbre_en(void) {
 
     ASSERT_HAS_TOKEN(result, 1, 4, 2, "ARBRE_X (Control TreeView) -> property (vert fonce)");
     ASSERT_HAS_TOKEN(result, 2, 4, 2, "BTN_Y (Control Button) -> property (vert fonce)");
+
+    json_free(result);
+    json_free(params);
+}
+
+/* ================================================================
+ *   — LSP coloration Champ Canevas : le nom d'instance d'un
+ *  Champ Canevas est un nom de champ -> property (type 2, vert fonce),
+ *  a la declaration ET a chaque usage, comme tout autre widget. Sans
+ *  le flag isCanevasKind cote scan, `CNV est un Champ Canevas`
+ *  retombait dans le filet sawChampPrefix (qui N'enregistre PAS le
+ *  nom) -> CNV restait variable (vert clair) a la decl et non reconnu
+ *  a l'usage. Miroir exact du cas Arbre / Onglet.
+ * ================================================================ */
+
+/* Cas FR : `CNV est un Champ Canevas` -> property a la decl ET a
+ * l'usage, a parite avec un widget deja reconnu (Bouton) a cote. */
+static void test_semantic_canevas_fr(void) {
+    printf("\n[TEST] fix/2546 : Champ Canevas (FR) -> property (decl + usage, vert fonce)\n");
+    const char* src =
+        "FEN_Test est une Fenetre\n"               /* 0 */
+        "    CNV est un Champ Canevas\n"           /* 1 : CNV col 4 (decl) */
+        "    BTN_Y est un Champ Bouton\n"          /* 2 : BTN_Y col 4 */
+        "    CNV..Largeur = 100\n"                 /* 3 : CNV col 4 (usage) */
+        "FIN\n";                                   /* 4 */
+    setup_doc(URI, src);
+    JsonValue* params = make_semantic_tokens_params(URI);
+    JsonValue* result = handle_semantic_tokens(params);
+    dump_semantic_tokens(result, "canevas FR");
+
+    /* CNV : nom du Champ Canevas -> property (2) a la declaration. */
+    ASSERT_HAS_TOKEN(result, 1, 4, 2, "CNV (decl Champ Canevas) -> property (vert fonce)");
+    /* Parite : BTN_Y (widget deja reconnu) est aussi property (2). */
+    ASSERT_HAS_TOKEN(result, 2, 4, 2, "BTN_Y (Champ Bouton) -> property (vert fonce)");
+    /* CNV : meme nom a l'usage -> property (2). */
+    ASSERT_HAS_TOKEN(result, 3, 4, 2, "CNV (usage) -> property (vert fonce)");
+
+    json_free(result);
+    json_free(params);
+}
+
+/* Cas EN : miroir bilingue (`is a Control Canvas`). */
+static void test_semantic_canevas_en(void) {
+    printf("\n[TEST] fix/2546 : Control Canvas (EN) -> property (decl + usage, vert fonce)\n");
+    const char* src =
+        "FEN_Test est une Fenetre\n"               /* 0 */
+        "    CNV is a Control Canvas\n"            /* 1 : CNV col 4 (decl) */
+        "    BTN_Y is a Control Button\n"          /* 2 : BTN_Y col 4 */
+        "    CNV..Largeur = 100\n"                 /* 3 : CNV col 4 (usage) */
+        "FIN\n";                                   /* 4 */
+    setup_doc(URI, src);
+    JsonValue* params = make_semantic_tokens_params(URI);
+    JsonValue* result = handle_semantic_tokens(params);
+    dump_semantic_tokens(result, "canevas EN");
+
+    ASSERT_HAS_TOKEN(result, 1, 4, 2, "CNV (decl Control Canvas) -> property (vert fonce)");
+    ASSERT_HAS_TOKEN(result, 2, 4, 2, "BTN_Y (Control Button) -> property (vert fonce)");
+    ASSERT_HAS_TOKEN(result, 3, 4, 2, "CNV (usage) -> property (vert fonce)");
+
+    json_free(result);
+    json_free(params);
+}
+
+/* ================================================================
+ *   — LSP coloration Champ Kanban et Champ CodeBarres : le
+ *  nom d'instance est un nom de champ -> property (type 2, vert
+ *  fonce), a la declaration ET a chaque reference en expression,
+ *  comme tout autre widget. Avant le fix ces deux genres manquaient
+ *  a la liste de collecte userControls[] (symptome mesure : KAN_Test
+ *  en argument d'une native sortait variable / vert clair).
+ *
+ *  Kanban n'est PAS ambigu (widget seul). CodeBarres l'est (type
+ *  variable reifie homonyme) : seul `est un Champ` ou un bloc
+ *  PROPRIETES en fait un widget ; `x est un CodeBarres` reste une
+ *  variable (refus verrouille dans le cas FR).
+ * ================================================================ */
+
+/* Cas FR Kanban : decl + usage prop + reference en argument -> property. */
+static void test_semantic_kanban_fr(void) {
+    printf("\n[TEST] fix/2603 : Champ Kanban (FR) -> property (decl + usage, vert fonce)\n");
+    const char* src =
+        "FEN_Test est une Fenetre\n"               /* 0 */
+        "    KAN_Test est un Champ Kanban\n"       /* 1 : KAN_Test col 4 (decl) */
+        "    BTN_Y est un Champ Bouton\n"          /* 2 : BTN_Y col 4 */
+        "    KAN_Test..Largeur = 100\n"            /* 3 : KAN_Test col 4 (usage prop) */
+        "    n = Taille(KAN_Test)\n"               /* 4 : KAN_Test col 15 (usage arg) */
+        "FIN\n";                                   /* 5 */
+    setup_doc(URI, src);
+    JsonValue* params = make_semantic_tokens_params(URI);
+    JsonValue* result = handle_semantic_tokens(params);
+    dump_semantic_tokens(result, "kanban FR");
+
+    ASSERT_HAS_TOKEN(result, 1, 4, 2, "KAN_Test (decl Champ Kanban) -> property (vert fonce)");
+    ASSERT_HAS_TOKEN(result, 2, 4, 2, "BTN_Y (Champ Bouton) -> property (vert fonce)");
+    ASSERT_HAS_TOKEN(result, 3, 4, 2, "KAN_Test (usage prop) -> property (vert fonce)");
+    ASSERT_HAS_TOKEN(result, 4, 15, 2, "KAN_Test (reference en argument) -> property (vert fonce)");
+
+    json_free(result);
+    json_free(params);
+}
+
+/* Cas EN Kanban : miroir bilingue (`is a Control Kanban`). */
+static void test_semantic_kanban_en(void) {
+    printf("\n[TEST] fix/2603 : Control Kanban (EN) -> property (decl + usage, vert fonce)\n");
+    const char* src =
+        "FEN_Test est une Fenetre\n"               /* 0 */
+        "    KAN_Test is a Control Kanban\n"       /* 1 : KAN_Test col 4 (decl) */
+        "    BTN_Y is a Control Button\n"          /* 2 : BTN_Y col 4 */
+        "    KAN_Test..Largeur = 100\n"            /* 3 : KAN_Test col 4 (usage) */
+        "FIN\n";                                   /* 4 */
+    setup_doc(URI, src);
+    JsonValue* params = make_semantic_tokens_params(URI);
+    JsonValue* result = handle_semantic_tokens(params);
+    dump_semantic_tokens(result, "kanban EN");
+
+    ASSERT_HAS_TOKEN(result, 1, 4, 2, "KAN_Test (decl Control Kanban) -> property (vert fonce)");
+    ASSERT_HAS_TOKEN(result, 2, 4, 2, "BTN_Y (Control Button) -> property (vert fonce)");
+    ASSERT_HAS_TOKEN(result, 3, 4, 2, "KAN_Test (usage) -> property (vert fonce)");
+
+    json_free(result);
+    json_free(params);
+}
+
+/* Cas FR CodeBarres : decl widget + usage -> property ; une variable
+ * homonyme `cbVar est un CodeBarres` (sans Champ ni PROPRIETES) reste
+ * une variable -> JAMAIS property (refus d'ambiguite verrouille). */
+static void test_semantic_codebarre_fr(void) {
+    printf("\n[TEST] fix/2603 : Champ CodeBarres (FR) -> property ; variable homonyme NON widget\n");
+    const char* src =
+        "FEN_Test est une Fenetre\n"               /* 0 */
+        "    CBA est un Champ CodeBarres\n"        /* 1 : CBA col 4 (decl widget) */
+        "    BTN_Y est un Champ Bouton\n"          /* 2 : BTN_Y col 4 */
+        "    CBA..Largeur = 100\n"                 /* 3 : CBA col 4 (usage) */
+        "FIN\n"                                    /* 4 */
+        "cbVar est un CodeBarres\n";               /* 5 : cbVar col 0 (variable, PAS widget) */
+    setup_doc(URI, src);
+    JsonValue* params = make_semantic_tokens_params(URI);
+    JsonValue* result = handle_semantic_tokens(params);
+    dump_semantic_tokens(result, "codebarre FR");
+
+    ASSERT_HAS_TOKEN(result, 1, 4, 2, "CBA (decl Champ CodeBarres) -> property (vert fonce)");
+    ASSERT_HAS_TOKEN(result, 2, 4, 2, "BTN_Y (Champ Bouton) -> property (vert fonce)");
+    ASSERT_HAS_TOKEN(result, 3, 4, 2, "CBA (usage) -> property (vert fonce)");
+    /* Refus d'ambiguite : `cbVar est un CodeBarres` sans prefixe Champ ni
+     * bloc PROPRIETES est une variable de type, pas un champ -> jamais
+     * property (type 2). La moitie du test est le refus. */
+    if (has_semantic_token(result, 5, 0, 2)) {
+        printf("  [FAIL] cbVar (variable CodeBarres) ne doit PAS etre property (type=2)\n");
+        g_fail++;
+    } else {
+        printf("  [OK]   cbVar (variable CodeBarres) non classifie property\n");
+        g_pass++;
+    }
+
+    json_free(result);
+    json_free(params);
+}
+
+/* Cas EN CodeBarres : miroir bilingue (`is a Control BarCodes`). */
+static void test_semantic_codebarre_en(void) {
+    printf("\n[TEST] fix/2603 : Control BarCodes (EN) -> property (decl + usage, vert fonce)\n");
+    const char* src =
+        "FEN_Test est une Fenetre\n"               /* 0 */
+        "    CBA is a Control BarCodes\n"          /* 1 : CBA col 4 (decl) */
+        "    BTN_Y is a Control Button\n"          /* 2 : BTN_Y col 4 */
+        "    CBA..Largeur = 100\n"                 /* 3 : CBA col 4 (usage) */
+        "FIN\n";                                   /* 4 */
+    setup_doc(URI, src);
+    JsonValue* params = make_semantic_tokens_params(URI);
+    JsonValue* result = handle_semantic_tokens(params);
+    dump_semantic_tokens(result, "codebarre EN");
+
+    ASSERT_HAS_TOKEN(result, 1, 4, 2, "CBA (decl Control BarCodes) -> property (vert fonce)");
+    ASSERT_HAS_TOKEN(result, 2, 4, 2, "BTN_Y (Control Button) -> property (vert fonce)");
+    ASSERT_HAS_TOKEN(result, 3, 4, 2, "CBA (usage) -> property (vert fonce)");
 
     json_free(result);
     json_free(params);
@@ -19248,6 +19839,11 @@ int main(int argc, char** argv) {
     test_completion_dotdot_widget_counts_unchanged();
     test_completion_single_dot_methods_unchanged();
     test_completion_table_columns_single_dot();
+    test_completion_array_of_struct_members();
+    test_completion_array_of_struct_members_negative();
+    test_completion_nested_struct_field_chain();
+    test_completion_class_member_struct_field();
+    test_completion_chained_indirections_combo();
     test_completion_dot_methods_lang_l3();
     test_completion_etat_subblocks_lang_l4();
     test_body_saisie_completion();
@@ -19437,6 +20033,16 @@ int main(int argc, char** argv) {
     /*  — LSP coloration Champ Arbre -> property (miroir Onglet). */
     test_semantic_arbre_fr();
     test_semantic_arbre_en();
+
+    /*  — LSP coloration Champ Canevas -> property (miroir Arbre). */
+    test_semantic_canevas_fr();
+    test_semantic_canevas_en();
+
+    /*  — LSP coloration Champ Kanban + CodeBarres -> property. */
+    test_semantic_kanban_fr();
+    test_semantic_kanban_en();
+    test_semantic_codebarre_fr();
+    test_semantic_codebarre_en();
 
     /*  — `Label`/`Libellé` prop d'en-tete de colonne -> property. */
     test_semantic_column_label_property_fr();

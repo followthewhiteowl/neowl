@@ -248,6 +248,47 @@ const OwlServiceStaticMount* owl_service_static_mount_at(int index);
 const char* owl_service_static_mount_match(const char* path,
                                            char* suffixOut, size_t suffixCap);
 
+/* ================================================================
+ *  — assets statiques EMBARQUES (deploiement mono-exe)
+ *
+ * Registre durable PARALLELE aux montages. Un exe produit par owl-build
+ * embarque les fichiers des montages `FichiersStatiques` sous forme de blobs
+ * deflate linkes dans le binaire : le main genere les enregistre ici au
+ * demarrage (owl_service_static_embedded_add), APRES la compile de montage.
+ * L'executeur HTTP (try_serve_static) les consulte AVANT le fopen disque pour
+ * servir depuis la memoire — le chemin disque bake etant absent sur une autre
+ * machine.
+ *
+ * Cycle de vie INDEPENDANT des routes/montages : peuple UNE fois au demarrage
+ * de l'exe packagE, jamais reset par owl_service_runtime_reset (qui tourne au
+ * debut de la compile de montage). `owl serve` / `owl dev` ne passent pas par
+ * ce registre : il reste vide -> fallback disque naturel (live-reload intact).
+ * ================================================================ */
+typedef struct {
+    char*                urlPrefix; /* prefixe canonique du montage (sans slash final) */
+    char*                relpath;   /* chemin du fichier relatif au rootDir, forme URL (slashes) */
+    const unsigned char* deflated;  /* octets deflate brut (-15) ; pointeur vers data statique de l'exe (NON possede) */
+    unsigned             compLen;   /* longueur compressee (deflate) */
+    unsigned             origLen;   /* longueur originale (apres inflate) */
+} OwlEmbeddedAsset;
+
+/* Enregistre un asset embarque (urlPrefix/relpath copies ; deflated reference
+ * tel quel, suppose vivre aussi longtemps que le process). Ignore si l'un des
+ * champs requis est NULL/vide. */
+void owl_service_static_embedded_add(const char* urlPrefix, const char* relpath,
+                                     const unsigned char* deflated,
+                                     unsigned compLen, unsigned origLen);
+
+/* Apparie un chemin de requete (query/fragment tolerees) a un asset embarque :
+ * match ssi le chemin == urlPrefix + "/" + relpath (casse sensible, coherent
+ * avec l'appariement exact des montages). Retourne l'entree (blob + tailles) ou
+ * NULL si aucun asset n'apparie. */
+const OwlEmbeddedAsset* owl_service_static_embedded_find(const char* path);
+
+/* Vide le registre des assets embarques (symetrie avec les autres reset).
+ * Libere les chaines copiees ; les blobs references ne sont pas possedes. */
+void owl_service_static_embedded_reset(void);
+
 #ifdef __cplusplus
 }
 #endif

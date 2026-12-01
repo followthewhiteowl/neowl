@@ -458,3 +458,68 @@ const char* owl_service_static_mount_match(const char* path,
     }
     return NULL;
 }
+
+/* ================================================================
+ *  — assets statiques embarques (deploiement mono-exe)
+ * ================================================================ */
+
+static OwlEmbeddedAsset* g_embeds = NULL;
+static int g_embed_count = 0;
+static int g_embed_capacity = 0;
+
+void owl_service_static_embedded_reset(void) {
+    for (int i = 0; i < g_embed_count; i++) {
+        free(g_embeds[i].urlPrefix);
+        free(g_embeds[i].relpath);
+    }
+    free(g_embeds);
+    g_embeds = NULL;
+    g_embed_count = 0;
+    g_embed_capacity = 0;
+}
+
+void owl_service_static_embedded_add(const char* urlPrefix, const char* relpath,
+                                     const unsigned char* deflated,
+                                     unsigned compLen, unsigned origLen) {
+    if (urlPrefix == NULL || urlPrefix[0] == '\0') return;
+    if (relpath == NULL || relpath[0] == '\0') return;
+    if (deflated == NULL) return;
+    if (g_embed_count >= g_embed_capacity) {
+        int cap = g_embed_capacity == 0 ? 8 : g_embed_capacity * 2;
+        g_embeds = (OwlEmbeddedAsset*)realloc(
+            g_embeds, (size_t)cap * sizeof(OwlEmbeddedAsset));
+        g_embed_capacity = cap;
+    }
+    /* Prefixe normalise sans slash final (hors "/" seul), comme un montage. */
+    char* pfx = dup_cstr(urlPrefix);
+    size_t n = strlen(pfx);
+    while (n > 1 && pfx[n - 1] == '/') pfx[--n] = '\0';
+    g_embeds[g_embed_count].urlPrefix = pfx;
+    g_embeds[g_embed_count].relpath   = dup_cstr(relpath);
+    g_embeds[g_embed_count].deflated  = deflated;
+    g_embeds[g_embed_count].compLen   = compLen;
+    g_embeds[g_embed_count].origLen   = origLen;
+    g_embed_count++;
+}
+
+const OwlEmbeddedAsset* owl_service_static_embedded_find(const char* path) {
+    if (path == NULL) return NULL;
+    /* Longueur effective (la query/fragment ne font pas partie de la ressource). */
+    size_t plen = 0;
+    while (path[plen] != '\0' && path[plen] != '?' && path[plen] != '#') plen++;
+
+    for (int i = 0; i < g_embed_count; i++) {
+        const OwlEmbeddedAsset* a = &g_embeds[i];
+        size_t prel = strlen(a->urlPrefix);
+        /* Il faut prefixe + '/' + relpath (relpath jamais vide). */
+        if (plen <= prel + 1) continue;
+        if (strncmp(path, a->urlPrefix, prel) != 0) continue;
+        if (path[prel] != '/') continue;
+        const char* suffix = path + prel + 1;
+        size_t slen = plen - (prel + 1);
+        if (strlen(a->relpath) != slen) continue;
+        if (strncmp(suffix, a->relpath, slen) != 0) continue;
+        return a;
+    }
+    return NULL;
+}

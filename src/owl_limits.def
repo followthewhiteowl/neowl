@@ -32,13 +32,13 @@ OWL_LIMIT(MAX_BREAKS,             256,  "Compiler/Controle",
           "Maximum number of BREAK or CONTINUE statements inside a single loop "
           "or SWITCH.")
 
-OWL_LIMIT(MAX_DSL_PROC_ALIASES,   256,  "Compiler/DSL",
+OWL_LIMIT(MAX_DSL_PROC_ALIASES,   2048, "Compiler/DSL",
           "Nombre maximal d'alias de procédures DSL (PROCEDURE Win.surClic, etc.) "
           "par compilation.",
           "Maximum number of DSL procedure aliases (PROCEDURE Win.surClic, etc.) "
           "per compilation.")
 
-OWL_LIMIT(MAX_CONST_GLOBALS,      512,  "Compiler/Globales",
+OWL_LIMIT(MAX_CONST_GLOBALS,      4096, "Compiler/Globales",
           "Nombre maximal de constantes globales utilisateur déclarées par compilation.",
           "Maximum number of user-declared global constants per compilation.")
 
@@ -46,7 +46,7 @@ OWL_LIMIT(MAX_AVEC_DEPTH,         8,    "Compiler/Controle",
           "Profondeur maximale d'imbrication de blocs AVEC (WITH).",
           "Maximum nesting depth of AVEC (WITH) blocks.")
 
-OWL_LIMIT(MAX_USER_TYPES,         256,  "Compiler/Types",
+OWL_LIMIT(MAX_USER_TYPES,         2048, "Compiler/Types",
           "Nombre maximal de types composés déclarés par compilation. Les "
           "Structures, les Classes et les Interfaces se partagent ce budget.",
           "Maximum number of compound types declared per compilation. "
@@ -69,29 +69,28 @@ OWL_LIMIT(MAX_DECLARED_METHODS,   8192, "Compiler/POO",
           "Nombre maximal de méthodes de classe déclarées par compilation.",
           "Maximum number of class methods declared per compilation.")
 
-OWL_LIMIT(MAX_CLASS_FIELD_VIS,    1024, "Compiler/POO",
+OWL_LIMIT(MAX_CLASS_FIELD_VIS,    8192, "Compiler/POO",
           "Nombre maximal d'entrées dans la table de visibilité des champs "
           "de classes (PUBLIC / PROTEGE / PRIVE).",
           "Maximum number of entries in the class field visibility table "
           "(PUBLIC / PROTECTED / PRIVATE).")
 
-OWL_LIMIT(MAX_CLASS_CONSTANTS,    1024, "Compiler/POO",
+OWL_LIMIT(MAX_CLASS_CONSTANTS,    4096, "Compiler/POO",
           "Nombre maximal de constantes de classe (bloc CONSTANT dans le "
           "corps d'une Classe) enregistrées par compilation.",
           "Maximum number of class constants (CONSTANT block inside a "
           "class body) registered per compilation.")
 
-OWL_LIMIT(MAX_CLASS_SUPER,        128,  "Compiler/POO",
+OWL_LIMIT(MAX_CLASS_SUPER,        2048, "Compiler/POO",
           "Nombre maximal de relations d'héritage de classes (HERITE DE) "
           "enregistrées par compilation.",
           "Maximum number of class inheritance relations (INHERITS FROM) "
           "registered per compilation.")
 
-/* Table distincte de g_class_super, meme si les deux valent 128 : une classe
- * abstraite n'a pas besoin d'heriter de quoi que ce soit. Partager la limite
- * revenait a signaler l'heritage en saturant sur un source qui n'en contient
- * pas. */
-OWL_LIMIT(MAX_ABSTRACT_CLASSES,   128,  "Compiler/POO",
+/* Table distincte de g_class_super : une classe abstraite n'a pas besoin
+ * d'heriter de quoi que ce soit. Partager la limite revenait a signaler
+ * l'heritage en saturant sur un source qui n'en contient pas. */
+OWL_LIMIT(MAX_ABSTRACT_CLASSES,   2048, "Compiler/POO",
           "Nombre maximal de classes abstraites enregistrées par compilation. "
           "Une classe est abstraite si elle est déclarée ainsi ou si elle "
           "déclare au moins une méthode abstraite.",
@@ -99,13 +98,13 @@ OWL_LIMIT(MAX_ABSTRACT_CLASSES,   128,  "Compiler/POO",
           "A class is abstract if declared as such, or if it declares at "
           "least one abstract method.")
 
-OWL_LIMIT(MAX_INTERFACE_METHODS,  512,  "Compiler/POO",
+OWL_LIMIT(MAX_INTERFACE_METHODS,  2048, "Compiler/POO",
           "Nombre maximal de signatures de méthodes d'interfaces "
           "(toutes interfaces confondues) suivies par compilation.",
           "Maximum number of interface method signatures (all interfaces "
           "combined) tracked per compilation.")
 
-OWL_LIMIT(MAX_CLASS_INTERFACES,   256,  "Compiler/POO",
+OWL_LIMIT(MAX_CLASS_INTERFACES,   2048, "Compiler/POO",
           "Nombre maximal de relations 'classe implemente interface' "
           "(toutes classes confondues) suivies par compilation.",
           "Maximum number of 'class implements interface' relations "
@@ -117,7 +116,7 @@ OWL_LIMIT(MAX_METHOD_PARAMS,      64,   "Compiler/POO",
           "d'interface.",
           "Maximum number of parameters of a class or interface method.")
 
-OWL_LIMIT(MAX_USER_PROCS,         512,  "Compiler/Procedures",
+OWL_LIMIT(MAX_USER_PROCS,         1024, "Compiler/Procedures",
           "Nombre maximal de procédures utilisateur déclarées par compilation.",
           "Maximum number of user procedures declared per compilation.")
 
@@ -125,7 +124,7 @@ OWL_LIMIT(MAX_USER_PROC_PARAMS,   64,   "Compiler/Procedures",
           "Nombre maximal de paramètres par procédure utilisateur.",
           "Maximum number of parameters per user procedure.")
 
-OWL_LIMIT(MAX_PENDING_TYPE_REFS,  256,  "Compiler/Types",
+OWL_LIMIT(MAX_PENDING_TYPE_REFS,  2048, "Compiler/Types",
           "Nombre maximal de références à des types forward (utilisés avant "
           "déclaration) en attente de résolution.",
           "Maximum number of pending forward type references (types used "

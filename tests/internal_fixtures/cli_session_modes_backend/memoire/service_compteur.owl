@@ -1,0 +1,29 @@
+// Fixture  — mode sessionMémoire (défaut) : stateful en RAM, donc
+// un redémarrage du process `owl serve` PERD les sessions en cours. Sert
+// de contrôle négatif face à service_modes_fichier.owl /
+// service_modes_cookie.owl (même handler, seul SessionParamètres..Mode
+// change -- "même code dev quel que soit le mode").
+ServiceCompteurModeMemoire est un ServiceREST
+stSessionCompteurModes     est une Structure
+	nVues est un entier
+FIN
+
+PROPRIETES
+	UrlBase           = ["api"]
+	SessionStructure  = stSessionCompteurModes
+	SessionParamètres = {Mode: sessionMémoire}
+FIN
+
+LitCompteur est une OpérationHTTP
+	PROPRIETES
+		Méthode  = httpGet
+		Chemin   = ["compteur"]
+		Réponses = [httpOK]
+		CodeÉtat = httpOK
+	FIN
+	PROCEDURE surRequête() : entier
+		MoiMême..Session.nVues = MoiMême..Session.nVues + 1
+		RENVOYER MoiMême..Session.nVues
+	FIN
+FIN
+FIN

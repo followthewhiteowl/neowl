@@ -1,0 +1,33 @@
+// @sujet : iImprimeBloc résout un nom de bande nu indépendamment de la
+// casse et des accents, comme tout identifiant OWL.
+// @resume : une bande déclarée "Entête" est atteinte par
+// iImprimeBloc(entete) — identifiant nu en ascii minuscule — au même titre
+// que par la forme chaîne accentuée.
+//
+// Ressource voisine : ETAT_ImprimeBlocNomBandeNuCasseAccent.owl.
+
+TestModeHeadless(Vrai)
+
+resNu     est un booléen = Faux
+resChaine est un booléen = Faux
+
+PROCEDURE callback_resultat_nu(ok est un booléen)
+	resNu = ok
+FIN
+
+PROCEDURE callback_resultat_chaine(ok est un booléen)
+	resChaine = ok
+FIN
+
+PROCEDURE PUBLIQUE scenario_nom_de_bande_nu_respecte_casse_et_accents()
+	iDestination(iPDFGénérique, fRepTemp() + "\owl_test_imprimebloc_nom_bande_nu_casse_accent.pdf")
+	iImprimeEtat(ETAT_ImprimeBlocNomBandeNuCasseAccent)
+	iFinImprime()
+
+	dbgVérifieEgalité(resNu, Vrai,
+	"iImprimeBloc(entete), identifiant nu en ascii minuscule, atteint la bande déclarée «Entête»")
+	dbgVérifieEgalité(resNu, resChaine,
+	`La forme nue coïncide avec la forme chaîne accentuée`)
+FIN
+
+dbgBilanTest()

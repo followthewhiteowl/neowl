@@ -28,7 +28,7 @@ FIN
 // --- backtick : interpolation toujours active ------------------------------
 PROCEDURE scenario_backtick_interpolation_intacte()
 	nom est une chaîne = "Alice"
-	s est une chaîne = `Bonjour [%nom%] !`
+	s   est une chaîne = `Bonjour [%nom%] !`
 	dbgVérifieEgalité(s, "Bonjour Alice !", "backtick : interpolation intacte")
 FIN
 

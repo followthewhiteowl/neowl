@@ -1,0 +1,12 @@
+// Non-régression : même propriété que
+// block_scoping_pour_fresh_var_toplevel.owl, mais DANS UNE PROCÉDURE —
+// la variable de boucle POUR jamais pré-déclarée reste block-scopée
+// à la boucle et n'existe plus après `FIN`.
+
+PROCEDURE F()
+	POUR J = 1 À 5
+	FIN
+	Trace(J)
+FIN
+
+F()

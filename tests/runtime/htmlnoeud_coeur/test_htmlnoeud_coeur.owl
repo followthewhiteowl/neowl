@@ -1,0 +1,45 @@
+// Lot cœur de l'atelier HTML in-language : construction par littéral d'un
+// HtmlNœud (Balise, Attributs, Enfants) et restitution en chaîne via
+// HtmlNœudVersChaîne. Échappement par défaut (texte et valeurs d'attribut),
+// aplatissement des tableaux d'enfants, balises vides sans fermeture.
+
+// --- Cas 1 : nœud simple, un seul enfant texte ---
+nSimple est un HtmlNœud = {Balise = p, Enfants = ["Bonjour"]}
+dbgVérifieEgalité(HtmlNœudVersChaîne(nSimple), "<p>Bonjour</p>", "nœud simple avec un enfant texte")
+
+// --- Cas 2 : imbrication + attribut, ordre des enfants préservé ---
+nLiA   est un HtmlNœud = {Balise = li, Enfants = ["a"]}
+nLiB   est un HtmlNœud = {Balise = li, Enfants = ["b"]}
+nListe est un HtmlNœud = {Balise = ul, Attributs = {"class":"clients"}, Enfants = [nLiA, nLiB]}
+dbgVérifieEgalité(HtmlNœudVersChaîne(nListe), `<ul class="clients"><li>a</li><li>b</li></ul>`, "liste imbriquée avec attribut class")
+
+// --- Cas 3 : échappement du texte enfant (anti-XSS) ---
+nTexteDangereux est un HtmlNœud = {Balise = p, Enfants = ["<b>&x"]}
+dbgVérifieEgalité(HtmlNœudVersChaîne(nTexteDangereux), "<p>&lt;b&gt;&amp;x</p>", "texte enfant échappé par défaut")
+
+// --- Cas 4 : échappement de la valeur d'attribut ---
+nLien est un HtmlNœud = {Balise = a, Attributs = {"href":"/q?a=1&b=2"}, Enfants = ["go"]}
+dbgVérifieEgalité(HtmlNœudVersChaîne(nLien), `<a href="/q?a=1&amp;b=2">go</a>`, "valeur d'attribut échappée par défaut")
+
+// --- Cas 5 : contenu mixte texte + élément + texte, ordre préservé ---
+nAlice est un HtmlNœud = {Balise = b, Enfants = ["Alice"]}
+nMixte est un HtmlNœud = {Balise = p, Enfants = ["Bonjour ", nAlice, "."]}
+dbgVérifieEgalité(HtmlNœudVersChaîne(nMixte), "<p>Bonjour <b>Alice</b>.</p>", "contenu mixte texte/élément/texte")
+
+// --- Cas 6 : tableau d'enfants aplati via Transforme ---
+PROCEDURE versLigne(libellé est une chaîne) : HtmlNœud
+	RENVOYER {Balise = li, Enfants = [libellé]}
+FIN
+noms          est un tableau de chaînes = ["a", "b"]
+nListeAplatie est un HtmlNœud           = {Balise = ul, Enfants = noms.Transforme(versLigne)}
+dbgVérifieEgalité(HtmlNœudVersChaîne(nListeAplatie), "<ul><li>a</li><li>b</li></ul>", "tableau d'enfants aplati (Transforme)")
+
+// --- Cas 7 : web-component, balise = chaîne libre (hors enum baliseHTML) ---
+nWidget est un HtmlNœud = {Balise = "my-widget", Attributs = {"data-x":"1"}, Enfants = ["hi"]}
+dbgVérifieEgalité(HtmlNœudVersChaîne(nWidget), `<my-widget data-x="1">hi</my-widget>`, "web-component rendu avec balise chaîne libre")
+
+// --- Cas 8 : balise vide, aucune fermeture, aucun enfant ---
+nImage est un HtmlNœud = {Balise = img, Attributs = {"src":"/a.png", "alt":"A"}}
+dbgVérifieEgalité(HtmlNœudVersChaîne(nImage), `<img src="/a.png" alt="A">`, "balise vide rendue sans fermeture")
+
+dbgBilanTest()

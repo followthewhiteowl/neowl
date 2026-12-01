@@ -591,6 +591,12 @@ static const OwlEnum E_psdFormat = {
 static Value fn_json_vers_chaine(int argCount, Value* args) {
     if (!IS_JSON(args[0])) {
         if (IS_NIL(args[0])) return OBJ_VAL(obj_copy_string("{}", 2));
+        owl_emit_native_error(E_NATIVE_ARG_TYPE_MISMATCH, "JSONVersChaine",
+                              "native", "JSONVersChaine",
+                              "arg", "1",
+                              "expected", "JSON",
+                              "actual", "non JSON",
+                              NULL);
         return NIL_VAL;
     }
     ObjJson* json = AS_JSON(args[0]);
@@ -724,6 +730,62 @@ static Value fn_json_supprime(int argCount, Value* args) {
         }
     }
     return BOOL_VAL(false);
+}
+
+/* Ajoute(jTableau, v) / Add — append sur un tableau JSON existant.
+ *
+ * Le receveur est le MEME ObjJson que le noeud parent (obj_json_to_value
+ * renvoie le pointeur, pas une copie) : muter le tableau ici se reflete en
+ * place. Renvoie le receveur pour permettre le chainage
+ * (`j.arr.Ajoute(a).Ajoute(b)`), aligne sur tableau.Ajoute.
+ *
+ * Receveur non-tableau (objet/scalaire) : erreur soft claire, pas de crash.
+ * Receveur NIL (membre absent ou Null) : dispatch amont tombe sur
+ * E_RT_NO_METHOD_FOR_TYPE avant d'arriver ici — limitation assumee (l'append
+ * ergonomique ne cree pas le tableau, cf. ticket). */
+static const char* json_type_label(JsonNodeType t) {
+    switch (t) {
+        case JSON_T_OBJECT: return "object";
+        case JSON_T_STRING: return "string";
+        case JSON_T_BOOL:   return "boolean";
+        case JSON_T_NULL:   return "null";
+        case JSON_T_INT:
+        case JSON_T_REAL:
+        case JSON_T_CURRENCY:
+        case JSON_T_NUMERIC: return "number";
+        case JSON_T_ARRAY:  return "array";
+    }
+    return "value";
+}
+
+static Value fn_json_ajoute(int argCount, Value* args) {
+    (void)argCount;
+    if (!IS_JSON(args[0])) return args[0];
+    ObjJson* json = AS_JSON(args[0]);
+    if (json->jtype != JSON_T_ARRAY) {
+        owl_emit_native_error(E_NATIVE_JSON_ADD_NEEDS_ARRAY, "Ajoute",
+                              "type", json_type_label(json->jtype),
+                              NULL);
+        return args[0];
+    }
+
+    /* Coerce la valeur en noeud JSON. Un JSON (objet/tableau) est inséré par
+     * référence — même modèle que le reste de la mutation JSON en place. */
+    Value v = args[1];
+    ObjJson* n = NULL;
+    if (IS_JSON(v))            n = AS_JSON(v);
+    else if (IS_INTEGER(v))    n = obj_new_json_int(AS_INTEGER(v));
+    else if (IS_REAL(v))       n = obj_new_json_real(AS_REAL(v));
+    else if (IS_CURRENCY(v))   n = obj_new_json_currency(AS_CURRENCY(v));
+    else if (IS_NUMERIC(v))    n = obj_new_json_numeric(v);
+    else if (IS_BOOL(v))       n = obj_new_json_bool(AS_BOOL(v));
+    else if (IS_STRING(v))     n = obj_new_json_string(AS_STRING(v));
+    else                       n = obj_new_json(JSON_T_NULL);
+
+    vm_push(OBJ_VAL(n));   /* root n pendant la croissance du tableau */
+    obj_json_array_push(json, n);
+    vm_pop();
+    return args[0];
 }
 
 /* ================================================================
@@ -1785,4 +1847,6 @@ void stdlib_json_init(void) {
     owl_register_method(METHOD_TYPE_JSON, "Exists",     fn_json_existe,       2);
     owl_register_method(METHOD_TYPE_JSON, "Supprime",   fn_json_supprime,     2);
     owl_register_method(METHOD_TYPE_JSON, "Delete",     fn_json_supprime,     2);
+    owl_register_method(METHOD_TYPE_JSON, "Ajoute",     fn_json_ajoute,       2);
+    owl_register_method(METHOD_TYPE_JSON, "Add",        fn_json_ajoute,       2);
 }

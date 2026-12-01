@@ -190,6 +190,28 @@ file of the project; the reference is written **without quotes**. The
 bilingual spelling of each field (English form included) is given by
 `owl explain Projet`.
 
+### 3.6 Bundled fonts
+
+`Fonts` lists font files vendored by the project, loaded at startup
+**before** the program runs. It is an **array of paths** (always between
+brackets, even for a single font), relative to the project folder:
+
+```owl
+// projet.owl
+MyApplication is a Project
+	PROPERTIES
+		Languages = [languageFrench]
+		Fonts = ["fonts/manrope.ttf", "fonts/cinzel.woff2"]
+	END
+END
+```
+
+Accepted formats are `.ttf`, `.otf` and `.woff2`. A loaded font's
+**family name** is the file's own: reuse it as a `Font..Name` value on a
+control (same result as the `FontLoad` function). A missing or unreadable
+path **stops startup** with an error pointing to the offending path — no
+silent failure.
+
 ## 4. Cascading access
 
 The project identifier is a global reachable from any file of the

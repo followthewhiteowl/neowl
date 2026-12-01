@@ -1,0 +1,7 @@
+Client est une Structure
+	Nom est une chaîne
+FIN
+
+PROCEDURE Construit(c est un Client) : chaîne
+	RENVOYER c..Nom
+FIN

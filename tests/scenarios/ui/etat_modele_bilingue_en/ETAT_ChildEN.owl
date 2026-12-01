@@ -21,9 +21,9 @@ ETAT_ChildEN is a Report
 				Y      = 25
 				Width  = 100
 				Height = 10
-				Label  = "Report : child label"
+				Caption = "Report : child label"
 			END
-			callback_observe("report:" + LBL_ChildEN..Label)
+			callback_observe("report:" + LBL_ChildEN..Caption)
 		END
 	END
 END

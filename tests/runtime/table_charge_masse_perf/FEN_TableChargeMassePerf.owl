@@ -1,0 +1,75 @@
+// Fenêtre voisine — ressource pour test_table_charge_masse_perf.owl.
+//
+// Deux Champ Table INDÉPENDANTS (TAB_N / TAB_2N), chacun chargé UNE SEULE
+// FOIS par le script voisin, pour mesurer le scaling du chargement en masse
+// sans accumulation entre les deux mesures (chaque table reste "fraîche").
+
+FEN_TableChargeMassePerf est une Fenêtre
+	PROPRIETES
+		Largeur     = 500
+		Hauteur     = 400
+		Disposition = dispVerticale
+	FIN
+
+	TAB_N est un Champ Table
+		PROPRIETES
+			Largeur = 460
+			Hauteur = 160
+		FIN
+
+		COL_N_Code est une Colonne
+			PROPRIETES
+				Libellé = "Code"
+				Type    = colTypeTexte
+				Largeur = 100
+			FIN
+		FIN
+
+		COL_N_Ville est une Colonne
+			PROPRIETES
+				Libellé = "Ville"
+				Type    = colTypeTexte
+				Largeur = 150
+			FIN
+		FIN
+
+		COL_N_Departement est une Colonne
+			PROPRIETES
+				Libellé = "Département"
+				Type    = colTypeTexte
+				Largeur = 150
+			FIN
+		FIN
+	FIN
+
+	TAB_2N est un Champ Table
+		PROPRIETES
+			Largeur = 460
+			Hauteur = 160
+		FIN
+
+		COL_2N_Code est une Colonne
+			PROPRIETES
+				Libellé = "Code"
+				Type    = colTypeTexte
+				Largeur = 100
+			FIN
+		FIN
+
+		COL_2N_Ville est une Colonne
+			PROPRIETES
+				Libellé = "Ville"
+				Type    = colTypeTexte
+				Largeur = 150
+			FIN
+		FIN
+
+		COL_2N_Departement est une Colonne
+			PROPRIETES
+				Libellé = "Département"
+				Type    = colTypeTexte
+				Largeur = 150
+			FIN
+		FIN
+	FIN
+FIN

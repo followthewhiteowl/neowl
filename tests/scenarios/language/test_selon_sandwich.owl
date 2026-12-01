@@ -6,7 +6,7 @@
 // fréquente du sandwich, c'est l'équivalent direct de `min < v < max` en
 // expression normale. Lisible « strictement entre 10 et 20 ».
 PROCEDURE scenario_sandwich_strict()
-	nValeur est un entier = 15
+	nValeur      est un entier  = 15
 	bDansCreneau est un booléen = Faux
 	SELON nValeur
 		CAS 10 < * < 20 : bDansCreneau = Vrai
@@ -34,8 +34,8 @@ FIN
 // `CAS min A max` (la forme plage) en terme de matching — c'est juste une
 // écriture plus explicite quand on veut souligner les opérateurs choisis.
 PROCEDURE scenario_sandwich_inclusif()
-	nValeur est un entier = 10
-	bDans est un booléen = Faux
+	nValeur est un entier  = 10
+	bDans   est un booléen = Faux
 	SELON nValeur
 		CAS 10 <= * <= 20 : bDans = Vrai
 		AUTRE CAS         : bDans = Faux
@@ -62,7 +62,7 @@ FIN
 // les intervalles à la française type « plus de X, jusqu'à Y inclus » :
 // tranches d'imposition, paliers tarifaires, durées de séjour facturées.
 PROCEDURE scenario_sandwich_min_exclu_max_inclus()
-	nDuree est un entier = 20
+	nDuree est un entier  = 20
 	sTarif est une chaîne = ""
 	SELON nDuree
 		CAS 0 < * <= 10  : sTarif = "court séjour"
@@ -88,7 +88,7 @@ FIN
 // semi-ouvert à droite). Utile pour éviter les chevauchements entre tranches
 // consécutives sans recourir à des bornes décalées de 1.
 PROCEDURE scenario_sandwich_min_inclus_max_exclu()
-	nValeur est un entier = 10
+	nValeur  est un entier  = 10
 	sTranche est une chaîne = ""
 	SELON nValeur
 		CAS 0 <= * < 10  : sTranche = "première"
@@ -114,8 +114,8 @@ FIN
 // aiguillage métier. Chaque CAS choisit la forme la plus expressive
 // pour sa condition.
 PROCEDURE scenario_sandwich_avec_autres_formes()
-	nPression est un entier = 15
-	sAlerte est une chaîne = ""
+	nPression est un entier  = 15
+	sAlerte   est une chaîne = ""
 	SELON nPression
 		CAS À 5         : sAlerte = "trop basse"
 		CAS 5 <= * < 10 : sAlerte = "basse"

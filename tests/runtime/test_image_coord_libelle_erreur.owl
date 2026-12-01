@@ -1,0 +1,54 @@
+// ================================================================
+// Image — libellé d'erreur des coordonnées de dessin.
+// Depuis que les primitives acceptent des coordonnées entières OU
+// réelles, un argument de coordonnée invalide doit l'annoncer :
+// le message attendu dit « entier ou réel », plus « entier » seul.
+// Rejet inchangé (une coordonnée non numérique reste refusée) ;
+// seul le libellé évolue.
+// ================================================================
+
+img est une Image = dCréeImage(60, 60, Blanc)
+dDébutDessin(img)
+
+// ----- dArc : libellé exact -----
+ErreurRAZ()
+dArc("x", 10, 20, 30, 40, 50, 60, 70)
+dbgVérifieEgalité(ErreurInfo(errMessage), "dArc: argument 'coord' attendu entier ou réel, reçu autre.", "dArc coord invalide : libellé exact 'entier ou réel'")
+
+// ----- dCorde -----
+ErreurRAZ()
+dCorde("x", 10, 20, 30, 40, 50, 60, 70)
+dbgVérifieVrai(Position(ErreurInfo(errMessage), "entier ou réel") > 0, "dCorde coord invalide : libellé 'entier ou réel'")
+
+// ----- dPortion -----
+ErreurRAZ()
+dPortion("x", 10, 20, 30, 40, 50, 60, 70)
+dbgVérifieVrai(Position(ErreurInfo(errMessage), "entier ou réel") > 0, "dPortion coord invalide : libellé 'entier ou réel'")
+
+// ----- dPolygone forme paires : coordonnée invalide -----
+ErreurRAZ()
+dPolygone(2, "x", 10, 20, 30)
+dbgVérifieVrai(Position(ErreurInfo(errMessage), "entier ou réel") > 0, "dPolygone paires coord invalide : libellé 'entier ou réel'")
+
+// ----- dPolygone forme tableau : élément invalide -----
+ErreurRAZ()
+coordsNonNum est un tableau de chaînes = ["a", "b", "c", "d"]
+dPolygone(coordsNonNum)
+dbgVérifieVrai(Position(ErreurInfo(errMessage), "entier ou réel") > 0, "dPolygone tableau élément invalide : libellé 'entier ou réel'")
+
+// ----- dPolyligne forme paires : coordonnée invalide -----
+ErreurRAZ()
+dPolyligne(2, "x", 10, 20, 30)
+dbgVérifieVrai(Position(ErreurInfo(errMessage), "entier ou réel") > 0, "dPolyligne paires coord invalide : libellé 'entier ou réel'")
+
+// ----- dRemplissage -----
+ErreurRAZ()
+dRemplissage("x", 10)
+dbgVérifieVrai(Position(ErreurInfo(errMessage), "entier ou réel") > 0, "dRemplissage coord invalide : libellé 'entier ou réel'")
+
+// ----- dTexte -----
+ErreurRAZ()
+dTexte("x", 10, "A")
+dbgVérifieVrai(Position(ErreurInfo(errMessage), "entier ou réel") > 0, "dTexte coord invalide : libellé 'entier ou réel'")
+
+dbgBilanTest()

@@ -1,0 +1,22 @@
+// Fixture  (Lot B) — affecter un littéral `{...}` HtmlNœud NU (sans
+// variable typée intermédiaire) à `MoiMême..Réponse..Corps`. Aujourd'hui ce
+// littéral échoue à la compilation (« Littéral { ... } sans type cible »,
+// Corps n'a pas de type déclaré). Isolée dans son propre dossier pour ne pas
+// perturber la fixture voisine cli_serve_html_implicite (variable typée).
+ServiceHtmlCorpsLitteral est un ServiceREST
+	PROPRIETES
+		UrlBase = ["api"]
+	FIN
+
+	Page est une OpérationHTTP
+		PROPRIETES
+			Méthode  = httpGet
+			Chemin   = ["page"]
+			Réponses = [httpOK]
+			CodeÉtat = httpOK
+		FIN
+		PROCEDURE surRequête()
+			MoiMême..Réponse..Corps = {Balise = h1, Enfants = ["Oracle IT"]}
+		FIN
+	FIN
+FIN

@@ -1,0 +1,31 @@
+// @sujet : Affectation nue dans le corps d'un champ d'État
+// @resume : `RUB_X = valeur` posée directement dans la déclaration d'un
+// champ d'État (hors PROCEDURE Lecture) doit écrire sa propriété par
+// défaut, exactement comme la même syntaxe posée dans PROCEDURE Lecture
+//. Avant correction, cette affectation crée un symbole qui ne
+// désigne plus le champ, et la relecture de sa propriété échoue.
+//
+// Ressource voisine : ETAT_CorpsChampAffectationNue.owl (RUB_Soi = cas
+// auto-référent, RUB_Autre écrit RUB_Cible = cas croisé).
+
+TestModeHeadless(Vrai)
+
+seqObserve est une chaîne = ""
+
+PROCEDURE callback_observe(sEvenement est une chaîne)
+	seqObserve += sEvenement + "|"
+FIN
+
+// Cas nominal : affectation nue sur soi-même et sur un champ voisin,
+// toutes deux posées dans le corps du champ (pas en Lecture), écrivent
+// bien la propriété par défaut du champ visé.
+PROCEDURE PUBLIQUE scenario_affectation_nue_corps_champ_ecrit_la_propriete()
+	iDestination(iPDFGénérique, fRepTemp() + "\owl_test_etat_corps_champ_affectation_nue.pdf")
+	iImprimeEtat(ETAT_CorpsChampAffectationNue)
+	iFinImprime()
+
+	dbgVérifieEgalité(seqObserve, "soi:après soi|croise:écrit croisé|",
+	"Une affectation nue dans le corps d'un champ d'État écrit sa propriété par défaut (auto-référence et champ croisé), comme en PROCEDURE Lecture")
+FIN
+
+dbgBilanTest()

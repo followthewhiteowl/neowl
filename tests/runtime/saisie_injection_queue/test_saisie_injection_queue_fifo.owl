@@ -1,0 +1,33 @@
+//  — __DebugSaisieInjecte met en file les réponses simulées :
+// plusieurs injections posées avant plusieurs Saisie<Type> sont
+// consommées dans l'ORDRE (FIFO), une par appel, quel que soit le type
+// de la native consommatrice.
+//
+// ROUGE attendu : __DebugSaisieInjecte et les 5 natives Saisie<Type>
+// n'existent pas encore (symbole inconnu).
+
+__DebugSaisieInjecte("premier")
+__DebugSaisieInjecte("second")
+
+s1 est une chaîne = SaisieChaîne("1 ?", "")
+s2 est une chaîne = SaisieChaîne("2 ?", "")
+dbgVérifieEgalité(s1, "premier", "FIFO : la 1re injection sert le 1er appel")
+dbgVérifieEgalité(s2, "second", "FIFO : la 2e injection sert le 2e appel")
+
+// La file est partagée entre les 5 natives : une injection pour
+// SaisieEntier peut être suivie d'une injection pour SaisieBooléen.
+__DebugSaisieInjecte(7)
+__DebugSaisieInjecte(Vrai)
+n est un entier  = SaisieEntier("Age ?", 0)
+b est un booléen = SaisieBooléen("Ok ?", Faux)
+dbgVérifieEgalité(n, 7, "FIFO cross-type : l'entier injecté sert SaisieEntier")
+dbgVérifieVrai(b, "FIFO cross-type : le booléen injecté sert SaisieBooléen")
+
+// File vide après consommation complète : l'appel suivant retombe sur le
+// comportement headless par défaut (pas de résidu de queue).
+bValide est un booléen = Vrai
+n2      est un entier  = SaisieEntier("Age ?", 33, bValide)
+dbgVérifieEgalité(n2, 33, "File vidée : retombe sur la valeur par défaut")
+dbgVérifieFaux(bValide, "File vidée : Validé repasse à Faux (comportement headless par défaut)")
+
+dbgBilanTest()

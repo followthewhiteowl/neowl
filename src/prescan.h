@@ -4,6 +4,9 @@
 
 #include "common.h"
 #include "scanner.h"   /* Token / Scanner : signature de prescan_depth_delta */
+#include "owl_limits.h" /* MAX_CLASS_SUPER / MAX_ABSTRACT_CLASSES : dimensionnent
+                         * les tables de prescan POO cross-fichier (source unique
+                         * , plus de nombre magique duplique) */
 
 /* ================================================================
  * SYMBOL KINDS
@@ -153,12 +156,27 @@ typedef struct {
     int implementationCount;
 
     /*  : heritage des classes (Herite de cParent) pour le check
-     * de contrat transitif. */
+     * de contrat transitif. Table PROJET-GLOBALE (le compteur s'accumule au
+     * fil des prescan_file successifs sur le meme t, pas une table par classe).
+     *  : dimensionnee sur MAX_CLASS_SUPER (plus de 128 en dur) et
+     * gardee par error_capacity_exceeded au plafond — un depassement en
+     * `owl --check <file> --project` (voisins seulement prescannes) nommait
+     * jadis aucune limite et droppait les relations en silence. */
     struct {
         char className[128];
         char parentName[128];
-    } inheritances[128];
+    } inheritances[MAX_CLASS_SUPER];
     int inheritanceCount;
+
+    /*  : nombre de classes declarees abstraites (`est une Classe,
+     * abstraite`) rencontrees par le prescan, PROJET-GLOBAL comme inheritances[].
+     * Le prescan ne suivait pas du tout l'abstraction : sur le chemin
+     * `owl --check <file> --project` (voisins prescannes, jamais full-compiles),
+     * le garde MAX_ABSTRACT_CLASSES du compilo n'etait donc jamais sollicite,
+     * quel que soit N (saturation muette). Un simple compteur suffit a enforcer
+     * le cap par error_capacity_exceeded ; aucun nom a stocker (l'unicite des
+     * elements top-level est deja garantie ailleurs). */
+    int abstractClassCount;
 
     /*  : membres des types user (champs/constantes de classe,
      * champs de structure, membres d'enum). Alloue dynamiquement. */

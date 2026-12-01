@@ -91,6 +91,7 @@ void stdlib_init(void) {
     stdlib_xls_init();          /*  : type xlsDocument + ecriture/lecture .xlsx (OOXML) */
     stdlib_icones_init();       /* Type Icone + enum Forme (catalogue SVG embarque) */
     stdlib_codebarres_init();   /*  : type CodeBarres + generation (zint) */
+    stdlib_html_init();         /*  : atelier HTML (type HtmlNœud + enum baliseHTML + rendu) */
     stdlib_log_init();          /*  : sous-systeme de log (type Logger + natives Logger*) */
     stdlib_oauth_init();        /*  : OAuth 2.0 headless (types + AuthIdentifie/AuthRenouvelleToken + hook pré-envoi) */
     stdlib_theme_init();        /*  : namespace theme.<nom> (styles nommes) */

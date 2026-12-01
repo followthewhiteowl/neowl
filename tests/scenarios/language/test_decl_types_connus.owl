@@ -14,11 +14,11 @@ FIN
 // classes sont couvertes par les tests POO multi-fichiers existants
 // (règle "1 classe = 1 fichier").
 PROCEDURE scenario_declarations_types_connus_passent()
-	n est un entier = 42
-	s est une chaîne = "hello"
+	n   est un entier      = 42
+	s   est une chaîne     = "hello"
 	req est un httpRequête
-	c est un Chrono
-	p est un stPoint
+	c   est un Chrono
+	p   est un stPoint
 
 	dbgVérifieEgalité(n, 42, "entier accepté")
 	dbgVérifieEgalité(s, "hello", "chaîne acceptée")

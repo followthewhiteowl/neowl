@@ -1,0 +1,25 @@
+// Lot A : littéral {...} HtmlNœud nu directement en élément du
+// tableau Enfants, sans passer par une variable typée intermédiaire. Avant
+// l'inférence de type cible, ce littéral nu échoue à la compilation
+// (« Littéral { ... } sans type cible »).
+
+// --- Cas 1 : deux littéraux nus imbriqués directement dans Enfants ---
+nListe est un HtmlNœud = {Balise = ul, Enfants = [{Balise = li, Enfants = ["a"]},{Balise = li, Enfants = ["b"]}]}
+dbgVérifieEgalité(HtmlNœudVersChaîne(nListe), "<ul><li>a</li><li>b</li></ul>", "littéraux nus imbriqués dans Enfants")
+
+// --- Cas 2 : mélange texte + littéral nu, ordre préservé ---
+nMixte est un HtmlNœud = {Balise = p, Enfants = ["Bonjour ",{Balise = b, Enfants = ["Alice"]}, " !"]}
+dbgVérifieEgalité(HtmlNœudVersChaîne(nMixte), "<p>Bonjour <b>Alice</b> !</p>", "texte et littéral nu entremêlés")
+
+// --- Cas 3 : imbrication profonde, littéral nu dans littéral nu dans littéral nu ---
+nProfond est un HtmlNœud = {Balise = div, Enfants = [{Balise = section, Enfants = [{Balise = span, Enfants = ["fond"]}]}]}
+dbgVérifieEgalité(HtmlNœudVersChaîne(nProfond), "<div><section><span>fond</span></section></div>", "imbrication profonde de littéraux nus")
+
+// --- Cas 4 : non-régression, chaîne seule et variable HtmlNœud dans Enfants ---
+nAutre     est un HtmlNœud = {Balise = em, Enfants = ["x"]}
+nNonRegTxt est un HtmlNœud = {Balise = p, Enfants = ["seul"]}
+nNonRegVar est un HtmlNœud = {Balise = p, Enfants = [nAutre]}
+dbgVérifieEgalité(HtmlNœudVersChaîne(nNonRegTxt), "<p>seul</p>", "non-régression : chaîne seule dans Enfants")
+dbgVérifieEgalité(HtmlNœudVersChaîne(nNonRegVar), "<p><em>x</em></p>", "non-régression : variable HtmlNœud dans Enfants")
+
+dbgBilanTest()

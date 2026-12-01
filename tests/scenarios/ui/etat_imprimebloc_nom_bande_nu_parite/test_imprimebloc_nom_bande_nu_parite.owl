@@ -1,0 +1,33 @@
+// @sujet : iImprimeBloc accepte un nom de bande nu, au même titre que la
+// forme chaîne.
+// @resume : passer un identifiant nu à iImprimeBloc, quand il désigne une
+// bande d'itération de l'état en cours d'impression, se comporte exactement
+// comme la forme chaîne équivalente.
+//
+// Ressource voisine : ETAT_ImprimeBlocNomBandeNuParite.owl.
+
+TestModeHeadless(Vrai)
+
+resNu     est un booléen = Faux
+resChaine est un booléen = Faux
+
+PROCEDURE callback_resultat_nu(ok est un booléen)
+	resNu = ok
+FIN
+
+PROCEDURE callback_resultat_chaine(ok est un booléen)
+	resChaine = ok
+FIN
+
+PROCEDURE PUBLIQUE scenario_nom_de_bande_nu_identique_a_la_forme_chaine()
+	iDestination(iPDFGénérique, fRepTemp() + "\owl_test_imprimebloc_nom_bande_nu_parite.pdf")
+	iImprimeEtat(ETAT_ImprimeBlocNomBandeNuParite)
+	iFinImprime()
+
+	dbgVérifieEgalité(resNu, Vrai,
+	"iImprimeBloc(Ligne) en identifiant nu imprime la bande d'itération")
+	dbgVérifieEgalité(resNu, resChaine,
+	`La forme nue se comporte comme la forme chaîne`)
+FIN
+
+dbgBilanTest()

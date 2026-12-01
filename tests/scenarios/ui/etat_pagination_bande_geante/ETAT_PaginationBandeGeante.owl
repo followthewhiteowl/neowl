@@ -1,0 +1,40 @@
+// Etat voisin — ressource pour test_etat_pagination_bande_geante.owl.
+// La bande "geante" (400 mm) est plus haute que la zone utile d'une page A4
+// entière (297 mm) : elle ne peut tenir sur aucune page. La pagination
+// automatique doit quand même se terminer (un saut par impression de bande,
+// jamais de boucle infinie).
+
+ETAT_PaginationBandeGeante est un État
+	PROPRIETES
+		Format      = formatA4
+		Orientation = orientPortrait
+		MargeHaut   = 0
+		MargeBas    = 0
+		MargeGauche = 0
+		MargeDroite = 0
+	FIN
+
+	Corps est un Corps
+		PROPRIETES
+			Hauteur = 0
+		FIN
+	FIN
+
+	geante est une Itération
+		PROPRIETES
+			Hauteur = 400
+		FIN
+	FIN
+
+	PROCEDURE Lecture()
+		POUR n = 1 À 3
+			iImprimeBloc("geante")
+		FIN
+	FIN
+
+	// La Fermeture s'exécute encore doc ouvert (avant l'auto-finalisation
+	//  de iImprimeEtat) : seul point fiable pour lire iNumPage().
+	PROCEDURE Fermeture()
+		callback_fin(iNumPage())
+	FIN
+FIN

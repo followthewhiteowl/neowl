@@ -1,0 +1,138 @@
+// @sujet : kanbanCarte / kanbanCard (type composé)
+// @résumé : Fiche de donnée pure d'une carte de tableau Kanban (titre, texte,
+// date, intervenant, visibilité...). Pas de rendu ici — ce type ne porte que
+// les données ; l'affichage est l'affaire du champ Kanban (lot séparé).
+
+
+// Déclaration FR : les 8 propriétés inscriptibles se lisent et s'écrivent
+// via le double point, comme n'importe quel type composé.
+PROCEDURE PUBLIQUE scenario_declaration_fr_proprietes_inscriptibles()
+	c est un kanbanCarte
+	c..Titre          = "Préparer la démo"
+	c..Texte          = "Revoir le script et les exemples."
+	c..Intervenant    = "Camille"
+	c..FenêtreInterne = "FEN_DetailCarte"
+	c..PageInterne    = "PAGE_Résumé"
+	c..Visible        = Vrai
+
+	dbgVérifieEgalité(c..Titre, "Préparer la démo", "Titre lu tel qu'écrit")
+	dbgVérifieEgalité(c..Texte, "Revoir le script et les exemples.", "Texte lu tel qu'écrit")
+	dbgVérifieEgalité(c..Intervenant, "Camille", "Intervenant lu tel qu'écrit")
+	dbgVérifieEgalité(c..FenêtreInterne, "FEN_DetailCarte", "FenêtreInterne lue telle qu'écrite")
+	dbgVérifieEgalité(c..PageInterne, "PAGE_Résumé", "PageInterne lue telle qu'écrite")
+	dbgVérifieEgalité(c..Visible, Vrai, "Visible lu tel qu'écrit")
+FIN
+
+
+// Déclaration EN : mêmes 8 propriétés inscriptibles, formes anglaises.
+PROCEDURE PUBLIQUE scenario_declaration_en_proprietes_inscriptibles()
+	d is a kanbanCard
+	d..Title          = "Prepare the demo"
+	d..Text           = "Review the script and the examples."
+	d..Contributor    = "Camille"
+	d..InternalWindow = "FEN_DetailCarte"
+	d..InternalPage   = "PAGE_Résumé"
+	d..Visible        = True
+
+	dbgCheckEqual(d..Title, "Prepare the demo", "Title read back as written")
+	dbgCheckEqual(d..Text, "Review the script and the examples.", "Text read back as written")
+	dbgCheckEqual(d..Contributor, "Camille", "Contributor read back as written")
+	dbgCheckEqual(d..InternalWindow, "FEN_DetailCarte", "InternalWindow read back as written")
+	dbgCheckEqual(d..InternalPage, "PAGE_Résumé", "InternalPage read back as written")
+	dbgCheckEqual(d..Visible, True, "Visible read back as written")
+FIN
+
+
+// Une carte fraîchement déclarée porte une date/heure déjà renseignée : elle
+// tombe entre deux relevés de l'horloge encadrant sa déclaration (tolérance
+// 5 secondes, large pour absorber la lenteur de la machine de test).
+PROCEDURE PUBLIQUE scenario_date_initialisee_a_la_date_heure_courante()
+	avant est une dateheure  = DateHeureSys()
+	c     est un kanbanCarte
+	ecart est une durée      = DateHeureDifférence(avant, c..Date)
+
+	dbgVérifieVrai(ecart >= 0 ET ecart < 5000, "Date initialisée à l'heure courante (tolérance 5 s)")
+FIN
+
+
+// Texte est stocké tel quel : aucune interprétation ni nettoyage du contenu
+// au moment de l'écriture (le rendu visuel du contenu est une affaire de
+// présentation, pas de stockage).
+PROCEDURE PUBLIQUE scenario_texte_stocke_tel_quel()
+	c    est un kanbanCarte
+	brut est une chaîne     = "**Urgent** : revoir le lot 1" + LF + "- point 1" + LF + "- point 2"
+	c..Texte = brut
+
+	dbgVérifieEgalité(c..Texte, brut, "Texte restitué sans altération")
+FIN
+
+
+// Indice et NomListe sont des propriétés en lecture seule : une tentative
+// d'écriture lève un signalement d'erreur et laisse la valeur courante
+// strictement inchangée (jamais de valeur codée en dur ici, on compare
+// uniquement avant/après la tentative).
+PROCEDURE PUBLIQUE scenario_indice_nomliste_lecture_seule()
+	c             est un kanbanCarte
+	indiceAvant   est un entier      = c..Indice
+	nomListeAvant est une chaîne     = c..NomListe
+
+	c..Indice = indiceAvant + 1
+	dbgVérifieVrai(ErreurDétectée, "l'écriture de ..Indice est signalée en erreur")
+	dbgVérifieEgalité(c..Indice, indiceAvant, "..Indice strictement inchangé après la tentative")
+
+	c..NomListe = nomListeAvant + "-Autre"
+	dbgVérifieVrai(ErreurDétectée, "l'écriture de ..NomListe est signalée en erreur")
+	dbgVérifieEgalité(c..NomListe, nomListeAvant, "..NomListe strictement inchangée après la tentative")
+FIN
+
+
+// ..ActionAutorisée est bien du type dédié aux permissions par carte : la
+// propriété se chaîne directement en double point (voir aussi
+// test_kanbanActionAutorisee.owl pour la couverture complète des 4
+// permissions).
+PROCEDURE PUBLIQUE scenario_action_autorisee_est_chainable()
+	c est un kanbanCarte
+	c..ActionAutorisée..Déplacer = Vrai
+
+	dbgVérifieEgalité(c..ActionAutorisée..Déplacer, Vrai, "..ActionAutorisée..Déplacer chaîné en écriture/lecture")
+FIN
+
+
+// Coercition standard aux affectations : un entier affecté à ..Visible
+// (booléen) est coercé, pas rejeté (0 -> Faux, tout le reste -> Vrai).
+PROCEDURE PUBLIQUE scenario_coercion_entier_vers_visible()
+	c est un kanbanCarte
+	c..Visible = 0
+	dbgVérifieEgalité(c..Visible, Faux, "0 coercé en Faux")
+
+	c..Visible = 1
+	dbgVérifieEgalité(c..Visible, Vrai, "1 coercé en Vrai")
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — invariants casse/accents (bilingue)
+// ===========================================================================
+
+
+// Casse et accents n'ont aucune incidence au runtime : une déclaration en
+// casse libre résout vers le même type que la forme canonique.
+PROCEDURE PRIVÉE scenario_edge_casse_insensible()
+	c2 est un KANBANCARTE
+	c2..Titre = "Casse libre sur le nom du type"
+
+	dbgVérifieEgalité(c2..Titre, "Casse libre sur le nom du type", "déclaration en casse libre résout le même type")
+FIN
+
+
+// Un accès sans accent (ni casse canonique) résout vers la même propriété
+// que sa forme canonique accentuée — y compris à travers un chaînage en
+// double point sur ..ActionAutorisée.
+PROCEDURE PRIVÉE scenario_edge_accent_insensible()
+	c3 est un kanbanCarte
+	c3..fenetreinterne            = "FEN_SansAccent"
+	c3..actionautorisee..deplacer = Vrai
+
+	dbgVérifieEgalité(c3..FenêtreInterne, "FEN_SansAccent", "accès sans accent résout ..FenêtreInterne")
+	dbgVérifieEgalité(c3..ActionAutorisée..Déplacer, Vrai, "chaînage sans accent résout ..ActionAutorisée..Déplacer")
+FIN

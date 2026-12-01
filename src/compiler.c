@@ -26,6 +26,7 @@
 #include "service_decl.h"  /*  : collecte des blocs ServiceREST / OperationHTTP */
 #include "http_route.h"    /*  : routeur + analyse de conflits de routes */
 #include "http_service_runtime.h"  /*  : registre runtime des routes */
+#include "html_tag_vocab.h"  /*  : balise nue homonyme d'un mot-cle */
 
 #include <stdlib.h>
 #include <stdarg.h>
@@ -130,6 +131,11 @@ typedef struct {
                             * pose intentionnellement -> exempte de W_SEM_VAR_UNUSED.
                             * Distinct de isUsed (aucun usage reel) : c'est un opt-out
                             * explicite, pendant nomme du prefixe `_`. */
+    bool isLoopVar;        /*  : slot posee par for_statement comme variable
+                            * de boucle POUR (block-scopee). Le scan de shadowing
+                            *  la saute : masquer une variable de boucle
+                            * externe est autorise (coherent avec le top-level), seul
+                            * le masquage d'une vraie declaration reste une erreur. */
 } Local;
 
 typedef enum {
@@ -186,6 +192,12 @@ typedef struct Compiler {
      * `seenReturnLine` retient la ligne du premier pour le diagnostic. */
     int seenReturnKind;
     int seenReturnLine;
+
+    /*  — nom du type de retour declare (`: HtmlNœud`), "" si aucun ou
+     * si primitif. Sert a cibler un litteral `RENVOYER {...}` vers ce type
+     * (g_inline_target_type), pour les procedures-composants (ex: une procedure
+     * qui renvoie un HtmlNœud construit a l'accolade). */
+    char returnType[32];
 
     /*  — identifiant unique alloue a init_compiler. Sert a marquer
      * les types user (Structure/Enumeration) declares DANS ce compiler pour
@@ -382,6 +394,13 @@ static int          g_dsl_alias_stack_top = 0;
  * fenetre (cf prop `champ..Groupe` qui parcourt vm.windows). */
 static OwlWindowDecl* g_current_window_decl = NULL;
 
+/*  — Pointeur sur le OwlEtatDecl en cours de parsing (symetrique de
+ * g_current_window_decl). Set au debut d'etat_declaration apres creation de la
+ * decl, restore a la sortie. NULL hors body d'Etat. Permet a call() de resoudre
+ * un nom de bande NU passe a iImprimeBloc vers son nom canon (chaine), au meme
+ * titre que iImprimeBloc("..."). */
+static const OwlEtatDecl* g_current_etat_decl = NULL;
+
 /*  lot 1b — Pointeur sur le OwlControlDecl en cours de parsing
  * (symetrique de g_current_window_decl). Set au debut de
  * window_parse_subfield, restore au pop. NULL hors body de champ.
@@ -413,6 +432,36 @@ static int g_control_decl_top = 0;
 
 #define g_current_control_decl \
     (g_control_decl_top > 0 ? g_control_decl_stack[g_control_decl_top - 1] : NULL)
+
+/* Résout un contrôle en cours de parse par son nom (accent/casse-insensible,
+ * invariants 1 & 2) depuis la mini-pile des champs ouverts, et renvoie son
+ * OwlControlKindInfo* (mapping kind → info identique à
+ * compiler_prescan_widget_find). Sert de repli au `dot()` pour les champs de
+ * bande d'État, que le prescan ne pré-enregistre pas : le champ qui se
+ * référence dans son propre corps (ou un ancêtre englobant) est sur la pile.
+ * NULL si aucun nom ne correspond. */
+static const OwlControlKindInfo* compiler_control_decl_kind_find(const char* name) {
+    if (name == NULL) return NULL;
+    char nameStripped[128];
+    int nl = scanner_strip_accents(name, (int)strlen(name),
+                                   nameStripped, sizeof(nameStripped));
+    if (nl <= 0) return NULL;
+    for (int i = g_control_decl_top - 1; i >= 0; i--) {
+        const OwlControlDecl* c = g_control_decl_stack[i];
+        if (c == NULL || c->name == NULL) continue;
+        char cStripped[128];
+        int cl = scanner_strip_accents(c->name, (int)strlen(c->name),
+                                       cStripped, sizeof(cStripped));
+        if (cl <= 0) continue;
+        if (strcasecmp(nameStripped, cStripped) != 0) continue;
+        for (const OwlControlKindInfo* k = owl_control_kinds_table(); k->nameFR; k++) {
+            OwlControlKind tmp;
+            if (owl_control_kind_of_info(k, &tmp) && tmp == c->kind) return k;
+        }
+        return NULL;
+    }
+    return NULL;
+}
 
 /* Construit `<ctrl>__<var>` dans `out`. Retourne la longueur (0 si pas de
  * champ courant ou debordement). Le double underscore distingue du namespace
@@ -5761,6 +5810,7 @@ static void init_compiler(Compiler* compiler, FunctionType type) {
     compiler->switchDepth = 0;
     compiler->seenReturnKind = 0;
     compiler->seenReturnLine = 0;
+    compiler->returnType[0] = '\0';
     compiler->id = ++g_nextCompilerId;
     /* Brancher current AVANT toute allocation GC : gc_mark_compiler_roots()
      * itere current->enclosing et marque compiler->function. Tant que
@@ -6132,6 +6182,7 @@ static void add_local(Token name) {
     local->isErrorPlaceholder = false;  /*  : set true par declare_variable apres
                                          * shadow erreur ; init false sinon. */
     local->suppressUnused = false;      /*  : set true si attribut <utile>/<useful>. */
+    local->isLoopVar = false;           /*  : set true par for_statement pour la var de boucle. */
     /*  — debug info : enregistre nom -> slot dans la fonction pour
      * que le debogueur resolve l'identifiant par nom dans la frame. Le slot
      * est l'index courant (slot 0 = la fonction, jamais passe ici). Les noms
@@ -8699,6 +8750,60 @@ static ObjFunction* cascade_compile_root_merge_fn(const char* fnName, CascadeRoo
     return end_compiler();
 }
 
+/*  — le nom de champ (accents/casse insensibles) matche l'une des deux
+ * formes canon ASCII donnees (FR/EN). Sert a reperer Balise/Attributs dans le
+ * litteral HtmlNœud. */
+static bool html_field_name_is(Token field, const char* a, const char* b) {
+    char buf[64];
+    int n = scanner_canonicalize_identifier(field.start, field.length,
+                                            buf, sizeof(buf));
+    if (n <= 0) return false;
+    return (a && strcmp(buf, a) == 0) || (b && strcmp(buf, b) == 0);
+}
+
+/*  — si `name` (casse-insensible) est l'une des 13 balises vides
+ * HTML5, renvoie sa forme canon minuscule (littéral permanent) ; sinon NULL.
+ * Sert à la garde compile-time « balise vide + enfants ». */
+static const char* html_void_tag_canon(const char* name, int len) {
+    static const char* const VOID_TAGS[] = {
+        "area", "base", "br", "col", "embed", "hr", "img", "input",
+        "link", "meta", "source", "track", "wbr", NULL
+    };
+    for (const char* const* v = VOID_TAGS; *v; v++)
+        if ((int)strlen(*v) == len && strncasecmp(*v, name, (size_t)len) == 0)
+            return *v;
+    return NULL;
+}
+
+/*  — sous-litteral d'attributs `{"cle": "val", ...}` d'un HtmlNœud.
+ * Le token courant est `{`. Emet la construction d'un tableau associatif
+ * (chaine->chaine, ordre d'insertion preserve), laissant la valeur attrs au
+ * sommet de la pile. Separateur cle/valeur = ':' (map), distinct du '=' des
+ * champs composites — ce qui desambiguise ce sous-bloc du reste du litteral. */
+static void html_attrs_literal(void) {
+    Token fnTok; fnTok.start = "__HtmlAttrsNew"; fnTok.length = 14;
+    ConstIdx fnIdx = identifier_constant(&fnTok);
+    emit_const_op(OP_GET_GLOBAL, fnIdx);
+    emit_bytes(OP_CALL, 0);          /* [.., attrs] */
+    advance_token();                 /* consomme '{' */
+
+    while (!check(TOKEN_RIGHT_BRACE) && !check(TOKEN_EOF)) {
+        while (check(TOKEN_NEWLINE) || check(TOKEN_COMMA)) advance_token();
+        if (check(TOKEN_RIGHT_BRACE) || check(TOKEN_EOF)) break;
+
+        emit_byte(OP_DUP);           /* [.., attrs, attrs] */
+        expression();                /* cle (chaine) */
+        if (!match_token(TOKEN_COLON)) {
+            owl_emit_error_current(E_SYNTAX_HTML_ATTR_USE_COLON);
+            break;
+        }
+        expression();                /* valeur (chaine) */
+        emit_byte(OP_ARRAY_SET);     /* [.., attrs, val] */
+        emit_byte(OP_POP);           /* [.., attrs] */
+    }
+    consume(TOKEN_RIGHT_BRACE, E_SYNTAX_EXP_RBRACE_INSTANCE_LITERAL);
+}
+
 static void instance_literal(bool canAssign) {
     (void)canAssign;
     /* Capture + reset le type cible AVANT recursion (evite d'utiliser
@@ -8994,6 +9099,30 @@ static void instance_literal(bool canAssign) {
     Token fmnSymTok = parser.current, fmnMilTok = parser.current,
           fmnDecTok = parser.current;
 
+    /*  — type HtmlNœud : Balise (identifiant nu = nom de balise) et
+     * Attributs (sous-map a cles-chaine `:`) ont un traitement dedie dans la
+     * boucle. baliseHTML est auto-value (le nom EST la valeur), d'ou l'emission
+     * directe de la graphie plutot qu'un lookup de constante. */
+    bool isHtmlNoeud = false;
+    if (targetTypeLen > 0 && targetTypeLen < 128) {
+        char htprobe[128];
+        memcpy(htprobe, targetType, targetTypeLen);
+        htprobe[targetTypeLen] = '\0';
+        const OwlTypeDef* td = owl_registry_type_find(htprobe);
+        if (td && td->canonicalAscii
+            && strcmp(td->canonicalAscii, "HtmlNoeud") == 0)
+            isHtmlNoeud = true;
+    }
+
+    /*  — garde compile-time ( §3) : une balise vide nommée en
+     * constante (identifiant nu : img, br...) ne peut pas porter d'Enfants. On
+     * suit la balise et les Enfants pendant la boucle, le verdict tombe après le
+     * '}' pour couvrir l'ordre quelconque des champs. */
+    bool  htmlBaliseIsVoid     = false;
+    char  htmlVoidTagName[16]  = "";
+    Token htmlEnfantsTok       = parser.current;
+    bool  htmlEnfantsNonEmpty  = false;
+
     /* Boucle des fields jusqu'au '}'. Separateur : ',' OU newline. */
     while (!check(TOKEN_RIGHT_BRACE) && !check(TOKEN_EOF)) {
         /* Skip les newlines vides + virgules de separation. */
@@ -9253,6 +9382,65 @@ static void instance_literal(bool canAssign) {
             }
         }
 
+        /*  — champs dedies du litteral HtmlNœud. Interceptes AVANT la
+         * resolution generique de sous-type / l'emission `expression()`. */
+        if (isHtmlNoeud) {
+            /* Balise : identifiant nu (ou mot-cle A, balise <a>) rendu comme sa
+             * graphie en chaine ; une chaine libre (web-component) passe tel
+             * quel par le chemin generique d'expression. */
+            if (html_field_name_is(fieldName, "balise", "tag")) {
+                emit_byte(OP_DUP);
+                if (check(TOKEN_STRING)) {
+                    expression();
+                } else if (check(TOKEN_IDENTIFIER) || check(TOKEN_A)
+                           || html_tag_vocab_contains(parser.current.start,
+                                                      parser.current.length)) {
+                    /* Elargissement aux balises homonymes d'un mot-cle (table,
+                     * label, input, button, time, object...) : le scanner en
+                     * fait un mot-cle, pas un TOKEN_IDENTIFIER, mais le texte
+                     * source reste la graphie de la balise -> capture brute. */
+                    Token tag = parser.current;
+                    advance_token();
+                    emit_constant(OBJ_VAL(obj_copy_string(tag.start, tag.length)));
+                    /* Balise constante = candidate à la garde balise-vide. */
+                    const char* vt = html_void_tag_canon(tag.start, tag.length);
+                    if (vt != NULL) {
+                        htmlBaliseIsVoid = true;
+                        snprintf(htmlVoidTagName, sizeof(htmlVoidTagName),
+                                 "%s", vt);
+                    }
+                } else {
+                    expression();  /* laisse le diagnostic generique operer */
+                }
+                ConstIdx balIdx = identifier_constant(&fieldName);
+                emit_const_op(OP_STRUCT_SET, balIdx);
+                emit_byte(OP_POP);
+                continue;
+            }
+            /* Enfants : capture le token + la non-vacuité d'un tableau littéral
+             * pour la garde balise-vide. L'émission reste au chemin générique. */
+            if (html_field_name_is(fieldName, "enfants", "children")) {
+                htmlEnfantsTok = fieldName;
+                if (check(TOKEN_LEFT_BRACKET)) {
+                    Scanner peek = parser.scanner;  /* juste après '[' */
+                    Token nx = scanner_scan_token(&peek);
+                    while (nx.type == TOKEN_NEWLINE || nx.type == TOKEN_SEMICOLON)
+                        nx = scanner_scan_token(&peek);
+                    htmlEnfantsNonEmpty = (nx.type != TOKEN_RIGHT_BRACKET);
+                }
+            }
+            /* Attributs : sous-map ordonnee `{"cle": "val"}` (separateur ':'). */
+            if (html_field_name_is(fieldName, "attributs", "attributes")
+                && check(TOKEN_LEFT_BRACE)) {
+                emit_byte(OP_DUP);
+                html_attrs_literal();
+                ConstIdx attrIdx = identifier_constant(&fieldName);
+                emit_const_op(OP_STRUCT_SET, attrIdx);
+                emit_byte(OP_POP);
+                continue;
+            }
+        }
+
         /* V1.5-E : recursivite generique. Si le current token est `{`, on
          * lookup le sous-type via deux sources :
          *   1. user_type_find_field : Structures user-defined (compile-time)
@@ -9356,7 +9544,26 @@ static void instance_literal(bool canAssign) {
          * ..Etats[survol] relira la surcharge (subscript_style_state emet le
          * meme slot). */
         emit_byte(OP_DUP);
+        /*  — champ Enfants/Children d'un HtmlNœud : le tableau est
+         * générique (aucun type d'élément), donc un littéral `{...}` nu dedans
+         * n'a pas de type cible. On arme g_inline_target_type sur HtmlNœud avant
+         * d'émettre la valeur ; array_literal le re-pose à chaque élément, et
+         * chaque littéral HtmlNœud ré-arme pour SES propres Enfants (récursion
+         * profonde). Save/restore conditionnel : hors Enfants on ne touche à
+         * rien (ne pas fuiter un target posé par la résolution de sous-type). */
+        bool armEnfantsTarget = isHtmlNoeud
+            && html_field_name_is(fieldName, "enfants", "children");
+        const char* savedEnfantsTarget    = g_inline_target_type;
+        int         savedEnfantsTargetLen = g_inline_target_type_len;
+        if (armEnfantsTarget) {
+            g_inline_target_type     = "HtmlN\xc5\x93ud";
+            g_inline_target_type_len = (int)strlen("HtmlN\xc5\x93ud");
+        }
         expression();
+        if (armEnfantsTarget) {
+            g_inline_target_type     = savedEnfantsTarget;
+            g_inline_target_type_len = savedEnfantsTargetLen;
+        }
         Token setTok = fieldName;
         if (stateSlot != NULL) {
             setTok.start  = stateSlot;
@@ -9368,6 +9575,14 @@ static void instance_literal(bool canAssign) {
     }
 
     consume(TOKEN_RIGHT_BRACE, E_SYNTAX_EXP_RBRACE_INSTANCE_LITERAL);
+
+    /*  — balise vide constante + Enfants non-vide : refus compile-time
+     * ( §3). On pointe le token Enfants. Une balise en chaîne libre ou
+     * une variable runtime n'est pas une constante : hors garde. */
+    if (isHtmlNoeud && htmlBaliseIsVoid && htmlEnfantsNonEmpty) {
+        owl_emit_error_at(&htmlEnfantsTok, E_SEM_HTML_VOID_TAG_CHILDREN,
+                          "tag", htmlVoidTagName, NULL);
+    }
 
     /*  — rejet compile-time d'une config de separateurs contradictoire
      * (miroir projet ) : meme helper, meme code d'erreur. On pointe le
@@ -10078,8 +10293,17 @@ typedef enum {
     SVC_CTX_NONE = 0,
     SVC_CTX_REPONSE,   /* MoiMême..Réponse.. -> cote ecriture. */
     SVC_CTX_REQUETE,   /* MoiMême..Requête.. -> cote lecture. */
+    SVC_CTX_SESSION,   /* MoiMême..Session.champ -> acces membre typé. */
 } ServiceCtxContainer;
 static ServiceCtxContainer g_service_pending_container = SVC_CTX_NONE;
+
+/*  — Structure liant la session du service courant pendant la
+ * compilation d'un handler surRequête (posee par service_parse_procedure,
+ * remise a NULL apres). Non-NULL = session active : `MoiMême..Session` est
+ * reconnu et `..Session.champ` est validé contre les champs de cette Structure.
+ * Le pointeur vise la source, vivante pendant toute la compilation. */
+static const char* g_cur_svc_session_struct     = NULL;
+static int         g_cur_svc_session_struct_len  = 0;
 
 /*  — contexte d'echange imbrique d'un handler service. MoiMême porte
  * deux sous-objets : Requête (lecture) et Réponse (ecriture). Chaque graphie
@@ -11688,6 +11912,38 @@ static void call(bool canAssign) {
                                callee.line);
     }
 
+    /*  — iImprimeBloc(IDENT nu) : resout un nom de bande de l'Etat
+     * courant vers son nom canon (chaine), de sorte que iImprimeBloc(Corps) se
+     * comporte comme iImprimeBloc("Corps"). La resolution interroge directement
+     * la decl de l'Etat en cours de compilation (casse/accent-insensible via
+     * name_eq_ci) : canon (Corps, EnTete*, ...) ET Iterations nommees. Un
+     * identifiant qui ne designe AUCUNE bande retombe dans le chemin generique
+     * (diagnostic « variable inconnue » preserve). On ne traite que l'IDENT nu
+     * UNIQUE (suivi direct de `)`) : toute expression composee passe au slow
+     * path normal. Le runtime fait la resolution reelle de la bande par nom. */
+    if (def && def->canonical && strcmp(def->canonical, "iImprimeBloc") == 0
+        && g_current_etat_decl != NULL
+        && parser.current.type == TOKEN_IDENTIFIER
+        && parser.current.length > 0 && parser.current.length < 128) {
+        Scanner peek = parser.scanner;
+        Token next = scanner_scan_token(&peek);
+        if (next.type == TOKEN_RIGHT_PAREN) {
+            char bandName[128];
+            memcpy(bandName, parser.current.start, (size_t)parser.current.length);
+            bandName[parser.current.length] = '\0';
+            const OwlEtatBlockDecl* b =
+                owl_etat_decl_find_block_by_name(g_current_etat_decl, bandName);
+            if (b != NULL) {
+                advance_token();  /* consomme l'IDENT */
+                consume(TOKEN_RIGHT_PAREN, E_SYNTAX_EXP_RPAREN_ARGS);
+                emit_constant(OBJ_VAL(
+                    obj_copy_string(b->name, (int)strlen(b->name))));
+                emit_bytes(OP_CALL, 1);
+                return;
+            }
+        }
+    }
+
     /*  — verrou compile-time : Ouvre / OuvreFille / OuvreSoeur sont
      * interdits dans le code d'execution d'un Etat (top-level body,
      * PROCEDUREs Lecture/Filtre/Fermeture/helpers, blocs Corps/EnTete*/
@@ -12476,6 +12732,11 @@ static void dot(bool canAssign) {
      * 2e niveau valide sa sous-propriete et canonise la constante emise. */
     ServiceCtxContainer svcPendingContainer = g_service_pending_container;
     g_service_pending_container = SVC_CTX_NONE;
+    /*  Lot B — mis a vrai quand ce `..` resout ..Réponse..Corps/Body :
+     * le corps reponse n'a pas de type declare, mais un littéral `{...}` nu qui
+     * lui est affecte ne peut etre qu'un HtmlNœud. Arme g_inline_target_type
+     * avant le RHS (cf. site d'affectation plus bas). */
+    bool svcRespCorpsTarget = false;
 
     /*  — Snapshot du field name precedent dans la chaine (avant
      * qu'il soit overwritten par fieldTok current a L6333). Sert au
@@ -12852,6 +13113,14 @@ static void dot(bool canAssign) {
                     g_service_pending_container =
                         (strcmp(canon, "Reponse") == 0) ? SVC_CTX_REPONSE
                                                         : SVC_CTX_REQUETE;
+                } else if (g_cur_svc_session_struct != NULL
+                           && strcasecmp(propAscii, "Session") == 0) {
+                    /*  — MoiMême..Session : la session typée du visiteur.
+                     * Armé pour valider le champ accédé au `.` suivant contre la
+                     * Structure liée (acces par membre, comme un champ de struct). */
+                    ok   = true;
+                    name = service_ctx_canon_const("Session");
+                    g_service_pending_container = SVC_CTX_SESSION;
                 }
             }
             if (!ok) {
@@ -12881,7 +13150,9 @@ static void dot(bool canAssign) {
      * typo ici (MoiMême..Réponse..CodeEta) erre au lieu de creer un champ
      * fantome sur la sous-instance. Le conteneur a ete arme au `..` precedent
      * (svcPendingContainer, consomme en tete de dot). Hors appel de methode. */
-    if (isDoubleDot && svcPendingContainer != SVC_CTX_NONE
+    if (isDoubleDot
+        && (svcPendingContainer == SVC_CTX_REPONSE
+            || svcPendingContainer == SVC_CTX_REQUETE)
         && !check(TOKEN_LEFT_PAREN)) {
         char subBuf[128];
         int slen = fieldTok.length < (int)sizeof(subBuf) - 1
@@ -12897,6 +13168,12 @@ static void dot(bool canAssign) {
             : service_ctx_request_sub_canon(subAscii);
         if (canon != NULL) {
             name = service_ctx_canon_const(canon);
+            /*  Lot B — seul ..Réponse..Corps arme HtmlNœud ; les autres
+             * sous-props (Statut, TypeContenu, Entêtes) ne doivent PAS armer. */
+            if (svcPendingContainer == SVC_CTX_REPONSE
+                && strcmp(canon, "Corps") == 0) {
+                svcRespCorpsTarget = true;
+            }
         } else {
             const char* kindLabel = (svcPendingContainer == SVC_CTX_REPONSE)
                 ? "la réponse d'un service (via MoiMême..Réponse)"
@@ -12905,6 +13182,28 @@ static void dot(bool canAssign) {
                               "prop", subBuf,
                               "kind", kindLabel,
                               NULL);
+        }
+    }
+
+    /*  — acces par membre d'un champ de session : `MoiMême..Session.x`.
+     * Le `..Session` precedent a arme SVC_CTX_SESSION ; le `.x` (point simple =
+     * membre, invariant 6) est valide contre les champs de la Structure liee —
+     * un typo erre a la compilation au lieu de creer un champ fantome (tout
+     * l'interet du typage vs un sac de cles-chaines). Hors appel de methode. */
+    if (!isDoubleDot && svcPendingContainer == SVC_CTX_SESSION
+        && g_cur_svc_session_struct != NULL && !check(TOKEN_LEFT_PAREN)) {
+        if (user_type_find_field(g_cur_svc_session_struct,
+                                 g_cur_svc_session_struct_len,
+                                 fieldTok.start, fieldTok.length) == NULL) {
+            char champBuf[128];
+            int cl = fieldTok.length < 127 ? fieldTok.length : 127;
+            memcpy(champBuf, fieldTok.start, (size_t)cl); champBuf[cl] = '\0';
+            char typeBuf[128];
+            int tl = g_cur_svc_session_struct_len < 127
+                     ? g_cur_svc_session_struct_len : 127;
+            memcpy(typeBuf, g_cur_svc_session_struct, (size_t)tl); typeBuf[tl] = '\0';
+            owl_emit_error_at(&fieldTok, E_SEM_DSL_SERVICE_SESSION_CHAMP_INCONNU,
+                              "champ", champBuf, "type", typeBuf, NULL);
         }
     }
 
@@ -12963,6 +13262,16 @@ static void dot(bool canAssign) {
         memcpy(nameBuf, receiverTok.start, (size_t)receiverTok.length);
         nameBuf[receiverTok.length] = '\0';
         const OwlControlKindInfo* info = compiler_prescan_widget_find(nameBuf);
+        /*  (parité état, ) — le prescan ne pré-enregistre que
+         * les widgets de Fenêtre : un bloc État n'ouvre pas de profondeur de
+         * scan, donc ses champs de bande (Corps/EnTête/...) restent invisibles
+         * à compiler_prescan_widget_find. Sans ce repli, `RUB..prop` sur un
+         * champ d'état échappait à la validation catalogue (no-op silencieux),
+         * contrairement au champ de fenêtre. Le repli résout le kind depuis la
+         * pile des contrôles en cours de parse (le champ qui se référence
+         * lui-même ou un ancêtre englobant), ce qui couvre le corps de champ et
+         * ses procédures. */
+        if (info == NULL) info = compiler_control_decl_kind_find(nameBuf);
         OwlControlKind kind;
         if (info && owl_control_kind_of_info(info, &kind)) {
             char propBuf[128];
@@ -14039,6 +14348,21 @@ static void dot(bool canAssign) {
             g_inline_target_type     = "cha\xc3\xae" "neMultilingue";
             g_inline_target_type_len = (int)strlen("cha\xc3\xae" "neMultilingue");
         }
+        /*  Lot B — `MoiMême..Réponse..Corps = {...}` nu : le corps
+         * réponse n'a pas de type déclaré, donc un littéral brace y échouerait
+         * « sans type cible ». Déterministe : un `{...}` affecté à Corps ne peut
+         * être qu'un HtmlNœud (chaîne/Buffer ont d'autres formes littérales). On
+         * arme la cible avant le RHS ; save/restore conditionnel pour ne pas
+         * fuiter un target posé par un contexte englobant. N'arme QUE sur un
+         * brace littéral (`check(TOKEN_LEFT_BRACE)`) : string/variable/Buffer
+         * affectés à Corps restent inchangés. */
+        bool armCorpsHtmlTarget = svcRespCorpsTarget && check(TOKEN_LEFT_BRACE);
+        const char* savedCorpsTarget    = g_inline_target_type;
+        int         savedCorpsTargetLen = g_inline_target_type_len;
+        if (armCorpsHtmlTarget) {
+            g_inline_target_type     = "HtmlN\xc5\x93ud";
+            g_inline_target_type_len = (int)strlen("HtmlN\xc5\x93ud");
+        }
         int fieldRhsStart = current_chunk()->count;
         int fieldRhsLine  = parser.previous.line;
         /* RHS d'assignment : on utilise condition_expression (PREC_TERNARY)
@@ -14046,6 +14370,10 @@ static void dot(bool canAssign) {
          * comme un assignment chaine. Sinon `obj.field = n <= 0` aspire
          * `<=` comme deep-copy de `n` au lieu de comparer. */
         condition_expression();
+        if (armCorpsHtmlTarget) {
+            g_inline_target_type     = savedCorpsTarget;
+            g_inline_target_type_len = savedCorpsTargetLen;
+        }
         if (fieldCoerceFn != NULL) {
             /* Stack avant RHS : [obj]. On intercale GET_GLOBAL <coerce> juste
              * avant le bytecode du RHS (=> [obj, coerceFn, rhs]) puis CALL 1
@@ -17603,6 +17931,20 @@ static void named_variable(Token name, bool canAssign) {
             memcpy(nameBuf, name.start, (size_t)nlen);
             nameBuf[nlen] = '\0';
             const OwlControlKindInfo* w = vm_find_widget_info_by_name(nameBuf);
+            if (w == NULL) {
+                /*  — champ d'Etat qui s'ecrit dans son PROPRE corps
+                 * (`RUB = valeur` inline dans la declaration du champ) : au
+                 * moment ou ce body compile, le champ n'est pas encore ajoute
+                 * a sa bande (ajout en fin de parse, cf ~L37816) ni pre-scanne
+                 * (le prescan ignore les champs de bande d'Etat), donc
+                 * vm_find_widget_info_by_name le rate. Mais il est sur la
+                 * mini-pile des champs ouverts : meme repli que dot(). Sans ca
+                 * l'affectation retombait en creation de global shadow
+                 * silencieux, et `RUB..Libelle` ensuite plantait au runtime.
+                 * Parite stricte avec le meme code place en PROCEDURE Lecture
+                 * (ou tous les champs sont deja ajoutes a leur bande). */
+                w = compiler_control_decl_kind_find(nameBuf);
+            }
             if (w != NULL) {
                 if (w->defaultProperty == NULL) {
                     char nameZ[128];
@@ -17684,7 +18026,18 @@ static void named_variable(Token name, bool canAssign) {
              * masquee par un panicMode en cours) ? owl_emit_error_at ignore
              * l'appel si panicMode est deja arme. */
             bool willReport = !parser.panicMode;
-            owl_emit_error_at(&name, E_SEM_UNKNOWN_SYMBOL,
+            /*  — nom nu qui matche un champ declare de la classe
+             * englobante : la regle stricte tient (le champ nu reste rejete,
+             * pilier determinisme), mais on suggere la forme prefixee :nom au
+             * lieu du message generique "variable inconnue". */
+            bool isBareField =
+                currentClass != NULL &&
+                class_field_vis_find_index(currentClass->name.start,
+                                           currentClass->name.length,
+                                           name.start, name.length) >= 0;
+            owl_emit_error_at(&name,
+                              isBareField ? E_SEM_BARE_MEMBER_FIELD_HINT
+                                          : E_SEM_UNKNOWN_SYMBOL,
                               "name", nameZ,
                               "kind", "variable",
                               NULL);
@@ -18218,7 +18571,18 @@ static void named_variable(Token name, bool canAssign) {
                      ? name.length : (int)sizeof(nameZ) - 1;
             memcpy(nameZ, name.start, (size_t)nz);
             nameZ[nz] = '\0';
-            owl_emit_error_at(&name, E_SEM_UNKNOWN_SYMBOL,
+            /*  — hint :nom en lecture, seulement pour le kind
+             * "variable" (GET_GLOBAL) et quand le nom matche un champ declare
+             * de la classe courante. Un callee (fonction/procedure) garde le
+             * message generique. */
+            bool isBareField =
+                getOp == OP_GET_GLOBAL && currentClass != NULL &&
+                class_field_vis_find_index(currentClass->name.start,
+                                           currentClass->name.length,
+                                           name.start, name.length) >= 0;
+            owl_emit_error_at(&name,
+                              isBareField ? E_SEM_BARE_MEMBER_FIELD_HINT
+                                          : E_SEM_UNKNOWN_SYMBOL,
                               "name", nameZ,
                               "kind", kind,
                               NULL);
@@ -19508,6 +19872,16 @@ static int  g_projet_window_count = 0;
 static char g_projet_langues_seen[PROJET_META_MAX_LANGUES][48];
 static int  g_projet_langues_seen_count = 0;
 
+/*  — chemins de police declares dans le champ Polices/Fonts du bloc
+ * Projet, captures au compile (relatifs a la frontiere projet). Charges au boot
+ * par project_run AVANT le top-level (owl_boot_project_fonts). Meme cycle de vie
+ * que les metas : reset par compiler_projet_boot_langue_reset, lu juste apres le
+ * compile de projet.owl. */
+#define PROJET_POLICES_MAX     64
+#define PROJET_POLICE_PATH_MAX 512
+static char g_projet_polices[PROJET_POLICES_MAX][PROJET_POLICE_PATH_MAX];
+static int  g_projet_polices_count = 0;
+
 void compiler_projet_boot_langue_reset(void) {
     g_projet_boot_langue[0] = '\0';
     g_projet_boot_langue_set = false;
@@ -19518,6 +19892,7 @@ void compiler_projet_boot_langue_reset(void) {
     g_projet_meta_has_langues     = false;
     g_projet_meta_langues_field[0] = '\0';
     g_projet_meta_langues_count   = 0;
+    g_projet_polices_count        = 0;  /*  */
     g_projet_globals_count        = 0;  /*  */
     /*  — reset capture FormatNombre. */
     g_projet_fnb_set          = false;
@@ -19554,6 +19929,19 @@ const char* compiler_projet_boot_langue_tag(int index) {
     Value v = g_projet_meta_langues[index];
     if (!IS_STRING(v)) return NULL;
     return AS_STRING(v)->chars;
+}
+
+/*  — chemins de police declares dans le champ Polices/Fonts du bloc
+ * Projet (ordre de declaration, relatifs a la frontiere projet). Lu par
+ * project_run au boot pour charger les polices AVANT le top-level. _path(i)
+ * retourne NULL hors plage. */
+int compiler_projet_polices_count(void) {
+    return g_projet_polices_count;
+}
+
+const char* compiler_projet_polices_path(int index) {
+    if (index < 0 || index >= g_projet_polices_count) return NULL;
+    return g_projet_polices[index];
 }
 
 /*  — lecture seule de l'identifiant du bloc Projet. Meme fenetre de
@@ -20752,6 +21140,19 @@ void compiler_projet_meta_materialize(void) {
     inst_field_set_value(inst, lf, OBJ_VAL(langues));
     vm_pop();  /* langues */
 
+    /*  — Polices : tableau des chemins declares (vide si aucun). Pose
+     * sur l'instance precoce pour que la cascade MonApp..Polices soit lisible
+     * depuis un compagnon avant l'execution du corps. */
+    ObjArray* polices = obj_new_array();
+    vm_push(OBJ_VAL(polices));
+    for (int i = 0; i < g_projet_polices_count; i++) {
+        ObjString* p = obj_copy_string(g_projet_polices[i],
+                                       (int)strlen(g_projet_polices[i]));
+        obj_array_push(polices, OBJ_VAL(p));
+    }
+    inst_field_set_value(inst, "Polices", OBJ_VAL(polices));
+    vm_pop();  /* polices */
+
     obj_globals_set(g_projet_meta_ident, OBJ_VAL(inst));
     vm_pop();  /* inst */
 }
@@ -20979,6 +21380,68 @@ static void projet_emit_langues_value(Token fieldTok) {
             projet_emit_langue_element(fieldTok);
         }
         count = 1;
+    }
+    emit_bytes(OP_ARRAY_PACK, (uint8_t)count);
+}
+
+/*  — memorise un chemin de police (tel qu'ecrit, relatif a la frontiere
+ * projet) pour le chargement au boot. Troncature silencieuse si > buffer. */
+static void projet_polices_capture(const char* path) {
+    if (g_projet_polices_count >= PROJET_POLICES_MAX) return;
+    char* slot = g_projet_polices[g_projet_polices_count++];
+    size_t n = strlen(path);
+    if (n >= PROJET_POLICE_PATH_MAX) n = PROJET_POLICE_PATH_MAX - 1;
+    memcpy(slot, path, n);
+    slot[n] = '\0';
+}
+
+/*  — parse la RHS du champ Polices/Fonts du bloc Projet : liste de
+ * chemins de fichier (chaines), relatifs a la frontiere projet. Capture chaque
+ * chemin pour le chargement au boot (owl_boot_project_fonts) ET emet un tableau
+ * runtime de chaines pour l'OP_STRUCT_SET du caller (introspection
+ * MonApp..Polices). Seule forme acceptee = litteral liste ["...", ...], y
+ * compris pour un seul fichier ; un element non-chaine ou la forme scalaire nue
+ * sont rejetes (break-net). Laisse exactement un tableau sur la pile. */
+static void projet_emit_polices_value(Token fieldTok) {
+    int count = 0;
+    if (check(TOKEN_LEFT_BRACKET)) {
+        advance_token();  /* consume '[' */
+        while (!check(TOKEN_RIGHT_BRACKET) && !check(TOKEN_EOF)) {
+            Token   elemTok = parser.current;
+            Scanner vScan   = parser.scanner;
+            Token   vCur    = parser.current, vPrev = parser.previous;
+            bool    vNl     = crossedNewline;
+            Value   v;
+            if (window_try_parse_const_literal(&v) && IS_STRING(v)
+                    && AS_STRING(v)->length > 0) {
+                projet_polices_capture(AS_STRING(v)->chars);
+                emit_constant(v);
+            } else {
+                /* Rollback (le const-folder a pu consommer partiellement) puis
+                 * rejet : le champ n'accepte que des chemins entre guillemets. */
+                parser.scanner  = vScan;
+                parser.current  = vCur;
+                parser.previous = vPrev;
+                crossedNewline  = vNl;
+                owl_emit_error_at(&elemTok, E_SEM_PROJET_POLICES_NON_CHAINE, NULL);
+                /* Consomme l'element fautif pour eviter une boucle infinie. */
+                if (!check(TOKEN_COMMA) && !check(TOKEN_RIGHT_BRACKET)
+                        && !check(TOKEN_EOF)) {
+                    advance_token();
+                }
+                emit_constant(NIL_VAL);  /* equilibre OP_ARRAY_PACK */
+            }
+            count++;
+            if (count >= PROJET_POLICES_MAX) break;
+            if (check(TOKEN_COMMA)) { advance_token(); continue; }
+            break;
+        }
+        consume(TOKEN_RIGHT_BRACKET, E_SYNTAX_EXP_RBRACKET_POLICES);
+    } else {
+        /* Forme scalaire nue rejetee (meme break-net que Langues). */
+        owl_emit_error_at(&fieldTok, E_SEM_PROJET_POLICES_SCALAIRE, NULL);
+        condition_expression();  /* consomme la RHS + laisse une valeur */
+        return;
     }
     emit_bytes(OP_ARRAY_PACK, (uint8_t)count);
 }
@@ -22276,9 +22739,18 @@ static void service_parse_procedure(OwlServiceDecl* svc, OwlOperationDecl* op) {
          * (MoiMême = reponse implicite). */
         bool savedInService = g_in_service_handler;
         g_in_service_handler = true;
+        /*  — arme la Structure de session du service courant : rend
+         * `MoiMême..Session` reconnu et `..Session.champ` validable contre ses
+         * champs. NULL = pas de session (le `..Session` reste une erreur). */
+        const char* savedSess    = g_cur_svc_session_struct;
+        int         savedSessLen = g_cur_svc_session_struct_len;
+        g_cur_svc_session_struct     = svc->sessionStructName;
+        g_cur_svc_session_struct_len = svc->sessionStructLen;
         while (!check(TOKEN_FIN) && !check(TOKEN_EOF)) {
             declaration();
         }
+        g_cur_svc_session_struct     = savedSess;
+        g_cur_svc_session_struct_len = savedSessLen;
         g_in_service_handler = savedInService;
 
         ObjFunction* function = end_compiler();
@@ -22881,22 +23353,31 @@ static bool service_jwks_url_forme_ok(const char* url) {
  * ServiceREST : un LITTERAL COMPOSITE
  * `{ PréfixeUrl: ["seg", ...], DossierSource: "chemin" }` (et non un bloc
  * imbrique). Cles bilingues PréfixeUrl/UrlPrefix et DossierSource/
- * SourceDirectory.  — modele SINGULIER : un seul montage par service
- * (STATIC_DUPLICATE sur une seconde declaration), PréfixeUrl liste de segments
- * NON VIDE (STATIC_PREFIX_EMPTY) et DossierSource chaine NON VIDE
- * (STATIC_DIR_EMPTY). Precondition : le `=` a deja ete consomme, current = `{`.
- * Tolere les retours a la ligne internes. */
-static void service_parse_static_mount(OwlServiceDecl* svc, const Token* propTok) {
-    /*  — garde 2 : montage unique. Une seconde declaration de la
-     * propriete dans le meme service est refusee. On signale au premier token
-     * du doublon, puis on parse quand meme la valeur pour resynchroniser. */
-    bool duplicate = (svc != NULL && svc->staticMountSeen);
-    if (duplicate) {
-        owl_emit_error_at((Token*)propTok, E_SEM_DSL_SERVICE_STATIC_DUPLICATE, NULL);
-        parser.panicMode = false;
-    }
-    if (svc != NULL) svc->staticMountSeen = 1;
+ * SourceDirectory.  — modele MULTIPLE : FichiersStatiques peut etre
+ * declaree plusieurs fois (un montage chacune), a condition que les PréfixeUrl
+ * soient DISJOINTS (STATIC_OVERLAP / STATIC_OVERLAP_NESTED sinon) ; PréfixeUrl
+ * liste de segments NON VIDE (STATIC_PREFIX_EMPTY) et DossierSource chaine NON
+ * VIDE (STATIC_DIR_EMPTY). Precondition : le `=` a deja ete consomme,
+ * current = `{`. Tolere les retours a la ligne internes. */
+static bool service_static_seg_equal(const char* a, const char* b) {
+    char ca[256], cb[256];
+    int na = scanner_strip_accents(a, (int)strlen(a), ca, sizeof(ca));
+    int nb = scanner_strip_accents(b, (int)strlen(b), cb, sizeof(cb));
+    if (na <= 0) { ca[0] = '\0'; }
+    if (nb <= 0) { cb[0] = '\0'; }
+    return strcasecmp(ca, cb) == 0;
+}
 
+/* Joint les segments en "/seg1/seg2" (forme affichee dans les messages). */
+static void service_static_join_prefix(char** seg, int count, char* out, int cap) {
+    int n = 0;
+    out[0] = '\0';
+    for (int s = 0; s < count && n < cap - 1; s++) {
+        n += snprintf(out + n, (size_t)(cap - n), "/%s", seg[s]);
+    }
+}
+
+static void service_parse_static_mount(OwlServiceDecl* svc, const Token* propTok) {
     if (!match_token(TOKEN_LEFT_BRACE)) {
         owl_emit_error_at((Token*)propTok, E_SEM_DSL_PROP_TYPE_INCOMPATIBLE,
                           "prop", "FichiersStatiques",
@@ -23008,17 +23489,284 @@ static void service_parse_static_mount(OwlServiceDecl* svc, const Token* propTok
         parser.panicMode = false;
     }
 
-    if (svc != NULL) {
-        for (int i = 0; i < svc->staticPrefixCount; i++) free(svc->staticPrefix[i]);
-        free(svc->staticPrefix);
-        free(svc->staticDir);
-        svc->staticPrefix      = prefix;
-        svc->staticPrefixCount = prefixCount;
-        svc->staticDir         = dir;
+    /*  — garde 2 : prefixes de montages DISJOINTS. Un nouveau prefixe
+     * chevauche un montage existant si tous leurs segments communs coincident
+     * (comparaison casse/accent-insensible, segment par segment : /static et
+     * /statique restent disjoints). Egalite stricte => STATIC_OVERLAP ;
+     * imbrication (l'un prefixe-de-segments de l'autre) => STATIC_OVERLAP_NESTED,
+     * le prefixe le plus specifique etant "contenu" dans le plus general. */
+    bool overlap = false;
+    if (svc != NULL && prefixCount > 0) {
+        for (int m = 0; m < svc->staticMountCount && !overlap; m++) {
+            const OwlServiceStaticMountDecl* ex = &svc->staticMounts[m];
+            int minc = prefixCount < ex->prefixCount ? prefixCount : ex->prefixCount;
+            bool common = true;
+            for (int s = 0; s < minc; s++) {
+                if (!service_static_seg_equal(prefix[s], ex->prefix[s])) {
+                    common = false;
+                    break;
+                }
+            }
+            if (!common) continue;
+            overlap = true;
+            char newStr[512];
+            service_static_join_prefix(prefix, prefixCount, newStr, sizeof(newStr));
+            if (prefixCount == ex->prefixCount) {
+                owl_emit_error_at((Token*)propTok, E_SEM_DSL_SERVICE_STATIC_OVERLAP,
+                                  "prefix", newStr, NULL);
+            } else {
+                char exStr[512];
+                service_static_join_prefix(ex->prefix, ex->prefixCount,
+                                           exStr, sizeof(exStr));
+                const char* inner = prefixCount > ex->prefixCount ? newStr : exStr;
+                const char* outer = prefixCount > ex->prefixCount ? exStr : newStr;
+                owl_emit_error_at((Token*)propTok,
+                                  E_SEM_DSL_SERVICE_STATIC_OVERLAP_NESTED,
+                                  "inner", inner, "outer", outer, NULL);
+            }
+            parser.panicMode = false;
+        }
+    }
+
+    if (svc != NULL && !overlap && prefixCount > 0 && dir != NULL && dir[0] != '\0') {
+        owl_service_decl_add_static_mount(svc, prefix, prefixCount, dir);
     } else {
         for (int i = 0; i < prefixCount; i++) free(prefix[i]);
         free(prefix);
         free(dir);
+    }
+}
+
+/*  — parse la valeur de la propriete `SessionParametres` d'un
+ * ServiceREST : un LITTERAL COMPOSITE
+ * `{ Mode: sessionCookie, Durée: 3600, Cookie: "nom", CléEnv: "VAR" | Clé:
+ *   "...", Secure: Vrai, SameSite: strict }`. Toutes les cles sont optionnelles
+ * (defauts sains). Lot A : collecte Mode + presence d'une source de cle pour la
+ * validation compile-time (Mode cookie exige une cle) ; les autres cles sont
+ * validees en TYPE, leur cablage runtime est un chantier aval. Precondition : le
+ * `=` a deja ete consomme, current = `{`. Tolere les retours a la ligne. */
+static void service_parse_session_params(OwlServiceDecl* svc, const Token* propTok) {
+    if (!match_token(TOKEN_LEFT_BRACE)) {
+        owl_emit_error_at((Token*)propTok, E_SEM_DSL_PROP_TYPE_INCOMPATIBLE,
+                          "prop", "SessionParametres",
+                          "expected",
+                          "un litteral { Mode: ..., Cle: \"...\", ... }",
+                          NULL);
+        parser.panicMode = false;
+        service_skip_to_eol();
+        return;
+    }
+
+    char* mode      = NULL;   /* valeur canon ASCII du Mode, NULL = defaut */
+    int   hasKeyEnv = 0;
+    int   hasKeyLit = 0;
+    /*  Lot C — valeurs des reglages, persistees dans le decl pour le
+     * runtime. NULL/sentinelle = non pose (le runtime applique son defaut). */
+    char* cookieName = NULL;
+    char* sameSite   = NULL;
+    char* keyEnv     = NULL;
+    char* keyLit     = NULL;
+    int   secure     = -1;
+    long  duration   = -1;
+
+    for (;;) {
+        while (check(TOKEN_NEWLINE)) advance_token();
+        if (check(TOKEN_RIGHT_BRACE) || check(TOKEN_FIN) || check(TOKEN_EOF)) break;
+
+        if (!check(TOKEN_IDENTIFIER)) {
+            owl_emit_error_current(E_SYNTAX_EXPECTED_PROP_NAME_IN_PROPRIETES);
+            parser.panicMode = false;
+            break;
+        }
+        Token keyTok = parser.current;
+        char key[64];
+        int kn = scanner_strip_accents(keyTok.start, keyTok.length, key, sizeof(key));
+        if (kn <= 0) key[0] = '\0';
+        advance_token();
+
+        if (!match_token(TOKEN_COLON)) {
+            owl_emit_error_at(&keyTok, E_SYNTAX_EXPECTED_EQUAL_AFTER_PROP);
+            parser.panicMode = false;
+            break;
+        }
+
+        if (strcasecmp(key, "Mode") == 0) {
+            if (!check(TOKEN_IDENTIFIER)) {
+                owl_emit_error_at(&keyTok, E_SEM_DSL_PROP_TYPE_INCOMPATIBLE,
+                                  "prop", "Mode",
+                                  "expected", "une valeur de sessionStockage", NULL);
+                parser.panicMode = false;
+                break;
+            }
+            Token v = parser.current;
+            char rawv[64];
+            int rn = v.length < 63 ? v.length : 63;
+            memcpy(rawv, v.start, (size_t)rn); rawv[rn] = '\0';
+            advance_token();
+            /* Les 3 modes sont des constantes bilingues du registre : on resout
+             * le token (FR ou EN, casse/accent quelconques) et on verifie que la
+             * valeur tombe dans la zone sentinel des modes de session. */
+            const OwlConstDef* cmode = owl_registry_const_find_bilingual(rawv);
+            int modeVal = (cmode != NULL && IS_INTEGER(cmode->value))
+                          ? (int)AS_INTEGER(cmode->value) : 0;
+            if (modeVal == OWL_SESSION_MEMOIRE || modeVal == OWL_SESSION_FICHIER
+                || modeVal == OWL_SESSION_COOKIE) {
+                const char* canon = (modeVal == OWL_SESSION_COOKIE)  ? "sessionCookie"
+                                  : (modeVal == OWL_SESSION_FICHIER) ? "sessionFichier"
+                                                                     : "sessionMemoire";
+                free(mode);
+                mode = (char*)malloc(strlen(canon) + 1);
+                strcpy(mode, canon);
+            } else {
+                owl_emit_error_at(&v, E_SEM_DSL_PROP_TYPE_INCOMPATIBLE,
+                                  "prop", "Mode",
+                                  "expected",
+                                  "sessionMémoire, sessionFichier ou sessionCookie",
+                                  NULL);
+                parser.panicMode = false;
+            }
+        } else if (strcasecmp(key, "CleEnv") == 0 || strcasecmp(key, "KeyEnv") == 0) {
+            if (!check(TOKEN_STRING)) {
+                owl_emit_error_at(&keyTok, E_SEM_DSL_PROP_TYPE_INCOMPATIBLE,
+                                  "prop", "CleEnv", "expected", "une chaine", NULL);
+                parser.panicMode = false;
+                break;
+            }
+            ObjString* sv = string_literal_value_from_token(parser.current);
+            free(keyEnv);
+            keyEnv = (char*)malloc((size_t)sv->length + 1);
+            memcpy(keyEnv, sv->chars, (size_t)sv->length);
+            keyEnv[sv->length] = '\0';
+            advance_token();
+            hasKeyEnv = 1;
+        } else if (strcasecmp(key, "Cle") == 0 || strcasecmp(key, "Key") == 0) {
+            if (!check(TOKEN_STRING)) {
+                owl_emit_error_at(&keyTok, E_SEM_DSL_PROP_TYPE_INCOMPATIBLE,
+                                  "prop", "Cle", "expected", "une chaine", NULL);
+                parser.panicMode = false;
+                break;
+            }
+            Token st = parser.current;
+            ObjString* sv = string_literal_value_from_token(parser.current);
+            free(keyLit);
+            keyLit = (char*)malloc((size_t)sv->length + 1);
+            memcpy(keyLit, sv->chars, (size_t)sv->length);
+            keyLit[sv->length] = '\0';
+            advance_token();
+            hasKeyLit = 1;
+            owl_emit_warning_at(&st, W_SEM_DSL_SERVICE_SESSION_CLE_LITTERALE, NULL);
+        } else if (strcasecmp(key, "Cookie") == 0) {
+            if (!check(TOKEN_STRING)) {
+                owl_emit_error_at(&keyTok, E_SEM_DSL_PROP_TYPE_INCOMPATIBLE,
+                                  "prop", "Cookie", "expected", "une chaine", NULL);
+                parser.panicMode = false;
+                break;
+            }
+            ObjString* sv = string_literal_value_from_token(parser.current);
+            free(cookieName);
+            cookieName = (char*)malloc((size_t)sv->length + 1);
+            memcpy(cookieName, sv->chars, (size_t)sv->length);
+            cookieName[sv->length] = '\0';
+            advance_token();
+        } else if (strcasecmp(key, "Duree") == 0 || strcasecmp(key, "Duration") == 0) {
+            if (!check(TOKEN_INTEGER)) {
+                owl_emit_error_at(&keyTok, E_SEM_DSL_PROP_TYPE_INCOMPATIBLE,
+                                  "prop", "Duree", "expected", "un entier (secondes)", NULL);
+                parser.panicMode = false;
+                break;
+            }
+            char dbuf[32];
+            int dn = parser.current.length < 31 ? parser.current.length : 31;
+            memcpy(dbuf, parser.current.start, (size_t)dn); dbuf[dn] = '\0';
+            duration = strtol(dbuf, NULL, 10);
+            advance_token();
+        } else if (strcasecmp(key, "Secure") == 0) {
+            if (!check(TOKEN_VRAI) && !check(TOKEN_FAUX)) {
+                owl_emit_error_at(&keyTok, E_SEM_DSL_PROP_TYPE_INCOMPATIBLE,
+                                  "prop", "Secure", "expected", "un booleen", NULL);
+                parser.panicMode = false;
+                break;
+            }
+            secure = check(TOKEN_VRAI) ? 1 : 0;
+            advance_token();
+        } else if (strcasecmp(key, "SameSite") == 0) {
+            if (check(TOKEN_IDENTIFIER) || check(TOKEN_STRING)) {
+                char sbuf[32];
+                const char* ss = parser.current.start;
+                int sl = parser.current.length;
+                if (check(TOKEN_STRING) && sl >= 2) { ss++; sl -= 2; }
+                if (sl > 31) sl = 31;
+                for (int i = 0; i < sl; i++) {
+                    char c = ss[i];
+                    sbuf[i] = (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
+                }
+                sbuf[sl] = '\0';
+                free(sameSite);
+                /* Normalise vers la graphie d'attribut Set-Cookie (RFC 6265bis).
+                 * malloc (pas ALLOCATE) : libere par free() cote service_decl. */
+                const char* norm = (strcmp(sbuf, "strict") == 0) ? "Strict"
+                                 : (strcmp(sbuf, "none") == 0)    ? "None"
+                                                                  : "Lax";
+                sameSite = (char*)malloc(strlen(norm) + 1);
+                strcpy(sameSite, norm);
+                advance_token();
+            } else {
+                owl_emit_error_at(&keyTok, E_SEM_DSL_PROP_TYPE_INCOMPATIBLE,
+                                  "prop", "SameSite",
+                                  "expected", "strict, lax ou none", NULL);
+                parser.panicMode = false;
+                break;
+            }
+        } else {
+            char kbuf[128];
+            int kl = keyTok.length < 127 ? keyTok.length : 127;
+            memcpy(kbuf, keyTok.start, (size_t)kl); kbuf[kl] = '\0';
+            owl_emit_error_at(&keyTok, E_SEM_DSL_SERVICE_PROP_UNKNOWN,
+                              "prop", kbuf, NULL);
+            parser.panicMode = false;
+            break;
+        }
+
+        while (check(TOKEN_NEWLINE)) advance_token();
+        if (!match_token(TOKEN_COMMA)) break;
+    }
+    match_token(TOKEN_RIGHT_BRACE);
+
+    /* Mode cookie : la donnee voyage signee HMAC dans le cookie ; sans source de
+     * cle aucune signature n'est possible (faille de securite). */
+    if (mode != NULL && strcasecmp(mode, "sessionCookie") == 0
+        && !hasKeyEnv && !hasKeyLit) {
+        owl_emit_error_at((Token*)propTok,
+                          E_SEM_DSL_SERVICE_SESSION_COOKIE_SANS_CLE, NULL);
+        parser.panicMode = false;
+    }
+
+    if (svc != NULL) {
+        svc->sessionParamsSeen     = 1;
+        svc->sessionParamsTokStart = propTok->start;
+        svc->sessionParamsTokLen   = propTok->length;
+        svc->sessionParamsTokLine  = propTok->line;
+        svc->sessionParamsTokCol   = propTok->column;
+        free(svc->sessionMode);
+        svc->sessionMode           = mode;   /* ownership transferee */
+        svc->sessionHasKeyEnv      = hasKeyEnv;
+        svc->sessionHasKeyLitteral = hasKeyLit;
+        free(svc->sessionCookieName);
+        svc->sessionCookieName     = cookieName;
+        free(svc->sessionSameSite);
+        svc->sessionSameSite       = sameSite;
+        free(svc->sessionKeyEnv);
+        svc->sessionKeyEnv         = keyEnv;
+        free(svc->sessionKeyLitteral);
+        svc->sessionKeyLitteral    = keyLit;
+        if (secure   >= 0) svc->sessionSecure   = secure;
+        if (duration >= 0) svc->sessionDuration = duration;
+    } else {
+        free(mode);
+        free(cookieName);
+        free(sameSite);
+        free(keyEnv);
+        free(keyLit);
     }
 }
 
@@ -23197,6 +23945,35 @@ static void service_parse_service_properties(OwlServiceDecl* svc) {
         } else if (strcasecmp(probe, "FichiersStatiques") == 0 ||
                    strcasecmp(probe, "StaticFiles") == 0) {
             service_parse_static_mount(svc, &propTok);
+        } else if (strcasecmp(probe, "SessionStructure") == 0) {
+            /*  — identifiant nu : nom de la Structure (declaree dans le
+             * corps du service) qui type la session. On MEMORISE le nom + sa
+             * position ; la validation « est-ce bien une Structure ? » est
+             * DIFFEREE en fin de parse (l'ordre PROPRIETES / Structure est libre,
+             * la Structure peut etre enregistree apres ce point). */
+            if (check(TOKEN_IDENTIFIER)) {
+                Token v = parser.current;
+                advance_token();
+                if (svc != NULL) {
+                    free(svc->sessionStructName);
+                    int n = v.length;
+                    svc->sessionStructName = (char*)malloc((size_t)n + 1);
+                    memcpy(svc->sessionStructName, v.start, (size_t)n);
+                    svc->sessionStructName[n] = '\0';
+                    svc->sessionStructLen      = n;
+                    svc->sessionStructTokStart = v.start;
+                    svc->sessionStructTokLine  = v.line;
+                    svc->sessionStructTokCol   = v.column;
+                }
+            } else {
+                owl_emit_error_at(&propTok, E_SEM_DSL_PROP_TYPE_INCOMPATIBLE,
+                                  "prop", "SessionStructure",
+                                  "expected", "le nom d'une Structure", NULL);
+                parser.panicMode = false;
+                service_skip_to_eol();
+            }
+        } else if (strcasecmp(probe, "SessionParametres") == 0) {
+            service_parse_session_params(svc, &propTok);
         } else {
             char prop[128];
             int prl = propTok.length < 127 ? propTok.length : 127;
@@ -23398,10 +24175,13 @@ static void service_register_runtime_routes(const OwlServiceDecl* svc) {
         }
     }
 
-    /*  — publie le montage statique au registre durable (consulte par
-     * l'executeur quand aucune route metier n'apparie). Prefixe canonique =
-     * "/" + UrlBase + staticPrefix ; dossier resolu relatif au fichier source. */
-    if (svc->staticDir != NULL) {
+    /*  — publie les montages statiques au registre durable (consulte
+     * par l'executeur quand aucune route metier n'apparie). Prefixe canonique =
+     * "/" + UrlBase + PréfixeUrl ; dossier resolu relatif au fichier source.
+     *  — un montage par declaration FichiersStatiques (prefixes
+     * disjoints garantis par la garde de compilation). */
+    for (int mi = 0; mi < svc->staticMountCount; mi++) {
+        const OwlServiceStaticMountDecl* mnt = &svc->staticMounts[mi];
         char prefixPath[512];
         int n = 0;
         for (int u = 0; u < svc->urlBaseCount; u++) {
@@ -23409,15 +24189,15 @@ static void service_register_runtime_routes(const OwlServiceDecl* svc) {
                           "/%s", svc->urlBase[u]);
             if (n >= (int)sizeof(prefixPath) - 1) break;
         }
-        for (int s = 0; s < svc->staticPrefixCount &&
+        for (int s = 0; s < mnt->prefixCount &&
                         n < (int)sizeof(prefixPath) - 1; s++) {
             n += snprintf(prefixPath + n, sizeof(prefixPath) - (size_t)n,
-                          "/%s", svc->staticPrefix[s]);
+                          "/%s", mnt->prefix[s]);
         }
         if (n == 0) { prefixPath[0] = '/'; prefixPath[1] = '\0'; }
 
         char rootDir[1024];
-        service_resolve_static_root(svc->staticDir, rootDir, sizeof(rootDir));
+        service_resolve_static_root(mnt->dir, rootDir, sizeof(rootDir));
         owl_service_static_mount_add(prefixPath, rootDir);
     }
 }
@@ -23582,6 +24362,37 @@ static void service_rest_declaration(Token serviceName) {
             memcpy(scheme, svc->authSchemeStart, (size_t)sl); scheme[sl] = '\0';
             owl_emit_warning_at(&schemeTok, W_SEM_DSL_SERVICE_AUTH_NON_APPLIQUEE,
                                 "scheme", scheme, NULL);
+        }
+        /*  — validations DIFFEREES de la session (ordre PROPRIETES /
+         * Structure libre : au moment du parse de la propriete, la Structure du
+         * corps peut ne pas encore etre enregistree ; ici tout le corps est
+         * parse, le registre de types est complet). */
+        if (svc->sessionParamsSeen && svc->sessionStructName == NULL) {
+            /* SessionParametres regle une session sans type associe. */
+            Token t;
+            t.type   = TOKEN_IDENTIFIER;
+            t.start  = svc->sessionParamsTokStart;
+            t.length = svc->sessionParamsTokLen;
+            t.line   = svc->sessionParamsTokLine;
+            t.column = svc->sessionParamsTokCol;
+            owl_emit_error_at(&t, E_SEM_DSL_SERVICE_SESSION_PARAMS_SANS_STRUCTURE,
+                              NULL);
+            parser.panicMode = false;
+        }
+        if (svc->sessionStructName != NULL
+            && !type_name_is_structure(svc->sessionStructName,
+                                       svc->sessionStructLen)) {
+            /* SessionStructure doit designer une Structure (pas une classe, un
+             * type compose integre, un enum...). */
+            Token t;
+            t.type   = TOKEN_IDENTIFIER;
+            t.start  = svc->sessionStructTokStart;
+            t.length = svc->sessionStructLen;
+            t.line   = svc->sessionStructTokLine;
+            t.column = svc->sessionStructTokCol;
+            owl_emit_error_at(&t, E_SEM_DSL_SERVICE_SESSION_TYPE_NON_STRUCTURE,
+                              "type", svc->sessionStructName, NULL);
+            parser.panicMode = false;
         }
         owl_http_route_analyze_service(svc);
         /*  — publie les routes au registre runtime (survit au reset
@@ -25406,6 +26217,14 @@ static void var_declaration_after_est(Token varName) {
                      || (varTok.length == 9
                          && strncasecmp(varTok.start, "Languages", 9) == 0);
 
+                /*  — champ Polices / Fonts : liste de chemins de fichier
+                 * (chaines), voie dediee (le const-folder scalaire ne gere pas le
+                 * litteral liste). Bilingue, accent-insensible. */
+                bool isPolices = (varTok.length == 7
+                         && strncasecmp(varTok.start, "Polices", 7) == 0)
+                     || (varTok.length == 5
+                         && strncasecmp(varTok.start, "Fonts", 5) == 0);
+
                 /*  — champ Theme : reference typee vers une instance
                  * `est un Theme` (voie dediee, le const-folder rejetterait une
                  * reference de globale). Bilingue Theme, accent-insensible. */
@@ -25457,6 +26276,8 @@ static void var_declaration_after_est(Token varName) {
                 if (isLangues) {
                     languesSeen = true;
                     projet_emit_langues_value(varTok);
+                } else if (isPolices) {
+                    projet_emit_polices_value(varTok);
                 } else if (isTheme) {
                     projet_emit_theme_value(varTok);
                 } else if (isFenetreDemarrage) {
@@ -25731,7 +26552,57 @@ static void for_statement(void) {
 
     consume(TOKEN_IDENTIFIER, E_SYNTAX_EXP_LOOP_VAR_NAME);
     Token varName = parser.previous;
+
+    /*  — uniformisation du shadowing (esprit ) : une variable
+     * de boucle POUR qui masque une locale/param deja declare(e) plus haut DANS
+     * LA MEME procedure est une erreur, comme elle l'est deja au top-level (ou
+     * c'est le check globales de declare_variable qui emet
+     * E_SEM_VAR_SHADOWS_OUTER_SCOPE). Avant, le cas procedure etait tolere en
+     * silence : la variable de boucle (block-scopee) masquait la locale sans la
+     * modifier, divergence d'uniformite avec le top-level.
+     *
+     * Le block-scoping reste inchange (la variable de boucle n'existe pas apres
+     * FIN, divergence assumee du canon WL persistant — ) ; on refuse
+     * seulement le masquage silencieux d'un identifiant deja declare dans la
+     * procedure. Limite a TYPE_FUNCTION/METHOD : au top-level, les variables
+     * sont des globales (g_declaredGlobals), couvertes par declare_variable.
+     * On scanne AVANT declare_variable pour que la variable de boucle ne soit
+     * pas encore dans current->locals (sinon elle matcherait elle-meme). */
+    if (current->type != TYPE_SCRIPT) {
+        for (int i = current->localCount - 1; i >= 0; i--) {
+            Local* outer = &current->locals[i];
+            if (outer->isErrorPlaceholder) continue;
+            /*  — une variable de boucle POUR externe n'est PAS une vraie
+             * declaration : la masquer par une boucle imbriquee de meme nom est
+             * autorise (block-scoping, coherent avec le top-level). On n'erre que
+             * si le masque est une vraie declaration (`i est un entier`). */
+            if (outer->isLoopVar) continue;
+            if (outer->name.length == 0 || outer->name.start[0] == ' ') continue;
+            if (!identifiers_equal(&varName, &outer->name)) continue;
+            char outerName[64];
+            int nl = outer->name.length < (int)sizeof(outerName) - 1
+                     ? outer->name.length : (int)sizeof(outerName) - 1;
+            memcpy(outerName, outer->name.start, (size_t)nl);
+            outerName[nl] = '\0';
+            char lineBuf[16];
+            snprintf(lineBuf, sizeof(lineBuf), "%d", outer->declaredLine);
+            owl_emit_error_at(&varName, E_SEM_VAR_SHADOWS_PROC_LOCAL,
+                              "name", outerName,
+                              "line", lineBuf,
+                              NULL);
+            break;
+        }
+    }
+
     declare_variable(&varName);
+
+    /*  — marque la variable de boucle qui vient d'etre posee comme
+     * derniere locale, pour que le scan de shadowing d'une boucle imbriquee la
+     * saute (cf. supra). declare_variable pose la slot au top de locals ; garde
+     * contre localCount==0 si une erreur de capacite a avorte la declaration. */
+    if (current->localCount > 0) {
+        current->locals[current->localCount - 1].isLoopVar = true;
+    }
 
     consume(TOKEN_EQUAL, E_SYNTAX_EXP_EQUAL_LOOP_VAR);
     expression();
@@ -29518,6 +30389,14 @@ static void proc_declaration(void) {
                      * `p est un tableau de Couleur` : dans le second, le dernier
                      * token consomme est aussi "Couleur" (element), mais le
                      * receveur n'est PAS une structure Couleur. */
+                    /*  — l'article FR `un`/`une` est strippe par le
+                     * scanner apres EST ; l'article EN `a`/`an` arrive en token
+                     * (TOKEN_A / IDENT) et n'est absorbe que dans skip_type_spec_ex.
+                     * Sans ce filler ici, firstTypeTok capturerait l'article `a`
+                     * au lieu du nom de type en EN -> le slot ne recevrait pas son
+                     * structTypeName et `c..Name` sur un parametre structure ne
+                     * serait pas refuse (divergence de parite FR/EN, invariant 6). */
+                    consume_en_a_an_filler();
                     Token firstTypeTok = parser.current;
                     skip_type_spec_ex(true, false);
                     capturedType = parser.previous.start;
@@ -29618,6 +30497,15 @@ static void proc_declaration(void) {
 
         if (is_return_type_colon()) {
             advance_token(); /* consume ':' */
+            /*  — capture le nom d'un type de retour COMPOSE (identifiant :
+             * HtmlNœud, un Structure…) pour cibler un litteral `RENVOYER {...}`.
+             * Les types primitifs (entier, chaîne…) sont des mots-cles, pas des
+             * identifiants : on ne les capture pas (pas de litteral d'accolade). */
+            if (check(TOKEN_IDENTIFIER)) {
+                int rtn = parser.current.length < 31 ? parser.current.length : 31;
+                memcpy(current->returnType, parser.current.start, (size_t)rtn);
+                current->returnType[rtn] = '\0';
+            }
             skip_type_spec();
         }
 
@@ -38100,6 +38988,13 @@ static void etat_declaration(Token etatName, int line, bool is_template) {
     /*  — marque le modele (non imprimable seul, source d'heritage). */
     if (decl) decl->is_template = is_template;
 
+    /*  — contexte Etat courant pour la resolution compile-time du nom
+     * de bande nu passe a iImprimeBloc (cf call()). Restaure en fin de parse.
+     * Les sub-blocs precedent les PROCEDUREs dans le corps : au moment ou une
+     * proc (Lecture...) est compilee, decl->blocks est deja peuple. */
+    const OwlEtatDecl* savedEtatDecl = g_current_etat_decl;
+    g_current_etat_decl = decl;
+
     /* Parametres optionnels : 'est un Etat(<param1> [est un <type1>], ...)'.
      * Les params sont accessibles comme globales dans tout le scope de
      * l'Etat (top-level + sub-blocs + PROCEDUREs). Au runtime
@@ -38624,6 +39519,8 @@ static void etat_declaration(Token etatName, int line, bool is_template) {
 
     /*  — sort du scope Etat. */
     if (g_in_etat_scope_depth > 0) g_in_etat_scope_depth--;
+    /*  — restore le contexte Etat courant. */
+    g_current_etat_decl = savedEtatDecl;
     /*  — restore le contexte element courant. */
     memcpy(g_current_element_name, savedElementNameEtat,
            sizeof(g_current_element_name));
@@ -39467,6 +40364,14 @@ static void statement(void) {
             /* RENVOYER expr : meme principe que la RHS d'assignment, on
              * utilise condition_expression pour eviter que `<=` ou `=`
              * dans expr soient aspires comme assignments. */
+            /*  — `RENVOYER {...}` dans une procedure typee `: T` cible
+             * le litteral d'accolade vers T (procedure-composant renvoyant un
+             * HtmlNœud, un Structure…). instance_literal consomme puis remet
+             * g_inline_target_type a NULL. */
+            if (check(TOKEN_LEFT_BRACE) && current->returnType[0] != '\0') {
+                g_inline_target_type     = current->returnType;
+                g_inline_target_type_len = (int)strlen(current->returnType);
+            }
             condition_expression();
             emit_byte(OP_RETURN);
         }

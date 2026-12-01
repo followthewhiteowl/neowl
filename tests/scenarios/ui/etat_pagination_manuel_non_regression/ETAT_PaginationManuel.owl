@@ -1,0 +1,48 @@
+// Etat voisin — ressource pour test_etat_pagination_manuel_non_regression.owl.
+// Toutes les bandes imprimées ici tiennent largement dans la page : aucun
+// débordement ne doit jamais se produire. Seuls iSautePage (appel manuel) et
+// SautDePageApresBloc (propriété) doivent provoquer des sauts de page.
+
+ETAT_PaginationManuel est un État
+	PROPRIETES
+		Format      = formatA4
+		Orientation = orientPortrait
+		MargeHaut   = 0
+		MargeBas    = 0
+		MargeGauche = 0
+		MargeDroite = 0
+	FIN
+
+	Corps est un Corps
+		PROPRIETES
+			Hauteur = 0
+		FIN
+	FIN
+
+	ligneSimple est une Itération
+		PROPRIETES
+			Hauteur = 5
+		FIN
+	FIN
+
+	ligneForceSaut est une Itération
+		PROPRIETES
+			Hauteur             = 5
+			SautDePageApresBloc = Vrai
+		FIN
+	FIN
+
+	PROCEDURE Lecture()
+		iImprimeBloc("ligneSimple")
+		iSautePage()
+		iImprimeBloc("ligneSimple")
+		iImprimeBloc("ligneForceSaut")
+		iImprimeBloc("ligneSimple")
+	FIN
+
+	// La Fermeture s'exécute encore doc ouvert (avant l'auto-finalisation
+	//  de iImprimeEtat) : seul point fiable pour lire iNumPage().
+	PROCEDURE Fermeture()
+		callback_fin(iNumPage())
+	FIN
+FIN

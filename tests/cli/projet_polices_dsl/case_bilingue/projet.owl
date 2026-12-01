@@ -1,0 +1,11 @@
+//  — forme EN bilingue du même champ : `Fonts` doit être accepté au
+// même titre que `Polices` (/invariant bilingue FR⇄EN). `Langues`
+// reste en FR pour isoler la seule variable testée ici (Fonts vs Polices).
+// ROUGE attendu aujourd'hui pour la même raison que case_valide (champ hors
+// catalogue).
+AppPolicesBilingue est un Projet
+	PROPRIETES
+		Langues = [langueFrançais]
+		Fonts   = ["fonts/custom.ttf"]
+	FIN
+FIN

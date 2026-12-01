@@ -1,0 +1,56 @@
+// Ressource État voisine de test_etat_corps_champ_affectation_nue.owl.
+//
+// Verrou : une affectation nue `RUB_X = valeur` posée dans le
+// CORPS d'un champ (code inline de la déclaration du champ lui-même, hors
+// PROCEDURE Lecture) doit écrire la propriété par défaut du champ, en
+// parité stricte avec le même code placé dans PROCEDURE Lecture.
+//
+// RUB_Soi exerce le cas auto-référent (le champ s'écrit lui-même).
+// RUB_Autre exerce le cas croisé (un champ en écrit un autre dans la même
+// bande) — la cible n'est pas celle en cours de déclaration.
+
+ETAT_CorpsChampAffectationNue est un État
+	PROPRIETES
+		Format = formatA4
+	FIN
+
+	Corps est un Corps
+		PROPRIETES
+			Hauteur = 40
+		FIN
+
+		RUB_Soi est un Champ Libellé
+			PROPRIETES
+				Libellé = "avant soi"
+				X       = 10
+				Y       = 10
+				Largeur = 150
+				Hauteur = 15
+			FIN
+			RUB_Soi = "après soi"
+			callback_observe("soi:" + RUB_Soi..Libellé)
+		FIN
+
+		RUB_Cible est un Champ Libellé
+			PROPRIETES
+				Libellé = "avant cible"
+				X       = 10
+				Y       = 30
+				Largeur = 150
+				Hauteur = 15
+			FIN
+		FIN
+
+		RUB_Autre est un Champ Libellé
+			PROPRIETES
+				Libellé = "inchangé"
+				X       = 10
+				Y       = 50
+				Largeur = 150
+				Hauteur = 15
+			FIN
+			RUB_Cible = "écrit croisé"
+			callback_observe("croise:" + RUB_Cible..Libellé)
+		FIN
+	FIN
+FIN

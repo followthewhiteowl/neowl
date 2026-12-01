@@ -1,0 +1,1 @@
+{"errors":[{"line":9,"column":3,"message":"Les préfixes de deux montages FichiersStatiques ne doivent pas se chevaucher : '/static/img' est contenu dans le préfixe '/static' d'un autre montage."}],"warnings":[]}

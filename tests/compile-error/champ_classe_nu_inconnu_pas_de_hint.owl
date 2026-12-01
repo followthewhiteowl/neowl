@@ -1,0 +1,12 @@
+// Anti-régression : un identifiant nu RÉELLEMENT inconnu (pas un champ de la
+// classe) dans une méthode garde le message générique, le hint ne sur-déclenche
+// pas. nInconnu n'est ni champ déclaré, ni variable connue.
+cFoo est une Classe
+PUBLIC
+	m_s est une chaîne
+
+	PROCEDURE Lire() : chaîne
+		s est une chaîne = nInconnu
+		RENVOYER s
+	FIN
+FIN

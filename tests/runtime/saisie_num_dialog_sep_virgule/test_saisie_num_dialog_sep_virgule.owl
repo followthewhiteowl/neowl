@@ -1,0 +1,15 @@
+//  — SaisieNumérique honore le séparateur décimal du projet
+// (FormatNombre, séparateur décimal ","). Une saisie dont le séparateur suit
+// le réglage projet ("12,5") est normalisée en décimal exact 12.5 AVANT la
+// coercition numérique — aucun transit par double, l'exactitude décimale est
+// préservée. La résolution est : projet FormatNombre (séparateur décimal) >
+// défaut point.
+//
+// ROUGE attendu (HEAD) : la saisie n'est pas normalisée ; numeric_from_string
+// voit "12,5" et ne rend pas 12.5 (coupe à 12 / valeur invalide).
+
+__DebugSaisieInjecte("12,5")
+m est un numérique = SaisieNumérique("Taux ?", 0n0)
+dbgVérifieEgalité(m, 0n12.5, "séparateur décimal projet (virgule) : '12,5' saisi normalisé en 12.5 décimal exact")
+
+dbgBilanTest()

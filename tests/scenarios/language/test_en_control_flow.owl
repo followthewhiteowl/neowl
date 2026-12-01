@@ -6,7 +6,7 @@
 
 PROCEDURE PUBLIQUE scenario_if_then_else()
 	nResult is an integer = 0
-	x is an integer = 10
+	x       is an integer = 10
 	IF x > 5 THEN
 		nResult = 1
 	ELSE
@@ -25,7 +25,7 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_for_to()
 	nSum is an integer = 0
-	i is an integer
+	i    is an integer
 	FOR i = 1 TO 5
 		nSum = nSum + i
 	END
@@ -41,7 +41,7 @@ PROCEDURE PUBLIQUE scenario_for_to_step()
 FIN
 
 PROCEDURE PUBLIQUE scenario_while()
-	nVal is an integer = 0
+	nVal   is an integer = 0
 	nGuard is an integer = 0
 	WHILE nVal < 5
 		nVal   = nVal + 1
@@ -74,7 +74,7 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_for_continue()
 	nEvens is an integer = 0
-	j is an integer
+	j      is an integer
 	FOR j = 1 TO 6
 		IF j % 2 <> 0 THEN
 			CONTINUE
@@ -86,7 +86,7 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_switch_case_other()
 	nResult is an integer = 0
-	v is an integer = 2
+	v       is an integer = 2
 	SWITCH v
 		CASE 1
 		nResult = 10
@@ -114,7 +114,7 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_nested_if()
 	nResult is an integer = 0
-	num is an integer = 7
+	num     is an integer = 7
 	IF num > 0 THEN
 		IF num > 5 THEN
 			nResult = 2

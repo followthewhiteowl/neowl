@@ -1,0 +1,15 @@
+//  — SaisieDate suit le FormatDate du projet quand
+// aucun format local n'est fourni à l'appel. Injection d'une date
+// ambiguë "05/12/2026" : sous FormatDate=MM/JJ/AAAA, interprétée comme
+// le 12 mai 2026 (mois 05, jour 12).
+//
+// ROUGE attendu : SaisieDate n'existe pas encore (symbole inconnu).
+
+dbgVérifieEgalité(MonAppSaisieDateFormatPilote..FormatDate, "MM/JJ/AAAA", "Projet..FormatDate : lisible, valeur posée")
+
+__DebugSaisieInjecte("05/12/2026")
+d est une date   = SaisieDate("Date de naissance ?", ChaîneVersDate("20260101"))
+s est une chaîne = d
+dbgVérifieEgalité(s, "20260512", "FormatDate projet MM/JJ/AAAA : « 05/12/2026 » interprété comme 12 mai 2026")
+
+dbgBilanTest()

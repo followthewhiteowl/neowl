@@ -68,6 +68,13 @@ typedef struct OwlEnum {
      * encore). Le nom d'enum n'est pas un symbole runtime resolvable ;
      * ce champ sert l'expo bilingue LSP. */
     const char*         nameEN;
+    /* Si true, les `values` sont des litteraux auto-values (le nom EST la
+     * valeur, ex vocabulaire HTML : "div", "p", "a") et NON des references a
+     * des OwlConstDef nommees. Exempte l'enum de la regle self-test 5
+     * (enum_value_orphan), qui exige sinon qu'une constante porte chaque
+     * valeur. Reserve aux vocabulaires externes exemptes de l'invariant 3
+     * (cf. , baliseHTML). Retro-compatible C99 (defaut false). */
+    bool                values_are_literal;
 } OwlEnum;
 
 /* -- Native function metadata -------------------------------------- */

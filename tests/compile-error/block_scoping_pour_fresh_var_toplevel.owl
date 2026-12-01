@@ -1,0 +1,9 @@
+// Non-régression : la variable de boucle POUR jamais
+// pré-déclarée est block-scopée à la boucle, au top-level. Elle
+// n'existe plus une fois `FIN` passé — divergence assumée du canon
+// d'origine (qui laisse `j` persister à `borne+1`), modèle conservé
+// ( dans le même esprit).
+
+POUR J = 1 À 5
+FIN
+Trace(J)

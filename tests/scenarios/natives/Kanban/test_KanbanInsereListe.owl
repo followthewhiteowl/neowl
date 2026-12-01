@@ -1,0 +1,95 @@
+// @sujet : KanbanInsèreListe, KanbanInsertList
+// @résumé : insère une colonne à une position donnée dans un tableau Kanban,
+// décale les colonnes suivantes et renvoie le champ de la colonne créée.
+//
+// Ressource DSL : FEN_Kanban.owl (voisin), un tableau Kanban sans colonne
+// à l'ouverture ; chaque scénario peuple ses colonnes via KanbanAjouteListe
+// avant d'insérer.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_kanban_insere_liste_decale_les_suivantes()
+	Ouvre(FEN_Kanban)
+
+	KanbanAjouteListe(KAN_Principal, "A faire")
+	KanbanAjouteListe(KAN_Principal, "Terminé")
+
+	colInseree est un Champ = KanbanInsèreListe(KAN_Principal, 2, "En cours")
+
+	dbgVérifieEgalité(KAN_Principal..Liste.Occurrence, 3, "..Liste.Occurrence incrémentée après l'insertion")
+	dbgVérifieEgalité(colInseree..Titre, "En cours", "la colonne renvoyée porte le titre donné")
+
+	dbgVérifieEgalité(KAN_Principal..Liste[1]..Titre, "A faire", "..Liste[1] inchangée")
+	dbgVérifieEgalité(KAN_Principal..Liste[2]..Titre, "En cours", "..Liste[2] occupée par la colonne insérée")
+	dbgVérifieEgalité(KAN_Principal..Liste[3]..Titre, "Terminé", "..Liste[3] : la colonne décalée en queue")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_kanban_insere_liste_en_fin_de_tableau()
+	Ouvre(FEN_Kanban)
+
+	KanbanAjouteListe(KAN_Principal, "A faire")
+
+	colInseree est un Champ = KanbanInsèreListe(KAN_Principal, 2, "Ajoutée en queue")
+
+	dbgVérifieEgalité(KAN_Principal..Liste.Occurrence, 2, "..Liste.Occurrence = 2 après insertion en queue")
+	dbgVérifieEgalité(colInseree..Titre, "Ajoutée en queue", "la colonne insérée en position 2 porte le bon titre")
+	dbgVérifieEgalité(KAN_Principal..Liste[1]..Titre, "A faire", "..Liste[1] inchangée")
+	dbgVérifieEgalité(KAN_Principal..Liste[2]..Titre, "Ajoutée en queue", "..Liste[2] = colonne insérée en queue")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Forme anglaise : KanbanInsertList mirrore le même comportement.
+PROCEDURE PUBLIQUE scenario_kanban_insertList_bilingue()
+	Ouvre(FEN_Kanban)
+
+	KanbanAddList(KAN_Principal, "To do")
+
+	col est un Champ = KanbanInsertList(KAN_Principal, 1, "Backlog")
+
+	dbgCheckEqual(KAN_Principal..List.Count, 2, "KanbanInsertList incrémente ..List.Count")
+	dbgCheckEqual(col..Title, "Backlog", "the inserted column carries the given title")
+	dbgCheckEqual(KAN_Principal..List[1]..Title, "Backlog", "..List[1] holds the inserted column")
+	dbgCheckEqual(KAN_Principal..List[2]..Title, "To do", "..List[2] holds the original column, shifted")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Insertion en position 1 dans un tableau sans aucune colonne : premier
+// indice attendu, pas de décalage à opérer.
+PROCEDURE PRIVÉE scenario_edge_insere_liste_tableau_vide()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ = KanbanInsèreListe(KAN_Principal, 1, "Première colonne")
+
+	dbgVérifieEgalité(KAN_Principal..Liste.Occurrence, 1, "tableau vide : une seule colonne après insertion")
+	dbgVérifieEgalité(col..Titre, "Première colonne", "la colonne insérée porte le titre donné")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Un titre de colonne vide est accepté tel quel, comme pour
+// KanbanAjouteListe : aucune valeur par défaut inventée.
+PROCEDURE PRIVÉE scenario_edge_insere_liste_titre_vide()
+	Ouvre(FEN_Kanban)
+
+	KanbanAjouteListe(KAN_Principal, "A faire")
+	col est un Champ = KanbanInsèreListe(KAN_Principal, 1, "")
+
+	dbgVérifieEgalité(col..Titre, "", "titre vide accepté et restitué tel quel")
+	dbgVérifieEgalité(KAN_Principal..Liste.Occurrence, 2, "la colonne à titre vide compte bien dans ..Liste.Occurrence")
+
+	Ferme(FEN_Kanban)
+FIN

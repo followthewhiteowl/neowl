@@ -136,3 +136,18 @@ FIN
 PROCEDURE PRIVÉE scenario_owl_null_arg_coerce_au_default_json()
 	dbgVérifieEgalité(JSONVersChaîne(Null), "{}")
 FIN
+
+
+// Un argument qui n'est pas un JSON (tableau natif, tableau associatif,
+// structure...) est rejeté par une erreur de type explicite : la native
+// ne sérialise PAS les variables natives — c'est le rôle de JSONSérialise.
+// Rejeter plutôt que renvoyer une chaîne vide évite un résultat faux
+// silencieux, contraire à la nature déterministe du langage.
+PROCEDURE PRIVÉE scenario_rejet_argument_non_json()
+	t est un tableau = [1, 2, 3]
+	ErreurRAZ()
+	sRes est une chaîne = JSONVersChaîne(t)
+	bErr est un booléen = ErreurDétectée
+	dbgVérifieVrai(bErr, "Un tableau natif (non-JSON) lève une erreur de type")
+	dbgVérifieNull(sRes, "... et la valeur de retour est inerte (Null)")
+FIN

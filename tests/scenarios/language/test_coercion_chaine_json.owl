@@ -14,7 +14,7 @@ FIN
 // Une chaîne littérale tableau ([...]) affectée à une variable JSON devient
 // un tableau réel : les éléments sont parcourables.
 PROCEDURE PUBLIQUE scenario_tableau_coerce()
-	p est un JSON = `[10,20,30]`
+	p      est un JSON   = `[10,20,30]`
 	nSomme est un entier = 0
 	POUR TOUT e DE p
 		nSomme = nSomme + e
@@ -52,7 +52,7 @@ FIN
 // dans la chaîne (ici l'octet 1, juste après `{`, où une clef était attendue),
 // pas une position factice de tête.
 PROCEDURE PUBLIQUE scenario_malforme_position_reelle()
-	o est un JSON = `{oops`
+	o    est un JSON    = `{oops`
 	sMsg est une chaîne = ErreurInfo()
 	dbgVérifieVrai(Position(sMsg, "position 1") > 0, "position réelle 1 rapportée dans le message d'erreur")
 	dbgVérifieEgalité(Position(sMsg, "position 0"), 0, "pas de position factice 0")

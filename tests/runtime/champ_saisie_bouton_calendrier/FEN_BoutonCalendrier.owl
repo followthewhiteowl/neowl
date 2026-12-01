@@ -1,0 +1,50 @@
+// Fenêtre voisine — ressource pour test_bouton_calendrier.owl.
+// Trois champs de saisie pour couvrir la propriété BoutonCalendrier :
+//   - SAI_DateCal      : champ Date, bouton calendrier activé en design.
+//   - SAI_DateSansCal  : champ Date, bouton calendrier par défaut (Faux).
+//   - SAI_TexteCal     : champ Texte, bouton calendrier activé mais sans effet
+//                        (la propriété ne matérialise un bouton que sur un Date).
+
+FEN_BoutonCalendrier est une Fenêtre
+	PROPRIETES
+		Titre       = "Bouton calendrier"
+		Disposition = dispLibre
+		Largeur     = 400
+		Hauteur     = 180
+	FIN
+
+	SAI_DateCal est un Champ Saisie
+		PROPRIETES
+			X               = 10
+			Y               = 10
+			Largeur         = 180
+			Hauteur         = 24
+			TypeSaisie      = typSaisieDate
+			BoutonCalendrier = Vrai
+			Valeur          = ""
+		FIN
+	FIN
+
+	SAI_DateSansCal est un Champ Saisie
+		PROPRIETES
+			X          = 10
+			Y          = 50
+			Largeur    = 180
+			Hauteur    = 24
+			TypeSaisie = typSaisieDate
+			Valeur     = ""
+		FIN
+	FIN
+
+	SAI_TexteCal est un Champ Saisie
+		PROPRIETES
+			X                = 10
+			Y                = 90
+			Largeur          = 180
+			Hauteur          = 24
+			TypeSaisie       = typSaisieTexte
+			BoutonCalendrier = Vrai
+			Valeur           = ""
+		FIN
+	FIN
+FIN

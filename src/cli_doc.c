@@ -386,6 +386,25 @@ static const PublicDocAlias PUBLIC_DOC_ALIASES[] = {
     { "logging",      "44_journalisation" },
     { "logger",       "44_journalisation" },
     { "log",          "44_journalisation" },
+    { "html",         "45_atelier_html" },
+    { "atelier",      "45_atelier_html" },
+    { "htmlnoeud",    "45_atelier_html" },
+    { "htmlnode",     "45_atelier_html" },
+    { "environnement","46_variables_environnement" },
+    { "environment",  "46_variables_environnement" },
+    { "env",          "46_variables_environnement" },
+    { "variablesenvironnement", "46_variables_environnement" },
+    { "sysvariableenvironnement", "46_variables_environnement" },
+    { "sessions",     "47_sessions" },
+    { "session",      "47_sessions" },
+    { "cookies",      "47_sessions" },
+    { "cookie",       "47_sessions" },
+    { "sessionstructure", "47_sessions" },
+    { "front",        "48_reperes_dev_front" },
+    { "frontend",     "48_reperes_dev_front" },
+    { "reperes",      "48_reperes_dev_front" },
+    { "web",          "48_reperes_dev_front" },
+    { "ssr",          "48_reperes_dev_front" },
     { NULL, NULL }
 };
 
@@ -1379,6 +1398,8 @@ static void print_help_top(void) {
     printf("\n%sServeurs / intégrations%s\n", C_SECTION, C_RESET);
     printf("  %sowl serve%s %s<fichier.owl> [--port N] [--bind adr]%s  lance un service REST déclaré %s(défaut 127.0.0.1:8080)%s\n",
            C_CMD, C_RESET, C_ARG, C_RESET, C_DIM, C_RESET);
+    printf("  %sowl dev%s %s<fichier.owl> [--port N]%s  sert un service REST avec live-reload %s(recompile + rafraîchit le navigateur)%s\n",
+           C_CMD, C_RESET, C_ARG, C_RESET, C_DIM, C_RESET);
     printf("  %sowl openapi%s %s<fichier.owl>%s  génère le document OpenAPI 3 d'un service REST %s(JSON sur la sortie standard)%s\n",
            C_CMD, C_RESET, C_ARG, C_RESET, C_DIM, C_RESET);
     printf("  %sowl serve-llm%s %s--model <x.gguf>%s  serveur d'inférence compatible OpenAI (SSE)\n",
@@ -1650,6 +1671,27 @@ static void print_help_command(const char* cmd) {
         printf("                  service à toutes les interfaces réseau.\n\n");
         printf("%sExemple%s\n", C_SECTION, C_RESET);
         printf("  %sowl serve api.owl --port 3000%s\n", C_CMD, C_RESET);
+        return;
+    }
+    if (strcmp(cmd, "dev") == 0) {
+        printf("%sowl dev%s %s[<fichier.owl>|<dossier>]%s [%s--port <n>%s] [%s--bind <adresse>%s]\n",
+               C_CMD, C_RESET, C_ARG, C_RESET, C_ARG, C_RESET, C_ARG, C_RESET);
+        printf("— sert un service REST en mode développement, avec live-reload.\n\n");
+        printf("Comme %sowl serve%s, mais surveille le projet (%s.owl%s et %sstatic/%s) :\n",
+               C_CMD, C_RESET, C_ARG, C_RESET, C_ARG, C_RESET);
+        printf("à chaque sauvegarde, le service est recompilé et le navigateur se\n");
+        printf("rafraîchit tout seul. Un petit client de reload est injecté dans les\n");
+        printf("pages HTML (canal interne %s/__owl_dev/reload%s). Si une compilation\n",
+               C_ARG, C_RESET);
+        printf("échoue, l'erreur s'affiche au terminal et le service précédent reste\n");
+        printf("debout. Arrêt par %sCtrl-C%s.\n\n", C_ARG, C_RESET);
+        printf("Options :\n");
+        printf("  %s--port%s %s<n>%s      port d'écoute (défaut 8080).\n",
+               C_ARG, C_RESET, C_ARG, C_RESET);
+        printf("  %s--bind%s %s<adresse>%s  interface d'écoute (défaut 127.0.0.1).\n",
+               C_ARG, C_RESET, C_ARG, C_RESET);
+        printf("\n%sExemple%s\n", C_SECTION, C_RESET);
+        printf("  %sowl dev api.owl --port 3000%s\n", C_CMD, C_RESET);
         return;
     }
     if (strcmp(cmd, "serve-llm") == 0) {
@@ -3404,14 +3446,17 @@ static int list_props(const DocOpts* opts, const char* cat_filter) {
                C_SECTION, C_RESET, C_DIM, total, C_RESET);
     }
 
-    /* Collecte ordre rencontre des kinds. */
-    const char* kinds[32]; int nkinds = 0;
+    /* Collecte ordre rencontre des kinds. Borne = nombre de props (chaque prop
+       porte un kind, donc kinds distincts <= total) : pas de plafond arbitraire
+       qui tronquerait les derniers champs DSL ajoutes. */
+    const char** kinds = (total > 0) ? (const char**)malloc((size_t)total * sizeof(*kinds)) : NULL;
+    int nkinds = 0;
     for (int i = 0; i < total; i++) {
         const OwlDSLPropEntry* e = owl_dsl_prop_at(i);
         if (cat_filter && !owl_category_eq_ci(e->kind, cat_filter)) continue;
         int seen = 0;
         for (int j = 0; j < nkinds; j++) if (strcmp(kinds[j], e->kind) == 0) { seen = 1; break; }
-        if (!seen && nkinds < 32) kinds[nkinds++] = e->kind;
+        if (!seen) kinds[nkinds++] = e->kind;
     }
     for (int ki = 0; ki < nkinds; ki++) {
         int n_in_kind = 0;
@@ -3444,6 +3489,7 @@ static int list_props(const DocOpts* opts, const char* cat_filter) {
         }
         printf("\n");
     }
+    free(kinds);
 
     if (shown == 0) {
         if (cat_filter && !cat_domain_contains(CAT_DOMAIN_PROPS, cat_filter)) {

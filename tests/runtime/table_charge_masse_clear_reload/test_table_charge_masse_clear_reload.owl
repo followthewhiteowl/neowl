@@ -1,0 +1,87 @@
+// ============================================
+// NON-RÉGRESSION « clear + recharge ».
+//
+// Audit coordinator (binaire release) : un 2e chargement de 20 000 lignes
+// après `TableSupprimeTout` sur une table ayant déjà reçu 10 000 lignes est
+// PLUS LENT (14 s) qu'un chargement FRAIS de 37 000 lignes (12,9 s) — signe
+// que `TableSupprimeTout` / `owl_ui_table_clear` ne réinitialise pas tout
+// l'état qui gouverne le coût par-insert (store headless :
+// `table_store_clear` ne fait que `count=0` ; widget Qt :
+// `owl_ui_table_clear` fait `removeRows`, mais un autre état peut persister
+// côté modèle/tri).
+//
+// Méthode : 3 charges successives de la MÊME taille N sur la MÊME table,
+// séparées par `TableSupprimeTout`. Si le clear réinitialise vraiment tout,
+// les 3 durées doivent rester du même ordre de grandeur (le bruit machine
+// peut les faire fluctuer, mais sans DÉRIVE). Si le clear laisse un état
+// cumulatif, la 3e charge doit être nettement plus lente que la 1re —
+// signal qu'un seul point de comparaison (2 mesures) aurait pu confondre
+// avec du bruit.
+//
+// Seuil calibré empiriquement (2 runs à vide sur cette machine, hors
+// commit, machine chargée par plusieurs agents + antivirus en parallèle) :
+// la dérive réelle (bug présent) donne un ratio duree3/duree1 de ~2,1 à
+// ~2,6 sur 2 cycles clear+recharge, de façon reproductible d'un run à
+// l'autre. Seuil `duree3 * 5 < duree1 * 8 + 250` (ratio ~1,6, +250 ms de
+// plancher pour les mesures proches de 0) : nettement sous la dérive
+// observée du bug, et confortablement au-dessus de ce qu'un vrai fix O(1)
+// amorti doit produire (3 charges de même taille sans croissance ~ ratio
+// proche de 1).
+//
+// TestModeHeadless(Faux) obligatoire : en headless, TableAjouteLigne et
+// TableSupprimeTout sont no-op côté widget Qt (uici->widget == NULL), le
+// bug d'accumulation vit côté widget/modèle Qt, invisible sans vrai widget
+// (cf. tests/runtime/table_natives_resolve).
+// ============================================
+
+TestModeHeadless(Faux)
+
+OuvreSoeur(FEN_TableChargeMasseClearReload)
+dbgVérifieFaux(ErreurDétectée, "fenêtre ouverte sans erreur")
+
+N est un entier = 4000
+
+// --- Charge 1 : table fraîche ---
+ChronoDébut()
+POUR i = 1 À N
+	TableAjouteLigne(TAB_X, "CP" + i, "Ville" + i, "Dept" + i)
+FIN
+duree1 est un entier = ChronoFin()
+Trace("charge 1 (fraîche) N=" + N + " -> " + duree1 + " ms")
+dbgVérifieEgalité(TableOccurrence(TAB_X), N, "charge 1 : N lignes présentes")
+
+TableSupprimeTout(TAB_X)
+dbgVérifieEgalité(TableOccurrence(TAB_X), 0, "TableSupprimeTout vide bien la table (1)")
+
+// --- Charge 2 : après 1er clear ---
+ChronoDébut()
+POUR i = 1 À N
+	TableAjouteLigne(TAB_X, "CP" + i, "Ville" + i, "Dept" + i)
+FIN
+duree2 est un entier = ChronoFin()
+Trace("charge 2 (après clear #1) N=" + N + " -> " + duree2 + " ms")
+dbgVérifieEgalité(TableOccurrence(TAB_X), N, "charge 2 : N lignes présentes")
+
+TableSupprimeTout(TAB_X)
+dbgVérifieEgalité(TableOccurrence(TAB_X), 0, "TableSupprimeTout vide bien la table (2)")
+
+// --- Charge 3 : après 2e clear ---
+ChronoDébut()
+POUR i = 1 À N
+	TableAjouteLigne(TAB_X, "CP" + i, "Ville" + i, "Dept" + i)
+FIN
+duree3 est un entier = ChronoFin()
+Trace("charge 3 (après clear #2) N=" + N + " -> " + duree3 + " ms")
+dbgVérifieEgalité(TableOccurrence(TAB_X), N, "charge 3 : N lignes présentes")
+
+// Coeur de la digue : pas de DÉRIVE sur des charges répétées de même
+// taille. Une accumulation cumulative ferait croître duree3 bien au-delà
+// du bruit machine ordinaire.
+dbgVérifieVrai(duree3 * 5 < (duree1 * 8) + 250,
+"charge 3 (après 2 cycles clear+recharge, " + duree3 +
+"ms) ne dérive pas par rapport à la charge 1 fraîche (" + duree1 +
+"ms) — ratio attendu ~1, pas d'accumulation masquée par TableSupprimeTout")
+
+Ferme(FEN_TableChargeMasseClearReload)
+
+dbgBilanTest()

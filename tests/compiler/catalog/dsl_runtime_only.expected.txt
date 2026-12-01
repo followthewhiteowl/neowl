@@ -10,11 +10,17 @@ Combo.Empty
 Combo.StoredValue
 Combo.Value
 Fenetre.Plane
+Kanban.List
 Liste.Count
 Liste.DisplayedValue
 Liste.Empty
 Liste.StoredValue
 Liste.Value
+ListeKanban.BackgroundColor
+ListeKanban.Card
+ListeKanban.Count
+ListeKanban.MaxNbCard
+ListeKanban.Title
 Saisie.Cursor
 Saisie.EndCursor
 Saisie.Modified

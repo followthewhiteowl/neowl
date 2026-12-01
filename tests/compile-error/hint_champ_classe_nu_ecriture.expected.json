@@ -1,0 +1,1 @@
+{"errors":[{"line":9,"column":3,"message":"'m_s' est un champ de la classe — préfixe-le avec deux-points (:m_s) pour y accéder depuis une méthode."}],"warnings":[]}

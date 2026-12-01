@@ -451,6 +451,10 @@ typedef struct RConn {
     struct RConn*   prec;    /* liste pending (doublement chainee) */
     struct RConn*   suiv;
     struct RConn*   dnext;   /* file de dispatch (simplement chainee) */
+    /*  — reprise d'une connexion keep-alive garee : non-NULL quand
+     * cette RConn porte une reprise (le worker appelle `reprise` au lieu de
+     * `sert_dp`). NULL pour un dispatch data-plane frais. */
+    void*           reprise_ctx;
 } RConn;
 
 /* Flux remis par un worker au reacteur (, W5), en attente de prise
@@ -461,6 +465,26 @@ typedef struct FluxRemis {
     uint64_t          echeance; /* echeance absolue de synthese (W7) ; 0 = aucune */
     struct FluxRemis* suiv;
 } FluxRemis;
+
+/* Connexion keep-alive remise par un worker au reacteur pour GARAGE idle
+ *. File worker->reacteur (sous p->m), jumelle de FluxRemis. */
+typedef struct GareRemis {
+    OwlTcpConn        conn;   /* propriete transferee du worker au reacteur */
+    void*             ctx;    /* etat de connexion opaque (ConnKA au-dessus) */
+    struct GareRemis* suiv;
+} GareRemis;
+
+/* Connexion keep-alive GAREE idle, surveillee par le reacteur (POLLIN + timer
+ * d'inactivite). Propriete EXCLUSIVE du thread boucle (aucun verrou). Jumelle
+ * de FluxActif : creee a la prise du gare_remis, detruite au resume (dispatch
+ * worker), a l'echeance d'inactivite, a un EOF au creux, ou a l'arret. */
+typedef struct ConnGaree {
+    OwlTcpConn        conn;
+    void*             ctx;
+    OwlTcpPool*       p;
+    OwlTimerId        idle;   /* echeance absolue d'inactivite */
+    struct ConnGaree* suiv;
+} ConnGaree;
 
 /* Flux ACTIF, drainee par le reacteur. Propriete EXCLUSIVE du thread boucle
  * (aucun verrou) : cree a la prise en charge, detruite au FINI ou a l'arret. */
@@ -533,6 +557,14 @@ struct OwlTcpPool {
     FluxRemis*        remis_queue;
     FluxActif*        flux_actifs; /* flux actifs (thread boucle uniquement) */
 
+    /* ---- Keep-alive evenementiel : park/resume ---- */
+    OwlTcpPoolReprise reprise;        /* reprise d'une connexion garee (worker) */
+    OwlTcpGareDetruit gare_detruit;   /* libere le ctx d'une conn finalisee par le reacteur */
+    int               inactivite_ms;  /* echeance d'inactivite de garage */
+    GareRemis*        gare_remis_tete;  /* conns a garer, worker->reacteur (sous m) */
+    GareRemis*        gare_remis_queue;
+    ConnGaree*        garees;           /* conns garees idle (thread boucle uniquement) */
+
     /* Concurrence TENUE PAR LE REACTEUR (W7) : nombre de flux/jetons pris en
      * charge par la boucle simultanement, et son pic. C'est la concurrence
      * pertinente une fois le worker libere apres le handoff (l'ex-`pic` des
@@ -548,6 +580,10 @@ struct OwlTcpPool {
  * borne le slowloris qui n'enverrait jamais de ligne de requete complete.
  * Le service (sert) reapplique ensuite ses propres timeouts fins. */
 #define OWL_TCPS_REAC_CLASSE_MS 10000
+/* Echeance d'inactivite par defaut d'une connexion keep-alive garee idle
+ * : un pair qui ne renvoie jamais de requete finit par etre coupe.
+ * L'appelant y cable d'ordinaire son timeout_inactivite_ms HTTP. */
+#define OWL_TCPS_GARE_INACTIVITE_MS 5000
 /* Taille du peek de classification : la ligne de requete (methode + cible +
  * version) tient tres en-dessous. Au-dela, la cible est trop longue -> le
  * parser du service tranchera (414), on classe data-plane par defaut. */
@@ -834,6 +870,11 @@ static void reac_on_listener(OwlReacteur* r, owl_socket_fd_t fd, short evts, voi
 
 static void reac_on_flux(OwlReacteur* r, owl_socket_fd_t fd, short evts, void* user);
 
+/* Keep-alive evenementiel, toutes sur le thread boucle. */
+static void reac_on_gare(OwlReacteur* r, owl_socket_fd_t fd, short evts, void* user);
+static void reac_on_gare_echeance(OwlReacteur* r, OwlTimerId id, void* user);
+static void reac_gare_finalise(OwlTcpPool* p, ConnGaree* cg);
+
 static void reac_flux_actif_retire(OwlTcpPool* p, FluxActif* fa) {
     FluxActif** pp = &p->flux_actifs;
     while (*pp && *pp != fa) pp = &(*pp)->suiv;
@@ -1002,6 +1043,51 @@ static void reac_reveil_cb(void* user) {
         remis = nx;
     }
 
+    /* Prendre en charge les connexions keep-alive remises pour GARAGE idle
+     * : enregistrer le fd en POLLIN (reac_on_gare) + armer le timer
+     * d'inactivite (reac_on_gare_echeance). Jumelle du traitement des flux
+     * remis ci-dessus. */
+    tp_verrouille(&p->m);
+    GareRemis* gr = p->gare_remis_tete;
+    p->gare_remis_tete = p->gare_remis_queue = NULL;
+    tp_deverrouille(&p->m);
+
+    while (gr) {
+        GareRemis* nx = gr->suiv;
+        ConnGaree* cg = (ConnGaree*)calloc(1, sizeof(ConnGaree));
+        if (cg) {
+            cg->conn = gr->conn;
+            cg->ctx  = gr->ctx;
+            cg->p    = p;
+            cg->idle = OWL_TIMER_NUL;
+            if (owl_reacteur_ajoute_fd(p->reacteur, cg->conn.fd, OWL_REAC_LECTURE,
+                                       reac_on_gare, cg)) {
+                cg->idle = owl_reacteur_arme_timer(p->reacteur,
+                                                   (uint64_t)p->inactivite_ms,
+                                                   reac_on_gare_echeance, cg);
+                cg->suiv  = p->garees;
+                p->garees = cg;
+            } else {
+                /* Enregistrement impossible : finaliser (fermer + compter +
+                 * liberer le ctx) plutot que fuir. */
+                tp_verrouille(&p->m);
+                p->servies++;
+                tp_deverrouille(&p->m);
+                owl_tcp_conn_ferme(&cg->conn);
+                if (p->gare_detruit) p->gare_detruit(cg->ctx, p->user);
+                free(cg);
+            }
+        } else {
+            tp_verrouille(&p->m);
+            p->servies++;
+            tp_deverrouille(&p->m);
+            owl_tcp_conn_ferme(&gr->conn);
+            if (p->gare_detruit) p->gare_detruit(gr->ctx, p->user);
+        }
+        free(gr);
+        gr = nx;
+    }
+
     /* Re-enregistrer POLLOUT sur les flux retires (en creux de production).
      * Grossier (on reveille tous les creux, pas seulement celui qui a recu un
      * chunk), mais sans spin : un flux sans donnee retombe en ATTEND (retire)
@@ -1021,6 +1107,125 @@ static void reac_reveil_cb(void* user) {
         }
         fa = nx;
     }
+}
+
+/* ---------- Keep-alive evenementiel : park/resume ----------
+ *
+ * Toutes ces fonctions tournent sur le THREAD BOUCLE, sauf owl_tcp_pool_reac_gare
+ * (thread-safe, appelee par un worker). Un seul proprietaire du ctx a tout
+ * instant : garee (reacteur) OU en service (worker), jamais les deux. Le retrait
+ * de `garees` et du fd se fait TOUJOURS sur le thread reacteur, AVANT le dispatch
+ * vers un worker — pas de double-affectation. */
+
+static void reac_gare_retire(OwlTcpPool* p, ConnGaree* cg) {
+    ConnGaree** pp = &p->garees;
+    while (*pp && *pp != cg) pp = &(*pp)->suiv;
+    if (*pp) *pp = cg->suiv;
+}
+
+/* Finalise une connexion garee que le reacteur coupe SEUL (echeance, EOF au
+ * creux, re-garage impossible) : desarme le timer, retire le fd, COMPTE la
+ * connexion (1 conn keep-alive = 1 servie, comme un flux au finalize), ferme
+ * la conn et libere le ctx appli. */
+static void reac_gare_finalise(OwlTcpPool* p, ConnGaree* cg) {
+    if (cg->idle != OWL_TIMER_NUL) {
+        owl_reacteur_annule_timer(p->reacteur, cg->idle);
+        cg->idle = OWL_TIMER_NUL;
+    }
+    owl_reacteur_retire_fd(p->reacteur, cg->conn.fd);
+    reac_gare_retire(p, cg);
+    tp_verrouille(&p->m);
+    p->servies++;
+    tp_deverrouille(&p->m);
+    owl_tcp_conn_ferme(&cg->conn);
+    if (p->gare_detruit) p->gare_detruit(cg->ctx, p->user);
+    free(cg);
+}
+
+/* Echeance d'inactivite atteinte : le pair garanti idle n'a pas renvoye de
+ * requete a temps -> couper (parade slowloris du creux keep-alive). Timer
+ * one-shot : deja desarme au declenche, on annule juste notre trace d'id. */
+static void reac_on_gare_echeance(OwlReacteur* r, OwlTimerId id, void* user) {
+    (void)r; (void)id;
+    ConnGaree* cg = (ConnGaree*)user;
+    cg->idle = OWL_TIMER_NUL;
+    reac_gare_finalise(cg->p, cg);
+}
+
+/* Un fd gare signale un evenement : peek + exigence d'une LIGNE DE REQUETE
+ * COMPLETE avant de reprendre sur un worker (anti-slowloris : reveiller avec
+ * 1 octet puis se taire ne prend AUCUN worker — le timer d'inactivite borne).
+ * EOF/erreur dure au creux = fin normale de la conversation keep-alive ->
+ * finalise (pas de rejet). Jumelle de reac_on_conn pour la phase pending. */
+static void reac_on_gare(OwlReacteur* r, owl_socket_fd_t fd, short evts, void* user) {
+    ConnGaree* cg = (ConnGaree*)user;
+    OwlTcpPool* p = cg->p;
+
+    char buf[OWL_TCPS_REAC_PEEK];
+    int n = recv(fd, buf, (int)sizeof(buf) - 1, MSG_PEEK);
+    if (n == 0) { reac_gare_finalise(p, cg); return; }   /* EOF au creux : fin normale */
+    if (n < 0) {
+        if ((OWL_SRV_ERRNO == OWL_SRV_EINTR || OWL_SRV_ERRNO == OWL_SRV_EAGAIN)
+            && !(evts & OWL_REAC_ERREUR)) return;   /* reveil spurieux : attendre */
+        reac_gare_finalise(p, cg);
+        return;
+    }
+
+    /* Exiger une ligne de requete complete (meme critere que la phase pending :
+     * on reutilise le classifieur, on ignore juste controle vs data-plane — la
+     * reprise sert les deux sur un worker). */
+    int classe = p->classe(buf, (size_t)n, p->classe_user);
+    if (classe == OWL_TCPS_CLASSE_INCOMPLET) {
+        if (n >= (int)sizeof(buf) - 1) classe = OWL_TCPS_CLASSE_DATAPLANE;  /* ligne trop longue */
+        else return;   /* pas encore la ligne complete : attendre (timer borne) */
+    }
+
+    /* Ligne complete : SORTIR du garage (retrait fd + timer + liste) AVANT de
+     * pousser en file de dispatch — un seul proprietaire a tout instant. */
+    if (cg->idle != OWL_TIMER_NUL) { owl_reacteur_annule_timer(r, cg->idle); cg->idle = OWL_TIMER_NUL; }
+    owl_reacteur_retire_fd(r, fd);
+    reac_gare_retire(p, cg);
+
+    RConn* rc = (RConn*)calloc(1, sizeof(RConn));
+    if (!rc) {
+        /* Dispatch impossible : finaliser (fermer + compter + liberer ctx). */
+        tp_verrouille(&p->m);
+        p->servies++;
+        tp_deverrouille(&p->m);
+        owl_tcp_conn_ferme(&cg->conn);
+        if (p->gare_detruit) p->gare_detruit(cg->ctx, p->user);
+        free(cg);
+        return;
+    }
+    rc->conn        = cg->conn;
+    rc->p           = p;
+    rc->reprise_ctx = cg->ctx;
+    free(cg);
+
+    tp_verrouille(&p->m);
+    rc->dnext = NULL;
+    if (p->disp_queue) p->disp_queue->dnext = rc; else p->disp_tete = rc;
+    p->disp_queue = rc;
+    tp_deverrouille(&p->m);
+}
+
+bool owl_tcp_pool_reac_gare(OwlTcpPool* p, OwlTcpConn* conn, void* ctx) {
+    if (!p || !p->reacteur_mode || !p->reprise || !conn) return false;
+
+    GareRemis* gr = (GareRemis*)calloc(1, sizeof(GareRemis));
+    if (!gr) return false;
+    gr->conn = *conn;
+    gr->ctx  = ctx;
+
+    tp_verrouille(&p->m);
+    if (p->arret) { tp_deverrouille(&p->m); free(gr); return false; }
+    if (p->gare_remis_queue) p->gare_remis_queue->suiv = gr; else p->gare_remis_tete = gr;
+    p->gare_remis_queue = gr;
+    tp_deverrouille(&p->m);
+
+    conn->fd = OWL_INVALID_SOCKET;   /* propriete transferee : pas de double close */
+    owl_tcp_pool_reac_signale(p);
+    return true;
 }
 
 bool owl_tcp_pool_reac_prise(OwlTcpPool* p, OwlTcpConn* conn, void* appctx,
@@ -1087,6 +1292,32 @@ static void tp_reacteur_boucle(OwlTcpPool* p) {
         free(fa);
     }
 
+    /* Connexions keep-alive garees idle : fermer + liberer le ctx.
+     * Pas de comptage servies au teardown — l'arret general suffit, et le
+     * client verra la fermeture. */
+    while (p->garees) {
+        ConnGaree* cg = p->garees;
+        p->garees = cg->suiv;
+        if (cg->idle != OWL_TIMER_NUL) owl_reacteur_annule_timer(p->reacteur, cg->idle);
+        owl_reacteur_retire_fd(p->reacteur, cg->conn.fd);
+        owl_tcp_conn_ferme(&cg->conn);
+        if (p->gare_detruit) p->gare_detruit(cg->ctx, p->user);
+        free(cg);
+    }
+
+    /* Conns remises pour garage mais pas encore prises : fermer + liberer. */
+    tp_verrouille(&p->m);
+    GareRemis* gr = p->gare_remis_tete;
+    p->gare_remis_tete = p->gare_remis_queue = NULL;
+    tp_deverrouille(&p->m);
+    while (gr) {
+        GareRemis* nx = gr->suiv;
+        owl_tcp_conn_ferme(&gr->conn);
+        if (p->gare_detruit) p->gare_detruit(gr->ctx, p->user);
+        free(gr);
+        gr = nx;
+    }
+
     if (p->reveil_actif) {
         owl_reveil_detruit(&p->reveil, p->reacteur);
         p->reveil_actif = 0;
@@ -1124,8 +1355,17 @@ static void tp_reac_worker(OwlTcpPool* p) {
              * la moindre reponse async (W7) — un arret pourrait alors couper
              * avant l'emission. Servi inline -> compte ici, tout de suite. */
             int pris = 0;
-            if (p->sert_dp) pris = p->sert_dp(p, &rc->conn, p->user);
-            else            p->sert(&rc->conn, p->user);
+            if (rc->reprise_ctx) {
+                /* Reprise d'une connexion keep-alive garee : meme
+                 * contrat de comptage que sert_dp — rend 1 si re-garee idle ou
+                 * migree en flux (ctx vivant, comptage differe), 0 si servie +
+                 * fermee (comptee ici). */
+                pris = p->reprise ? p->reprise(p, &rc->conn, rc->reprise_ctx) : 0;
+            } else if (p->sert_dp) {
+                pris = p->sert_dp(p, &rc->conn, p->user);
+            } else {
+                p->sert(&rc->conn, p->user);
+            }
             tp_verrouille(&p->m);
             p->en_vol--;
             if (!pris) p->servies++;
@@ -1154,7 +1394,10 @@ OwlTcpPool* owl_tcp_pool_reacteur_demarre(OwlTcpListener* l,
                                           OwlTcpFluxDrain drain,
                                           OwlTcpFluxDetruit detruit,
                                           OwlTcpFluxDelaiMax delaimax,
-                                          void* flux_user) {
+                                          void* flux_user,
+                                          OwlTcpPoolReprise reprise,
+                                          OwlTcpGareDetruit gare_detruit,
+                                          int inactivite_ms) {
     if (!l || !sert || !classe) return NULL;
 
     OwlTcpPool* p = (OwlTcpPool*)calloc(1, sizeof(OwlTcpPool));
@@ -1173,6 +1416,9 @@ OwlTcpPool* owl_tcp_pool_reacteur_demarre(OwlTcpListener* l,
     p->flux_detruit  = detruit;
     p->flux_delaimax = delaimax;
     p->flux_user     = flux_user;
+    p->reprise       = reprise;
+    p->gare_detruit  = gare_detruit;
+    p->inactivite_ms = (inactivite_ms > 0) ? inactivite_ms : OWL_TCPS_GARE_INACTIVITE_MS;
 
     int nw = (cfg && cfg->nb_workers > 0) ? cfg->nb_workers : OWL_TCPS_WORKERS_DEFAUT;
     if (nw > OWL_TCPS_WORKERS_MAX) nw = OWL_TCPS_WORKERS_MAX;
@@ -1292,11 +1538,13 @@ void owl_tcp_pool_arrete(OwlTcpPool* p) {
 #endif
         }
         /* Filet de securite : une RConn restee en file (worker avorte) est
-         * fermee ici. En marche normale les workers ont tout draine. */
+         * fermee ici. En marche normale les workers ont tout draine. Une RConn
+         * de reprise porte un ctx keep-alive a liberer aussi. */
         while (p->disp_tete) {
             RConn* rc = p->disp_tete;
             p->disp_tete = rc->dnext;
             owl_tcp_conn_ferme(&rc->conn);
+            if (rc->reprise_ctx && p->gare_detruit) p->gare_detruit(rc->reprise_ctx, p->user);
             free(rc);
         }
         owl_reacteur_detruit(p->reacteur);

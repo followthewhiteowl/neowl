@@ -1,0 +1,20 @@
+// Compile-time error : variable de boucle POUR masquant une locale
+// pré-déclarée DANS LA MÊME PROCÉDURE (, uniformisation shadowing).
+//
+// Avant , ce motif était toléré en silence en procédure alors que
+// le même motif au top-level échoue déjà (cf. var_shadows_global_by_for_loop.owl).
+// La ligne 13 doit échouer pour la même raison que le cas top-level : la
+// variable de boucle `i` masque la locale `i` déjà déclarée plus haut dans
+// la procédure.
+
+PROCEDURE F()
+	i est un entier = 100
+
+	POUR i = 1 À 5
+		Trace(i)
+	FIN
+
+	Trace(i)
+FIN
+
+F()

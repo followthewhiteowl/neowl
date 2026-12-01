@@ -1,0 +1,54 @@
+// Etat voisin — ressource pour test_etat_pagination_auto_debordement.owl.
+// Une bande Itération répétée sans aucun saut manuel doit déclencher un
+// saut de page automatique dès qu'elle déborderait la zone utile de la
+// page.
+
+ETAT_PaginationAuto est un État
+	PROPRIETES
+		Format      = formatA4
+		Orientation = orientPortrait
+		MargeHaut   = 0
+		MargeBas    = 0
+		MargeGauche = 0
+		MargeDroite = 0
+	FIN
+
+	Corps est un Corps
+		PROPRIETES
+			Hauteur = 0
+		FIN
+	FIN
+
+	haut est un HautDePage
+		PROPRIETES
+			Hauteur = 10
+		FIN
+		callback_haut()
+	FIN
+
+	bas est un BasDePage
+		PROPRIETES
+			Hauteur = 17
+		FIN
+		callback_bas()
+	FIN
+
+	ligne est une Itération
+		PROPRIETES
+			Hauteur = 30
+		FIN
+		callback_ligne(iNumPage())
+	FIN
+
+	PROCEDURE Lecture()
+		POUR n = 1 À 27
+			iImprimeBloc("ligne")
+		FIN
+	FIN
+
+	// La Fermeture s'exécute encore doc ouvert (avant l'auto-finalisation
+	//  de iImprimeEtat) : seul point fiable pour lire iNumPage().
+	PROCEDURE Fermeture()
+		callback_fin(iNumPage())
+	FIN
+FIN

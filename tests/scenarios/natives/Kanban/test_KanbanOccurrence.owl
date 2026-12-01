@@ -1,0 +1,86 @@
+// @sujet : KanbanOccurrence, KanbanCount
+// @résumé : compte les cartes ou les colonnes d'un tableau Kanban, au choix
+// via la constante de comptage passée en second argument : koCarteTotal,
+// koCarteVisible, koListeTotal, koListeVisible (formes anglaises kcCardTotal,
+// kcCardVisible, kcListTotal, kcListVisible). Sans filtre actif sur le
+// tableau, le comptage visible est identique au comptage total.
+//
+// Ressource DSL : FEN_Kanban.owl (voisin), un tableau Kanban sans colonne
+// à l'ouverture ; chaque scénario peuple ses colonnes et cartes via les
+// natives dédiées avant de compter.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_kanban_occurrence_carte_total_et_visible()
+	Ouvre(FEN_Kanban)
+
+	colADFaire est un Champ = KanbanAjouteListe(KAN_Principal, "A faire")
+	colEnCours est un Champ = KanbanAjouteListe(KAN_Principal, "En cours")
+
+	c1 est un kanbanCarte
+	c1..Titre = "Carte 1"
+	c2 est un kanbanCarte
+	c2..Titre = "Carte 2"
+	c3 est un kanbanCarte
+	c3..Titre = "Carte 3"
+	KanbanAjouteCarte(KAN_Principal, colADFaire, c1)
+	KanbanAjouteCarte(KAN_Principal, colADFaire, c2)
+	KanbanAjouteCarte(KAN_Principal, colEnCours, c3)
+
+	dbgVérifieEgalité(KanbanOccurrence(KAN_Principal, koCarteTotal), 3, "koCarteTotal compte les cartes de toutes les colonnes")
+	dbgVérifieEgalité(KanbanOccurrence(KAN_Principal, koCarteVisible), KanbanOccurrence(KAN_Principal, koCarteTotal), "sans filtre actif, koCarteVisible égale koCarteTotal")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_kanban_occurrence_liste_total_et_visible()
+	Ouvre(FEN_Kanban)
+
+	KanbanAjouteListe(KAN_Principal, "A faire")
+	KanbanAjouteListe(KAN_Principal, "En cours")
+	KanbanAjouteListe(KAN_Principal, "Terminé")
+
+	dbgVérifieEgalité(KanbanOccurrence(KAN_Principal, koListeTotal), 3, "koListeTotal compte les colonnes du tableau")
+	dbgVérifieEgalité(KanbanOccurrence(KAN_Principal, koListeVisible), KanbanOccurrence(KAN_Principal, koListeTotal), "sans filtre actif, koListeVisible égale koListeTotal")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Forme anglaise : KanbanCount mirrore le même comportement avec les
+// constantes préfixées kc (divergence de préfixe FR/EN assumée au canon).
+PROCEDURE PUBLIQUE scenario_kanban_count_bilingue()
+	Ouvre(FEN_Kanban)
+
+	col  est un Champ       = KanbanAddList(KAN_Principal, "Backlog")
+	card est un kanbanCarte
+	card..Titre = "Tâche 1"
+	KanbanAddCard(KAN_Principal, col, card)
+
+	dbgCheckEqual(KanbanCount(KAN_Principal, kcCardTotal), 1, "kcCardTotal mirrors koCarteTotal")
+	dbgCheckEqual(KanbanCount(KAN_Principal, kcCardVisible), 1, "kcCardVisible mirrors koCarteVisible without an active filter")
+	dbgCheckEqual(KanbanCount(KAN_Principal, kcListTotal), 1, "kcListTotal mirrors koListeTotal")
+	dbgCheckEqual(KanbanCount(KAN_Principal, kcListVisible), 1, "kcListVisible mirrors koListeVisible without an active filter")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Tableau sans colonne ni carte : les quatre comptages renvoient 0.
+PROCEDURE PRIVÉE scenario_edge_kanban_occurrence_tableau_vide()
+	Ouvre(FEN_Kanban)
+
+	dbgVérifieEgalité(KanbanOccurrence(KAN_Principal, koCarteTotal), 0, "tableau vide : koCarteTotal vaut 0")
+	dbgVérifieEgalité(KanbanOccurrence(KAN_Principal, koCarteVisible), 0, "tableau vide : koCarteVisible vaut 0")
+	dbgVérifieEgalité(KanbanOccurrence(KAN_Principal, koListeTotal), 0, "tableau vide : koListeTotal vaut 0")
+	dbgVérifieEgalité(KanbanOccurrence(KAN_Principal, koListeVisible), 0, "tableau vide : koListeVisible vaut 0")
+
+	Ferme(FEN_Kanban)
+FIN

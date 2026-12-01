@@ -1,0 +1,46 @@
+// @sujet : SaisieBooléen
+// @résumé : Ouvre un dialogue modal avec une case à cocher et retourne
+// l'état choisi par l'utilisateur.
+
+// Sans injection : la valeur par défaut est restituée, Validé passe à
+// Faux.
+PROCEDURE scenario_headless_sans_injection_renvoie_le_defaut()
+	bValide est un booléen = Vrai
+	b       est un booléen = SaisieBooléen("Accepter les conditions ?", Faux, bValide)
+	dbgVérifieFaux(b, "Sans injection : la valeur par défaut est restituée")
+	dbgVérifieFaux(bValide, "Sans injection : Validé passe à Faux")
+FIN
+
+
+// Une réponse injectée est restituée telle quelle.
+PROCEDURE scenario_injection_renvoie_la_valeur_simulee()
+	__DebugSaisieInjecte(Vrai)
+	bValide est un booléen = Faux
+	b       est un booléen = SaisieBooléen("Accepter les conditions ?", Faux, bValide)
+	dbgVérifieVrai(b, "La valeur injectée est restituée")
+	dbgVérifieVrai(bValide, "Validé reflète l'injection")
+FIN
+
+
+// Injecter explicitement Faux reste distinct du défaut Vrai : preuve que
+// la valeur n'est pas juste "non-défaut" mais bien restituée telle quelle.
+PROCEDURE scenario_injection_faux_distincte_du_defaut_vrai()
+	__DebugSaisieInjecte(Faux)
+	b est un booléen = SaisieBooléen("Recevoir la newsletter ?", Vrai)
+	dbgVérifieFaux(b, "Faux injecté est restitué tel quel, malgré un défaut à Vrai")
+FIN
+
+
+// <Validé> est optionnel.
+PROCEDURE scenario_parametre_valide_omis()
+	b est un booléen = SaisieBooléen("Accepter les conditions ?", Vrai)
+	dbgVérifieVrai(b, "Validé omis : la valeur par défaut est tout de même restituée")
+FIN
+
+
+// Forme anglaise canon : InputBoolean.
+PROCEDURE scenario_alias_anglais_inputboolean()
+	__DebugSaisieInjecte(Vrai)
+	b est un booléen = InputBoolean("Accept terms?", Faux)
+	dbgVérifieVrai(b, "InputBoolean est l'alias EN canon de SaisieBooléen")
+FIN

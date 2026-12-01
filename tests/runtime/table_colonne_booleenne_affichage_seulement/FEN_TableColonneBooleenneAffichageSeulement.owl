@@ -1,0 +1,79 @@
+// Fenêtre voisine — ressource pour
+// test_table_colonne_booleenne_affichage_seulement.owl.
+//
+// Deux Champ Table avec une colonne booléenne (case à cocher) pour verrouiller
+// le comportement d'une COLONNE booléenne en Etat = AffichageSeulement :
+//   - TAB_Normal : COL_Actif booléenne par défaut → case basculable (témoin
+//                  de non-régression).
+//   - TAB_ColRO  : COL_Actif booléenne en Etat = AffichageSeulement → la case
+//                  doit rester VISIBLE (valeur lisible) mais NON basculable.
+//
+// Rig GUI réel obligatoire (TestModeHeadless(Faux)) : l'état Qt des cellules
+// (Qt::ItemIsUserCheckable + CheckStateRole) n'existe que sur un widget
+// matérialisé.
+
+FEN_TableColonneBooleenneAffichageSeulement est une Fenêtre
+	PROPRIETES
+		Titre       = "Colonne booléenne — Affichage seulement"
+		Disposition = dispLibre
+		Largeur     = 500
+		Hauteur     = 220
+	FIN
+
+	TAB_Normal est un Champ Table
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 220
+			Hauteur = 160
+		FIN
+
+		COL_Nom est une Colonne
+			PROPRIETES
+				Libellé = "Nom"
+				Largeur = 110
+			FIN
+		FIN
+
+		COL_Actif est une Colonne
+			PROPRIETES
+				Libellé = "Actif"
+				Type    = colTypeBooleen
+				Largeur = 90
+			FIN
+		FIN
+	FIN
+
+	TAB_ColRO est un Champ Table
+		PROPRIETES
+			X       = 250
+			Y       = 10
+			Largeur = 220
+			Hauteur = 160
+		FIN
+
+		COL_Nom est une Colonne
+			PROPRIETES
+				Libellé = "Nom"
+				Largeur = 110
+			FIN
+		FIN
+
+		COL_Actif est une Colonne
+			PROPRIETES
+				Libellé = "Actif"
+				Type    = colTypeBooleen
+				Largeur = 90
+				Etat    = AffichageSeulement
+			FIN
+		FIN
+	FIN
+
+	PROCEDURE FinInitialisation()
+		TableAjouteLigne(TAB_Normal, "Alpha", Vrai)
+		TableAjouteLigne(TAB_Normal, "Bravo", Faux)
+
+		TableAjouteLigne(TAB_ColRO, "Alpha", Vrai)
+		TableAjouteLigne(TAB_ColRO, "Bravo", Faux)
+	FIN
+FIN

@@ -1,0 +1,52 @@
+// Verrou de mesure —  : le cadrage du contenu (CadrageHorizontal /
+// CadrageVertical) déclaré sur une COLONNE de Table doit aligner le contenu de
+// toutes ses cellules, y compris les lignes ajoutées après la déclaration.
+//
+// L'alignement Qt réel (TextAlignmentRole du QStandardItem) n'est PAS observable
+// en mode headless (le modèle/les items n'existent que sur un widget
+// matérialisé). On matérialise une vraie fenêtre Qt (offscreen) et on lit
+// l'alignement RÉEL via le hook test-only :
+//   __DebugTableCelluleCadrage(champ, ligne, colonne, vertical) -> entier
+//     sentinel cadrageH (vertical = Faux) ou cadrageV (vertical = Vrai).
+//
+// Avant le fix : le kind Colonne ne portait pas CadrageHorizontal/CadrageVertical
+// -> la déclaration était refusée à la compilation (prop inconnue). Après : la
+// prop est acceptée ET appliquée au rendu des cellules.
+
+TestModeHeadless(Faux)
+
+OuvreSoeur(FEN_TableColonneCadrageContenu)
+dbgVérifieFaux(ErreurDétectée, "Fenêtre ouverte sans erreur")
+
+// --- 1. Colonne SANS cadrage : alignement par défaut (gauche / milieu) ---
+// Témoin de non-régression : prouve que l'effet mesuré sur les autres colonnes
+// vient bien du cadrage déclaré, pas d'un défaut global.
+dbgVérifieEgalité(__DebugTableCelluleCadrage(TAB_Cadres, 1, 1, Faux), chGauche,
+"Colonne par défaut : contenu aligné à gauche (horizontal)")
+dbgVérifieEgalité(__DebugTableCelluleCadrage(TAB_Cadres, 2, 1, Faux), chGauche,
+"Colonne par défaut : ligne 2 alignée à gauche (horizontal)")
+dbgVérifieEgalité(__DebugTableCelluleCadrage(TAB_Cadres, 1, 1, Vrai), cvCentre,
+"Colonne par défaut : contenu aligné au milieu (vertical)")
+
+// --- 2. Colonne CadrageHorizontal = chDroite ---
+dbgVérifieEgalité(__DebugTableCelluleCadrage(TAB_Cadres, 1, 2, Faux), chDroite,
+"Colonne chDroite : contenu aligné à droite (ligne 1)")
+dbgVérifieEgalité(__DebugTableCelluleCadrage(TAB_Cadres, 2, 2, Faux), chDroite,
+"Colonne chDroite : contenu aligné à droite (ligne 2, héritage)")
+// L'axe vertical non déclaré reste au défaut (milieu).
+dbgVérifieEgalité(__DebugTableCelluleCadrage(TAB_Cadres, 1, 2, Vrai), cvCentre,
+"Colonne chDroite : axe vertical non déclaré reste au milieu")
+
+// --- 3. Colonne CadrageHorizontal = chCentre + CadrageVertical = cvBas ---
+dbgVérifieEgalité(__DebugTableCelluleCadrage(TAB_Cadres, 1, 3, Faux), chCentre,
+"Colonne chCentre/cvBas : contenu centré horizontalement (ligne 1)")
+dbgVérifieEgalité(__DebugTableCelluleCadrage(TAB_Cadres, 2, 3, Faux), chCentre,
+"Colonne chCentre/cvBas : contenu centré horizontalement (ligne 2, héritage)")
+dbgVérifieEgalité(__DebugTableCelluleCadrage(TAB_Cadres, 1, 3, Vrai), cvBas,
+"Colonne chCentre/cvBas : contenu aligné en bas (ligne 1)")
+dbgVérifieEgalité(__DebugTableCelluleCadrage(TAB_Cadres, 2, 3, Vrai), cvBas,
+"Colonne chCentre/cvBas : contenu aligné en bas (ligne 2, héritage)")
+
+Ferme(FEN_TableColonneCadrageContenu)
+
+dbgBilanTest()

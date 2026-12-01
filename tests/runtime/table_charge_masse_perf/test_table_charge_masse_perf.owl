@@ -1,0 +1,69 @@
+// ============================================
+// DIGUE PERF : chargement en masse d'un Champ Table via boucle
+// TableAjouteLigne doit rester ~linéaire, pas quadratique.
+//
+// Audit coordinator (binaire release) : 10 000 lignes fraîches = 0,96 s ;
+// 37 000 fraîches = 12,9 s -> exposant mesuré ≈ 2,0 (×13,4 pour ×3,7
+// données). Suspect : `view->setSortingEnabled(true)` posé une fois à la
+// création du widget (ui_qt.cpp ~4499) reste actif en permanence ; Qt
+// re-trie alors le modèle à CHAQUE `insertRow` (owl_ui_table_append_row,
+// ui_qt.cpp ~4611), donc le coût d'un insert croît avec le nombre de
+// lignes déjà présentes -> O(n) par insert, O(n²) total sur la boucle.
+//
+// Digue : un VRAI widget Qt est obligatoire pour exercer ce chemin.
+// En mode headless (`owl test` par défaut), `TableAjouteLigne` est no-op
+// côté widget (uici->widget == NULL, cf. tests/runtime/table_natives_resolve)
+// et le bug est invisible : store OWL pur = O(1) amorti, jamais la cause.
+//
+// Méthode : ratio de scaling (temps(2N) / temps(N)), PAS de seuil absolu en
+// ms (flaky, cette machine tourne plusieurs agents + antivirus en //).
+//   - O(n) idéal  -> ratio ~2
+//   - O(n²) actuel -> ratio ~4 (cf. audit : exposant mesuré ≈2,0)
+//   - Seuil retenu : ratio < 3 (`dureeDeuxN < dureeN * 3`), à mi-chemin,
+//     large marge sous le 4x mesuré pour absorber le bruit machine sans
+//     devenir un test qui ne détecte plus rien (cf. piège "tolérance trop
+//     large", test-writing-pitfalls §3 cas C).
+//   - N = 6000 / 2N = 12000 : assez grand pour que le coût quadratique
+//     domine largement l'overhead fixe (ouverture fenêtre, création
+//     colonnes, offscreen Qt) même sur machine chargée ; assez petit pour
+//     rester sous la minute en build debug.
+//   - Chaque mesure porte sur une table JAMAIS touchée auparavant (TAB_N
+//     et TAB_2N sont deux Champ Table distincts du même FEN voisin) : pas
+//     d'accumulation croisée entre les deux mesures de CE test (le cas
+//     clear+reload est couvert séparément par
+//     tests/runtime/table_charge_masse_clear_reload/).
+// ============================================
+
+TestModeHeadless(Faux)
+
+OuvreSoeur(FEN_TableChargeMassePerf)
+dbgVérifieFaux(ErreurDétectée, "fenêtre ouverte sans erreur")
+
+N est un entier = 6000
+
+ChronoDébut()
+POUR i = 1 À N
+	TableAjouteLigne(TAB_N, "CP" + i, "Ville" + i, "Dept" + i)
+FIN
+dureeN est un entier = ChronoFin()
+Trace("charge table fraîche N=" + N + " -> " + dureeN + " ms")
+
+ChronoDébut()
+POUR i = 1 À (N * 2)
+	TableAjouteLigne(TAB_2N, "CP" + i, "Ville" + i, "Dept" + i)
+FIN
+dureeDeuxN est un entier = ChronoFin()
+Trace("charge table fraîche 2N=" + (N * 2) + " -> " + dureeDeuxN + " ms")
+
+dbgVérifieEgalité(TableOccurrence(TAB_N), N, "TAB_N contient bien N lignes après la boucle")
+dbgVérifieEgalité(TableOccurrence(TAB_2N), N * 2, "TAB_2N contient bien 2N lignes après la boucle")
+
+// Coeur de la digue : scaling quasi-linéaire, pas quadratique.
+// ratio < 3  <=>  dureeDeuxN < dureeN * 3
+dbgVérifieVrai(dureeDeuxN < dureeN * 3,
+"chargement 2N reste sous 3x le temps de N (N=" + dureeN + "ms, 2N=" +
+dureeDeuxN + "ms) — O(n) attendu ~2x, O(n²) actuel ~4x d'après l'audit")
+
+Ferme(FEN_TableChargeMassePerf)
+
+dbgBilanTest()

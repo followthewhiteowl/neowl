@@ -1,0 +1,31 @@
+// Non-régression : l'élargissement de la position valeur Balise/Tag
+// d'un littéral HtmlNœud aux mots-clés homonymes de balises NE touche PAS le
+// scanner — le mot-clé `Table` (et `Colonne`) reste un modificateur de widget
+// partout ailleurs. Ce compagnon est compilé par le runner avec le test voisin ;
+// une bascule accidentelle du mot-clé en identifiant casserait sa compilation.
+
+FEN_MotCleWidgetNonReg est une Fenêtre
+	PROPRIETES
+		Titre       = "Non-régression mot-clé widget"
+		Largeur     = 300
+		Hauteur     = 200
+		Disposition = dispLibre
+	FIN
+
+	TABLE_NonReg est un Champ Table
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 200
+			Hauteur = 120
+		FIN
+
+		COL_Nom est une Colonne
+			PROPRIETES
+				Libellé = "Nom"
+				Type    = colTypeTexte
+				Largeur = 120
+			FIN
+		FIN
+	FIN
+FIN

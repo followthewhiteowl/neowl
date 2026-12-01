@@ -1,0 +1,7 @@
+//  (lot règles contextuelles) — même garde que
+// htmlnoeud_balise_vide_img_avec_enfants.owl, sur une autre balise vide
+// ("br"), pour prouver que la règle couvre bien l'ensemble des 13 balises
+// vides HTML5, pas seulement "img".
+//
+// ROUGE ACTUEL : voir htmlnoeud_balise_vide_img_avec_enfants.owl.
+n est un HtmlNœud = {Balise = br, Enfants = ["x"]}

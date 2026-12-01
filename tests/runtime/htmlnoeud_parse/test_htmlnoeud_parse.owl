@@ -1,0 +1,62 @@
+// Parseur ChaîneVersHtmlNœud : chaîne HTML -> arbre HtmlNœud validé, et
+// aller-retour exact via HtmlNœudVersChaîne (déjà existant, cf. lot cœur).
+// STRICT : HTML mal-formé -> ErreurDétectée = Vrai, posé par la native.
+
+// --- Cas 1 : nœud simple, roundtrip exact ---
+ErreurRAZ()
+n1 est un HtmlNœud = ChaîneVersHtmlNœud("<p>x</p>")
+dbgVérifieEgalité(HtmlNœudVersChaîne(n1), "<p>x</p>", "nœud simple : roundtrip exact")
+
+// --- Cas 2 : imbrication, roundtrip exact ---
+n2 est un HtmlNœud = ChaîneVersHtmlNœud("<ul><li>a</li><li>b</li></ul>")
+dbgVérifieEgalité(HtmlNœudVersChaîne(n2), "<ul><li>a</li><li>b</li></ul>", "imbrication : roundtrip exact")
+
+// --- Cas 3 : attributs, roundtrip exact ---
+n3 est un HtmlNœud = ChaîneVersHtmlNœud(`<a href="/x" class="y">z</a>`)
+dbgVérifieEgalité(HtmlNœudVersChaîne(n3), `<a href="/x" class="y">z</a>`, "attributs : roundtrip exact")
+
+// --- Cas 4 : balise vide (void tag), roundtrip exact, aucun enfant ---
+n4 est un HtmlNœud = ChaîneVersHtmlNœud(`<img src="/a.png">`)
+dbgVérifieEgalité(HtmlNœudVersChaîne(n4), `<img src="/a.png">`, "balise vide : roundtrip exact")
+
+// --- Cas 5 : texte échappé, dés-échappé en interne puis ré-échappé au roundtrip ---
+n5 est un HtmlNœud = ChaîneVersHtmlNœud("<p>&lt;b&gt;</p>")
+dbgVérifieEgalité(HtmlNœudVersChaîne(n5), "<p>&lt;b&gt;</p>", "texte échappé : roundtrip ré-échappe à l'identique")
+
+// --- Cas 6 : après un parse valide, aucune erreur posée ---
+ErreurRAZ()
+n6              est un HtmlNœud = ChaîneVersHtmlNœud("<p>x</p>")
+bEnErreurValide est un booléen  = ErreurDétectée
+dbgVérifieVrai(PAS bEnErreurValide, "HTML valide : ErreurDétectée reste Faux")
+
+// --- Cas 7 : balise non fermée -> ErreurDétectée ---
+ErreurRAZ()
+n7                 est un HtmlNœud = ChaîneVersHtmlNœud("<p>x")
+bEnErreurNonFermee est un booléen  = ErreurDétectée
+dbgVérifieVrai(bEnErreurNonFermee, "balise non fermée : ErreurDétectée = Vrai")
+
+// --- Cas 8 : mismatch de balises -> ErreurDétectée ---
+ErreurRAZ()
+n8                est un HtmlNœud = ChaîneVersHtmlNœud("<p>x</div>")
+bEnErreurMismatch est un booléen  = ErreurDétectée
+dbgVérifieVrai(bEnErreurMismatch, "mismatch de balises fermantes : ErreurDétectée = Vrai")
+
+// --- Cas 9 : racine multiple (fragment) -> ErreurDétectée (hors-scope assumé) ---
+ErreurRAZ()
+n9                   est un HtmlNœud = ChaîneVersHtmlNœud("<p>a</p><p>b</p>")
+bEnErreurMultiRacine est un booléen  = ErreurDétectée
+dbgVérifieVrai(bEnErreurMultiRacine, "racine multiple : ErreurDétectée = Vrai (mono-racine strict)")
+
+// --- Cas 10 : chevron isolé sans balise valide -> ErreurDétectée ---
+ErreurRAZ()
+n10              est un HtmlNœud = ChaîneVersHtmlNœud("<")
+bEnErreurChevron est un booléen  = ErreurDétectée
+dbgVérifieVrai(bEnErreurChevron, "chevron isolé : ErreurDétectée = Vrai")
+
+// --- Cas 11 : attribut non terminé (valeur non fermée) -> ErreurDétectée ---
+ErreurRAZ()
+n11               est un HtmlNœud = ChaîneVersHtmlNœud(`<a href="/x`)
+bEnErreurAttribut est un booléen  = ErreurDétectée
+dbgVérifieVrai(bEnErreurAttribut, "attribut non terminé : ErreurDétectée = Vrai")
+
+dbgBilanTest()

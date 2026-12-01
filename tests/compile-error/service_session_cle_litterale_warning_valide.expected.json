@@ -1,0 +1,1 @@
+{"errors":[],"warnings":[{"line":17,"column":51,"message":"Clé de session en clair dans le code : tolérée en développement, mais une clé littérale finit dans le dépôt et dans le binaire. En production, préférer CléEnv: \"NOM_VARIABLE\" (clé lue dans l'environnement)."}]}

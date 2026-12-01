@@ -1,0 +1,62 @@
+// Fixture  — rendu implicite d'un HtmlNœud (ou d'un tableau de
+// HtmlNœud = fragment) RENVOYÉ par un handler. Le corps HTTP servi est l'arbre
+// rendu, Content-Type par défaut text/html, comme le chemin Corps (Lot B).
+// Une chaîne reste texte brut, une structure reste sérialisée en JSON
+// (non-régression).
+ServiceHtmlRenvoyer est un ServiceREST
+	PROPRIETES
+		UrlBase = ["api"]
+	FIN
+
+	Noeud est une OpérationHTTP
+		PROPRIETES
+			Méthode  = httpGet
+			Chemin   = ["noeud"]
+			Réponses = [httpOK]
+			CodeÉtat = httpOK
+		FIN
+		PROCEDURE surRequête()
+			nP est un HtmlNœud = {Balise = p, Enfants = ["x"]}
+			RENVOYER nP
+		FIN
+	FIN
+
+	Fragment est une OpérationHTTP
+		PROPRIETES
+			Méthode  = httpGet
+			Chemin   = ["fragment"]
+			Réponses = [httpOK]
+			CodeÉtat = httpOK
+		FIN
+		PROCEDURE surRequête()
+			nLiA est un HtmlNœud = {Balise = li, Enfants = ["a"]}
+			nLiB est un HtmlNœud = {Balise = li, Enfants = ["b"]}
+			RENVOYER [nLiA, nLiB]
+		FIN
+	FIN
+
+	Texte est une OpérationHTTP
+		PROPRIETES
+			Méthode  = httpGet
+			Chemin   = ["texte"]
+			Réponses = [httpOK]
+			CodeÉtat = httpOK
+		FIN
+		PROCEDURE surRequête()
+			RENVOYER "brut"
+		FIN
+	FIN
+
+	Json est une OpérationHTTP
+		PROPRIETES
+			Méthode  = httpGet
+			Chemin   = ["json"]
+			Réponses = [httpOK]
+			CodeÉtat = httpOK
+		FIN
+		PROCEDURE surRequête()
+			uneStructure est un JSON = ChaîneVersJSON(`{"Nom":"owl","Valeur":42}`)
+			RENVOYER uneStructure
+		FIN
+	FIN
+FIN

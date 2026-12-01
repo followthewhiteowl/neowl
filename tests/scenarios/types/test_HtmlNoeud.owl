@@ -1,0 +1,47 @@
+// @sujet : HtmlNœud
+// @résumé : Arbre HTML construit par littéral (Balise, Attributs, Enfants), rendu en chaîne via HtmlNœudVersChaîne. Le texte des enfants est échappé par défaut.
+
+// ============================================================================
+// PROCEDURES PUBLIQUES
+// ============================================================================
+
+// Construction la plus simple : une balise, un seul enfant texte.
+PROCEDURE PUBLIQUE scenario_construction_litterale()
+	nœud est un HtmlNœud = {Balise = p, Enfants = ["Bonjour"]}
+	dbgVérifieEgalité(HtmlNœudVersChaîne(nœud), "<p>Bonjour</p>", "balise p avec un enfant texte")
+FIN
+
+// Les enfants mélangent librement du texte et des nœuds : l'ordre de la
+// liste est l'ordre du rendu.
+PROCEDURE PUBLIQUE scenario_enfants_mixtes_texte_et_noeud()
+	nPrénom est un HtmlNœud = {Balise = b, Enfants = ["Alice"]}
+	nPhrase est un HtmlNœud = {Balise = p, Enfants = ["Bonjour ", nPrénom, " !"]}
+	dbgVérifieEgalité(HtmlNœudVersChaîne(nPhrase), "<p>Bonjour <b>Alice</b> !</p>", "texte, nœud et texte dans l'ordre déclaré")
+FIN
+
+// Une liste se construit en transformant un tableau de données en tableau
+// de nœuds : chaque élément devient un <li>, l'ensemble peuple <ul>.
+PROCEDURE PUBLIQUE scenario_liste_construite_par_transforme()
+PROCEDURE versÉlément(libellé est une chaîne) : HtmlNœud
+	RENVOYER {Balise = li, Enfants = [libellé]}
+FIN
+
+clients est un tableau de chaînes = ["Dupont", "Martin"]
+nListe  est un HtmlNœud           = {Balise = ul, Enfants = clients.Transforme(versÉlément)}
+
+dbgVérifieEgalité(HtmlNœudVersChaîne(nListe), "<ul><li>Dupont</li><li>Martin</li></ul>", "un <li> par élément du tableau, ordre préservé")
+FIN
+
+// Un texte qui ressemble à du HTML est toujours échappé à l'affichage :
+// aucune balise injectée ne peut traverser un enfant texte.
+PROCEDURE PUBLIQUE scenario_echappement_anti_injection()
+	nAvis est un HtmlNœud = {Balise = p, Enfants = ["<b>"]}
+	dbgVérifieEgalité(HtmlNœudVersChaîne(nAvis), "<p>&lt;b&gt;</p>", "texte enfant échappé, aucune balise ne traverse le rendu")
+FIN
+
+// Une balise sans contenu (image, saut de ligne…) se referme toute seule,
+// sans balise fermante ni enfant.
+PROCEDURE PUBLIQUE scenario_balise_vide_sans_fermeture()
+	nImage est un HtmlNœud = {Balise = img, Attributs = {"src":"/photo.png", "alt":"portrait"}}
+	dbgVérifieEgalité(HtmlNœudVersChaîne(nImage), `<img src="/photo.png" alt="portrait">`, "balise vide rendue sans fermeture ni enfant")
+FIN

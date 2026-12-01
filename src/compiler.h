@@ -74,6 +74,13 @@ const char* compiler_projet_boot_langue(void);
 int         compiler_projet_boot_langue_count(void);
 const char* compiler_projet_boot_langue_tag(int index);
 
+/*  — chemins de police declares dans le champ Polices/Fonts du bloc
+ * Projet (ordre de declaration, relatifs a la frontiere projet). Meme fenetre de
+ * validite que compiler_projet_boot_langue. Lu par project_run au boot pour
+ * charger les polices AVANT le top-level. _path(i) retourne NULL hors plage. */
+int         compiler_projet_polices_count(void);
+const char* compiler_projet_polices_path(int index);
+
 /*  — le DERNIER fichier compile declarait-il un bloc
  * `est une CollectionDeProcédures` ? Lu par project_run juste apres le
  * compile d'un compagnon pour gater la capture de son hook Terminaison :

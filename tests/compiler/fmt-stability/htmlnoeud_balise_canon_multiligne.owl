@@ -1,0 +1,14 @@
+PROCEDURE sonde()
+	nStyle est un HtmlNœud = {
+		Balise = style
+		Enfants = ["p { color: red; }"]
+	}
+	nBody est un HtmlNœud = {
+		Balise = body
+		Enfants = ["contenu"]
+	}
+	nDiv est un HtmlNœud = {
+		Balise = div
+		Enfants = ["texte"]
+	}
+FIN

@@ -33,7 +33,7 @@ FIN
 // seule valeur à parcourir.
 PROCEDURE scenario_bornes_egales()
 	nIter est un entier = 0
-	nVu est un entier = -1
+	nVu   est un entier = -1
 	POUR i = 3 À 3 DepuisFin
 		nIter = nIter + 1
 		nVu   = i

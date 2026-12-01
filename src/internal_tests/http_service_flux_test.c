@@ -96,9 +96,9 @@ extern void compiler_reset_poo_state(void);
  * Comptage
  * ================================================================ */
 
-#define NB_FAMILLES 6
-static int g_pass[NB_FAMILLES] = {0, 0, 0, 0, 0, 0};
-static int g_fail[NB_FAMILLES] = {0, 0, 0, 0, 0, 0};
+#define NB_FAMILLES 8
+static int g_pass[NB_FAMILLES] = {0, 0, 0, 0, 0, 0, 0, 0};
+static int g_fail[NB_FAMILLES] = {0, 0, 0, 0, 0, 0, 0, 0};
 static int g_famille = 0;
 
 static void compte(int ok, const char* label, int ligne) {
@@ -610,6 +610,362 @@ static void famille_5_anti_famine(void) {
 }
 
 /* ================================================================
+ * F6 — statique VM-free sous N flux
+ *
+ * N = OWL_VM_THREADS flux octets PARQUES sur la contre-pression occupent TOUS
+ * les threads de drain VM (meme montage que F5, mais N flux au lieu d'un). Un
+ * GET sur une ressource statique (montage FichiersStatiques, 100% C — ni VM ni
+ * GC) doit etre servi RAPIDEMENT via owl_http_exec_handler_rep, le point
+ * d'entree transport partage par owl serve ET owl dev. Apres , le
+ * service sans-VM contourne la FIFO executeur et le pool de drain -> jamais
+ * affame. AVANT le fix, le statique faisait la queue dans la MEME FIFO
+ * (execute_service_job) derriere les flux parques -> famine (503/plafond).
+ *
+ * Differentiel (reste rouge AVANT ET APRES) : une route VM bufferisee (/sain)
+ * deposee sous les memes N flux reste affamee — le bypass ne vise QUE le
+ * sans-VM. Rend l'assertion statique non triviale (pas un elargissement du
+ * pool). Meme discipline de park que famine_joue (F5).
+ * ================================================================ */
+
+#ifdef _WIN32
+  #include <direct.h>
+  #define SF_MKDIR(p) _mkdir(p)
+  #define SF_RMDIR(p) _rmdir(p)
+#else
+  #include <sys/stat.h>
+  #include <unistd.h>
+  #define SF_MKDIR(p) mkdir((p), 0755)
+  #define SF_RMDIR(p) rmdir(p)
+#endif
+
+static void sf_setenv_val(const char* n, const char* v) {
+#ifdef _WIN32
+    _putenv_s(n, v);
+#else
+    if (v[0]) setenv(n, v, 1); else unsetenv(n);
+#endif
+}
+
+static void famille_6_statique_sous_flux(void) {
+    g_famille = 6;
+    compiler_reset_poo_state();
+
+    const int N = 4;                       /* = OWL_VM_THREADS fixe ci-dessous */
+    sf_setenv_val("OWL_VM_THREADS", "4");  /* plafond deterministe */
+
+    /* Ressource statique sur disque (dossier + fichier crees pour le test,
+     * resolus relativement au CWD du runner). */
+    const char* dir  = "famine_assets_f6";
+    const char* body = "console.log('rain');\n";
+    SF_MKDIR(dir);
+    char assetPath[256];
+    snprintf(assetPath, sizeof(assetPath), "%s/app.js", dir);
+    FILE* af = fopen(assetPath, "wb");
+    if (af) { fwrite(body, 1, strlen(body), af); fclose(af); }
+
+    OwlHttpExecConfig cfg;
+    owl_http_exec_config_defaut(&cfg);
+    cfg.file_profondeur    = 16;
+    cfg.plafond_attente_ms = 400;          /* borne l'attente d'un job jamais draine */
+    cfg.source_owl         = SRC_FAMINE;   /* /lent (flux) + /sain (bufferise) */
+    cfg.service_mode       = 1;
+
+    OwlHttpExecuteur* x = owl_http_executeur_cree(&cfg);
+    int demarre = (x != NULL) && owl_http_executeur_demarre(x);
+    CHECK(demarre, "f6_demarre");
+    if (!demarre) {
+        if (x) owl_http_executeur_libere(x);
+        sf_setenv_val("OWL_VM_THREADS", "");
+        return;
+    }
+
+    /* Montage pose APRES la compilation (qui reset les montages avec les
+     * routes). Prefixe canonique /static -> dossier cree ci-dessus. */
+    owl_service_static_mount_add("/static", dir);
+
+    /* N flux octets lents : chacun pousse au-dela de la borne memoire et PARQUE
+     * sur sa contre-pression (jamais draine) -> occupe un thread de drain. */
+    OwlHttpRequete rL; memset(&rL, 0, sizeof(rL));
+    snprintf(rL.methode, sizeof(rL.methode), "GET"); rL.chemin = "/lent";
+    OwlHttpJeton* jL[8] = {0};
+    for (int i = 0; i < N; i++) owl_http_executeur_depose(x, &rL, &jL[i]);
+
+    /* Laisse le pool entamer les N flux et les parquer avant de mesurer. */
+    SF_SLEEP(200);
+
+    /* Mesure : GET /static/app.js via le point d'entree transport reel. Doit
+     * etre 200 bufferise et RAPIDE malgre les N flux parques. */
+    OwlHttpRequete rStat; memset(&rStat, 0, sizeof(rStat));
+    snprintf(rStat.methode, sizeof(rStat.methode), "GET"); rStat.chemin = "/static/app.js";
+    uint64_t t0 = owl_tcp_server_horloge_ms();
+    OwlHttpRep* repStat = owl_http_exec_handler_rep(&rStat, x);
+    uint64_t tStat = owl_tcp_server_horloge_ms() - t0;
+
+    int    statStatique = repStat ? owl_http_rep_statut(repStat)      : 0;
+    int    pasFlux      = repStat ? !owl_http_rep_est_flux(repStat)   : 0;
+    size_t lenStat      = repStat ? owl_http_rep_longueur(repStat)    : 0;
+    if (repStat) owl_http_rep_libere(repStat);
+
+    /* Differentiel : une route VM bufferisee reste affamee sous les memes flux
+     * (le bypass ne couvre QUE le sans-VM). AVANT ET APRES le fix. */
+    OwlHttpRequete rSain; memset(&rSain, 0, sizeof(rSain));
+    snprintf(rSain.methode, sizeof(rSain.methode), "GET"); rSain.chemin = "/sain";
+    OwlHttpRep* repSain = owl_http_exec_handler_rep(&rSain, x);
+    int statSain = repSain ? owl_http_rep_statut(repSain) : 0;
+    if (repSain) owl_http_rep_libere(repSain);
+
+    fprintf(stderr,
+            "  [f6] statique: statut=%d tStat=%lums len=%zu | VM bufferise /sain: statut=%d\n",
+            statStatique, (unsigned long)tStat, lenStat, statSain);
+
+    /* CIBLE : statique 200, bufferise, et VITE malgre N flux parques. */
+    CHECK(statStatique == 200,        "f6_statique_200_sous_n_flux");
+    CHECK(pasFlux,                    "f6_statique_bufferise");
+    CHECK(lenStat == strlen(body),    "f6_statique_corps_complet");
+    CHECK(tStat < 200,                "f6_statique_rapide_hors_fifo");
+
+    /* DIFFERENTIEL : la route VM reste affamee -> l'assertion statique n'est pas
+     * un simple agrandissement du pool. */
+    CHECK(statSain != 200,            "f6_route_vm_reste_affamee");
+
+    /* Teardown SANS HANG : debloque chaque flux parque avant arrete (dont
+     * l'attente de fin de thread est sans borne). */
+    for (int i = 0; i < N; i++) {
+        if (!jL[i]) continue;
+        OwlHttpRep* repL = NULL;
+        for (int k = 0; k < 400; k++) {
+            OwlHttpEssaie es = owl_http_executeur_essaie(x, jL[i], &repL);
+            if (es == OWL_HTTP_ESSAIE_FLUX && repL) break;
+            if (es == OWL_HTTP_ESSAIE_BUFFERISE) { if (repL) { owl_http_rep_libere(repL); repL = NULL; } break; }
+            if (es == OWL_HTTP_ESSAIE_SATURE) break;
+            SF_SLEEP(5);
+        }
+        if (repL && owl_http_rep_est_flux(repL)) {
+            owl_http_rep_flux_marque_consommateur_fini(repL);
+            owl_http_rep_flux_relache(repL);
+        } else if (repL) {
+            owl_http_rep_libere(repL);
+        }
+    }
+    owl_http_executeur_arrete(x);
+    owl_http_executeur_libere(x);
+
+    owl_service_static_mount_reset();
+    remove(assetPath);
+    SF_RMDIR(dir);
+    sf_setenv_val("OWL_VM_THREADS", "");
+}
+
+/* ================================================================
+ * F7 — swap d'executeur pendant un jeton async EN VOL
+ *
+ * Verrou C du handoff async « provider » d'owl dev : le transport EMPRUNTE un
+ * executeur par requete flux (vtable async_emprunte/async_rend de
+ * OwlHttpServeurConfig), le DEPOSE, et le reacteur resout le jeton via essaie.
+ * L'emprunt (compte par le provider) maintient l'executeur en vie TANT QUE le
+ * reacteur peut y toucher ; il est rendu des que le jeton se resout (hd->jeton
+ * -> NULL). Un reload d'owl dev qui attend emprunt==0 avant arrete+libere ne
+ * peut donc JAMAIS liberer un executeur sur lequel le reacteur fait encore
+ * essaie/abandonne.
+ *
+ * Ce test modelise le provider (compteur d'emprunts, sans la logique de reload)
+ * et prouve, a travers le VRAI transport (pool reacteur + socket loopback) :
+ *   - le handoff passe par async_emprunte (emprunts_tot == 1 pour 1 requete) :
+ *     c'est le DISCRIMINANT — ROUGE sans l'impl (le transport ignore
+ *     async_emprunte et sert le flux en synchrone), VERT une fois sert_requete
+ *     cable sur le vtable provider.
+ *   - l'emprunt est rendu EXACTEMENT une fois (borrow revient a 0 a la
+ *     resolution) : ni fuite (un reload bloquerait) ni double-rendu.
+ *   - SWAP : une fois borrow==0, l'ancien executeur est arrete+libere et un
+ *     second executeur sert la requete suivante — aucun essaie/abandonne sur
+ *     l'executeur libere (garde ASan sur le scenario UAF reel).
+ * ================================================================ */
+
+#ifdef _WIN32
+  typedef CRITICAL_SECTION sf_mx_t;
+  static void sf_mx_init(sf_mx_t* m)    { InitializeCriticalSection(m); }
+  static void sf_mx_detruit(sf_mx_t* m) { DeleteCriticalSection(m); }
+  static void sf_mx_lock(sf_mx_t* m)    { EnterCriticalSection(m); }
+  static void sf_mx_unlock(sf_mx_t* m)  { LeaveCriticalSection(m); }
+#else
+  #include <pthread.h>
+  typedef pthread_mutex_t sf_mx_t;
+  static void sf_mx_init(sf_mx_t* m)    { pthread_mutex_init(m, NULL); }
+  static void sf_mx_detruit(sf_mx_t* m) { pthread_mutex_destroy(m); }
+  static void sf_mx_lock(sf_mx_t* m)    { pthread_mutex_lock(m); }
+  static void sf_mx_unlock(sf_mx_t* m)  { pthread_mutex_unlock(m); }
+#endif
+
+typedef struct {
+    OwlHttpExecuteur* x;            /* executeur courant (swappe par le test) */
+    long              borrow;       /* emprunts en vol */
+    long              emprunts_tot; /* total emprunts (preuve de handoff) */
+    sf_mx_t           mx;
+} SwapProvider;
+
+/* Miroir du vtable owl dev : classe flux sous verrou (seules les routes flux
+ * migrent au reacteur), compte l'emprunt et rend l'executeur courant. */
+static OwlHttpExecuteur* swap_emprunte(void* user, const OwlHttpRequete* req) {
+    SwapProvider* p = (SwapProvider*)user;
+    if (!owl_http_service_route_est_flux(req->methode, req->chemin)) return NULL;
+    sf_mx_lock(&p->mx);
+    OwlHttpExecuteur* x = p->x;
+    if (x) { p->borrow++; p->emprunts_tot++; }
+    sf_mx_unlock(&p->mx);
+    return x;
+}
+
+static void swap_rend(void* user, OwlHttpExecuteur* x) {
+    SwapProvider* p = (SwapProvider*)user;
+    (void)x;
+    sf_mx_lock(&p->mx);
+    p->borrow--;
+    sf_mx_unlock(&p->mx);
+}
+
+static long swap_borrow_lu(SwapProvider* p) {
+    sf_mx_lock(&p->mx); long b = p->borrow; sf_mx_unlock(&p->mx); return b;
+}
+static long swap_tot_lu(SwapProvider* p) {
+    sf_mx_lock(&p->mx); long t = p->emprunts_tot; sf_mx_unlock(&p->mx); return t;
+}
+
+/* Client MockPeer minimal : un GET, une lecture bornee (calque de
+ * http_reacteur_stream_test.c::MP). */
+typedef struct { OwlMockPeer* pair; char req[96]; } SfClient;
+
+static void sf_client_get(SfClient* c, int port, const char* chemin, int timeout_ms) {
+    memset(c, 0, sizeof(*c));
+    snprintf(c->req, sizeof(c->req), "GET %s HTTP/1.1\r\nHost: h\r\n\r\n", chemin);
+    OwlMockPeerConfig mc;
+    owl_mock_peer_config_defaut(&mc);
+    mc.role                       = OWL_MOCK_ROLE_CONNECTE;
+    mc.hote                       = "127.0.0.1";
+    mc.port                       = port;
+    mc.octets                     = c->req;
+    mc.octets_len                 = strlen(c->req);
+    mc.decoupe                    = OWL_MOCK_DECOUPE_BLOC;
+    mc.lire_apres_ecriture        = 1;
+    mc.fermer_envoi_avant_lecture = 1;
+    mc.timeout_lecture_ms         = timeout_ms;
+    mc.fermer_apres_ecriture      = 1;
+    c->pair = owl_mock_peer_demarre(&mc);
+}
+static void sf_client_joint(SfClient* c)  { if (c->pair) owl_mock_peer_joint(c->pair); }
+static void sf_client_libere(SfClient* c) { if (c->pair) { owl_mock_peer_libere(c->pair); c->pair = NULL; } }
+static const char* sf_client_recu(const SfClient* c) {
+    if (!c->pair) return "";
+    size_t l = 0;
+    return owl_mock_peer_recu(c->pair, &l);
+}
+
+static void famille_7_swap_executeur(void) {
+    g_famille = 7;
+    compiler_reset_poo_state();
+
+    SwapProvider prov;
+    memset(&prov, 0, sizeof(prov));
+    sf_mx_init(&prov.mx);
+
+    OwlHttpExecuteur* x1 = cree_service(SRC_SSE);
+    if (!x1 || !owl_http_executeur_demarre(x1)) {
+        CHECK(0, "swap_x1_demarre");
+        if (x1) owl_http_executeur_libere(x1);
+        sf_mx_detruit(&prov.mx);
+        return;
+    }
+    prov.x = x1;
+
+    OwlTcpListener l;
+    if (!owl_tcp_listener_ouvre(&l, "127.0.0.1", 0, 8, false)) {
+        CHECK(0, "swap_ecoute");
+        owl_http_executeur_arrete(x1); owl_http_executeur_libere(x1);
+        sf_mx_detruit(&prov.mx);
+        return;
+    }
+
+    OwlHttpServeurConfig cfg;
+    owl_http_serveur_config_defaut(&cfg);
+    cfg.handler_rep         = owl_http_exec_handler_rep;  /* controle inline */
+    cfg.handler_rep_user    = x1;
+    cfg.async_provider_user = &prov;                      /* vtable provider (owl dev) */
+    cfg.async_emprunte      = swap_emprunte;
+    cfg.async_rend          = swap_rend;
+
+    OwlTcpPoolConfig pc;
+    owl_tcp_pool_config_defaut(&pc);
+    pc.nb_workers     = 4;
+    pc.connexions_max = 4;
+
+    OwlTcpPool* pool = owl_http_serveur_pool_demarre(&l, &cfg, &pc);
+    if (!pool) {
+        CHECK(0, "swap_pool");
+        owl_tcp_listener_ferme(&l);
+        owl_http_executeur_arrete(x1); owl_http_executeur_libere(x1);
+        sf_mx_detruit(&prov.mx);
+        return;
+    }
+    int port = owl_tcp_listener_port(&l);
+
+    /* --- 1re requete flux : passe par le handoff async (emprunte -> depose ->
+     * reacteur resout -> rend). --- */
+    SfClient c1;
+    sf_client_get(&c1, port, "/sse", 8000);
+    sf_client_joint(&c1);
+    const char* r1 = sf_client_recu(&c1);
+
+    CHECK(strstr(r1, "data: alpha\n\n") != NULL, "swap_flux1_servi");
+    CHECK(strstr(r1, "data: gamma\n\n") != NULL, "swap_flux1_complet");
+    /* DISCRIMINANT : le handoff a emprunte l'executeur via le provider. ROUGE
+     * sans l'impl (le transport ignore async_emprunte et sert en synchrone). */
+    CHECK(swap_tot_lu(&prov) == 1, "swap_handoff_via_emprunte");
+    /* Emprunt rendu EXACTEMENT une fois : borrow revient a 0 a la resolution. */
+    CHECK(swap_borrow_lu(&prov) == 0, "swap_emprunt_rendu_une_fois");
+    sf_client_libere(&c1);
+
+    /* --- SWAP (discipline reload owl dev) : borrow==0 -> couper les nouveaux
+     * emprunts (prov.x=NULL, analogue de en_reload), arreter+liberer x1 AVANT
+     * de creer x2 (une seule VM a la fois), puis x2 prend la releve. La garde
+     * (borrow==0 avant libere) est exactement la discipline du reload : aucun
+     * essaie/abandonne ne peut toucher x1 libere (ASan sur le scenario UAF). --- */
+    CHECK(swap_borrow_lu(&prov) == 0, "swap_garde_borrow_zero_avant_libere");
+
+    sf_mx_lock(&prov.mx);
+    prov.x = NULL;   /* plus d'emprunt sur x1 pendant la fenetre de swap */
+    sf_mx_unlock(&prov.mx);
+
+    owl_http_executeur_arrete(x1);
+    owl_http_executeur_libere(x1);
+    compiler_reset_poo_state();   /* registre compile-time global : reset avant le 2e executeur */
+
+    OwlHttpExecuteur* x2 = cree_service(SRC_SSE);
+    int x2_ok = (x2 != NULL) && owl_http_executeur_demarre(x2);
+    CHECK(x2_ok, "swap_x2_demarre");
+
+    sf_mx_lock(&prov.mx);
+    prov.x = x2_ok ? x2 : NULL;
+    sf_mx_unlock(&prov.mx);
+    cfg.handler_rep_user = x2;   /* l'inline suit aussi le swap */
+
+    if (x2_ok) {
+        SfClient c2;
+        sf_client_get(&c2, port, "/sse", 8000);
+        sf_client_joint(&c2);
+        const char* r2 = sf_client_recu(&c2);
+        CHECK(strstr(r2, "data: alpha\n\n") != NULL, "swap_flux2_servi_apres_swap");
+        CHECK(swap_tot_lu(&prov) == 2, "swap_handoff2_via_emprunte");
+        CHECK(swap_borrow_lu(&prov) == 0, "swap_emprunt2_rendu");
+        sf_client_libere(&c2);
+    }
+
+    owl_tcp_pool_arrete(pool);
+    owl_tcp_listener_ferme(&l);
+    if (x2_ok) { owl_http_executeur_arrete(x2); owl_http_executeur_libere(x2); }
+    else if (x2) owl_http_executeur_libere(x2);
+    sf_mx_detruit(&prov.mx);
+}
+
+/* ================================================================
  * Point d'entree
  * ================================================================ */
 
@@ -624,6 +980,8 @@ int http_service_flux_self_test_run(void) {
     famille_3_bufferise_intact();
     famille_4_anti_croisement();
     famille_5_anti_famine();
+    famille_6_statique_sous_flux();
+    famille_7_swap_executeur();
 
     int total_pass = 0, total_fail = 0;
     for (int i = 0; i < NB_FAMILLES; i++) { total_pass += g_pass[i]; total_fail += g_fail[i]; }

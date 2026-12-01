@@ -605,6 +605,22 @@ static Value fn_hash_fichier(int argCount, Value* args) {
  * HMAC
  * ================================================================ */
 
+/*  — HMAC-SHA256 brut sur octets, encode en hex minuscule (64 chars +
+ * NUL dans `out`). Helper interne reutilisable (signature de session cookie,
+ * session_store.c) ; ne traverse jamais le dispatch natif ni la VM. Retourne 0
+ * si ok, -1 sinon. */
+int owl_hmac_sha256_hex(const unsigned char* msg, size_t msgLen,
+                        const unsigned char* key, size_t keyLen,
+                        char out[65]) {
+    const mbedtls_md_info_t* info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+    if (info == NULL) return -1;
+    unsigned char mac[32];
+    if (mbedtls_md_hmac(info, key, keyLen, msg, msgLen, mac) != 0) return -1;
+    int n = hex_encode(mac, 32, out);
+    out[n] = '\0';
+    return 0;
+}
+
 /* HMACChaine -- alias historique. Forwarde vers l implementation partagee du hachage de chaine, avec un
  * algo HMAC, qui dispatche correctement entre mbedTLS et SHA-3.
  *

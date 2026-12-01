@@ -1182,7 +1182,7 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/hfsql_embed_local.cmake" OPTIONAL)
 
 set(HFSQL_PACK_OBJ "${CMAKE_BINARY_DIR}/hfsql_pack.o")
 find_program(XZ_EXECUTABLE xz)
-if(EXISTS "${HFSQL_PACK_SRC}" AND XZ_EXECUTABLE)
+if(EXISTS "${HFSQL_PACK_SRC}" AND XZ_EXECUTABLE AND NOT OWL_MUSL_STATIC)
     set(HFSQL_EXTRACT_DIR "${CMAKE_BINARY_DIR}/hfsql_extract")
     set(HFSQL_TAR         "${CMAKE_BINARY_DIR}/hfsql_pack.tar")
     set(HFSQL_TARLZMA     "${CMAKE_BINARY_DIR}/hfsql_pack.tar.lzma")
@@ -1248,6 +1248,10 @@ if(EXISTS "${HFSQL_PACK_SRC}" AND XZ_EXECUTABLE)
         target_link_libraries(owl_odbc INTERFACE ${CMAKE_DL_LIBS})
     endif()
     message(STATUS "HFSQL: pack embedded (${CMAKE_SYSTEM_NAME}, tar.lzma)")
+elseif(OWL_MUSL_STATIC)
+    target_compile_definitions(owl_odbc INTERFACE OWL_HAS_HFSQL_EMBED=0)
+    message(STATUS "HFSQL: cible Linux statique — pack non embarque "
+                   "(backends a pilote externe indisponibles par conception).")
 elseif(NOT EXISTS "${HFSQL_PACK_SRC}")
     target_compile_definitions(owl_odbc INTERFACE OWL_HAS_HFSQL_EMBED=0)
     message(WARNING "HFSQL: ${HFSQL_PACK_SRC} absent, pack non embed.")
@@ -1440,6 +1444,7 @@ set(OWL_CORE_SRCS
     src/stdlib_image.c
     src/stdlib_icones.c
     src/stdlib_codebarres.c
+    src/stdlib_html.c
     src/stdlib_log.c
     src/stdlib_oauth.c
     src/stdlib_theme.c
@@ -1580,6 +1585,9 @@ set(OWL_CORE_SRCS
     # listener reel binde -> boucle accept. La GLUE qui rend un ServiceREST
     # lancable ; self-test bout-en-bout sur un vrai port + vrai client TCP.
     src/owl_serve.c
+    # `owl dev` : montage serve + couche live-coding (wrapper reload
+    # SSE + injection HTML + watch mtime + swap d'executeur a chaud).
+    src/owl_dev.c
     src/internal_tests/http_serve_test.c
     # Pool de workers reseau, phase A1.1b : N connexions
     # menees en parallele derriere la MEME file bornee et le MEME
@@ -1639,6 +1647,12 @@ set(OWL_CORE_SRCS
     # qu'un flux long retient son worker (ROUGE) tant que le reacteur ne
     # drainera pas via POLLOUT sans dispatch worker (VERT attendu apres W5).
     src/internal_tests/http_reacteur_stream_test.c
+    # Keep-alive evenementiel (park/resume),  : digue test-first
+    # model-free. Discriminant de famine (N connexions keep-alive idle ne
+    # doivent retenir aucun worker) + correction park->resume. ROUGE tant
+    # que la boucle keep-alive bloque le worker au creux inter-requetes
+    # (VERT apres le park/resume event-driven, ).
+    src/internal_tests/http_reacteur_keepalive_test.c
     # Annulation de generation a la deconnexion client,  : digue
     # test-first model-free (producteur C paced, PAS de LLM) qui mesure la
     # PROMPTITUDE de la detection d'abandon (nombre de chunks perdus avant
@@ -1683,6 +1697,7 @@ set(OWL_CORE_SRCS
     src/ui_presentation.c
     src/etat_decl.c
     src/service_decl.c
+    src/session_store.c
     src/http_route.c
     # Generateur OpenAPI 3 derive de l'AST ServiceREST/OperationHTTP :
     # source de verite unique (service_decl), consomme par `owl openapi` et la
@@ -2529,7 +2544,13 @@ endif()
 # .h car les transitives (chunk.h, value.h, table.h, ...) sont
 # largement intriquees et tracker un sous-ensemble fiable demanderait
 # un audit recurrent. Le surcout disque est ~200 Ko.
-file(GLOB _OWL_HEADERS "${CMAKE_SOURCE_DIR}/src/*.h")
+#
+# On copie AUSSI les *.def : certains .h les incluent par #include relatif
+# (owl_limits.h -> owl_limits.def, owl_errors.h -> owl_errors.def,
+# owl_categories.h -> owl_categories.def). Sans eux dans include/owl/, le
+# bundle genere par `owl build` echoue sur 'owl_limits.def file not found'
+# -> aucun exe utilisateur produisible.
+file(GLOB _OWL_HEADERS "${CMAKE_SOURCE_DIR}/src/*.h" "${CMAKE_SOURCE_DIR}/src/*.def")
 foreach(_hdr ${_OWL_HEADERS})
     get_filename_component(_name ${_hdr} NAME)
     configure_file(${_hdr} "${CMAKE_BINARY_DIR}/include/owl/${_name}" COPYONLY)
@@ -2565,7 +2586,11 @@ else()
     set(_owl_distrib_gui_copy "")
 endif()
 add_custom_target(owl_distrib ALL
+    # NB : cette liste doit suivre les libs statiques vendorees (vendor/) linkees
+    # par le runtime. Une lib ajoutee a vendor/ sans etre stagee ici -> owl-build
+    # casse au link ('unable to find static system library owl_xxx').
     DEPENDS owl_core owl_sql owl_runtime_console ${_owl_distrib_gui_deps} owl_mbedtls owl_pcre2 owl_miniz owl_lzma owl_md4c owl_sqlite owl_ca LibXml2
+            owl_mpdecimal owl_zint owl_argon2 owl_libxls owl_llhttp owl_libssh2 owl_webp owl_brotli owl_woff2
     COMMAND ${CMAKE_COMMAND} -E make_directory "${OWL_LIB_OUT}"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "$<TARGET_FILE:owl_core>"            "${OWL_LIB_OUT}/"
@@ -2590,6 +2615,15 @@ add_custom_target(owl_distrib ALL
             "$<TARGET_FILE:owl_ca>"        "${OWL_LIB_OUT}/"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "$<TARGET_FILE:LibXml2>"       "${OWL_LIB_OUT}/"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:owl_mpdecimal>" "${OWL_LIB_OUT}/"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:owl_zint>"      "${OWL_LIB_OUT}/"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:owl_argon2>"    "${OWL_LIB_OUT}/"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:owl_libxls>"    "${OWL_LIB_OUT}/"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:owl_llhttp>"    "${OWL_LIB_OUT}/"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:owl_libssh2>"   "${OWL_LIB_OUT}/"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:owl_webp>"      "${OWL_LIB_OUT}/"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:owl_brotli>"    "${OWL_LIB_OUT}/"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:owl_woff2>"     "${OWL_LIB_OUT}/"
     COMMENT "Preparing OWL distrib layout (lib/${OWL_TARGET_TRIPLE}/*.a + include/owl/*.h)"
 )
 

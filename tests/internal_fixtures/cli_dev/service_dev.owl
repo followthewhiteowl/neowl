@@ -1,0 +1,37 @@
+// Fixture  — page HTML complète (html/body) servie par un
+// ServiceREST, utilisée pour verrouiller l'injection dev-only du client de
+// reload. Une route GET / rend un arbre HtmlNœud complet (une cible
+// `</body>` existe pour l'injection), une route GET /texte reste du texte
+// brut (non-régression : pas d'injection hors text/html).
+ServiceDev est un ServiceREST
+	PROPRIETES
+		UrlBase = []
+	FIN
+
+	Accueil est une OpérationHTTP
+		PROPRIETES
+			Méthode  = httpGet
+			Chemin   = []
+			Réponses = [httpOK]
+			CodeÉtat = httpOK
+		FIN
+		PROCEDURE surRequête()
+			nTitre est un HtmlNœud = {Balise = h1, Enfants = ["Bonjour"]}
+			nCorps est un HtmlNœud = {Balise = body, Enfants = [nTitre]}
+			nPage  est un HtmlNœud = {Balise = html, Enfants = [nCorps]}
+			MoiMême..Réponse..Corps = nPage
+		FIN
+	FIN
+
+	Texte est une OpérationHTTP
+		PROPRIETES
+			Méthode  = httpGet
+			Chemin   = ["texte"]
+			Réponses = [httpOK]
+			CodeÉtat = httpOK
+		FIN
+		PROCEDURE surRequête()
+			MoiMême..Réponse..Corps = "brut"
+		FIN
+	FIN
+FIN

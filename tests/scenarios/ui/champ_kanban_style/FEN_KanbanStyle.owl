@@ -1,0 +1,18 @@
+// Fenêtre voisine — ressource pour test_champ_kanban_style.owl.
+FEN_KanbanStyle est une Fenêtre
+	PROPRIETES
+		Titre       = "Style"
+		Disposition = dispLibre
+		Largeur     = 500
+		Hauteur     = 400
+	FIN
+
+	KAN_Style est un Champ Kanban
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 460
+			Hauteur = 340
+		FIN
+	FIN
+FIN

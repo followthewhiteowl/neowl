@@ -13,9 +13,11 @@
 
 #include "owl_stdlib.h"
 #include "owl_registry.h"
+#include "owl_errors.h"
 #include "sentinels.h"
 #include "vm.h"
 #include <string.h>
+#include <time.h>
 
 /* Set a field on an instance's field table. Copies the key string.
  *
@@ -294,6 +296,10 @@ static ObjInstance* build_Projet_template(void) {
      * langue source implicite fr-FR, cf. owl_i18n_set_project_source). */
     ObjArray* langues = obj_new_array();
     inst_field_set_value(tpl, "Langues", OBJ_VAL(langues));
+    /*  — Polices : tableau vide par defaut (projet sans police custom).
+     * Reecrit par le bloc PROPRIETES (liste de chemins). */
+    ObjArray* polices = obj_new_array();
+    inst_field_set_value(tpl, "Polices", OBJ_VAL(polices));
     /*  — PropriétésPersonnaliséesTousChamps : tableau des noms de props
      * custom declarees (vide par defaut). Reecrit par le bloc PROPRIETES. */
     ObjArray* customProps = obj_new_array();
@@ -1392,6 +1398,158 @@ static ObjInstance* build_styleZoneRepetee_template(void) {
     return tpl;
 }
 
+/* styleKanbanBoard — fond du tableau Kanban. Feuilles plates :
+ * CouleurFond / Marge / Espacement. Sentinelles -1 = « non pose ». */
+static ObjInstance* build_styleKanbanBoard_template(void) {
+    ObjString* name = obj_copy_string("styleKanbanBoard", 16);
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    inst_field_set_int(tpl, "CouleurFond", -1);
+    inst_field_set_int(tpl, "Marge",       -1);
+    inst_field_set_int(tpl, "Espacement",  -1);
+    vm_pop();
+    return tpl;
+}
+
+/* styleKanbanColonne — colonne du tableau. Feuilles plates
+ * (CouleurFond/Largeur/LargeurMax/CouleurBordure/Arrondi) + sous-objet Entête (brique texte). */
+static ObjInstance* build_styleKanbanColonne_template(void) {
+    ObjString* name = obj_copy_string("styleKanbanColonne", 18);
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    inst_field_set_int(tpl, "CouleurFond",    -1);
+    inst_field_set_int(tpl, "Largeur",        -1);
+    inst_field_set_int(tpl, "LargeurMax",     -1);
+    inst_field_set_int(tpl, "CouleurBordure", -1);
+    inst_field_set_int(tpl, "Arrondi",        -1);
+    {
+        ObjInstance* e = build_styleLibelleSaisie_template();
+        vm_push(OBJ_VAL(e));
+        set_field_instance(tpl, "Entete", e);
+        vm_pop();
+    }
+    vm_pop();
+    return tpl;
+}
+
+/* styleKanbanCarte — carte du tableau. Feuilles plates
+ * (CouleurFond/CouleurBordure/Arrondi/Padding) + trois sous-objets texte
+ * Titre/Texte/Pied (brique texte). */
+static ObjInstance* build_styleKanbanCarte_template(void) {
+    ObjString* name = obj_copy_string("styleKanbanCarte", 16);
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    inst_field_set_int(tpl, "CouleurFond",    -1);
+    inst_field_set_int(tpl, "CouleurBordure", -1);
+    inst_field_set_int(tpl, "Arrondi",        -1);
+    inst_field_set_int(tpl, "Padding",        -1);
+    {
+        ObjInstance* t = build_styleLibelleSaisie_template();
+        vm_push(OBJ_VAL(t));
+        set_field_instance(tpl, "Titre", t);
+        vm_pop();
+    }
+    {
+        ObjInstance* tx = build_styleLibelleSaisie_template();
+        vm_push(OBJ_VAL(tx));
+        set_field_instance(tpl, "Texte", tx);
+        vm_pop();
+    }
+    {
+        ObjInstance* pi = build_styleLibelleSaisie_template();
+        vm_push(OBJ_VAL(pi));
+        set_field_instance(tpl, "Pied", pi);
+        vm_pop();
+    }
+    vm_pop();
+    return tpl;
+}
+
+/* styleKanbanCarteEtat — surcharge plate d'une carte sous
+ * interaction (CouleurFond/CouleurBordure). Type partage par CarteSélectionnée
+ * et CarteSurvolée (instances distinctes). */
+static ObjInstance* build_styleKanbanCarteEtat_template(void) {
+    ObjString* name = obj_copy_string("styleKanbanCarteEtat", 20);
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    inst_field_set_int(tpl, "CouleurFond",    -1);
+    inst_field_set_int(tpl, "CouleurBordure", -1);
+    vm_pop();
+    return tpl;
+}
+
+/* styleKanbanCarteEnDeplacement — rendu de la carte traine
+ * (Opacité/CouleurLigneInsertion). */
+static ObjInstance* build_styleKanbanCarteEnDeplacement_template(void) {
+    ObjString* name = obj_copy_string("styleKanbanCarteEnDeplacement", 29);
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    inst_field_set_int(tpl, "Opacite",                -1);
+    inst_field_set_int(tpl, "CouleurLigneInsertion",  -1);
+    vm_pop();
+    return tpl;
+}
+
+/* styleKanban — modele de style typé du Champ Kanban. Six
+ * sous-elements : Board, Colonne, Carte, CarteSélectionnée, CarteSurvolée,
+ * CarteEnDéplacement. Statique (surcharges d'etat portees par les sous-elements
+ * CarteSélectionnée/Survolée eux-memes, pas de membre Etats). */
+static ObjInstance* build_styleKanban_template(void) {
+    ObjString* name = obj_copy_string("styleKanban", 11);
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    {
+        ObjInstance* b = build_styleKanbanBoard_template();
+        vm_push(OBJ_VAL(b));
+        set_field_instance(tpl, "Board", b);
+        vm_pop();
+    }
+    {
+        ObjInstance* c = build_styleKanbanColonne_template();
+        vm_push(OBJ_VAL(c));
+        set_field_instance(tpl, "Colonne", c);
+        vm_pop();
+    }
+    {
+        ObjInstance* ca = build_styleKanbanCarte_template();
+        vm_push(OBJ_VAL(ca));
+        set_field_instance(tpl, "Carte", ca);
+        vm_pop();
+    }
+    {
+        ObjInstance* sel = build_styleKanbanCarteEtat_template();
+        vm_push(OBJ_VAL(sel));
+        set_field_instance(tpl, "CarteSelectionnee", sel);
+        vm_pop();
+    }
+    {
+        ObjInstance* hov = build_styleKanbanCarteEtat_template();
+        vm_push(OBJ_VAL(hov));
+        set_field_instance(tpl, "CarteSurvolee", hov);
+        vm_pop();
+    }
+    {
+        ObjInstance* drag = build_styleKanbanCarteEnDeplacement_template();
+        vm_push(OBJ_VAL(drag));
+        set_field_instance(tpl, "CarteEnDeplacement", drag);
+        vm_pop();
+    }
+    vm_pop();
+    return tpl;
+}
+
 /*  (ticket C) — styleMenuPrincipal : brique texte des surfaces
  * stateful du menu (Barre + OptionMenu). Palette MINIMALE, pertinente pour un
  * menu : Couleur (texte), CouleurFond, Police. Pas de Retraits ni de Cadre
@@ -2052,6 +2210,173 @@ static const OwlField FIELDS_Chrono[] = {
     {0},
 };
 
+/* ================================================================
+ * Kanban (lot 1) — types données : carte + permissions par carte.
+ *
+ * kanbanCarte agrège une sous-instance kanbanActionAutorisée (permissions)
+ * et deux propriétés calculées en lecture seule (Indice, NomListe), dont la
+ * valeur de vérité vit dans les champs internes _indice / _nomliste : le
+ * getter les lit, le storage public est ignoré, et l'écriture est refusée par
+ * le hook onFieldSet (même mécanique que Timer..Actif). La Date est posée
+ * fraîche à chaque déclaration par la factory __KanbanCarteNouveau (une carte
+ * neuve est horodatée « maintenant »).
+ * ================================================================ */
+
+static int64_t kanban_field_int(ObjInstance* inst, const char* name) {
+    vm_push(OBJ_VAL(inst));
+    ObjString* k = obj_copy_string(name, (int)strlen(name));
+    vm_pop();
+    Value v;
+    if (table_get(&inst->fields, k, &v) && IS_INTEGER(v)) return AS_INTEGER(v);
+    return 0;
+}
+
+static bool kanban_field_value(ObjInstance* inst, const char* name, Value* out) {
+    vm_push(OBJ_VAL(inst));
+    ObjString* k = obj_copy_string(name, (int)strlen(name));
+    vm_pop();
+    return table_get(&inst->fields, k, out);
+}
+
+/* ..Indice / ..NomListe : getters computés (lecture de la valeur de vérité
+ * interne), branchés via FIELDS_kanbanCarte. */
+static Value fn_kanbancarte_indice(int argCount, Value* args) {
+    if (argCount >= 1 && IS_INSTANCE(args[0]))
+        return INTEGER_VAL(kanban_field_int(AS_INSTANCE(args[0]), "_indice"));
+    return INTEGER_VAL(0);
+}
+
+static Value fn_kanbancarte_nomliste(int argCount, Value* args) {
+    if (argCount >= 1 && IS_INSTANCE(args[0])) {
+        Value v;
+        if (kanban_field_value(AS_INSTANCE(args[0]), "_nomliste", &v)) return v;
+    }
+    return OBJ_VAL(obj_copy_string("", 0));
+}
+
+/* Hook onFieldSet : refuse l'écriture des propriétés en lecture seule. Le
+ * getter computé ignore déjà le storage public, donc la valeur relue reste
+ * inchangée ; on ne fait que signaler l'erreur (soft-error ). */
+static void owl_kanbancarte_on_field_set(ObjInstance* inst, const char* fieldName) {
+    (void)inst;
+    if (strcmp(fieldName, "Indice") == 0 || strcmp(fieldName, "NomListe") == 0) {
+        owl_emit_native_error(E_NATIVE_KANBAN_CARTE_FIELD_READONLY, "kanbanCarte",
+                              "field", fieldName, NULL);
+    }
+}
+
+/* kanbanActionAutorisée — 4 permissions booléennes (toutes Faux par défaut). */
+static ObjInstance* build_kanbanActionAutorisee_instance(void) {
+    const char* nm = "kanbanActionAutoris\xc3\xa9""e";  /* kanbanActionAutorisée */
+    ObjString* name = obj_copy_string(nm, (int)strlen(nm));
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    inst_field_set_bool(tpl, "AfficherDetail", false);
+    inst_field_set_bool(tpl, "ChangerListe",   false);
+    inst_field_set_bool(tpl, "Deplacer",       false);
+    inst_field_set_bool(tpl, "Supprimer",      false);
+    vm_pop();
+    return tpl;
+}
+
+/* kanbanCarte — instance fraîche (Date = maintenant, sous-instance permissions
+ * neuve). Sert à la fois de template vm.types (résolution de chaîne au compile)
+ * et de corps de la factory runtime. */
+static ObjInstance* build_kanbanCarte_instance(void) {
+    const char* nm = "kanbanCarte";
+    ObjString* name = obj_copy_string(nm, (int)strlen(nm));
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    inst_field_set_str(tpl, "Titre",       "");
+    inst_field_set_str(tpl, "Texte",       "");
+    /* Date initialisée à l'instant présent. */
+    {
+        time_t tt = time(NULL);
+        struct tm* now = localtime(&tt);
+        inst_field_set_value(tpl, "Date",
+            OBJ_VAL(obj_new_datetime(now->tm_year + 1900, now->tm_mon + 1,
+                                     now->tm_mday, now->tm_hour, now->tm_min,
+                                     now->tm_sec, 0)));
+    }
+    inst_field_set_str(tpl, "Intervenant", "");
+    /* Valeur de vérité des propriétés RO (le public Indice/NomListe est
+     * shadow par les getters computés). */
+    inst_field_set_int(tpl, "_indice",   0);
+    inst_field_set_str(tpl, "_nomliste", "");
+    {
+        ObjInstance* sub = build_kanbanActionAutorisee_instance();
+        set_field_instance(tpl, "ActionAutorisee", sub);
+    }
+    inst_field_set_str(tpl, "FenetreInterne", "");
+    inst_field_set_str(tpl, "PageInterne",    "");
+    inst_field_set_bool(tpl, "Visible",       true);   /* carte neuve visible */
+    vm_pop();
+    return tpl;
+}
+
+/* Factory arité 0 émise par le compilateur pour `c est un kanbanCarte` :
+ * instance FRAÎCHE à chaque déclaration (Date courante, permissions neuves). */
+static Value fn_kanbancarte_nouveau(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(build_kanbanCarte_instance());
+}
+
+static const OwlField FIELDS_kanbanActionAutorisee[] = {
+    {"AfficherDetail", "AfficherDétail", "booléen", "Faux",
+     "autorise l'ouverture du détail de la carte", "allows opening the card details",
+     .nameEN="ViewDetails"},
+    {"ChangerListe",   NULL,             "booléen", "Faux",
+     "autorise le déplacement de la carte vers une autre liste", "allows moving the card to another list",
+     .nameEN="ChangeList"},
+    {"Deplacer",       "Déplacer",       "booléen", "Faux",
+     "autorise le déplacement de la carte au sein de sa liste", "allows moving the card within its list",
+     .nameEN="Move"},
+    {"Supprimer",      NULL,             "booléen", "Faux",
+     "autorise la suppression de la carte", "allows deleting the card",
+     .nameEN="Remove"},
+    {0},
+};
+
+static const OwlField FIELDS_kanbanCarte[] = {
+    {"Titre",          NULL,             "chaîne",    "\"\"",
+     "titre de la carte", "card title", .nameEN="Title"},
+    {"Texte",          NULL,             "chaîne",    "\"\"",
+     "contenu de la carte, stocké tel quel", "card body, stored verbatim",
+     .nameEN="Text"},
+    {"Date",           NULL,             "dateheure", "DateHeureSys()",
+     "date et heure de la carte (horodatée à la création par défaut)",
+     "card date and time (stamped at creation by default)", .nameEN="Date"},
+    {"Intervenant",    NULL,             "chaîne",    "\"\"",
+     "personne assignée à la carte", "person assigned to the card",
+     .nameEN="Contributor"},
+    {"Indice",         NULL,             "entier",    "0",
+     "position de la carte dans sa liste (lecture seule)",
+     "card position within its list (read-only)",
+     .nameEN="Index", .computeGetter=fn_kanbancarte_indice},
+    {"NomListe",       NULL,             "chaîne",    "\"\"",
+     "nom de la liste qui porte la carte (lecture seule)",
+     "name of the list holding the card (read-only)",
+     .nameEN="ListName", .computeGetter=fn_kanbancarte_nomliste},
+    {"ActionAutorisee", "ActionAutorisée", "kanbanActionAutorisée", "permissions par défaut",
+     "permissions de la carte (sous-objet aux 4 booléens)",
+     "card permissions (sub-object with 4 booleans)", .nameEN="ActionAllowed"},
+    {"FenetreInterne", "FenêtreInterne", "chaîne",    "\"\"",
+     "nom de la fenêtre interne affichant le détail de la carte",
+     "name of the internal window displaying the card details",
+     .nameEN="InternalWindow"},
+    {"PageInterne",    NULL,             "chaîne",    "\"\"",
+     "nom de la page interne (contexte web)", "name of the internal page (web context)",
+     .nameEN="InternalPage"},
+    {"Visible",        NULL,             "booléen",   "Vrai",
+     "Vrai si la carte est affichée", "True if the card is displayed",
+     .nameEN="Visible"},
+    {0},
+};
+
 /*  — Timer. Champs publics read/write (Intervalle/Repete/Procedure)
  * + Actif computé read-only (reflète l'état interne _active via
  * fn_timer_actif). L'écriture de ..Actif et l'affectation d'une procédure
@@ -2266,6 +2591,14 @@ static const char* const ALIAS_styleJauge[]           = { "styleGauge", NULL };
 static const char* const ALIAS_styleColonne[]         = { "styleColumn", NULL };
 static const char* const ALIAS_styleQuadrillage[]     = { "styleGridlines", NULL };
 static const char* const ALIAS_styleZoneRepetee[]     = { "styleLooper", NULL };
+/*  — styleKanban : type racine identique FR/EN ("Kanban" nom propre,
+ * comme styleTable). Sous-elements avec formes EN parent-prefixees (styleKanban). */
+static const char* const ALIAS_styleKanban[]                 = { NULL };  /* "Kanban" identique FR/EN */
+static const char* const ALIAS_styleKanbanBoard[]            = { "styleKanbanBoard", NULL };
+static const char* const ALIAS_styleKanbanColonne[]          = { "styleKanbanColumn", NULL };
+static const char* const ALIAS_styleKanbanCarte[]            = { "styleKanbanCard", NULL };
+static const char* const ALIAS_styleKanbanCarteEtat[]        = { "styleKanbanCardState", NULL };
+static const char* const ALIAS_styleKanbanCarteEnDeplacement[] = { "styleKanbanDraggedCard", NULL };
 static const char* const ALIAS_styleImageBouton[]     = { "styleButtonImage", NULL };
 static const char* const ALIAS_styleImageBoutonBase[]  = { "styleButtonImageBase", NULL };
 static const char* const ALIAS_styleImageBoutonEtats[] = { "styleButtonImageStates", NULL };
@@ -2998,6 +3331,156 @@ static const OwlField FIELDS_styleZoneRepetee[] = {
     {0},
 };
 
+/* styleKanbanBoard — sous-element fond du tableau Kanban (la zone
+ * derriere les colonnes). CouleurFond + Marge (marge interieure du board autour
+ * des colonnes) + Espacement (ecart horizontal entre colonnes). */
+static const OwlField FIELDS_styleKanbanBoard[] = {
+    {"CouleurFond", NULL, "entier", "-1",
+     "Couleur de fond du tableau (RVB packé BGR ; -1 = pas de fond).",
+     "Board background color (RGB packed BGR ; -1 = no fill).",
+     .allowedBase=&E_Couleur, .nameEN="BackgroundColor"},
+    {"Marge", NULL, "entier", "-1",
+     "Marge interieure du tableau autour des colonnes en pixels (-1 = defaut).",
+     "Inner board margin around the columns in pixels (-1 = default).",
+     .nameEN="Margin"},
+    {"Espacement", NULL, "entier", "-1",
+     "Espacement horizontal entre les colonnes en pixels (-1 = defaut).",
+     "Horizontal spacing between columns in pixels (-1 = default).",
+     .nameEN="Spacing"},
+    {0},
+};
+
+/* styleKanbanColonne — sous-element colonne du tableau Kanban.
+ * CouleurFond + Largeur + LargeurMax + CouleurBordure + Arrondi, et le sous-objet
+ * Entête (brique texte : CouleurFond du bandeau + Couleur du titre). */
+static const OwlField FIELDS_styleKanbanColonne[] = {
+    {"CouleurFond", NULL, "entier", "-1",
+     "Couleur de fond de la colonne (RVB packé BGR ; -1 = pas de fond).",
+     "Column background color (RGB packed BGR ; -1 = no fill).",
+     .allowedBase=&E_Couleur, .nameEN="BackgroundColor"},
+    {"Largeur", NULL, "entier", "-1",
+     "Largeur plancher d'une colonne en pixels : la colonne ne descend pas sous cette valeur (-1 = defaut).",
+     "Column floor width in pixels: the column never shrinks below this value (-1 = default).",
+     .nameEN="Width"},
+    {"LargeurMax", NULL, "entier", "-1",
+     "Largeur plafond d'une colonne en pixels : la colonne ne depasse pas cette valeur (-1 = pas de plafond).",
+     "Column cap width in pixels: the column never grows beyond this value (-1 = no cap).",
+     .nameEN="MaxWidth"},
+    {"CouleurBordure", NULL, "entier", "-1",
+     "Couleur de la bordure de la colonne (RVB packé BGR ; -1 = defaut).",
+     "Column border color (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="BorderColor"},
+    {"Arrondi", NULL, "entier", "-1",
+     "Rayon des coins de la colonne en pixels (-1 = defaut).",
+     "Column corner radius in pixels (-1 = default).",
+     .nameEN="CornerRadius"},
+    {"Entete", "Ent\xc3\xaate", "styleLibelleSaisie", "{}",
+     "Sous-element bandeau d'en-tete de la colonne (CouleurFond du bandeau, Couleur du titre).",
+     "Column header band sub-element (band BackgroundColor, title Color).",
+     .nameEN="Header"},
+    {0},
+};
+
+/* styleKanbanCarte — sous-element carte du tableau Kanban.
+ * CouleurFond + CouleurBordure + Arrondi + Padding, et trois sous-objets texte
+ * Titre / Texte / Pied (brique texte, Couleur). */
+static const OwlField FIELDS_styleKanbanCarte[] = {
+    {"CouleurFond", NULL, "entier", "-1",
+     "Couleur de fond de la carte (RVB packé BGR ; -1 = pas de fond).",
+     "Card background color (RGB packed BGR ; -1 = no fill).",
+     .allowedBase=&E_Couleur, .nameEN="BackgroundColor"},
+    {"CouleurBordure", NULL, "entier", "-1",
+     "Couleur de la bordure de la carte (RVB packé BGR ; -1 = defaut).",
+     "Card border color (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="BorderColor"},
+    {"Arrondi", NULL, "entier", "-1",
+     "Rayon des coins de la carte en pixels (-1 = defaut).",
+     "Card corner radius in pixels (-1 = default).",
+     .nameEN="CornerRadius"},
+    {"Padding", NULL, "entier", "-1",
+     "Marge interieure de la carte en pixels (-1 = defaut).",
+     "Card inner padding in pixels (-1 = default).",
+     .nameEN="Padding"},
+    {"Titre", NULL, "styleLibelleSaisie", "{}",
+     "Sous-element texte du titre de la carte (Couleur, statique).",
+     "Card title text sub-element (Color, static).",
+     .nameEN="Title"},
+    {"Texte", NULL, "styleLibelleSaisie", "{}",
+     "Sous-element texte du corps de la carte (Couleur, statique).",
+     "Card body text sub-element (Color, static).",
+     .nameEN="Text"},
+    {"Pied", NULL, "styleLibelleSaisie", "{}",
+     "Sous-element texte du pied de la carte (Couleur, statique).",
+     "Card footer text sub-element (Color, static).",
+     .nameEN="Footer"},
+    {0},
+};
+
+/* styleKanbanCarteEtat — surcharge plate d'une carte sous
+ * interaction (selection ou survol). Deux feuilles : CouleurFond + CouleurBordure.
+ * Type partage par CarteSélectionnée et CarteSurvolée. */
+static const OwlField FIELDS_styleKanbanCarteEtat[] = {
+    {"CouleurFond", NULL, "entier", "-1",
+     "Couleur de fond de la carte sous interaction (RVB packé BGR ; -1 = defaut).",
+     "Interaction-state card background color (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="BackgroundColor"},
+    {"CouleurBordure", NULL, "entier", "-1",
+     "Couleur de la bordure de la carte sous interaction (RVB packé BGR ; -1 = defaut).",
+     "Interaction-state card border color (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="BorderColor"},
+    {0},
+};
+
+/* styleKanbanCarteEnDeplacement — rendu de la carte pendant un
+ * glisser-deposer. Opacité (0..100 de la carte traine) + CouleurLigneInsertion
+ * (le trait indiquant la fente de depot). */
+static const OwlField FIELDS_styleKanbanCarteEnDeplacement[] = {
+    {"Opacite", "Opacit\xc3\xa9", "entier", "-1",
+     "Opacite de la carte en cours de deplacement, 0..100 (-1 = defaut).",
+     "Opacity of the dragged card, 0..100 (-1 = default).",
+     .nameEN="Opacity"},
+    {"CouleurLigneInsertion", NULL, "entier", "-1",
+     "Couleur du trait indiquant la fente de depot (RVB packé BGR ; -1 = defaut).",
+     "Color of the line showing the drop slot (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="InsertionLineColor"},
+    {0},
+};
+
+/* styleKanban — modele de style typé du Champ Kanban (tableau de
+ * colonnes de cartes). Six sous-elements : Board (le fond du tableau), Colonne
+ * (CouleurFond/Largeur/CouleurBordure/Arrondi + Entête), Carte
+ * (CouleurFond/CouleurBordure/Arrondi/Padding + Titre/Texte/Pied),
+ * CarteSélectionnée et CarteSurvolée (surcharges d'etat CouleurFond/CouleurBordure)
+ * et CarteEnDéplacement (Opacité/CouleurLigneInsertion). Pas de props plates a la
+ * racine. */
+static const OwlField FIELDS_styleKanban[] = {
+    {"Board", NULL, "styleKanbanBoard", "{}",
+     "Sous-element fond du tableau (CouleurFond, Marge, Espacement).",
+     "Board background sub-element (BackgroundColor, Margin, Spacing).",
+     .nameEN="Board"},
+    {"Colonne", NULL, "styleKanbanColonne", "{}",
+     "Sous-element colonne (CouleurFond, Largeur, LargeurMax, CouleurBordure, Arrondi, Entête).",
+     "Column sub-element (BackgroundColor, Width, MaxWidth, BorderColor, CornerRadius, Header).",
+     .nameEN="Column"},
+    {"Carte", NULL, "styleKanbanCarte", "{}",
+     "Sous-element carte (CouleurFond, CouleurBordure, Arrondi, Padding, Titre, Texte, Pied).",
+     "Card sub-element (BackgroundColor, BorderColor, CornerRadius, Padding, Title, Text, Footer).",
+     .nameEN="Card"},
+    {"CarteSelectionnee", "CarteS\xc3\xa9lectionn\xc3\xa9""e", "styleKanbanCarteEtat", "{}",
+     "Sous-element carte selectionnee (CouleurFond, CouleurBordure).",
+     "Selected card sub-element (BackgroundColor, BorderColor).",
+     .nameEN="SelectedCard"},
+    {"CarteSurvolee", "CarteSurvol\xc3\xa9""e", "styleKanbanCarteEtat", "{}",
+     "Sous-element carte survolee (CouleurFond, CouleurBordure).",
+     "Hovered card sub-element (BackgroundColor, BorderColor).",
+     .nameEN="HoveredCard"},
+    {"CarteEnDeplacement", "CarteEnD\xc3\xa9placement", "styleKanbanCarteEnDeplacement", "{}",
+     "Sous-element carte en glisser-deposer (Opacité, CouleurLigneInsertion).",
+     "Dragged card sub-element (Opacity, InsertionLineColor).",
+     .nameEN="DraggedCard"},
+    {0},
+};
+
 /* styleZoneBoutonBase — type PLAT de la surcharge par etat du bouton
  *. La brique seule : PAS de membre Etats (fin de chaine). */
 static const OwlField FIELDS_styleZoneBoutonBase[] = {
@@ -3468,6 +3951,22 @@ static const OwlField FIELDS_Projet[] = {
      "Example: Languages = [languageFrench, languageEnglish]; a single "
      "language is written Languages = [languageFrench].",
      .nameEN="Languages"},
+    {"Polices",     NULL, "tableau de chemins de police", "[]",
+     "Polices personnalis\xc3\xa9" "es embarqu\xc3\xa9" "es par le projet : tableau "
+     "de chemins de fichiers de police (.ttf, .otf, .woff2), relatifs au dossier "
+     "du projet, toujours entre crochets. Chaque police est charg\xc3\xa9" "e au "
+     "d\xc3\xa9marrage, avant l'ex\xc3\xa9" "cution du programme. Le nom de famille "
+     "d'une police charg\xc3\xa9" "e est celui du fichier, r\xc3\xa9utilisable "
+     "comme valeur de Police..Nom sur un champ. Un chemin absent ou illisible "
+     "interrompt le d\xc3\xa9marrage avec une erreur pointant le chemin. Exemple : "
+     "Polices = [\"polices/manrope.ttf\", \"polices/cinzel.woff2\"].",
+     "Custom fonts bundled by the project: array of font file paths (.ttf, .otf, "
+     ".woff2), relative to the project folder, always between brackets. Each font "
+     "is loaded at startup, before the program runs. A loaded font's family name "
+     "is the file's own, reusable as a Font..Name value on a control. A missing "
+     "or unreadable path stops startup with an error pointing to the path. "
+     "Example: Fonts = [\"fonts/manrope.ttf\", \"fonts/cinzel.woff2\"].",
+     .nameEN="Fonts"},
     {"Theme",       "Th\xc3\xa8me", "Th\xc3\xa8me", "\"\"",
      "Th\xc3\xa8me appliqu\xc3\xa9 au projet : r\xc3\xa9" "f\xc3\xa9" "rence "
      "vers une instance d\xc3\xa9" "clar\xc3\xa9" "e `est un Th\xc3\xa8me` "
@@ -3947,6 +4446,60 @@ static const OwlTypeDef TYPES[] = {
       .fields         = FIELDS_styleZoneRepetee,
       .nameEN         = "styleLooper",
       .genre          = OWL_GENRE_F },   /* le style de zone répétée (la zone → F) */
+    { .canonical      = "styleKanban",
+      .canonicalAscii = "styleKanban",
+      .aliases        = ALIAS_styleKanban,
+      .category       = "Affichage",
+      .descFR         = "Descripteur de style typé du Champ Kanban (tableau de colonnes de cartes). Struct de sous-éléments : Board (le fond du tableau : CouleurFond, Marge, Espacement), Colonne (CouleurFond, Largeur, CouleurBordure, Arrondi et le bandeau Entête), Carte (CouleurFond, CouleurBordure, Arrondi, Padding et les textes Titre, Texte, Pied), CarteSélectionnée et CarteSurvolée (CouleurFond, CouleurBordure) et CarteEnDéplacement (Opacité de la carte traînée, CouleurLigneInsertion). Appliqué via 'KAN_X..Style = STY_Y'.",
+      .descEN         = "Typed style descriptor for the Kanban field (board of card columns). Struct of sub-elements: Board (board background: BackgroundColor, Margin, Spacing), Column (BackgroundColor, Width, BorderColor, CornerRadius and the Header band), Card (BackgroundColor, BorderColor, CornerRadius, Padding and the Title, Text, Footer texts), SelectedCard and HoveredCard (BackgroundColor, BorderColor) and DraggedCard (dragged card Opacity, InsertionLineColor). Applied via 'KAN_X..Style = STY_Y'.",
+      .fields         = FIELDS_styleKanban,
+      .nameEN         = "styleKanban",
+      .genre          = OWL_GENRE_M },   /* le style de Kanban */
+    { .canonical      = "styleKanbanBoard",
+      .canonicalAscii = "styleKanbanBoard",
+      .aliases        = ALIAS_styleKanbanBoard,
+      .category       = "Affichage",
+      .descFR         = "Sous-élément fond d'un styleKanban (la zone derrière les colonnes). Feuilles : CouleurFond, Marge (marge intérieure autour des colonnes) et Espacement (écart entre colonnes). Statique.",
+      .descEN         = "Board background sub-element of a styleKanban (the area behind the columns). Leaves: BackgroundColor, Margin (inner margin around columns) and Spacing (gap between columns). Static.",
+      .fields         = FIELDS_styleKanbanBoard,
+      .nameEN         = "styleKanbanBoard",
+      .genre          = OWL_GENRE_M },   /* le board */
+    { .canonical      = "styleKanbanColonne",
+      .canonicalAscii = "styleKanbanColonne",
+      .aliases        = ALIAS_styleKanbanColonne,
+      .category       = "Affichage",
+      .descFR         = "Sous-élément colonne d'un styleKanban. Feuilles : CouleurFond, Largeur, LargeurMax, CouleurBordure, Arrondi, et le sous-objet Entête (bandeau de titre : CouleurFond, Couleur). Statique.",
+      .descEN         = "Column sub-element of a styleKanban. Leaves: BackgroundColor, Width, MaxWidth, BorderColor, CornerRadius, and the Header sub-object (title band: BackgroundColor, Color). Static.",
+      .fields         = FIELDS_styleKanbanColonne,
+      .nameEN         = "styleKanbanColumn",
+      .genre          = OWL_GENRE_F },   /* la colonne */
+    { .canonical      = "styleKanbanCarte",
+      .canonicalAscii = "styleKanbanCarte",
+      .aliases        = ALIAS_styleKanbanCarte,
+      .category       = "Affichage",
+      .descFR         = "Sous-élément carte d'un styleKanban. Feuilles : CouleurFond, CouleurBordure, Arrondi, Padding, et les sous-objets texte Titre, Texte et Pied (Couleur). Statique.",
+      .descEN         = "Card sub-element of a styleKanban. Leaves: BackgroundColor, BorderColor, CornerRadius, Padding, and the Title, Text and Footer text sub-objects (Color). Static.",
+      .fields         = FIELDS_styleKanbanCarte,
+      .nameEN         = "styleKanbanCard",
+      .genre          = OWL_GENRE_F },   /* la carte */
+    { .canonical      = "styleKanbanCarteEtat",
+      .canonicalAscii = "styleKanbanCarteEtat",
+      .aliases        = ALIAS_styleKanbanCarteEtat,
+      .category       = "Affichage",
+      .descFR         = "Surcharge d'une carte de Kanban sous interaction (CarteSélectionnée ou CarteSurvolée). Deux feuilles : CouleurFond et CouleurBordure. Statique.",
+      .descEN         = "Override of a Kanban card under interaction (SelectedCard or HoveredCard). Two leaves: BackgroundColor and BorderColor. Static.",
+      .fields         = FIELDS_styleKanbanCarteEtat,
+      .nameEN         = "styleKanbanCardState",
+      .genre          = OWL_GENRE_M },   /* le style d'état de carte */
+    { .canonical      = "styleKanbanCarteEnDeplacement",
+      .canonicalAscii = "styleKanbanCarteEnDeplacement",
+      .aliases        = ALIAS_styleKanbanCarteEnDeplacement,
+      .category       = "Affichage",
+      .descFR         = "Rendu d'une carte de Kanban pendant un glisser-déposer. Feuilles : Opacité (0..100 de la carte traînée) et CouleurLigneInsertion (le trait indiquant la fente de dépôt). Statique.",
+      .descEN         = "Rendering of a Kanban card during a drag-and-drop. Leaves: Opacity (0..100 of the dragged card) and InsertionLineColor (the line showing the drop slot). Static.",
+      .fields         = FIELDS_styleKanbanCarteEnDeplacement,
+      .nameEN         = "styleKanbanDraggedCard",
+      .genre          = OWL_GENRE_F },   /* la carte en déplacement */
     { .canonical      = "styleCadreExt\xc3\xa9rieur",   /* styleCadreExtérieur */
       .canonicalAscii = "styleCadreExterieur",
       .aliases        = ALIAS_styleCadreExterieur,
@@ -4203,8 +4756,8 @@ static const OwlTypeDef TYPES[] = {
       .canonicalAscii = "Projet",
       .aliases        = ALIAS_Projet,
       .category       = "Projet",
-      .descFR         = "Métadonnées déclaratives du projet, écrites dans le fichier projet.owl sous la forme 'MonApp est un Projet PROPRIETES ... FIN FIN'. L'identifiant choisi dans la déclaration (ici MonApp) devient une variable globale du projet, lisible en cascade depuis un autre fichier via ce même nom : MonApp..Auteur. Catalogue figé : Langues (liste de constantes langueXxx, la 1ère étant la langue par défaut) est obligatoire — au moins une langue ; Description, Auteur, Licence (chaînes) sont optionnels ; Thème (optionnel) est une référence typée vers une instance « X est un Thème » déclarée dans un fichier voisin (ex. theme.owl), pas une chaîne. Un champ hors catalogue est rejeté à la compilation.",
-      .descEN         = "Declarative project metadata, written in the projet.owl file as 'MyApp is a Project PROPERTIES ... END END'. The identifier chosen in the declaration (here MyApp) becomes a project-wide global, readable via cascade from another file through that same name: MyApp..Author. Fixed catalog: Langues (list of langueXxx constants, the first being the default language) is mandatory — at least one language; Description, Auteur, Licence (strings) are optional; Theme (optional) is a typed reference to an instance 'X is a Theme' declared in a neighbor file (e.g. theme.owl), not a string. An unknown field is rejected at compile time.",
+      .descFR         = "Métadonnées déclaratives du projet, écrites dans le fichier projet.owl sous la forme 'MonApp est un Projet PROPRIETES ... FIN FIN'. L'identifiant choisi dans la déclaration (ici MonApp) devient une variable globale du projet, lisible en cascade depuis un autre fichier via ce même nom : MonApp..Auteur. Catalogue figé : Langues (liste de constantes langueXxx, la 1ère étant la langue par défaut) est obligatoire — au moins une langue ; Description, Auteur, Licence (chaînes) sont optionnels ; Polices (optionnel) est un tableau de chemins de fichiers de police embarqués par le projet, chargés au démarrage ; Thème (optionnel) est une référence typée vers une instance « X est un Thème » déclarée dans un fichier voisin (ex. theme.owl), pas une chaîne. Un champ hors catalogue est rejeté à la compilation.",
+      .descEN         = "Declarative project metadata, written in the projet.owl file as 'MyApp is a Project PROPERTIES ... END END'. The identifier chosen in the declaration (here MyApp) becomes a project-wide global, readable via cascade from another file through that same name: MyApp..Author. Fixed catalog: Langues (list of langueXxx constants, the first being the default language) is mandatory — at least one language; Description, Auteur, Licence (strings) are optional; Polices (optional) is an array of font file paths bundled by the project, loaded at startup; Theme (optional) is a typed reference to an instance 'X is a Theme' declared in a neighbor file (e.g. theme.owl), not a string. An unknown field is rejected at compile time.",
       .fields         = FIELDS_Projet,
       .nameEN         = "Project",
       .genre          = OWL_GENRE_M },   /* le projet */
@@ -4223,6 +4776,25 @@ static const OwlTypeDef TYPES[] = {
       .onFieldSet = owl_timer_on_field_set,
       .nameEN     = "Timer",
       .genre      = OWL_GENRE_M },   /* le timer / minuteur */
+    { .canonical      = "kanbanCarte",
+      .category       = "Kanban",
+      .descFR         = "Carte d'un tableau Kanban : données pures d'une fiche (titre, texte, date, intervenant, visibilité, permissions). ..Titre et ..Texte portent le contenu (..Texte stocké tel quel). ..Date est horodatée à la création. ..Indice (position dans la liste) et ..NomListe (liste porteuse) sont en lecture seule : renseignés par le tableau. ..ActionAutorisée regroupe les 4 permissions par carte. ..FenêtreInterne / ..PageInterne désignent un rendu détaillé. Le rendu visuel est l'affaire du champ Kanban, pas de ce type.",
+      .descEN         = "Card of a Kanban board: pure data of a card (title, text, date, contributor, visibility, permissions). ..Title and ..Text hold the content (..Text stored verbatim). ..Date is stamped at creation. ..Index (position in the list) and ..ListName (holding list) are read-only: filled in by the board. ..ActionAllowed groups the 4 per-card permissions. ..InternalWindow / ..InternalPage point to a detailed rendering. Visual rendering is the Kanban control's job, not this type's.",
+      .fields         = FIELDS_kanbanCarte,
+      .onFieldSet     = owl_kanbancarte_on_field_set,
+      .hasDefault     = true,
+      .defaultValue   = NIL_VAL,
+      .nameEN         = "kanbanCard",
+      .genre          = OWL_GENRE_M,   /* un kanbanCarte (cf. `c est un kanbanCarte`) */
+      .defaultFactoryNative = "__KanbanCarteNouveau" },
+    { .canonical      = "kanbanActionAutoris\xc3\xa9""e",   /* kanbanActionAutorisée */
+      .canonicalAscii = "kanbanActionAutorisee",
+      .category       = "Kanban",
+      .descFR         = "Permissions d'une carte de tableau Kanban : 4 booléens (..AfficherDétail, ..ChangerListe, ..Déplacer, ..Supprimer). Atteint via `carte..ActionAutorisée`.",
+      .descEN         = "Permissions of a Kanban board card: 4 booleans (..ViewDetails, ..ChangeList, ..Move, ..Remove). Reached via `card..ActionAllowed`.",
+      .fields         = FIELDS_kanbanActionAutorisee,
+      .nameEN         = "kanbanActionAllowed",
+      .genre          = OWL_GENRE_F },   /* une action autorisée */
     { .canonical  = "UUID",
       .category   = "UUID",
       .descFR     = "Identifiant unique de taille fixe 128 bits — c'est l'unique taille du type : il n'existe pas de variante 256 bits. Versions supportées : v4 (aléatoire, RFC 4122) et v7 (timestamp epoch-ms + aléatoire, RFC 9562, sortable lexicographiquement) ; pas d'autre version (v1/v3/v5). Construit via DonneUUID() ou DonneUUID(uuidV7). Sérialisation via .VersChaîne([uuidFormatStandard | uuidFormatCompact | uuidFormatAccolades]) — 36, 32 ou 38 caractères. Représentation interne opaque (16 octets, non exposés directement). Pour un jeton ou une clé aléatoire de taille arbitraire (256 bits ou plus), utiliser HasardSécuriséOctets(n).",
@@ -4775,6 +5347,38 @@ void register_builtin_types(void) {
         register_global_instance("styleZoneRepetee", styleZrTpl);  /* alias ASCII */
         register_global_instance("styleLooper",      styleZrTpl);  /* alias EN */
 
+        /* styleKanban — modele widget du Champ Kanban. 6 sous-elements
+         * (Board, Colonne, Carte, CarteSélectionnée, CarteSurvolée,
+         * CarteEnDéplacement). "Kanban" identique FR/EN (pas d'alias distinct),
+         * sous-types avec alias EN parent-prefixes (styleKanban*). */
+        ObjInstance* styleKanbanBoardTpl = build_styleKanbanBoard_template();
+        vm_push(OBJ_VAL(styleKanbanBoardTpl));
+        register_global_instance("styleKanbanBoard", styleKanbanBoardTpl);
+
+        ObjInstance* styleKanbanColonneTpl = build_styleKanbanColonne_template();
+        vm_push(OBJ_VAL(styleKanbanColonneTpl));
+        register_global_instance("styleKanbanColonne", styleKanbanColonneTpl);
+        register_global_instance("styleKanbanColumn",  styleKanbanColonneTpl);  /* alias EN */
+
+        ObjInstance* styleKanbanCarteTpl = build_styleKanbanCarte_template();
+        vm_push(OBJ_VAL(styleKanbanCarteTpl));
+        register_global_instance("styleKanbanCarte", styleKanbanCarteTpl);
+        register_global_instance("styleKanbanCard",  styleKanbanCarteTpl);  /* alias EN */
+
+        ObjInstance* styleKanbanCarteEtatTpl = build_styleKanbanCarteEtat_template();
+        vm_push(OBJ_VAL(styleKanbanCarteEtatTpl));
+        register_global_instance("styleKanbanCarteEtat",  styleKanbanCarteEtatTpl);
+        register_global_instance("styleKanbanCardState",  styleKanbanCarteEtatTpl);  /* alias EN */
+
+        ObjInstance* styleKanbanDragTpl = build_styleKanbanCarteEnDeplacement_template();
+        vm_push(OBJ_VAL(styleKanbanDragTpl));
+        register_global_instance("styleKanbanCarteEnDeplacement", styleKanbanDragTpl);
+        register_global_instance("styleKanbanDraggedCard",        styleKanbanDragTpl);  /* alias EN */
+
+        ObjInstance* styleKanbanTpl = build_styleKanban_template();
+        vm_push(OBJ_VAL(styleKanbanTpl));
+        register_global_instance("styleKanban", styleKanbanTpl);  /* "Kanban" identique FR/EN, pas d'alias distinct */
+
         /* styleBouton — modele widget du Champ Bouton. Sous-element
          * Bouton stateful (palette survol/appuyé/focus/grisé) + CadreExtérieur
          * reutilise. */
@@ -4947,6 +5551,26 @@ void register_builtin_types(void) {
     register_global_instance("Chrono",        build_Chrono_template());
     register_global_instance("Timer",         build_Timer_template());
     register_global_instance("FichierDisque", build_FichierDisque_template());
+
+    /* Kanban (lot 1) — templates vm.types pour la résolution de chaîne au
+     * compile (`carte..ActionAutorisée..X`) ; au runtime les instances de
+     * kanbanCarte viennent de la factory __KanbanCarteNouveau (Date fraîche). */
+    {
+        ObjInstance* actTpl = build_kanbanActionAutorisee_instance();
+        vm_push(OBJ_VAL(actTpl));
+        register_global_instance("kanbanActionAutoris\xc3\xa9""e", actTpl); /* accentué */
+        register_global_instance("kanbanActionAutorisee",          actTpl); /* ASCII */
+        register_global_instance("kanbanActionAllowed",            actTpl); /* alias EN */
+        vm_pop();
+
+        ObjInstance* carteTpl = build_kanbanCarte_instance();
+        vm_push(OBJ_VAL(carteTpl));
+        register_global_instance("kanbanCarte", carteTpl);
+        register_global_instance("kanbanCard",  carteTpl);  /* alias EN */
+        vm_pop();
+
+        owl_define_native("__KanbanCarteNouveau", fn_kanbancarte_nouveau, 0);
+    }
 
     /* FichierTéléversé — fichier multipart reçu en paramètre de surRequête
      *. Template partagé pour les formes FR (accentuée + ASCII) et

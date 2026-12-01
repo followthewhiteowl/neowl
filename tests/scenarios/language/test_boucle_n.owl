@@ -26,7 +26,7 @@ FIN
 // peut produire zéro légitimement.
 PROCEDURE scenario_zero_iteration()
 	bExecute est un booléen = Faux
-	nGuard est un entier = 0
+	nGuard   est un entier  = 0
 	BOUCLE (0)
 		bExecute = Vrai
 		nGuard   = nGuard + 1
@@ -41,7 +41,7 @@ FIN
 // SORTIR fonctionne comme dans une BOUCLE classique : sortie immédiate
 // dès la condition rencontrée, même si N itérations étaient prévues.
 PROCEDURE scenario_sortir_anticipe()
-	nVus est un entier = 0
+	nVus   est un entier = 0
 	nGuard est un entier = 0
 	BOUCLE (10)
 		nVus = nVus + 1
@@ -93,7 +93,7 @@ FIN
 
 PROCEDURE scenario_expression_evaluee_une_seule_fois()
 	nAppelsDonneN = 0
-	nIter est un entier = 0
+	nIter  est un entier = 0
 	nGuard est un entier = 0
 	BOUCLE (DonneTroisEtCompte())
 		nIter  = nIter + 1

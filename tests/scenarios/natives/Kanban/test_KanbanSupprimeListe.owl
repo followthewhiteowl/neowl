@@ -1,0 +1,112 @@
+// @sujet : KanbanSupprimeListe, KanbanDeleteList
+// @résumé : supprime une colonne d'un tableau Kanban, soit par indice, soit
+// en désignant directement le champ colonne ; la colonne et toutes ses
+// cartes disparaissent, les colonnes restantes sont réindexées. Pas de
+// retour booléen (canon) : un échec se signale via ErreurDétectée.
+//
+// Ressource DSL : FEN_Kanban.owl (voisin), un tableau Kanban sans colonne
+// à l'ouverture ; chaque scénario peuple ses colonnes via KanbanAjouteListe
+// (et ses cartes via KanbanAjouteCarte) avant de supprimer.
+
+TestModeHeadless(Vrai)
+
+
+// Forme (<Kanban>, <indice>) : suppression de la colonne du milieu, les
+// suivantes se réindexent, et ses cartes disparaissent avec elle.
+PROCEDURE PUBLIQUE scenario_kanban_supprime_liste_par_indice()
+	Ouvre(FEN_Kanban)
+
+	KanbanAjouteListe(KAN_Principal, "A faire")
+	colEnCours est un Champ = KanbanAjouteListe(KAN_Principal, "En cours")
+	KanbanAjouteListe(KAN_Principal, "Terminé")
+
+	c est un kanbanCarte
+	c..Titre = "Carte en cours"
+	KanbanAjouteCarte(KAN_Principal, colEnCours, c)
+
+	KanbanSupprimeListe(KAN_Principal, 2)
+
+	dbgVérifieEgalité(KAN_Principal..Liste.Occurrence, 2, "..Liste.Occurrence décrémentée après suppression")
+	dbgVérifieEgalité(KAN_Principal..Liste[1]..Titre, "A faire", "colonne 1 conservée en position 1")
+	dbgVérifieEgalité(KAN_Principal..Liste[2]..Titre, "Terminé", "colonne Terminé réindexée en position 2")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Forme (<Kanban>, <liste>) : on désigne la colonne par l'objet champ
+// renvoyé par KanbanAjouteListe. La colonne ET ses cartes disparaissent.
+PROCEDURE PUBLIQUE scenario_kanban_supprime_liste_par_objet_champ()
+	Ouvre(FEN_Kanban)
+
+	colADFaire est un Champ = KanbanAjouteListe(KAN_Principal, "A faire")
+	colEnCours est un Champ = KanbanAjouteListe(KAN_Principal, "En cours")
+
+	c1 est un kanbanCarte
+	c1..Titre = "Carte 1"
+	c2 est un kanbanCarte
+	c2..Titre = "Carte 2"
+	KanbanAjouteCarte(KAN_Principal, colADFaire, c1)
+	KanbanAjouteCarte(KAN_Principal, colADFaire, c2)
+
+	dbgVérifieEgalité(colEnCours..Titre, "En cours", "la colonne non visée par la suppression porte bien le titre attendu")
+
+	KanbanSupprimeListe(KAN_Principal, colADFaire)
+
+	dbgVérifieEgalité(KAN_Principal..Liste.Occurrence, 1, "..Liste.Occurrence décrémentée après suppression par objet")
+	dbgVérifieEgalité(KAN_Principal..Liste[1]..Titre, "En cours", "la colonne restante est réindexée en position 1")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Forme anglaise : KanbanDeleteList mirrore le même comportement (forme
+// par indice).
+PROCEDURE PUBLIQUE scenario_kanban_deleteList_bilingue()
+	Ouvre(FEN_Kanban)
+
+	KanbanAddList(KAN_Principal, "To do")
+	KanbanAddList(KAN_Principal, "Done")
+
+	KanbanDeleteList(KAN_Principal, 1)
+
+	dbgCheckEqual(KAN_Principal..List.Count, 1, "..List.Count mirrors ..Liste.Occurrence after delete")
+	dbgCheckEqual(KAN_Principal..List[1]..Title, "Done", "the remaining column is reindexed to position 1")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Suppression de l'unique colonne restante : le tableau redevient vide.
+PROCEDURE PRIVÉE scenario_edge_supprime_derniere_liste_tableau_vide()
+	Ouvre(FEN_Kanban)
+
+	KanbanAjouteListe(KAN_Principal, "Seule colonne")
+
+	KanbanSupprimeListe(KAN_Principal, 1)
+	dbgVérifieEgalité(KAN_Principal..Liste.Occurrence, 0, "suppression de l'unique colonne : tableau vide (..Liste.Occurrence = 0)")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Indice hors bornes : pas de retour booléen au canon, l'échec se signale
+// via ErreurDétectée, lue en premier avant tout autre appel. Le tableau
+// reste inchangé.
+PROCEDURE PRIVÉE scenario_edge_supprime_liste_indice_hors_bornes()
+	Ouvre(FEN_Kanban)
+
+	KanbanAjouteListe(KAN_Principal, "A faire")
+
+	KanbanSupprimeListe(KAN_Principal, 99)
+
+	dbgVérifieVrai(ErreurDétectée, "indice hors bornes : l'échec est signalé")
+	dbgVérifieEgalité(KAN_Principal..Liste.Occurrence, 1, "indice hors bornes : le tableau reste inchangé")
+
+	Ferme(FEN_Kanban)
+FIN

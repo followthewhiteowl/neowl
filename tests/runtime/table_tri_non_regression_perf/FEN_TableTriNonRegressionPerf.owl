@@ -1,0 +1,27 @@
+// Fenêtre voisine — ressource pour test_table_tri_non_regression_perf.owl
+//. Un seul Champ Table avec une colonne texte, pour vérifier que
+// le tri explicite (`TableTrie`) continue à fonctionner une fois l'auto-tri
+// par-insert retiré côté fix perf.
+
+FEN_TableTriNonRegressionPerf est une Fenêtre
+	PROPRIETES
+		Largeur     = 400
+		Hauteur     = 300
+		Disposition = dispVerticale
+	FIN
+
+	TAB_Villes est un Champ Table
+		PROPRIETES
+			Largeur = 360
+			Hauteur = 240
+		FIN
+
+		COL_Nom est une Colonne
+			PROPRIETES
+				Libellé = "Nom"
+				Type    = colTypeTexte
+				Largeur = 300
+			FIN
+		FIN
+	FIN
+FIN

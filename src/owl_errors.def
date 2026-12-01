@@ -292,6 +292,12 @@ OWL_ERROR(E_SYNTAX_MULTILINGUE_USE_COLON, "syntax",
           "A multilingual string literal is initialized with 'key: value' "
           "(colon), not '='.")
 
+OWL_ERROR(E_SYNTAX_HTML_ATTR_USE_COLON, "syntax",
+          "Les attributs d'un HtmlNœud s'écrivent 'clé: valeur' "
+          "(deux-points), ex {\"class\": \"x\"}.",
+          "HtmlNode attributes are written 'key: value' (colon), "
+          "e.g. {\"class\": \"x\"}.")
+
 /* ================================================================
  * SEMANTIC — erreurs analyse sémantique compile-time
  * ================================================================ */
@@ -301,6 +307,12 @@ OWL_ERROR(E_SYNTAX_MULTILINGUE_USE_COLON, "syntax",
 OWL_ERROR(E_SEM_DIV_BY_ZERO_CONST, "semantic",
           "Division par zéro : le diviseur est un littéral nul.",
           "Division by zero: the divisor is a zero literal.")
+
+/* Balise vide HTML5 (img, br, input...) nommée en constante avec des Enfants :
+ * refusé à la compilation ( §3). Un arbre mal formé n'est jamais produit. */
+OWL_ERROR(E_SEM_HTML_VOID_TAG_CHILDREN, "semantic",
+          "La balise vide '{tag}' n'accepte pas d'enfants.",
+          "The void tag '{tag}' does not accept children.")
 
 /* --- Control flow context errors --- */
 OWL_ERROR(E_SEM_SORTIR_OUTSIDE_LOOP, "semantic",
@@ -349,6 +361,11 @@ OWL_ERROR(E_SEM_VAR_SHADOWS_OUTER_SCOPE_CROSS_FILE, "semantic",
           "déclaré au top-level dans '{file}' (ligne {line}).",
           "Declaration of '{name}' shadows identifier '{name}' declared "
           "at top-level in '{file}' (line {line}).")
+OWL_ERROR(E_SEM_VAR_SHADOWS_PROC_LOCAL, "semantic",
+          "La déclaration de '{name}' masque l'identifiant '{name}' "
+          "déclaré précédemment dans la procédure (ligne {line}).",
+          "Declaration of '{name}' shadows identifier '{name}' declared "
+          "earlier in the procedure (line {line}).")
 OWL_ERROR(E_SEM_VARIANT_TYPE_REMOVED, "semantic",
           "Le type 'Variant' a été retiré d'OWL. Utilise un type "
           "concret (chaîne, entier, JSON, httpRéponse...) ou ajoute "
@@ -580,6 +597,11 @@ OWL_ERROR(E_SEM_BARE_FUNCTION_REFERENCE, "semantic",
           "passe-la en argument. Une référence isolée ne fait rien.",
           "'{name}' is a function — add () to call it, or pass it as an "
           "argument. A bare reference does nothing.")
+OWL_ERROR(E_SEM_BARE_MEMBER_FIELD_HINT, "semantic",
+          "'{name}' est un champ de la classe — préfixe-le avec "
+          "deux-points (:{name}) pour y accéder depuis une méthode.",
+          "'{name}' is a field of the class — prefix it with a colon "
+          "(:{name}) to access it from a method.")
 OWL_ERROR(E_SEM_INSTRUCTION_SANS_EFFET, "semantic",
           "Instruction sans effet : cette expression ne produit aucun "
           "résultat utilisé. Manque une affectation, un appel, ou RENVOYER ?",
@@ -1541,6 +1563,9 @@ OWL_ERROR(E_NATIVE_HTTP_FLUX_HORS_CONTEXTE, "native",
 OWL_ERROR(E_NATIVE_ARRAY_ELEMENT_COERCE_FAILED, "native",
           "{native}: la liste de valeurs ne correspond pas aux champs du type '{type}' de l'élément.",
           "{native}: the value list does not match the fields of the element type '{type}'.")
+OWL_ERROR(E_NATIVE_JSON_ADD_NEEDS_ARRAY, "native",
+          "{native} s'applique à un tableau JSON, pas à un {type} JSON.",
+          "{native} applies to a JSON array, not a JSON {type}.")
 OWL_ERROR(E_NATIVE_IO_TOO_MANY_OPEN, "native",
           "{native}: trop de fichiers ouverts simultanément.",
           "{native}: too many files opened simultaneously.")
@@ -1929,6 +1954,15 @@ OWL_ERROR(W_SEM_DSL_SERVICE_AUTH_NON_APPLIQUEE, "warning",
           "Authentication '{scheme}' declared without an 'onAuthentication' "
           "handler: the service is unprotected and answers every request. Add "
           "an 'onAuthentication' handler to enforce the scheme.")
+OWL_ERROR(W_SEM_DSL_SERVICE_SESSION_CLE_LITTERALE, "warning",
+          "Clé de session en clair dans le code : tolérée en développement, mais "
+          "une clé littérale finit dans le dépôt et dans le binaire. En "
+          "production, préférer CléEnv: \"NOM_VARIABLE\" (clé lue dans "
+          "l'environnement).",
+          "Plaintext session key in the code: tolerated in development, but a "
+          "literal key ends up in the repository and in the binary. In "
+          "production, prefer KeyEnv: \"ENV_VAR_NAME\" (key read from the "
+          "environment).")
 
 /* ================================================================
  * SEMANTIC — classes / interfaces / heritage ( paquet 1)
@@ -2218,6 +2252,16 @@ OWL_ERROR(E_SEM_PROJET_LANGUES_MANQUANT, "semantic",
           "Langues (ex. : Langues = [langueFran\xc3\xa7" "ais]).",
           "The project must declare at least one language through the "
           "Languages field (e.g. Languages = [languageFrench]).")
+OWL_ERROR(E_SEM_PROJET_POLICES_NON_CHAINE, "semantic",
+          "Le champ Polices n'accepte que des chemins de fichier entre "
+          "guillemets (ex. : Polices = [\"polices/manrope.ttf\"]).",
+          "The Fonts field only accepts quoted file paths "
+          "(e.g. Fonts = [\"fonts/manrope.ttf\"]).")
+OWL_ERROR(E_SEM_PROJET_POLICES_SCALAIRE, "semantic",
+          "Le champ Polices n'accepte que la forme liste, m\xc3\xaame pour un "
+          "seul fichier. Utiliser Polices = [\"polices/manrope.ttf\"].",
+          "The Fonts field only accepts the list form, even for a single "
+          "file. Use Fonts = [\"fonts/manrope.ttf\"].")
 OWL_ERROR(E_SEM_PROJET_PROPRIETES_MANQUANT, "semantic",
           "Bloc PROPRIETES obligatoire dans le Projet '{name}' "
           "('PROPRIETES ... FIN', avec au moins le champ Langues).",
@@ -2592,11 +2636,17 @@ OWL_ERROR(E_SEM_DSL_SERVICE_STATIC_ROUTE_COLLISION, "semantic",
           "The path of operation '{op}' falls under the StaticFiles mount "
           "UrlPrefix ('{prefix}'): a single URL cannot be both an explicit route "
           "and a file served by the mount.")
-OWL_ERROR(E_SEM_DSL_SERVICE_STATIC_DUPLICATE, "semantic",
-          "Un seul montage FichiersStatiques est autorisé par service : il est "
-          "déclaré plusieurs fois.",
-          "Only one StaticFiles mount is allowed per service: it is declared "
-          "more than once.")
+OWL_ERROR(E_SEM_DSL_SERVICE_STATIC_OVERLAP, "semantic",
+          "Les préfixes de deux montages FichiersStatiques ne doivent pas se "
+          "chevaucher : '{prefix}' est déjà utilisé par un autre montage.",
+          "The prefixes of two StaticFiles mounts must not overlap: '{prefix}' "
+          "is already used by another mount.")
+OWL_ERROR(E_SEM_DSL_SERVICE_STATIC_OVERLAP_NESTED, "semantic",
+          "Les préfixes de deux montages FichiersStatiques ne doivent pas se "
+          "chevaucher : '{inner}' est contenu dans le préfixe '{outer}' d'un "
+          "autre montage.",
+          "The prefixes of two StaticFiles mounts must not overlap: '{inner}' "
+          "is contained within the prefix '{outer}' of another mount.")
 OWL_ERROR(E_SEM_DSL_SERVICE_STATIC_PREFIX_EMPTY, "semantic",
           "Le PréfixeUrl du montage FichiersStatiques doit être une liste de "
           "segments non vide : il désigne l'URL sous laquelle les fichiers du "
@@ -2608,6 +2658,31 @@ OWL_ERROR(E_SEM_DSL_SERVICE_STATIC_DIR_EMPTY, "semantic",
           "non vide : il désigne le dossier disque dont les fichiers sont servis.",
           "The StaticFiles mount SourceDirectory must be a non-empty string: it "
           "designates the disk folder whose files are served.")
+OWL_ERROR(E_SEM_DSL_SERVICE_SESSION_PARAMS_SANS_STRUCTURE, "semantic",
+          "SessionParamètres règle une session qui n'existe pas : déclarer "
+          "d'abord SessionStructure (le type de la session), ou retirer "
+          "SessionParamètres.",
+          "SessionParameters configures a session that does not exist: declare "
+          "SessionStructure first (the session type), or remove "
+          "SessionParameters.")
+OWL_ERROR(E_SEM_DSL_SERVICE_SESSION_COOKIE_SANS_CLE, "semantic",
+          "Mode sessionCookie : la session voyage signée dans le cookie, une "
+          "source de clé est obligatoire. Ajouter CléEnv: \"NOM_VARIABLE\" "
+          "(recommandé) ou Clé: \"...\" à SessionParamètres.",
+          "sessionCookie mode: the session travels signed inside the cookie, a "
+          "key source is mandatory. Add KeyEnv: \"ENV_VAR_NAME\" (recommended) "
+          "or Key: \"...\" to SessionParameters.")
+OWL_ERROR(E_SEM_DSL_SERVICE_SESSION_TYPE_NON_STRUCTURE, "semantic",
+          "SessionStructure doit désigner une Structure déclarée dans le corps "
+          "du service : '{type}' n'en est pas une. Une session est un "
+          "enregistrement de données.",
+          "SessionStructure must name a Structure declared in the service body: "
+          "'{type}' is not one. A session is a data record.")
+OWL_ERROR(E_SEM_DSL_SERVICE_SESSION_CHAMP_INCONNU, "semantic",
+          "'{champ}' n'est pas un champ de la Structure de session '{type}'. "
+          "L'accès à la session est typé : vérifier l'orthographe du champ.",
+          "'{champ}' is not a field of the session Structure '{type}'. Session "
+          "access is typed: check the field spelling.")
 OWL_ERROR(E_SEM_SERVICE_FILE_ONLY_BLOCK_BEFORE, "semantic",
           "Un fichier-service ne peut contenir que le bloc ServiceREST. "
           "Déplacer cette instruction DANS le bloc ServiceREST (c'est là que "
@@ -3086,6 +3161,15 @@ OWL_ERROR(E_RT_WINDOW_LAUNCH_REQUIRED_PARAM_MISSING, "runtime",
           "Window '{window}' expects the required parameter(s): {params}. "
           "No value was provided and the context is not interactive: provide "
           "the values (for example via a file that calls Ouvre({window}, ...)).")
+
+/*  — police declaree dans le champ Polices du bloc Projet introuvable
+ * ou illisible au demarrage (resolue relativement a la frontiere du projet).
+ * Fail-loud : interrompt le lancement en pointant le chemin fautif. */
+OWL_ERROR(E_RT_PROJET_POLICE_INTROUVABLE, "runtime",
+          "Police du projet introuvable ou illisible : « {path} » "
+          "(déclarée dans le champ Polices, chemin relatif au dossier du projet).",
+          "Project font not found or unreadable: \"{path}\" "
+          "(declared in the Fonts field, path relative to the project folder).")
 
 /*  — canal `--arg <nom>=<valeur>` du lancement direct (GO LOCAL).
  * Deux refus dédiés AVANT toute ouverture :
@@ -3670,6 +3754,9 @@ OWL_ERROR(E_SYNTAX_EXP_LBRACKET_SUBARRAY, "syntax",
 OWL_ERROR(E_SYNTAX_EXP_RBRACKET_LANGUES, "syntax",
           "']' attendu après la liste Langues.",
           "Expected ']' after the Languages list.")
+OWL_ERROR(E_SYNTAX_EXP_RBRACKET_POLICES, "syntax",
+          "']' attendu après la liste Polices.",
+          "Expected ']' after the Fonts list.")
 OWL_ERROR(E_SYNTAX_EXP_RBRACKET_ARRAY_ELEMS, "syntax",
           "']' attendu après les éléments du tableau.",
           "Expected ']' after the array elements.")
@@ -4013,3 +4100,13 @@ OWL_ERROR(E_RT_DEEP_COPY_SELF_CONTAINING, "runtime",
           "champs renvoie vers elle). Rompre ce lien avant de la copier.",
           "Cannot copy: this value contains itself (one of its fields points "
           "back to it). Break that link before copying it.")
+
+/* Carte Kanban — '..Indice' et '..NomListe' sont renseignées par le champ qui
+ * porte la carte (position dans la liste, nom de la liste). Les affecter depuis
+ * le code n'aurait pas de sens : soft-error + valeur courante préservée. */
+OWL_ERROR(E_NATIVE_KANBAN_CARTE_FIELD_READONLY, "native",
+          "..{field} est en lecture seule sur une carte Kanban : cette "
+          "propriété est renseignée automatiquement par le tableau et ne peut "
+          "pas être affectée depuis le code.",
+          "..{field} is read-only on a Kanban card: this property is set "
+          "automatically by the board and cannot be assigned from code.")

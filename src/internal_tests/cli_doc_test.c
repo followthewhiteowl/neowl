@@ -267,7 +267,7 @@ static void test_help_completeness(void) {
      * matcherait "--self-test-mcp" du bloc outillage interne (dev build) et ne
      * prouverait rien. La forme "owl <cmd>" ancre sur la ligne de listing. */
     static const char* const EXPECTED[] = {
-        "owl serve-llm", "owl serve <", "owl mcp", "owl new",
+        "owl serve-llm", "owl serve <", "owl dev <", "owl mcp", "owl new",
         "owl test", "owl fmt", "owl explain", "owl list",
         "owl primer", "owl template", "owl translate", "owl search", "owl where",
     };
@@ -4471,6 +4471,9 @@ static const struct { const char* cle; const char* canon; } PROPS_CANON[] = {
     { "CodeBarresEtat", "CodeBarresÉtat" },
     { "ServiceREST",    "ServiceREST"    },
     { "OperationHTTP",  "OpérationHTTP"  },
+    { "Canevas",        "Canevas"        },
+    { "Kanban",         "Kanban"         },
+    { "ListeKanban",    "ListeKanban"    },
 };
 #define PROPS_CANON_COUNT \
     ((int)(sizeof(PROPS_CANON) / sizeof(PROPS_CANON[0])))

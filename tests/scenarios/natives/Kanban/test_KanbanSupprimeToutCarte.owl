@@ -1,0 +1,101 @@
+// @sujet : KanbanSupprimeToutCarte, KanbanDeleteAllCard
+// @résumé : vide toutes les cartes d'une colonne, ou de toutes les colonnes
+// d'un tableau Kanban si on passe directement le champ Kanban. Les colonnes
+// elles-mêmes sont conservées (seules leurs cartes disparaissent).
+//
+// Ressource DSL : FEN_Kanban.owl (voisin), un tableau Kanban sans colonne
+// à l'ouverture ; chaque scénario peuple ses colonnes et cartes via les
+// natives dédiées avant de vider.
+
+TestModeHeadless(Vrai)
+
+
+// Forme (<liste>) : seule la colonne visée est vidée, les autres colonnes
+// gardent leurs cartes.
+PROCEDURE PUBLIQUE scenario_kanban_supprime_tout_carte_par_colonne()
+	Ouvre(FEN_Kanban)
+
+	colADFaire est un Champ = KanbanAjouteListe(KAN_Principal, "A faire")
+	colEnCours est un Champ = KanbanAjouteListe(KAN_Principal, "En cours")
+
+	c1 est un kanbanCarte
+	c1..Titre = "Carte 1"
+	c2 est un kanbanCarte
+	c2..Titre = "Carte 2"
+	c3 est un kanbanCarte
+	c3..Titre = "Carte 3"
+	KanbanAjouteCarte(KAN_Principal, colADFaire, c1)
+	KanbanAjouteCarte(KAN_Principal, colADFaire, c2)
+	KanbanAjouteCarte(KAN_Principal, colEnCours, c3)
+
+	KanbanSupprimeToutCarte(colADFaire)
+
+	dbgVérifieEgalité(colADFaire..Carte.Occurrence, 0, "la colonne visée n'a plus aucune carte")
+	dbgVérifieEgalité(colEnCours..Carte.Occurrence, 1, "la colonne non visée garde sa carte")
+	dbgVérifieEgalité(KAN_Principal..Liste.Occurrence, 2, "les colonnes restent toutes les deux, seules les cartes ont disparu")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Forme (<Kanban>) : toutes les colonnes du tableau sont vidées en un
+// appel, les colonnes elles-mêmes restent en place.
+PROCEDURE PUBLIQUE scenario_kanban_supprime_tout_carte_par_champ_kanban()
+	Ouvre(FEN_Kanban)
+
+	colADFaire est un Champ = KanbanAjouteListe(KAN_Principal, "A faire")
+	colEnCours est un Champ = KanbanAjouteListe(KAN_Principal, "En cours")
+
+	c1 est un kanbanCarte
+	c1..Titre = "Carte 1"
+	c2 est un kanbanCarte
+	c2..Titre = "Carte 2"
+	KanbanAjouteCarte(KAN_Principal, colADFaire, c1)
+	KanbanAjouteCarte(KAN_Principal, colEnCours, c2)
+
+	KanbanSupprimeToutCarte(KAN_Principal)
+
+	dbgVérifieEgalité(colADFaire..Carte.Occurrence, 0, "toutes les colonnes vidées : colADFaire n'a plus de carte")
+	dbgVérifieEgalité(colEnCours..Carte.Occurrence, 0, "toutes les colonnes vidées : colEnCours n'a plus de carte")
+	dbgVérifieEgalité(KAN_Principal..Liste.Occurrence, 2, "les deux colonnes restent en place")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Forme anglaise : KanbanDeleteAllCard mirrore le même comportement
+// (forme (<liste>)).
+PROCEDURE PUBLIQUE scenario_kanban_deleteAllCard_bilingue()
+	Ouvre(FEN_Kanban)
+
+	col  est un Champ       = KanbanAddList(KAN_Principal, "Backlog")
+	card est un kanbanCarte
+	card..Titre = "Tâche 1"
+	KanbanAddCard(KAN_Principal, col, card)
+
+	KanbanDeleteAllCard(col)
+
+	dbgCheckEqual(col..Card.Count, 0, "KanbanDeleteAllCard mirrors KanbanSupprimeToutCarte")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Colonne déjà vide : no-op, l'occurrence reste à 0 et la colonne subsiste.
+PROCEDURE PRIVÉE scenario_edge_kanban_supprime_tout_carte_colonne_deja_vide()
+	Ouvre(FEN_Kanban)
+
+	colADFaire est un Champ = KanbanAjouteListe(KAN_Principal, "A faire")
+
+	KanbanSupprimeToutCarte(colADFaire)
+
+	dbgVérifieEgalité(colADFaire..Carte.Occurrence, 0, "colonne déjà vide : aucun effet de bord, occurrence reste 0")
+	dbgVérifieEgalité(KAN_Principal..Liste.Occurrence, 1, "la colonne elle-même subsiste")
+
+	Ferme(FEN_Kanban)
+FIN

@@ -1,0 +1,1 @@
+{"errors":[{"line":28,"column":30,"message":"'nVuess' n'est pas un champ de la Structure de session 'stSessionVisite'. L'accès à la session est typé : vérifier l'orthographe du champ."}],"warnings":[]}

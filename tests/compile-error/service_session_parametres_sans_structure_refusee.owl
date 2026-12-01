@@ -1,0 +1,27 @@
+//  — matrice de compilation : SessionParamètres déclaré SANS
+// SessionStructure doit ERRER à la compilation (réglages de session sans
+// type associé = config incohérente). Règle PERMANENTE après impl, pas un
+// simple défaut manquant.
+// ROUGE ATTENDU AUJOURD'HUI pour une AUTRE raison (SessionParamètres
+// n'existe pas encore du tout comme propriété de ServiceREST) --
+// .expected.json capture cette erreur actuelle ; à régénérer avec le
+// message ciblé "SessionParamètres sans SessionStructure" une fois
+// l'implémentation posée.
+ServiceSansStructure est un ServiceREST
+	PROPRIETES
+		UrlBase           = ["api"]
+		SessionParamètres = {Mode: sessionMémoire}
+	FIN
+
+	Ping est une OpérationHTTP
+		PROPRIETES
+			Méthode  = httpGet
+			Chemin   = ["ping"]
+			Réponses = [httpOK]
+			CodeÉtat = httpOK
+		FIN
+		PROCEDURE surRequête() : chaîne
+			RENVOYER "pong"
+		FIN
+	FIN
+FIN

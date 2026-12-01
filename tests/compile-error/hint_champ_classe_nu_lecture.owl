@@ -1,0 +1,11 @@
+// Compile-error : lecture d'un champ de classe en forme NUE (sans `:`) dans une
+// méthode. Même traitement qu'à l'écriture : suggérer :m_s.
+cFoo est une Classe
+PUBLIC
+	m_s est une chaîne
+
+	PROCEDURE Lire() : chaîne
+		s est une chaîne = m_s
+		RENVOYER s
+	FIN
+FIN

@@ -2215,6 +2215,25 @@ static Value fn_frepcopy(int argCount, Value* args) {
     return BOOL_VAL(true);
 }
 
+/* SysVariableEnvironnement(nom [, defaut]) -> valeur exacte de la variable
+ * d'environnement du système, "" (ou defaut) si absente.
+ *
+ * Divergence ASSUMEE par addition du canon WL SysEnvironnement (doc 3073014) :
+ * ce dernier rend la ligne entière "NOM=VALEUR" avec un match PREFIXE générique
+ * (SysEnvironnement("PR") -> "PROMPT=..."), un footgun. Ici : match EXACT sur le
+ * nom (owl_getenv == _wgetenv/getenv, exact par nature) et retour de la VALEUR
+ * seule, sémantique os.getenv / process.env. L'écriture d'env reste hors-scope. */
+static Value fn_sys_env_var(int argCount, Value* args) {
+    if (!IS_STRING(args[0])) return OBJ_VAL(obj_copy_string("", 0));
+    const char* val = owl_getenv(AS_CSTRING(args[0]));
+    if (val == NULL) {
+        /* Absente : défaut fourni (chaîne) tel quel, sinon chaîne vide. */
+        if (argCount >= 2 && IS_STRING(args[1])) return args[1];
+        return OBJ_VAL(obj_copy_string("", 0));
+    }
+    return OBJ_VAL(obj_copy_string(val, (int)strlen(val)));
+}
+
 /* ================================================================
  * REGISTRATION
  * ================================================================ */
@@ -2341,6 +2360,11 @@ static const OwlSignature sig_path_multi[] = { {2, p_build_path, "chaîne", "che
                                                 {3, p_build_path, "chaîne", "chemin construit (avec extension)"}, {0} };
 static const OwlSignature sig_change_ext[] = { {2, p_pp,   "chaîne", "nouveau chemin"}, {0} };
 static const OwlSignature sig_basename[]   = { {1, p_path, "chaîne", "nom de fichier"}, {0} };
+static const OwlParam p_env_var[]          = { {"nom", "chaîne", "nom exact de la variable d'environnement"},
+                                                {"défaut", "chaîne?", "valeur si la variable est absente (défaut \"\")"},
+                                                {0} };
+static const OwlSignature sig_env_var[]    = { {1, p_env_var, "chaîne", "valeur de la variable, \"\" si absente"},
+                                                {2, p_env_var, "chaîne", "valeur, ou défaut si absente"}, {0} };
 static const OwlSignature sig_complete_rep[] = { {1, p_path, "chaîne", "chemin avec séparateur final"}, {0} };
 
 #define F_DEF(fr, en, cat, desc_fr, desc_en, sig, fn) \
@@ -2586,6 +2610,22 @@ static const OwlNativeDef DEFS_FILE[] = {
     F_DEF("fRepCopie", "fCopyDir", "Fichiers",
         "Copie récursive d'un dossier.", "Recursive directory copy.",
         sig_copy, fn_frepcopy),
+
+    /* Système */
+    F_DEF("SysVariableEnvironnement", "SysEnvironmentVariable", "Système",
+        "Lit la valeur d'une variable d'environnement du système d'exploitation. "
+        "La correspondance sur le nom est exacte et la valeur est retournée seule. "
+        "Si la variable n'existe pas, retourne la valeur par défaut fournie en "
+        "second argument, ou une chaîne vide à défaut. Pratique pour lire une "
+        "configuration ou un secret hors du code source (identifiants de base, "
+        "clés d'API), conformément à l'approche « configuration par l'environnement ».",
+        "Read the value of an operating-system environment variable. The name match "
+        "is exact and only the value is returned. When the variable does not exist, "
+        "returns the default value given as second argument, or an empty string "
+        "otherwise. Handy for reading configuration or a secret outside source code "
+        "(database credentials, API keys), following the environment-based "
+        "configuration approach.",
+        sig_env_var, fn_sys_env_var),
 };
 
 #undef F_DEF

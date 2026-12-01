@@ -131,6 +131,7 @@ Q_IMPORT_PLUGIN(QOffscreenIntegrationPlugin)
 #include <QRegularExpression>
 #include <QDoubleValidator>
 #include <QValidator>
+#include <QRegularExpressionValidator>
 #include <algorithm>
 #include <vector>
 #include <QVBoxLayout>
@@ -139,6 +140,11 @@ Q_IMPORT_PLUGIN(QOffscreenIntegrationPlugin)
 #include <QLayout>
 #include <QKeyEvent>
 #include <QMouseEvent>
+#include <QDropEvent>
+#include <QDragMoveEvent>
+#include <QDragLeaveEvent>
+#include <QDrag>
+#include <QMimeData>
 #include <QContextMenuEvent>
 #include <QCoreApplication>
 
@@ -163,6 +169,11 @@ Q_GUI_EXPORT void qt_set_sequence_auto_mnemonic(bool enable);
 #include <QColor>
 #include <QIcon>
 #include <QPixmap>
+#include <QCalendarWidget>
+#include <QTextCharFormat>
+#include <QTextDocument>
+#include <QAbstractTextDocumentLayout>
+#include <QDate>
 #include <QGraphicsOpacityEffect>
 #include <QGraphicsDropShadowEffect>
 #include <QFrame>
@@ -174,6 +185,8 @@ Q_GUI_EXPORT void qt_set_sequence_auto_mnemonic(bool enable);
 #include <QSet>
 #include <QObject>
 #include <QTimer>
+#include <QElapsedTimer>   /*  — dt réel de la boucle de rendu du Champ Canevas */
+#include <QHideEvent>      /*  — stop de la boucle de rendu au masquage */
 #include <QScrollBar>
 #include <QPointer>
 #include <QVector>
@@ -4528,6 +4541,10 @@ extern "C" void owl_ui_table_add_column(OwlControl* table,
  * Défini plus bas (partage owl_table_bgr_to_qcolor). */
 static void owl_table_apply_stored_col_colors(QTableView* view,
                                               QStandardItem* item, int col0);
+/*  — ré-applique le cadrage de colonne persisté à une cellule fraîche.
+ * Défini plus bas (partage les convertisseurs cadrage OWL<->Qt). */
+static void owl_table_apply_stored_col_align(QTableView* view,
+                                             QStandardItem* item, int col0);
 /*  — predicat d'editabilite de colonne (property posee par
  * owl_ui_table_set_column_editable). Defini plus bas. */
 static bool owl_table_column_is_editable(const QWidget* w, int col);
@@ -4541,10 +4558,12 @@ static void owl_table_install_cell_combo(QTableView* view,
 
 /* Remplit une ligne DEJA inseree (row0, 0-based) dans le modele a partir des
  * cellules UTF-8. Factorise entre append (fin) et insert (indice). */
-static void owl_table_populate_row(QTableView* view, QStandardItemModel* model,
-                                   int row0, const char* const* cells_utf8,
-                                   int n_cells) {
+static QList<QStandardItem*> owl_table_build_row_items(
+    QTableView* view, QStandardItemModel* model, const char* const* cells_utf8,
+    int n_cells) {
     int colCount = model->columnCount();
+    QList<QStandardItem*> items;
+    items.reserve(colCount);
     for (int c = 0; c < colCount; c++) {
         const char* txt = (c < n_cells && cells_utf8) ? cells_utf8[c] : nullptr;
         QStandardItem* item = new QStandardItem(QString::fromUtf8(txt ? txt : ""));
@@ -4564,27 +4583,97 @@ static void owl_table_populate_row(QTableView* view, QStandardItemModel* model,
          * le view. La cellule est neuve (jamais marquée cellule/ligne), donc rien
          * à préserver. */
         owl_table_apply_stored_col_colors(view, item, c);
+        /*  — héritage du cadrage de colonne : une ligne ajoutée après la
+         * déclaration reprend l'alignement de contenu persisté sur le view. */
+        owl_table_apply_stored_col_align(view, item, c);
         /*  — colonne Etat = AffichageSeulement : la cellule texte ne doit
          * pas s'ouvrir en edition au double-clic. On retire ItemIsEditable pour
-         * cette colonne (les autres restent editables). Le circuit checkbox des
-         * colonnes booleennes (ItemIsUserCheckable, pose plus haut) n'est pas
-         * touche : son toggle reste garde par owl_table_checkbox_toggle_allowed. */
-        if (!owl_table_column_is_editable(view, c))
+         * cette colonne (les autres restent editables).
+         *  — une colonne BOOLEENNE RO doit aussi figer sa case : le garde
+         * owl_table_checkbox_toggle_allowed ne tourne que si un delegate custom
+         * est installe (bloc style). Sans delegate, le delegate Qt par defaut
+         * bascule librement la case. On retire donc ItemIsUserCheckable : la case
+         * reste VISIBLE (CheckStateRole conserve -> dessinee avec son etat) mais
+         * non basculable par l'utilisateur, independamment du delegate. */
+        if (!owl_table_column_is_editable(view, c)) {
             item->setFlags(item->flags() & ~Qt::ItemIsEditable);
-        model->setItem(row0, c, item);
-        /*  — colonne combo : deroulant PERMANENT par cellule. La liste
-         * effective retombe sur la liste PAR DEFAUT de la colonne (property
-         * col_combo_content_<col0>) ; un override par cellule arrive plus tard via
-         * owl_ui_table_set_cell_combo_content. La valeur selectionnee = texte de
-         * la cellule (l'item porte toujours la valeur, le combo se superpose). */
-        if (colType == OWL_COL_TYPE_COMBO) {
-            QVariant cv =
-                view->property(QString("col_combo_content_%1").arg(c).toUtf8());
-            QString options = cv.isValid() ? cv.toString() : QString();
-            owl_table_install_cell_combo(view, model, row0, c, options,
-                                         item->text());
+            if (colType == OWL_COL_TYPE_BOOLEEN)
+                item->setFlags(item->flags() & ~Qt::ItemIsUserCheckable);
         }
+        items.append(item);
     }
+    return items;
+}
+
+/*  — pose les deroulants PERMANENTS des colonnes combo d'une ligne
+ * DEJA inseree (row0, 0-based). Separe de la construction des items : les combos
+ * (setIndexWidget) exigent que la cellule existe dans le modele. La liste
+ * effective retombe sur la liste PAR DEFAUT de la colonne (property
+ * col_combo_content_<col0>) ; la valeur selectionnee = texte de la cellule. */
+static void owl_table_install_row_combos(QTableView* view,
+                                         QStandardItemModel* model, int row0) {
+    int colCount = model->columnCount();
+    for (int c = 0; c < colCount; c++) {
+        QVariant prop = view->property(QString("col_type_%1").arg(c).toUtf8());
+        if ((prop.isValid() ? prop.toInt() : 0) != OWL_COL_TYPE_COMBO) continue;
+        QStandardItem* item = model->item(row0, c);
+        QVariant cv =
+            view->property(QString("col_combo_content_%1").arg(c).toUtf8());
+        QString options = cv.isValid() ? cv.toString() : QString();
+        owl_table_install_cell_combo(view, model, row0, c, options,
+                                     item ? item->text() : QString());
+    }
+}
+
+/* Insere une ligne construite a partir des cellules UTF-8 a l'indice row0
+ * (0-based) en fournissant TOUS les items au modele en une seule operation.
+ *
+ *  — chemin critique du chargement en masse : fournir la ligne complete
+ * a `insertRow(row, items)` n'emet qu'UN `rowsInserted` (O(1) amorti), alors que
+ * `insertRow(row)` suivi d'un `setItem` par cellule emet un `dataChanged` par
+ * cellule -> coût O(n) par insert (re-layout / re-tri du widget) -> O(n²) sur
+ * une boucle `TableAjouteLigne`. Les deroulants combo sont posés apres coup
+ * (ils exigent une cellule existante dans le modele). */
+static void owl_table_insert_populated_row(QTableView* view,
+                                           QStandardItemModel* model, int row0,
+                                           const char* const* cells_utf8,
+                                           int n_cells) {
+    QList<QStandardItem*> items =
+        owl_table_build_row_items(view, model, cells_utf8, n_cells);
+    model->insertRow(row0, items);
+    owl_table_install_row_combos(view, model, row0);
+}
+
+/*  — tri différé pour l'ajout en masse.
+ *
+ * `view->setSortingEnabled(true)` (posé à la création du widget) fait re-trier
+ * le QStandardItemModel par Qt à CHAQUE `insertRow` : le coût d'un insert croît
+ * alors avec le nombre de lignes déjà présentes -> O(n) par insert, O(n²) sur
+ * une boucle `TableAjouteLigne`. On neutralise le tri le temps de l'insertion
+ * et on planifie UN SEUL re-tri (ré-activation) en fin de rafale via un
+ * évènement queued : tant que le code OWL tourne sans rendre la main à la
+ * boucle d'évènements (cas d'un chargement en masse), le tri reste désactivé et
+ * tous les inserts sont O(1) ; dès que la boucle d'évènements reprend, le tri
+ * se réactive une fois (re-trie O(n log n)) et le clic d'en-tête refonctionne.
+ * Le tri EXPLICITE (`TableTrie` -> `sortByColumn`) sort le modèle directement,
+ * indépendamment de cet état, et n'est donc pas affecté. */
+static void owl_table_suspend_sort_for_bulk(QTableView* view) {
+    if (view->isSortingEnabled()) {
+        view->setProperty("owl_sort_was_enabled", true);
+        view->setSortingEnabled(false);
+    }
+    if (view->property("owl_sort_restore_scheduled").toBool()) return;
+    view->setProperty("owl_sort_restore_scheduled", true);
+    QPointer<QTableView> guard(view);
+    QTimer::singleShot(0, view, [guard]() {
+        if (!guard) return;
+        QTableView* v = guard.data();
+        v->setProperty("owl_sort_restore_scheduled", false);
+        if (v->property("owl_sort_was_enabled").toBool()) {
+            v->setProperty("owl_sort_was_enabled", false);
+            v->setSortingEnabled(true); /* re-trie une fois selon l'indicateur courant */
+        }
+    });
 }
 
 extern "C" void owl_ui_table_append_row(OwlControl* table,
@@ -4594,9 +4683,9 @@ extern "C" void owl_ui_table_append_row(OwlControl* table,
     QTableView* view = reinterpret_cast<QTableView*>(table);
     QStandardItemModel* model = qobject_cast<QStandardItemModel*>(view->model());
     if (!model) return;
-    int row = model->rowCount();
-    model->insertRow(row);
-    owl_table_populate_row(view, model, row, cells_utf8, n_cells);
+    owl_table_suspend_sort_for_bulk(view);
+    owl_table_insert_populated_row(view, model, model->rowCount(), cells_utf8,
+                                   n_cells);
 }
 
 /* Insere une ligne a l'indice row_1based (1-based), decalant les lignes >=
@@ -4608,12 +4697,12 @@ extern "C" void owl_ui_table_insert_row(OwlControl* table, int row_1based,
     QTableView* view = reinterpret_cast<QTableView*>(table);
     QStandardItemModel* model = qobject_cast<QStandardItemModel*>(view->model());
     if (!model) return;
+    owl_table_suspend_sort_for_bulk(view);
     int rc = model->rowCount();
     int idx = row_1based - 1;
     if (idx < 0) idx = 0;
     if (idx > rc) idx = rc;
-    model->insertRow(idx);
-    owl_table_populate_row(view, model, idx, cells_utf8, n_cells);
+    owl_table_insert_populated_row(view, model, idx, cells_utf8, n_cells);
 }
 
 extern "C" void owl_ui_table_remove_row(OwlControl* table, int row_1based) {
@@ -4920,6 +5009,48 @@ static void owl_table_apply_stored_col_colors(QTableView* view,
     }
 }
 
+/*  — alignement du CONTENU des cellules par COLONNE. Convertisseurs
+ * cadrage OWL<->Qt definis plus bas (section Cadrage) : forward-declares pour
+ * etre consommes ici (populate_row / setters / sonde). */
+static Qt::Alignment owl_h_to_qt(int h);
+static Qt::Alignment owl_v_to_qt(int v);
+static int qt_h_to_owl(Qt::Alignment a);
+static int qt_v_to_owl(Qt::Alignment a);
+
+/* Fusionne un cadrage H (sentinel OWL) dans le TextAlignmentRole d'une cellule
+ * en preservant l'axe vertical deja pose (defaut milieu si absent). */
+static void owl_table_item_set_h_align(QStandardItem* item, int h) {
+    Qt::Alignment cur = Qt::Alignment(item->textAlignment());
+    Qt::Alignment v = cur & Qt::AlignVertical_Mask;
+    if (!v) v = Qt::AlignVCenter;
+    item->setTextAlignment(owl_h_to_qt(h) | v);
+}
+static void owl_table_item_set_v_align(QStandardItem* item, int v) {
+    Qt::Alignment cur = Qt::Alignment(item->textAlignment());
+    Qt::Alignment h = cur & Qt::AlignHorizontal_Mask;
+    if (!h) h = Qt::AlignLeft;
+    item->setTextAlignment(owl_v_to_qt(v) | h);
+}
+
+/* Noms de propriete view portant le cadrage de colonne (sentinel OWL), index
+ * 0-based. Absence = pas de cadrage declare (alignement defaut Qt). */
+static QByteArray owl_table_halign_prop(int col0) {
+    return QString("col_halign_%1").arg(col0).toUtf8();
+}
+static QByteArray owl_table_valign_prop(int col0) {
+    return QString("col_valign_%1").arg(col0).toUtf8();
+}
+
+/* Ré-applique à une cellule le cadrage persisté sur le view (héritage des
+ * lignes ajoutées après la déclaration). */
+static void owl_table_apply_stored_col_align(QTableView* view,
+                                             QStandardItem* item, int col0) {
+    QVariant hv = view->property(owl_table_halign_prop(col0).constData());
+    if (hv.isValid()) owl_table_item_set_h_align(item, hv.toInt());
+    QVariant vv = view->property(owl_table_valign_prop(col0).constData());
+    if (vv.isValid()) owl_table_item_set_v_align(item, vv.toInt());
+}
+
 /* Fragment police + couleurs d'une brique texte -> corps QSS. */
 static QString owl_table_text_body(const OwlTextBrick& b) {
     QString body;
@@ -5201,6 +5332,44 @@ extern "C" void owl_ui_table_set_column_color(OwlControl* table, int col_1based,
     view->viewport()->update();
 }
 
+/*  — cadrage du CONTENU au niveau COLONNE : alignement horizontal
+ * (owl_ui_table_set_column_h_align) ou vertical appliqué à TOUTE la colonne
+ * col_1based (lignes présentes ET futures). Persisté sur le view pour que
+ * populate_row le propage aux lignes ajoutées ensuite. h/v = sentinels OWL. */
+extern "C" void owl_ui_table_set_column_h_align(OwlControl* table,
+                                                int col_1based, int h) {
+    if (!table || col_1based <= 0) return;
+    QTableView* view = reinterpret_cast<QTableView*>(table);
+    QStandardItemModel* model = qobject_cast<QStandardItemModel*>(view->model());
+    if (!model) return;
+    int c = col_1based - 1;
+    if (c >= model->columnCount()) return;
+    view->setProperty(owl_table_halign_prop(c).constData(), h);
+    for (int r = 0; r < model->rowCount(); r++) {
+        QStandardItem* item = model->item(r, c);
+        if (!item) { item = new QStandardItem(); model->setItem(r, c, item); }
+        owl_table_item_set_h_align(item, h);
+    }
+    view->viewport()->update();
+}
+
+extern "C" void owl_ui_table_set_column_v_align(OwlControl* table,
+                                                int col_1based, int v) {
+    if (!table || col_1based <= 0) return;
+    QTableView* view = reinterpret_cast<QTableView*>(table);
+    QStandardItemModel* model = qobject_cast<QStandardItemModel*>(view->model());
+    if (!model) return;
+    int c = col_1based - 1;
+    if (c >= model->columnCount()) return;
+    view->setProperty(owl_table_valign_prop(c).constData(), v);
+    for (int r = 0; r < model->rowCount(); r++) {
+        QStandardItem* item = model->item(r, c);
+        if (!item) { item = new QStandardItem(); model->setItem(r, c, item); }
+        owl_table_item_set_v_align(item, v);
+    }
+    view->viewport()->update();
+}
+
 extern "C" void owl_ui_table_set_style(OwlControl* table,
                                        const OwlTableStyleSpec* s) {
     if (!table || !s) return;
@@ -5313,10 +5482,15 @@ extern "C" void owl_ui_table_set_column_editable(OwlControl* table, int col_1bas
     view->setProperty(QString("owl_col_editable_%1").arg(col0).toUtf8(),
                       editable != 0);
     /*  — application retroactive aux items DEJA presents (une colonne
-     * peut passer RO apres l'ajout de lignes). Ne touche que ItemIsEditable :
-     * ItemIsUserCheckable (colonnes booleennes) reste intact. */
+     * peut passer RO apres l'ajout de lignes).
+     *  — pour une colonne BOOLEENNE, miroir du traitement de
+     * owl_table_populate_row : on bascule aussi ItemIsUserCheckable pour figer
+     * la case (RO) ou la rendre a nouveau basculable (editable), sans toucher
+     * CheckStateRole (la case reste visible et montre sa valeur). */
     QStandardItemModel* model = qobject_cast<QStandardItemModel*>(view->model());
     if (!model || col0 >= model->columnCount()) return;
+    QVariant tprop = view->property(QString("col_type_%1").arg(col0).toUtf8());
+    bool isBool = tprop.isValid() && tprop.toInt() == OWL_COL_TYPE_BOOLEEN;
     for (int r = 0; r < model->rowCount(); r++) {
         QStandardItem* item = model->item(r, col0);
         if (!item) continue;
@@ -5324,6 +5498,12 @@ extern "C" void owl_ui_table_set_column_editable(OwlControl* table, int col_1bas
             item->setFlags(item->flags() | Qt::ItemIsEditable);
         else
             item->setFlags(item->flags() & ~Qt::ItemIsEditable);
+        if (isBool) {
+            if (editable)
+                item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+            else
+                item->setFlags(item->flags() & ~Qt::ItemIsUserCheckable);
+        }
     }
 }
 
@@ -5368,6 +5548,73 @@ extern "C" int owl_ui_table_cell_editable(OwlControl* table, int row_1based,
     bool itemEditable = (item->flags() & Qt::ItemIsEditable) != 0;
     bool triggersOn   = view->editTriggers() != QAbstractItemView::NoEditTriggers;
     return (itemEditable && triggersOn) ? 1 : 0;
+}
+
+/*  — mesure test-only (hook __DebugTableCelluleCochable) : l'utilisateur
+ * peut-il basculer la case a cocher de la cellule (ligne/colonne 1-based) ? Lit
+ * le flag Qt REEL Qt::ItemIsUserCheckable, seul determinant du toggle au clic
+ * pour le delegate par defaut (son editorEvent refuse la bascule sans ce flag,
+ * independamment d'un delegate custom). Faux si widget non-Table, modele absent,
+ * cellule introuvable, ou item non cochable. Non observable en headless. */
+extern "C" int owl_ui_table_cell_cochable(OwlControl* table, int row_1based,
+                                          int col_1based) {
+    if (!table || row_1based <= 0 || col_1based <= 0) return 0;
+    QTableView* view = qobject_cast<QTableView*>(reinterpret_cast<QWidget*>(table));
+    if (!view) return 0;
+    QStandardItemModel* model = qobject_cast<QStandardItemModel*>(view->model());
+    if (!model) return 0;
+    int r = row_1based - 1, c = col_1based - 1;
+    if (r >= model->rowCount() || c >= model->columnCount()) return 0;
+    QStandardItem* item = model->item(r, c);
+    if (!item) return 0;
+    return (item->flags() & Qt::ItemIsUserCheckable) != 0 ? 1 : 0;
+}
+
+/*  — mesure test-only (hook __DebugTableCelluleEtatCoche) : etat
+ * d'AFFICHAGE de la case a cocher de la cellule (ligne/colonne 1-based).
+ *   -1 : pas de case (CheckStateRole absent) ;
+ *    0 : case visible, decochee ;
+ *    1 : case visible, cochee.
+ * La case reste dessinee par le delegate tant que CheckStateRole est valide,
+ * meme sans Qt::ItemIsUserCheckable : ce hook prouve que la valeur demeure
+ * affichee quand la case devient non basculable. Non observable en headless. */
+extern "C" int owl_ui_table_cell_etat_coche(OwlControl* table, int row_1based,
+                                            int col_1based) {
+    if (!table || row_1based <= 0 || col_1based <= 0) return -1;
+    QTableView* view = qobject_cast<QTableView*>(reinterpret_cast<QWidget*>(table));
+    if (!view) return -1;
+    QStandardItemModel* model = qobject_cast<QStandardItemModel*>(view->model());
+    if (!model) return -1;
+    int r = row_1based - 1, c = col_1based - 1;
+    if (r >= model->rowCount() || c >= model->columnCount()) return -1;
+    QStandardItem* item = model->item(r, c);
+    if (!item) return -1;
+    QVariant cs = item->data(Qt::CheckStateRole);
+    if (!cs.isValid()) return -1;
+    return cs.toInt() == Qt::Checked ? 1 : 0;
+}
+
+/*  — mesure test-only (hook __DebugTableCelluleCadrage) : alignement
+ * RÉEL du contenu d'une cellule (ligne/colonne 1-based), lu au TextAlignmentRole
+ * du QStandardItem, reconverti en sentinel OWL. vertical != 0 -> axe vertical
+ * (OWL_CV_*), sinon horizontal (OWL_CH_*). Quand le rôle n'est pas posé, le Qt
+ * par défaut rend gauche / milieu : la conversion retourne alors chGauche /
+ * cvCentre, reflet fidèle du rendu. Non observable en headless (le modèle/les
+ * items n'existent que sur un widget matérialisé) : -1 si widget non-Table,
+ * modèle absent, cellule introuvable ou indices hors bornes. */
+extern "C" int owl_ui_table_cell_align(OwlControl* table, int row_1based,
+                                       int col_1based, int vertical) {
+    if (!table || row_1based <= 0 || col_1based <= 0) return -1;
+    QTableView* view = qobject_cast<QTableView*>(reinterpret_cast<QWidget*>(table));
+    if (!view) return -1;
+    QStandardItemModel* model = qobject_cast<QStandardItemModel*>(view->model());
+    if (!model) return -1;
+    int r = row_1based - 1, c = col_1based - 1;
+    if (r >= model->rowCount() || c >= model->columnCount()) return -1;
+    QStandardItem* item = model->item(r, c);
+    if (!item) return -1;
+    Qt::Alignment a = Qt::Alignment(item->textAlignment());
+    return vertical ? qt_v_to_owl(a) : qt_h_to_owl(a);
 }
 
 extern "C" void owl_ui_table_set_row_height(OwlControl* table, int height_px) {
@@ -9091,6 +9338,170 @@ extern "C" void owl_ui_image_field_schedule_refresh(OwlControl* w,
     l->scheduleDrawRefresh(backing, cadrage);
 }
 
+/* ============================================================
+ *  — Champ Canevas : surface de dessin temps réel.
+ *
+ * Sous-classe d'OwlImageLabel : hérite souris/clavier/zoom (dynamic_cast vers
+ * OwlImageLabel reste valide, donc les natives Champ Image s'appliquent). Ajoute
+ * une cadence QTimer qui appelle le callback de rendu C avec le dt réel, puis
+ * repeint le backing à la résolution device (net).
+ * ============================================================ */
+class OwlCanevasWidget : public OwlImageLabel {
+public:
+    explicit OwlCanevasWidget(QWidget* parent = nullptr) : OwlImageLabel(parent) {
+        m_renderTimer = new QTimer(this);
+        /* Pseudo-vsync : la cadence est calée sur le taux de rafraîchissement
+         * réel de l'écran du widget (recalculé à l'ouverture, cf.
+         * maybeStartRenderLoop). 16 ms (~60 fps) reste le fallback tant que le
+         * widget n'est pas rattaché à un écran. */
+        m_renderTimer->setInterval(16);
+        QObject::connect(m_renderTimer, &QTimer::timeout, this, [this]() { onRenderTick(); });
+    }
+
+    OwlCanevasTickCb    m_tick     = nullptr;
+    OwlCanevasBackingCb m_backing  = nullptr;
+    OwlCanevasResizeCb  m_resize   = nullptr;
+    void*               m_userdata = nullptr;
+
+    /* Démarre la boucle si visible + callback câblé + hors test unitaire
+     * (sous test, les frames sont pompées synchroniquement, pas de Timer). */
+    void maybeStartRenderLoop() {
+        if (!m_tick || !m_renderTimer) return;
+        if (testing_is_unitaire()) return;
+        if (!isVisible()) return;
+        if (!m_renderTimer->isActive()) {
+            applyRefreshInterval();  /* cale la cadence sur l'écran monté */
+            m_clockStarted = false;
+            m_renderTimer->start();
+        }
+    }
+
+    /* Dérive l'intervalle du timer du taux de rafraîchissement de l'écran
+     * qui porte le widget (pseudo-vsync, zéro dépendance). Fallback 16 ms
+     * (~60 fps) si aucun écran n'est résolu ou si le taux est aberrant. */
+    void applyRefreshInterval() {
+        if (!m_renderTimer) return;
+        int interval = 16;
+        QScreen* sc = this->screen() ? this->screen()
+                                     : QGuiApplication::primaryScreen();
+        if (sc) {
+            double hz = sc->refreshRate();
+            if (hz > 1.0) {
+                interval = (int)(1000.0 / hz + 0.5);
+                if (interval < 1) interval = 1;
+            }
+        }
+        m_renderTimer->setInterval(interval);
+    }
+
+protected:
+    OwlControl* asCanevasCtrl() { return reinterpret_cast<OwlControl*>(this); }
+
+    void onRenderTick() {
+        if (!m_tick) return;
+        double dt;
+        if (!m_clockStarted) {
+            m_clock.start();
+            m_clockStarted = true;
+            dt = 1.0 / 60.0;  /* première frame : pas d'historique, dt nominal */
+        } else {
+            qint64 ns = m_clock.nsecsElapsed();
+            m_clock.restart();
+            dt = (double)ns / 1.0e9;
+            if (dt <= 0.0) dt = 1.0 / 60.0;
+        }
+        m_tick(asCanevasCtrl(), m_userdata, dt);
+        update();  /* déclenche paintEvent -> blit du backing fraîchement dessiné */
+    }
+
+    void showEvent(QShowEvent* e) override {
+        OwlImageLabel::showEvent(e);
+        maybeStartRenderLoop();
+    }
+    void hideEvent(QHideEvent* e) override {
+        OwlImageLabel::hideEvent(e);
+        if (m_renderTimer) m_renderTimer->stop();
+    }
+
+    /* Le backing est créé une fois à la taille live du widget × dpr. Quand le
+     * widget suit le resize de la fenêtre, un backing figé serait étiré (flou)
+     * au blit. On réalloue donc le backing à la nouvelle taille (via m_resize,
+     * côté stdlib) et on repeint net. Les QResizeEvent redondants de
+     * l'exposition initiale (même dimension) sont ignorés par le garde
+     * m_lastW/m_lastH — modèle  (surChangementTaille fenêtre). */
+    void resizeEvent(QResizeEvent* e) override {
+        OwlImageLabel::resizeEvent(e);  /* cadrage + surChangementTaille hérité */
+        int nw = width(), nh = height();
+        if (nw == m_lastW && nh == m_lastH) return;  /* taille inchangée */
+        m_lastW = nw;
+        m_lastH = nh;
+        if (m_resize && !testing_is_unitaire())
+            m_resize(asCanevasCtrl(), m_userdata);  /* réalloue + redessine */
+        update();
+    }
+
+    void paintEvent(QPaintEvent* e) override {
+        const OwlImage* b = m_backing ? m_backing(asCanevasCtrl(), m_userdata) : nullptr;
+        const uint8_t* rgba = b ? owl_image_pixels(b) : nullptr;
+        int bw = b ? owl_image_width(b)  : 0;
+        int bh = b ? owl_image_height(b) : 0;
+        if (!rgba || bw <= 0 || bh <= 0) {
+            /* Pas encore de backing dessiné : rendu QLabel par défaut. */
+            OwlImageLabel::paintEvent(e);
+            return;
+        }
+        /* Le backing est en pixels DEVICE (taille logique × dpr). On le blit
+         * dans le rectangle LOGIQUE du widget : QPainter rend dans le backing
+         * store physique (× dpr), donc device->physique retombe à 1:1 = net.
+         * Comme la copie est 1:1 (pas de mise à l'échelle), aucun lissage n'est
+         * requis : SmoothPixmapTransform/Antialiasing (défauts false) ne
+         * feraient qu'un échantillonnage bilinéaire O(aire) par frame sans rien
+         * changer au rendu. On garde donc le blit direct, pixel-exact.
+         * QImage ne copie pas `rgba` (vue directe), aucune allocation GC. */
+        QImage img(rgba, bw, bh, bw * 4, QImage::Format_RGBA8888);
+        QPainter p(this);
+        p.drawImage(QRectF(0, 0, width(), height()), img, QRectF(0, 0, bw, bh));
+    }
+
+private:
+    QTimer*       m_renderTimer = nullptr;
+    QElapsedTimer m_clock;
+    bool          m_clockStarted = false;
+    int           m_lastW = -1;
+    int           m_lastH = -1;
+};
+
+extern "C" OwlControl* owl_ui_canevas_create(OwlWindow* parent,
+                                             int x, int y, int w, int h) {
+    QWidget* parentWidget = parent ? central_of(parent) : nullptr;
+    OwlCanevasWidget* cnv = new OwlCanevasWidget(parentWidget);
+    if (x >= 0 && y >= 0) cnv->setGeometry(x, y, w, h);
+    else cnv->resize(w > 0 ? w : 100, h > 0 ? h : 100);
+    cnv->setProperty("owl_zoom", 100);
+    cnv->setProperty("owl_is_image_field", true);  /* remplit sous Étire, comme l'Image */
+    cnv->show();
+    return reinterpret_cast<OwlControl*>(cnv);
+}
+
+extern "C" void owl_ui_canevas_set_render(OwlControl* w, OwlCanevasTickCb tick,
+                                          OwlCanevasBackingCb backing,
+                                          OwlCanevasResizeCb resize, void* userdata) {
+    OwlCanevasWidget* c = dynamic_cast<OwlCanevasWidget*>(reinterpret_cast<QWidget*>(w));
+    if (!c) return;
+    c->m_tick     = tick;
+    c->m_backing  = backing;
+    c->m_resize   = resize;
+    c->m_userdata = userdata;
+    c->maybeStartRenderLoop();
+}
+
+extern "C" double owl_ui_control_device_pixel_ratio(OwlControl* w) {
+    if (!w) return 1.0;
+    QWidget* q = reinterpret_cast<QWidget*>(w);
+    qreal r = q->devicePixelRatioF();
+    return r > 0.0 ? (double)r : 1.0;
+}
+
 /*  — pose la config code-barres sur le widget pour que la regen au
  * resize sache quoi re-rasteriser. Appelee a chaque generation d'un Champ
  * CodeBarres (pose initiale + set-prop runtime). Reset des dims memorisees :
@@ -10639,6 +11050,191 @@ extern "C" void owl_ui_lineedit_set_date_time_validator(OwlControl* edit,
     le->setProperty("owl_has_dt_validator", true);
 }
 
+/*  — bouton calendrier d'un champ Date.
+ *
+ * Convertit un format a jetons OWL (JJ/MM/AAAA, AAAA-MM-JJ, JJ MMMM AAAA...) en
+ * format QDate (dd/MM/yyyy...). Aligne sur owl_dt_parse_range_layout : AAAA/YYYY
+ * = annee 4 chiffres, AA/CC = 2 chiffres, MM = mois, JJ/DD = jour, MMMM/MMM/JJJJ/
+ * JJJ = formes nommees. Les separateurs litteraux passent tels quels ; une lettre
+ * litterale isolee est echappee (apostrophes Qt). */
+static QString owl_wl_date_fmt_to_qt(const char* fmt) {
+    if (!fmt || !*fmt) return QStringLiteral("dd/MM/yyyy");
+    QString out;
+    int flen = (int)strlen(fmt);
+    int i = 0;
+    while (i < flen) {
+        int rem = flen - i;
+        if (rem >= 4 && (strncmp(fmt + i, "AAAA", 4) == 0 ||
+                         strncmp(fmt + i, "YYYY", 4) == 0)) { out += "yyyy"; i += 4; continue; }
+        if (rem >= 4 && strncasecmp(fmt + i, "MMMM", 4) == 0) { out += "MMMM"; i += 4; continue; }
+        if (rem >= 4 && strncasecmp(fmt + i, "JJJJ", 4) == 0) { out += "dddd"; i += 4; continue; }
+        if (rem >= 3 && strncasecmp(fmt + i, "MMM", 3) == 0) { out += "MMM"; i += 3; continue; }
+        if (rem >= 3 && strncasecmp(fmt + i, "JJJ", 3) == 0) { out += "ddd"; i += 3; continue; }
+        if (rem >= 2 && (strncmp(fmt + i, "AA", 2) == 0 ||
+                         strncmp(fmt + i, "CC", 2) == 0)) { out += "yy"; i += 2; continue; }
+        if (rem >= 2 && strncmp(fmt + i, "MM", 2) == 0) { out += "MM"; i += 2; continue; }
+        if (rem >= 2 && (strncmp(fmt + i, "JJ", 2) == 0 ||
+                         strncmp(fmt + i, "DD", 2) == 0)) { out += "dd"; i += 2; continue; }
+        QChar c = QChar((unsigned char)fmt[i]);
+        if (c.isLetter()) { out += QChar('\''); out += c; out += QChar('\''); }
+        else out += c;
+        i += 1;
+    }
+    return out.isEmpty() ? QStringLiteral("dd/MM/yyyy") : out;
+}
+
+/* Icone calendrier minimale (16x16) peinte a la volee : cadre + bande de titre +
+ * deux anneaux. Le rendu natif raffine releve de la validation visuelle dev ;
+ * ici on garantit juste une affordance visible et testable. */
+static QIcon owl_calendar_icon() {
+    QPixmap pm(16, 16);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    QPen pen(QColor(90, 90, 90));
+    pen.setWidth(1);
+    p.setPen(pen);
+    p.drawRect(2, 3, 11, 10);
+    p.drawLine(2, 6, 13, 6);
+    p.drawLine(5, 1, 5, 4);
+    p.drawLine(10, 1, 10, 4);
+    p.end();
+    return QIcon(pm);
+}
+
+static QString owl_lineedit_date_qtfmt(QLineEdit* le) {
+    return owl_wl_date_fmt_to_qt(le->property("owl_date_fmt").toString().toUtf8().constData());
+}
+
+/* Remplit le champ avec la date choisie, au format d'affichage effectif. setText
+ * emet textChanged -> surAChaqueModification tire comme pour une frappe. ..Valeur
+ * relit le widget, donc la date typee suit. */
+static void owl_lineedit_apply_picked_date(QLineEdit* le, const QDate& d) {
+    if (!le || !d.isValid()) return;
+    le->setText(d.toString(owl_lineedit_date_qtfmt(le)));
+}
+
+static QAction* owl_lineedit_find_calendar_action(QLineEdit* le) {
+    const QList<QAction*> acts = le->actions();
+    for (QAction* a : acts)
+        if (a->objectName() == QLatin1String("owlCalendarAction")) return a;
+    return nullptr;
+}
+
+/* Rend le popup calendrier sobre/neutre plutot que le theme systeme criard
+ * (bandeau bleu marine, selection orange vif, week-ends rouges). On combine
+ * trois leviers, du plus robuste au plus capricieux :
+ *   - API publique : NoVerticalHeader (retire la colonne numeros de semaine)
+ *     + setWeekdayTextFormat pour aligner sam/dim sur la couleur des jours
+ *     ouvres (plus de rouge) ;
+ *   - palette de la vue grille : Highlight/HighlightedText pour une selection
+ *     en bleu doux au lieu de l'orange systeme ;
+ *   - QSS scopee sur les objets internes de la barre de navigation
+ *     (#qt_calendar_navigationbar et ses QToolButton/QSpinBox) : fond gris
+ *     clair, texte fonce, survol discret. La QSS QCalendarWidget est connue
+ *     pour etre fragile — on ne touche QUE le fond/texte de la barre et la
+ *     selection de la grille, jamais la geometrie, pour ne pas casser la
+ *     navigation. Le marqueur "aujourd'hui" n'a pas d'API publique dediee :
+ *     avec une grille neutralisee il se fond dans les jours normaux (pas de
+ *     fond vif), ce qui est le comportement sobre voulu. */
+static void owl_style_calendar_popup(QCalendarWidget* cal) {
+    const QColor weekdayColor(0x33, 0x33, 0x33);   /* gris anthracite neutre */
+    const QColor navBg(0xf5, 0xf5, 0xf5);          /* gris clair */
+    const QColor navHover(0xe4, 0xe4, 0xe4);
+    const QColor navText(0x33, 0x33, 0x33);
+    const QColor selBg(0xd4, 0xe2, 0xf4);          /* bleu tres doux */
+    const QColor selText(0x1a, 0x1a, 0x1a);
+
+    cal->setVerticalHeaderFormat(QCalendarWidget::NoVerticalHeader);
+
+    QTextCharFormat wdFmt;
+    wdFmt.setForeground(weekdayColor);
+    cal->setWeekdayTextFormat(Qt::Saturday, wdFmt);
+    cal->setWeekdayTextFormat(Qt::Sunday, wdFmt);
+
+    if (QAbstractItemView* view = cal->findChild<QAbstractItemView*>()) {
+        QPalette pal = view->palette();
+        pal.setColor(QPalette::Highlight, selBg);
+        pal.setColor(QPalette::HighlightedText, selText);
+        view->setPalette(pal);
+    }
+
+    const QString ss = QStringLiteral(
+        "#qt_calendar_navigationbar { background-color: %1; }"
+        "#qt_calendar_navigationbar QToolButton {"
+        " color: %2; background-color: transparent; border: none;"
+        " padding: 2px 8px; margin: 1px; }"
+        "#qt_calendar_navigationbar QToolButton:hover {"
+        " background-color: %3; border-radius: 3px; }"
+        "#qt_calendar_navigationbar QToolButton:pressed {"
+        " background-color: %3; }"
+        "#qt_calendar_navigationbar QSpinBox {"
+        " color: %2; background-color: white; }")
+        .arg(navBg.name(), navText.name(), navHover.name());
+    cal->setStyleSheet(ss);
+}
+
+extern "C" void owl_ui_lineedit_set_calendar_button(OwlControl* edit, int enabled,
+                                                    const char* date_fmt) {
+    if (!edit) return;
+    QLineEdit* le = qobject_cast<QLineEdit*>(reinterpret_cast<QWidget*>(edit));
+    if (!le) return;
+    /* La propriete est memorisee quel que soit le type (le getter la relit
+     * fidelement) ; seul le type Date materialise le bouton. */
+    le->setProperty("owl_calendar_button", enabled ? true : false);
+    if (date_fmt && *date_fmt)
+        le->setProperty("owl_date_fmt", QString::fromUtf8(date_fmt));
+    int type = le->property("owl_input_type").toInt();
+    bool armed = enabled && (type == OWL_TYPESAISIE_DATE);
+    QAction* existing = owl_lineedit_find_calendar_action(le);
+    if (!armed) {
+        if (existing) { le->removeAction(existing); delete existing; }
+        return;
+    }
+    if (existing) return; /* deja arme */
+    QAction* act = le->addAction(owl_calendar_icon(), QLineEdit::TrailingPosition);
+    act->setObjectName(QStringLiteral("owlCalendarAction"));
+    QObject::connect(act, &QAction::triggered, le, [le]() {
+        QCalendarWidget* cal = new QCalendarWidget(le->window());
+        cal->setWindowFlags(Qt::Popup);
+        cal->setAttribute(Qt::WA_DeleteOnClose);
+        owl_style_calendar_popup(cal);
+        QDate cur = QDate::fromString(le->text(), owl_lineedit_date_qtfmt(le));
+        if (cur.isValid()) cal->setSelectedDate(cur);
+        QObject::connect(cal, &QCalendarWidget::clicked, cal, [le, cal](const QDate& d) {
+            owl_lineedit_apply_picked_date(le, d);
+            cal->close();
+        });
+        cal->move(le->mapToGlobal(QPoint(0, le->height())));
+        cal->show();
+    });
+}
+
+extern "C" int owl_ui_lineedit_get_calendar_button(OwlControl* edit) {
+    if (!edit) return 0;
+    QLineEdit* le = qobject_cast<QLineEdit*>(reinterpret_cast<QWidget*>(edit));
+    if (!le) return 0;
+    return le->property("owl_calendar_button").toBool() ? 1 : 0;
+}
+
+extern "C" int owl_ui_lineedit_calendar_button_armed(OwlControl* edit) {
+    if (!edit) return 0;
+    QLineEdit* le = qobject_cast<QLineEdit*>(reinterpret_cast<QWidget*>(edit));
+    if (!le) return 0;
+    return owl_lineedit_find_calendar_action(le) != nullptr ? 1 : 0;
+}
+
+extern "C" int owl_ui_lineedit_calendar_pick(OwlControl* edit, int year, int month,
+                                             int day) {
+    if (!edit) return 0;
+    QLineEdit* le = qobject_cast<QLineEdit*>(reinterpret_cast<QWidget*>(edit));
+    if (!le) return 0;
+    if (!owl_lineedit_find_calendar_action(le)) return 0; /* bouton non arme */
+    QDate d(year, month, day);
+    if (!d.isValid()) return 0;
+    owl_lineedit_apply_picked_date(le, d);
+    return 1;
+}
+
 /*  — layout de segments pour un champ DURÉE (typSaisieDurée). Miroir de
  * owl_dt_parse_range_layout mais avec les BORNES DURÉE : HH n'est PAS plafonné à
  * 23 (\d{2} = 0-99), MM/SS restent 00-59, JJ/CC = 0-99, CCC = 0-999. MM y est
@@ -11341,6 +11937,146 @@ static char* owl_strdup_qstring(const QString& s) {
     return out;
 }
 
+/* ------- Dialogues de saisie d'une valeur (famille Saisie<Type>) -------
+ *
+ * Le mode headless est filtre en amont (stdlib_ui.c) : on n'arrive ici qu'en
+ * GUI reelle. Dialogue modal simple (QDialog + champ + OK/Annuler) calque sur
+ * les boites de message existantes. La famille typee (entier, date, numerique)
+ * saisit du texte ici et le parse cote C selon le type/format resolu. */
+
+extern "C" char* owl_ui_input_text(const char* title_utf8, const char* prompt_utf8,
+                                   const char* default_utf8, bool* validated) {
+    owl_ui_init();
+    QDialog dlg(nullptr);
+    dlg.setWindowTitle(QString::fromUtf8(title_utf8 ? title_utf8 : "Saisie"));
+    QVBoxLayout* layout = new QVBoxLayout(&dlg);
+    QLabel* label = new QLabel(QString::fromUtf8(prompt_utf8 ? prompt_utf8 : ""), &dlg);
+    layout->addWidget(label);
+    QLineEdit* edit = new QLineEdit(&dlg);
+    edit->setText(QString::fromUtf8(default_utf8 ? default_utf8 : ""));
+    edit->selectAll();
+    layout->addWidget(edit);
+    QDialogButtonBox* buttons = new QDialogButtonBox(
+        QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    layout->addWidget(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    bool ok = (dlg.exec() == QDialog::Accepted);
+    if (validated) *validated = ok;
+    if (!ok) return nullptr;
+    return owl_strdup_qstring(edit->text());
+}
+
+/*  — dialogue de saisie date bati sur le MECANISME PROUVE du
+ * BoutonCalendrier, pas un QDateEdit : un QLineEdit configure en
+ * champ Date (type OWL_TYPESAISIE_DATE + masque de frappe + validateur de
+ * plages, exactement comme le Champ Saisie Date), avec l'icone calendrier posee
+ * en action de fin de ligne (addAction TrailingPosition) et le popup
+ * QCalendarWidget sobre cable dessus. L'approche QProxyStyle/PE_IndicatorArrowDown
+ * sur le QDateEdit ne rendait pas l'icone (bouton deroulant peint par
+ * drawComplexControl, pas interceptable par ce primitive) -> abandonnee.
+ *
+ * owl_fmt_utf8 = format a jetons OWL (JJ/MM/AAAA...) ; wl_mask_utf8 = masque de
+ * frappe canon ("99/99/9999", vide = saisie libre) derive par le caller via la
+ * meme machinerie que le Champ Saisie (input_frappe_mask_from_format). La date
+ * saisie est rendue telle quelle (le->text()) et reparsee par saisie_coerce_date
+ * cote caller. *validated = false (et NULL rendu) si annule. */
+extern "C" char* owl_ui_input_date(const char* title_utf8, const char* prompt_utf8,
+                                   const char* default_date_utf8, const char* owl_fmt_utf8,
+                                   const char* wl_mask_utf8, bool* validated) {
+    owl_ui_init();
+    const char* owl_fmt = owl_fmt_utf8 ? owl_fmt_utf8 : "";
+    QDialog dlg(nullptr);
+    dlg.setWindowTitle(QString::fromUtf8(title_utf8 ? title_utf8 : "Saisie"));
+    QVBoxLayout* layout = new QVBoxLayout(&dlg);
+    QLabel* label = new QLabel(QString::fromUtf8(prompt_utf8 ? prompt_utf8 : ""), &dlg);
+    layout->addWidget(label);
+
+    QLineEdit* edit = new QLineEdit(&dlg);
+    OwlControl* ctl = reinterpret_cast<OwlControl*>(static_cast<QWidget*>(edit));
+    /* Même pipeline typé que le Champ Saisie Date : type + masque de frappe +
+     * validateur de plages, puis icône calendrier + popup (BoutonCalendrier). */
+    owl_ui_control_set_input_type(ctl, OWL_TYPESAISIE_DATE);
+    owl_ui_lineedit_set_mask(ctl, wl_mask_utf8 ? wl_mask_utf8 : "");
+    owl_ui_lineedit_set_date_time_validator(ctl, owl_fmt);
+    owl_ui_lineedit_set_calendar_button(ctl, 1, owl_fmt);
+
+    /* Défaut déjà formaté par le caller selon le format résolu. */
+    edit->setText(QString::fromUtf8(default_date_utf8 ? default_date_utf8 : ""));
+    edit->selectAll();
+    layout->addWidget(edit);
+
+    QDialogButtonBox* buttons = new QDialogButtonBox(
+        QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    layout->addWidget(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    bool ok = (dlg.exec() == QDialog::Accepted);
+    if (validated) *validated = ok;
+    if (!ok) return nullptr;
+    return owl_strdup_qstring(edit->text());
+}
+
+/* Dialogue de saisie d'un nombre : QLineEdit + QRegularExpressionValidator.
+ * On garde volontairement un QLineEdit (et non un QSpinBox/QDoubleSpinBox) pour
+ * préserver la chaîne exacte — un spinbox entier est borné 32 bits et un
+ * double-spinbox trahit l'exactitude décimale (mpdecimal). Le validateur
+ * bloque les frappes non conformes ; le '*' (et non '+') autorise les états
+ * intermédiaires pendant la frappe (champ vide, signe seul, séparateur seul
+ * pendant la saisie) sans débloquer un OK sur une saisie vide — le parse natif
+ * coerce ensuite. Séparateur décimal résolu (dec_sep_utf8, défaut '.') : le
+ * validateur l'accepte, et le caller normalise la chaîne rendue vers le point
+ * avant mpd_qset_string (exactitude décimale préservée, ). */
+extern "C" char* owl_ui_input_number(const char* title_utf8, const char* prompt_utf8,
+                                     const char* default_utf8, bool integer,
+                                     const char* dec_sep_utf8, bool* validated) {
+    owl_ui_init();
+    QDialog dlg(nullptr);
+    dlg.setWindowTitle(QString::fromUtf8(title_utf8 ? title_utf8 : "Saisie"));
+    QVBoxLayout* layout = new QVBoxLayout(&dlg);
+    QLabel* label = new QLabel(QString::fromUtf8(prompt_utf8 ? prompt_utf8 : ""), &dlg);
+    layout->addWidget(label);
+    QLineEdit* edit = new QLineEdit(&dlg);
+    const QString decSep = QString::fromUtf8(dec_sep_utf8 && *dec_sep_utf8
+                                             ? dec_sep_utf8 : ".");
+    const QString escSep = QRegularExpression::escape(decSep);
+    QString pattern = integer ? QStringLiteral("-?\\d*")
+                              : QStringLiteral("-?\\d*%1?\\d*").arg(escSep);
+    edit->setValidator(new QRegularExpressionValidator(QRegularExpression(pattern), edit));
+    edit->setText(QString::fromUtf8(default_utf8 ? default_utf8 : ""));
+    edit->selectAll();
+    layout->addWidget(edit);
+    QDialogButtonBox* buttons = new QDialogButtonBox(
+        QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    layout->addWidget(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    bool ok = (dlg.exec() == QDialog::Accepted);
+    if (validated) *validated = ok;
+    if (!ok) return nullptr;
+    return owl_strdup_qstring(edit->text());
+}
+
+extern "C" bool owl_ui_input_boolean(const char* title_utf8, const char* prompt_utf8,
+                                     bool default_value, bool* validated) {
+    owl_ui_init();
+    QDialog dlg(nullptr);
+    dlg.setWindowTitle(QString::fromUtf8(title_utf8 ? title_utf8 : "Saisie"));
+    QVBoxLayout* layout = new QVBoxLayout(&dlg);
+    QCheckBox* check = new QCheckBox(QString::fromUtf8(prompt_utf8 ? prompt_utf8 : ""), &dlg);
+    check->setChecked(default_value);
+    layout->addWidget(check);
+    QDialogButtonBox* buttons = new QDialogButtonBox(
+        QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    layout->addWidget(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    bool ok = (dlg.exec() == QDialog::Accepted);
+    if (validated) *validated = ok;
+    if (!ok) return default_value;
+    return check->isChecked();
+}
+
 extern "C" char* owl_ui_file_dialog(const char* rep_initial_utf8,
                                     const char* fichier_defaut_utf8,
                                     const char* titre_utf8,
@@ -11985,6 +12721,712 @@ extern "C" int owl_ui_tree_node_icon_width(OwlControl* t, const char* path) {
     }
     if (best == 0) best = 1;  /* icone presente sans taille declaree */
     return best;
+}
+
+/* ============================================================
+ * Champ Kanban — rendu board (increment visuel 1).
+ *
+ * Architecture : QScrollArea(horizontal) -> QWidget "board" (QHBoxLayout) ->
+ * N colonnes (QWidget + QVBoxLayout : QLabel en-tete + QListWidget de cartes).
+ * Chaque carte est un QListWidgetItem dont les 4 champs (Titre/Texte/Date/
+ * Intervenant) vivent dans des roles de donnees, peints par un delegate custom.
+ * Le modele OWL est la verite : kanban_sync_widget (cote stdlib_ui) vide puis
+ * repeuple le board a chaque mutation. Pas d'interaction (drag&drop) a ce stade.
+ * ============================================================ */
+/*  — decode une couleur OWL packée (R octet de poids faible) en QColor. */
+static QColor kanban_qcolor(int v) {
+    return QColor(v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF);
+}
+
+static const int OWL_KANBAN_TITRE_ROLE = Qt::UserRole + 1;
+static const int OWL_KANBAN_TEXTE_ROLE = Qt::UserRole + 2;
+static const int OWL_KANBAN_DATE_ROLE  = Qt::UserRole + 3;
+static const int OWL_KANBAN_INTER_ROLE = Qt::UserRole + 4;
+/* Plafond de hauteur du bloc Texte markdown, en lignes de la police de corps :
+ * borne la croissance d'une carte verbeuse (le surplus est clippe). */
+static const int OWL_KANBAN_TEXTE_MAX_LINES = 7;
+
+/* Hauteur de rendu du Texte d'une carte interprete en Markdown, a `width` px de
+ * large, bornee a `cap` px : les cartes ont une hauteur variable (selon le
+ * contenu) mais ne debordent pas. 0 si le texte est vide (pas de bloc reserve). */
+static int kanban_markdown_height(const QString& md, const QFont& f,
+                                  int width, int cap) {
+    if (md.isEmpty()) return 0;
+    QTextDocument doc;
+    doc.setDefaultFont(f);
+    doc.setDocumentMargin(0);
+    doc.setTextWidth(width);
+    doc.setMarkdown(md);
+    int h = (int)(doc.size().height() + 0.9999);
+    return qMin(h, cap);
+}
+
+/* Delegate carte : cadre arrondi clair, Titre gras, Texte en Markdown (gras,
+ * italique, listes — hauteur variable bornee), pied de carte Intervenant
+ * (gauche) + Date (droite) en gris. */
+class OwlKanbanCardDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    /*  — spec de style du Kanban (appartient au scroll, duree de vie
+     * couvrant celle du delegate). nullptr = aucun style posé -> defauts cables. */
+    void setSpec(const OwlKanbanStyleSpec* s) { m_spec = s; }
+
+    void paint(QPainter* p, const QStyleOptionViewItem& opt,
+               const QModelIndex& idx) const override {
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing, true);
+        QRect card = opt.rect.adjusted(4, 3, -4, -3);
+        bool selected = (opt.state & QStyle::State_Selected) != 0;
+        bool hovered  = (opt.state & QStyle::State_MouseOver) != 0;
+        const OwlKanbanStyleSpec* s = m_spec;
+
+        int radius = (s && s->card_radius >= 0) ? s->card_radius : 6;
+        QPainterPath path;
+        path.addRoundedRect(card, radius, radius);
+
+        /* Fond : selection prime sur survol, qui prime sur l'etat de base.
+         * Defauts cables (fond blanc, selection #E8F0FE, survol = fond de base). */
+        QColor baseBg = (s && s->card_bg >= 0) ? kanban_qcolor(s->card_bg)
+                                               : QColor(0xFF, 0xFF, 0xFF);
+        QColor fillBg = baseBg;
+        if (selected)
+            fillBg = (s && s->sel_bg >= 0) ? kanban_qcolor(s->sel_bg)
+                                           : QColor(0xE8, 0xF0, 0xFE);
+        else if (hovered && s && s->hover_bg >= 0)
+            fillBg = kanban_qcolor(s->hover_bg);
+        p->fillPath(path, fillBg);
+
+        /* Bordure : selection (2 px) > survol > base (1 px). */
+        QColor baseBorder = (s && s->card_border >= 0) ? kanban_qcolor(s->card_border)
+                                                       : QColor(0xD0, 0xD3, 0xD9);
+        QColor borderCol = baseBorder;
+        qreal borderW = 1.0;
+        if (selected) {
+            borderCol = (s && s->sel_border >= 0) ? kanban_qcolor(s->sel_border)
+                                                  : QColor(0x4C, 0x8B, 0xF5);
+            borderW = 2.0;
+        } else if (hovered && s && s->hover_border >= 0) {
+            borderCol = kanban_qcolor(s->hover_border);
+        }
+        p->setPen(QPen(borderCol, borderW));
+        p->drawPath(path);
+
+        int padH = (s && s->card_padding >= 0) ? s->card_padding : 10;
+        int padV = (s && s->card_padding >= 0) ? s->card_padding : 8;
+        QRect inner = card.adjusted(padH, padV, -padH, -padV);
+        int y = inner.top();
+
+        QFont ft = opt.font;
+        ft.setBold(true);
+        ft.setPointSizeF(ft.pointSizeF() + 1.0);
+        p->setFont(ft);
+        p->setPen((s && s->title_fg >= 0) ? kanban_qcolor(s->title_fg)
+                                          : QColor(0x20, 0x20, 0x20));
+        QFontMetrics fmT(ft);
+        QString titre = idx.data(OWL_KANBAN_TITRE_ROLE).toString();
+        p->drawText(QRect(inner.left(), y, inner.width(), fmT.height()),
+                    Qt::AlignLeft | Qt::TextSingleLine,
+                    fmT.elidedText(titre, Qt::ElideRight, inner.width()));
+        y += fmT.height() + 4;
+
+        QFont fb = opt.font;
+        QFontMetrics fmB(fb);
+        QString texte = idx.data(OWL_KANBAN_TEXTE_ROLE).toString();
+        if (!texte.isEmpty()) {
+            int cap = fmB.height() * OWL_KANBAN_TEXTE_MAX_LINES;
+            int drawH = kanban_markdown_height(texte, fb, inner.width(), cap);
+            QTextDocument doc;
+            doc.setDefaultFont(fb);
+            doc.setDocumentMargin(0);
+            doc.setTextWidth(inner.width());
+            doc.setMarkdown(texte);
+            p->save();
+            p->translate(inner.left(), y);
+            QRectF clip(0, 0, inner.width(), drawH);
+            p->setClipRect(clip);
+            QAbstractTextDocumentLayout::PaintContext ctx;
+            ctx.palette.setColor(QPalette::Text,
+                                 (s && s->text_fg >= 0) ? kanban_qcolor(s->text_fg)
+                                                        : QColor(0x40, 0x40, 0x40));
+            ctx.clip = clip;
+            doc.documentLayout()->draw(p, ctx);
+            p->restore();
+            y += drawH + 4;
+        }
+
+        QFont ff = opt.font;
+        ff.setPointSizeF(qMax(6.0, ff.pointSizeF() - 1.0));
+        p->setFont(ff);
+        p->setPen((s && s->footer_fg >= 0) ? kanban_qcolor(s->footer_fg)
+                                           : QColor(0x80, 0x80, 0x80));
+        QFontMetrics fmF(ff);
+        QString inter = idx.data(OWL_KANBAN_INTER_ROLE).toString();
+        QString date  = idx.data(OWL_KANBAN_DATE_ROLE).toString();
+        if (!inter.isEmpty())
+            p->drawText(QRect(inner.left(), y, inner.width(), fmF.height()),
+                        Qt::AlignLeft | Qt::TextSingleLine,
+                        fmF.elidedText(inter, Qt::ElideRight, inner.width() / 2));
+        if (!date.isEmpty())
+            p->drawText(QRect(inner.left(), y, inner.width(), fmF.height()),
+                        Qt::AlignRight | Qt::TextSingleLine, date);
+        p->restore();
+    }
+
+    QSize sizeHint(const QStyleOptionViewItem& opt,
+                   const QModelIndex& idx) const override {
+        QFontMetrics fm(opt.font);
+        /* Largeur de contenu estimee (carte 220 - marges carte/interieures) ;
+         * le rendu reel est souvent plus large -> moins de retours a la ligne,
+         * donc la hauteur peinte est <= celle reservee ici (jamais de clipping
+         * en plus du plafond). */
+        int contentW = 220 - 8 - 20;
+        QString texte = idx.data(OWL_KANBAN_TEXTE_ROLE).toString();
+        int cap = fm.height() * OWL_KANBAN_TEXTE_MAX_LINES;
+        int texteH = kanban_markdown_height(texte, opt.font, contentW, cap);
+        int h = 3 + 8 + (fm.height() + 1) + 4 + texteH
+                + (texteH > 0 ? 4 : 0) + fm.height() + 8 + 3;
+        return QSize(220, h);
+    }
+
+private:
+    const OwlKanbanStyleSpec* m_spec = nullptr;
+};
+
+/* Garde anti-reentrance du clear croise de selection (clearSelection sur une
+ * liste re-emet itemSelectionChanged). */
+static bool g_kanban_sel_guard = false;
+
+/* Deselectionne toute carte du board (clic sur une zone vide : fond de colonne
+ * sous les cartes, ou fond du board). La garde evite la tempete de re-emission
+ * de itemSelectionChanged pendant le clear croise. `board` = QWidget interne. */
+static void kanban_clear_all_selections(QWidget* board);
+
+/*  — QScrollArea du board qui s'ancre a son parent en disposition
+ * libre. En dispLibre le parent n'a pas de QLayout : un champ place en X/Y
+ * absolu reste fige en haut-gauche quand la fenetre grandit. Ce filtre d'event
+ * rattrape le resize du parent et re-etire le board pour occuper l'espace (les
+ * marges droite/bas sont capturees au premier resize valide pour preserver la
+ * mise en page declaree). En disposition auto (parent muni d'un layout), on ne
+ * fait rien : le layout + la size policy Expanding gerent deja l'etirement.
+ *
+ * Le plancher de taille (m_floorW/m_floorH) est la TAILLE DECLAREE du champ
+ * (Largeur/Hauteur), pas une valeur arbitraire : un champ en dispLibre garde sa
+ * geometrie declaree comme taille irreductible, exactement comme les autres
+ * familles dont le min=taille declaree remonte a la fenetre. C'est contre ce
+ * plancher que la fenetre bute (on ne doit jamais rogner le board sous sa taille
+ * declaree) ; quand les colonnes depassent cette largeur, le scroll horizontal
+ * INTERNE prend le relais, sans toucher a la fenetre. */
+class OwlKanbanScroll : public QScrollArea {
+public:
+    using QScrollArea::QScrollArea;
+    void setFloor(int w, int h) { m_floorW = w; m_floorH = h; }
+    int floorW() const { return m_floorW; }
+    int floorH() const { return m_floorH; }
+    /*  — spec de style du Kanban, posee par owl_ui_kanban_set_style et
+     * lue par add_column + delegates/listes. nullptr tant qu'aucun style posé. */
+    void setKanbanStyle(const OwlKanbanStyleSpec& s) { m_style = s; m_hasStyle = true; }
+    const OwlKanbanStyleSpec* kanbanStyle() const { return m_hasStyle ? &m_style : nullptr; }
+protected:
+    bool eventFilter(QObject* obj, QEvent* ev) override {
+        if (obj == parentWidget() && ev->type() == QEvent::Resize)
+            anchorToParent();
+        /* Clic sur le fond du board (marges, interstices entre colonnes) :
+         * deselection board-wide. Les clics sur une colonne/liste ne remontent
+         * pas ici (la liste est le widget sous le curseur). */
+        if (obj == widget() && ev->type() == QEvent::MouseButtonPress)
+            kanban_clear_all_selections(widget());
+        return QScrollArea::eventFilter(obj, ev);
+    }
+private:
+    void anchorToParent() {
+        QWidget* p = parentWidget();
+        if (!p || p->layout()) return;   /* layout auto : rien a faire */
+        int gapR, gapB;
+        if (m_captured) { gapR = m_gapR; gapB = m_gapB; }
+        else {
+            gapR = p->width()  - (x() + width());
+            gapB = p->height() - (y() + height());
+            if (gapR >= 0 && gapB >= 0) {
+                m_gapR = gapR; m_gapB = gapB; m_captured = true;
+            } else {                     /* parent pas encore dimensionne : marge symetrique */
+                gapR = x() > 0 ? x() : 0;
+                gapB = y() > 0 ? y() : 0;
+            }
+        }
+        resize(qMax(p->width()  - x() - gapR, m_floorW),
+               qMax(p->height() - y() - gapB, m_floorH));
+    }
+    bool m_captured = false;
+    int  m_gapR = 0, m_gapB = 0;
+    int  m_floorW = 0, m_floorH = 0;
+    OwlKanbanStyleSpec m_style = {};
+    bool m_hasStyle = false;
+};
+
+/* Remonte la chaine de parents de `w` jusqu'au QScrollArea du board : c'est
+ * l'OwlControl rendu par owl_ui_kanban_create, cle du modele OWL cote stdlib.
+ * nullptr si hors d'un board.
+ *
+ * On identifie le scroll par son widget interne stable (objectName
+ * "owl_kanban_board") et NON par son propre objectName : la passe generique de
+ * nommage des champs reassigne l'objectName du QScrollArea au nom DSL declare
+ * (ex. "KAN_Board"), ce qui ecrasait le "owl_kanban" pose a la creation. Le
+ * QWidget board interne, lui, n'est pas un champ OWL : son objectName ne bouge
+ * jamais. */
+static OwlControl* kanban_scroll_of(QWidget* w) {
+    for (QWidget* p = w; p; p = p->parentWidget()) {
+        QScrollArea* s = qobject_cast<QScrollArea*>(p);
+        if (s && s->widget()
+            && s->widget()->objectName() == QLatin1String("owl_kanban_board"))
+            return reinterpret_cast<OwlControl*>(p);
+    }
+    return nullptr;
+}
+
+/* Ordinal 0-based de la colonne portant la liste `list` dans le QHBoxLayout du
+ * board (meme convention que owl_ui_kanban_add_column / _add_card). -1 si non
+ * resolu. La liste est enfant direct du QWidget colonne, lui-meme item du
+ * layout du board. */
+static int kanban_column_ordinal_of(QWidget* list) {
+    QWidget* col = list ? list->parentWidget() : nullptr;
+    QWidget* board = col ? col->parentWidget() : nullptr;
+    QHBoxLayout* lay = board ? qobject_cast<QHBoxLayout*>(board->layout()) : nullptr;
+    if (!lay) return -1;
+    for (int i = 0; i < lay->count(); i++)
+        if (lay->itemAt(i)->widget() == col) return i;
+    return -1;
+}
+
+/*  — QListWidget d'une colonne de Kanban, draggable. Le drag&drop ne
+ * sert qu'au GESTE : au drop on ne touche PAS a l'item Qt (dropAction force a
+ * Ignore -> ni retrait source via startDrag, ni insert dest par Qt), on mute le
+ * MODELE OWL (owl_kanban_on_drop) puis on reconstruit le board. La mutation est
+ * DEFEREE (singleShot) car la re-sync detruit ce QListWidget : la lancer depuis
+ * son propre dropEvent serait un use-after-free. Selection board-wide : une
+ * seule carte selectionnee sur tout le board (clear croise des autres listes). */
+class OwlKanbanList : public QListWidget {
+public:
+    explicit OwlKanbanList(QWidget* parent) : QListWidget(parent) {
+        setDragEnabled(true);
+        viewport()->setAcceptDrops(true);
+        setDropIndicatorShown(false);  /* on peint notre propre ligne d'insertion */
+        setDragDropMode(QAbstractItemView::DragDrop);
+        setDefaultDropAction(Qt::MoveAction);
+        setSelectionMode(QAbstractItemView::SingleSelection);
+        /*  — survol des cartes sans bouton enfonce (State_MouseOver
+         * delivre au delegate) : requiert le mouse tracking sur le viewport. */
+        setMouseTracking(true);
+        viewport()->setMouseTracking(true);
+        connect(this, &QListWidget::itemSelectionChanged,
+                this, &OwlKanbanList::clearSiblingSelections);
+    }
+
+    /*  — spec de style (appartient au scroll). nullptr = defauts. */
+    void setSpec(const OwlKanbanStyleSpec* s) { m_spec = s; }
+
+protected:
+    /* Clic sur la zone vide d'une colonne (sous les cartes) : deselection
+     * board-wide, comme un clic sur le fond du board. Un clic sur une carte
+     * (index valide) suit le chemin normal de selection. */
+    void mousePressEvent(QMouseEvent* ev) override {
+        if (!indexAt(ev->position().toPoint()).isValid()) {
+            QWidget* col = parentWidget();
+            kanban_clear_all_selections(col ? col->parentWidget() : nullptr);
+        }
+        QListWidget::mousePressEvent(ev);
+    }
+
+    /*  — tire surDebutDeplacementCarte(carte) AVANT la boucle modale de
+     * drag (QListWidget::startDrag -> QDrag::exec). L'emission est synchrone : un
+     * handler qui re-synchronise (donc detruit) le board supprime cette liste.
+     * Le QPointer se met a nul tout seul dans ce cas -> on abandonne le drag
+     * proprement au lieu de deref une liste liberee. */
+    void startDrag(Qt::DropActions supportedActions) override {
+        int srcRow = currentRow();
+        int srcOrd = kanban_column_ordinal_of(this);
+        OwlControl* board = kanban_scroll_of(this);
+        if (board && srcOrd >= 0 && srcRow >= 0) {
+            QPointer<OwlKanbanList> self(this);
+            owl_kanban_on_drag_start(board, srcOrd, srcRow);
+            if (!self) return;  /* handler a detruit la liste : stop net */
+        }
+        /* Drag custom (au lieu de QListWidget::startDrag) pour une carte traine
+         * SEMI-TRANSPARENTE : on rend l'item a un pixmap puis on le redessine a
+         * ~0.65 d'opacite. Le drag ne porte que le geste (source = cette liste,
+         * identifiee par dropEvent) ; le modele OWL reste seule verite, donc on
+         * ne laisse PAS Qt retirer l'item source (pas de QListWidget::startDrag,
+         * qui supprimerait la ligne sur un MoveAction). */
+        QListWidgetItem* it = currentItem();
+        if (!it) return;
+        QRect r = visualItemRect(it);
+        if (r.isEmpty()) return;
+        QPixmap snap = viewport()->grab(r);
+        QPixmap faded(snap.size());
+        faded.setDevicePixelRatio(snap.devicePixelRatio());
+        faded.fill(Qt::transparent);
+        {
+            QPainter pp(&faded);
+            qreal op = (m_spec && m_spec->drag_opacity >= 0)
+                           ? m_spec->drag_opacity / 100.0 : 0.65;
+            pp.setOpacity(op);
+            pp.drawPixmap(0, 0, snap);
+        }
+        QList<QListWidgetItem*> items;
+        items << it;
+        QDrag* drag = new QDrag(this);
+        drag->setMimeData(mimeData(items));
+        drag->setPixmap(faded);
+        drag->setHotSpot(QPoint(faded.width() / 2, faded.height() / 2));
+        drag->exec(supportedActions, defaultDropAction());
+    }
+
+    void dragMoveEvent(QDragMoveEvent* ev) override {
+        QListWidget::dragMoveEvent(ev);
+        /* Ligne d'insertion maison : le delegate custom + fond transparent
+         * rendent l'indicateur de drop natif invisible. On calcule le Y de la
+         * fente visee et on le peint dans paintEvent (viewport). */
+        int y = -1;
+        QModelIndex idx = indexAt(ev->position().toPoint());
+        if (idx.isValid()) {
+            QRect r = visualRect(idx);
+            y = (dropIndicatorPosition() == QAbstractItemView::BelowItem)
+                    ? r.bottom() : r.top();
+        } else if (count() > 0) {
+            y = visualItemRect(item(count() - 1)).bottom();
+        } else {
+            y = 2;
+        }
+        if (y != m_dropLineY) { m_dropLineY = y; viewport()->update(); }
+    }
+
+    void dragLeaveEvent(QDragLeaveEvent* ev) override {
+        if (m_dropLineY != -1) { m_dropLineY = -1; viewport()->update(); }
+        QListWidget::dragLeaveEvent(ev);
+    }
+
+    void paintEvent(QPaintEvent* ev) override {
+        QListWidget::paintEvent(ev);
+        if (m_dropLineY >= 0) {
+            QPainter p(viewport());
+            QColor line = (m_spec && m_spec->insertion_color >= 0)
+                              ? kanban_qcolor(m_spec->insertion_color)
+                              : QColor(0x4C, 0x8B, 0xF5);
+            p.setPen(QPen(line, 2.0));
+            p.drawLine(6, m_dropLineY, viewport()->width() - 6, m_dropLineY);
+        }
+    }
+
+    void dropEvent(QDropEvent* ev) override {
+        if (m_dropLineY != -1) { m_dropLineY = -1; viewport()->update(); }
+        /* Source = la liste d'origine (identifiee par objectName, pas par
+         * qobject_cast sur le type derive : ce dernier exige une macro Q_OBJECT,
+         * inutile ici). */
+        QListWidget* srcList = qobject_cast<QListWidget*>(ev->source());
+        if (!srcList
+            || srcList->objectName() != QLatin1String("owl_kanban_list")) {
+            ev->ignore();
+            return;
+        }
+        int srcRow = srcList->currentRow();  /* item presse = item traine */
+        if (srcRow < 0) { ev->ignore(); return; }
+
+        int destRow = count();               /* drop apres la derniere carte */
+        QModelIndex idx = indexAt(ev->position().toPoint());
+        if (idx.isValid()) {
+            destRow = idx.row();
+            if (dropIndicatorPosition() == QAbstractItemView::BelowItem) destRow++;
+        }
+
+        int srcOrd  = kanban_column_ordinal_of(srcList);
+        int destOrd = kanban_column_ordinal_of(this);
+        OwlControl* board = kanban_scroll_of(this);
+        if (srcOrd < 0 || destOrd < 0 || !board) { ev->ignore(); return; }
+
+        /* On accepte le geste mais on interdit a Qt de muter l'item : le modele
+         * OWL est seule verite, la re-sync repeuplera la vue. */
+        ev->setDropAction(Qt::IgnoreAction);
+        ev->accept();
+        void* b = board;
+        QTimer::singleShot(0, this, [b, srcOrd, srcRow, destOrd, destRow]() {
+            owl_kanban_on_drop(b, srcOrd, srcRow, destOrd, destRow);
+        });
+    }
+
+private:
+    int m_dropLineY = -1;  /* Y de la ligne d'insertion pendant un drag, -1 sinon */
+    const OwlKanbanStyleSpec* m_spec = nullptr;  /*  */
+
+    void clearSiblingSelections() {
+        if (g_kanban_sel_guard) return;
+        if (selectedItems().isEmpty()) return;
+        QWidget* col = parentWidget();
+        QWidget* board = col ? col->parentWidget() : nullptr;
+        if (!board) return;
+        g_kanban_sel_guard = true;
+        const QList<QListWidget*> lists =
+            board->findChildren<QListWidget*>(QStringLiteral("owl_kanban_list"));
+        for (QListWidget* other : lists)
+            if (other != this) other->clearSelection();
+        g_kanban_sel_guard = false;
+    }
+};
+
+static void kanban_clear_all_selections(QWidget* board) {
+    if (!board || g_kanban_sel_guard) return;
+    g_kanban_sel_guard = true;
+    const QList<QListWidget*> lists =
+        board->findChildren<QListWidget*>(QStringLiteral("owl_kanban_list"));
+    for (QListWidget* l : lists) l->clearSelection();
+    g_kanban_sel_guard = false;
+}
+
+/* QWidget "board" interne (porteur du QHBoxLayout de colonnes) d'un Kanban. */
+static QWidget* kanban_board_of(OwlControl* k) {
+    QScrollArea* s = qobject_cast<QScrollArea*>(reinterpret_cast<QObject*>(k));
+    return s ? s->widget() : nullptr;
+}
+
+static QHBoxLayout* kanban_layout_of(OwlControl* k) {
+    QWidget* board = kanban_board_of(k);
+    return board ? qobject_cast<QHBoxLayout*>(board->layout()) : nullptr;
+}
+
+extern "C" OwlControl* owl_ui_kanban_create(OwlWindow* parent,
+                                            int x, int y, int w, int h) {
+    if (!parent) return nullptr;
+    QWidget* host = central_of(parent);
+    OwlKanbanScroll* scroll = new OwlKanbanScroll(host);
+    scroll->setWidgetResizable(true);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+
+    /* Plancher irreductible du champ = sa TAILLE DECLAREE (Largeur/Hauteur), pas
+     * une valeur arbitraire : comme toute famille en dispLibre, le champ garde sa
+     * geometrie declaree comme taille minimale, et c'est contre elle que la
+     * fenetre bute. Fallback sur la taille de repli quand le champ n'est pas place
+     * (x/y absents), par coherence avec le resize ci-dessous. */
+    int floorW = w > 0 ? w : 460;
+    int floorH = h > 0 ? h : 340;
+    scroll->setFloor(floorW, floorH);
+    scroll->setMinimumSize(floorW, floorH);
+
+    QWidget* board = new QWidget;
+    board->setObjectName("owl_kanban_board");
+    board->setStyleSheet("#owl_kanban_board{background:#ECEDF0;}");
+    QHBoxLayout* lay = new QHBoxLayout(board);
+    lay->setContentsMargins(8, 8, 8, 8);
+    lay->setSpacing(10);
+    scroll->setWidget(board);
+    /* Clic sur le fond du board => deselection board-wide (via eventFilter). */
+    board->installEventFilter(scroll);
+
+    if (x >= 0 && y >= 0) scroll->setGeometry(x, y, w, h);
+    else                  scroll->resize(floorW, floorH);
+
+    /* Plancher de taille de la fenetre : on ne doit pas pouvoir la reduire sous
+     * le footprint declare du board + les marges de position (symetriques en
+     * dispLibre). Le point cle : un minimum pose UNIQUEMENT sur la fenetre top
+     * est une valeur explicite flottante, non adossee au central widget — le
+     * QMainWindowLayout ne la re-derive pas, et toute passe ulterieure qui
+     * retouche le minimum de la fenetre (ex. bascule Redimensionnable) l'efface
+     * sans rien pour la restaurer. En dispLibre le central widget (host) n'a PAS
+     * de QLayout : un enfant place en X/Y absolu ne propage pas son minimum. On
+     * pose donc le minimum sur le central widget lui-meme ; le QMainWindowLayout
+     * en derive le minimum enforcable de la fenetre, re-evalue a chaque
+     * activation du layout (donc stable). En disposition auto, host porte deja un
+     * QLayout qui propage le min du scroll tout seul. */
+    int mx = x > 0 ? x : 0, my = y > 0 ? y : 0;
+    int needW = 2 * mx + floorW;
+    int needH = 2 * my + floorH;
+    if (host && !host->layout())
+        host->setMinimumSize(qMax(host->minimumWidth(),  needW),
+                             qMax(host->minimumHeight(), needH));
+    /* Floor immediat sur la fenetre (avant la 1re activation du layout). */
+    if (QWidget* win = scroll->window())
+        win->setMinimumSize(qMax(win->minimumWidth(),  needW),
+                            qMax(win->minimumHeight(), needH));
+    /* dispLibre : ancre le board au parent pour qu'il s'etire avec la fenetre. */
+    if (host && !host->layout())
+        host->installEventFilter(scroll);
+
+    scroll->show();
+    return reinterpret_cast<OwlControl*>(scroll);
+}
+
+extern "C" void owl_ui_kanban_clear(OwlControl* k) {
+    QHBoxLayout* lay = kanban_layout_of(k);
+    if (!lay) return;
+    /* Retire les colonnes (items porteurs d'un widget). Le layout ne porte plus
+     * que des colonnes (pas de ressort terminal) : toutes sont detruites. */
+    for (int i = lay->count() - 1; i >= 0; --i) {
+        QLayoutItem* it = lay->itemAt(i);
+        if (it && it->widget()) {
+            QWidget* wc = it->widget();
+            lay->takeAt(i);
+            delete wc;
+        }
+    }
+}
+
+/*  — applique le style d'une colonne (QSS colonne/en-tete/liste +
+ * propagation du spec au delegate et a la liste pour le survol/drag/insertion).
+ * `bgColor` = couleur par-colonne du modele (KanbanAjouteListe ; -1 = non posee).
+ * `s` = styleKanban global memorise sur le board (nullptr = defauts cables). La
+ * couleur par-colonne prime sur col_bg du style global. */
+static void kanban_style_column(QWidget* col, int bgColor,
+                                const OwlKanbanStyleSpec* s) {
+    if (!col) return;
+    QLabel*      header = col->findChild<QLabel*>("owl_kanban_header");
+    QListWidget* list   = col->findChild<QListWidget*>("owl_kanban_list");
+
+    /* Largeur plancher (lisibilite) mais extensible ; override par Colonne..Largeur. */
+    int minW = (s && s->col_width >= 0) ? s->col_width : 240;
+    col->setMinimumWidth(minW);
+    /* Plafond optionnel (Colonne..LargeurMax) ; non pose = aucune borne haute. */
+    if (s && s->col_width_max >= 0) col->setMaximumWidth(s->col_width_max);
+
+    bool tinted = bgColor >= 0;
+    QColor colBg;
+    if (tinted) colBg = kanban_qcolor(bgColor);
+    else if (s && s->col_bg >= 0) { tinted = true; colBg = kanban_qcolor(s->col_bg); }
+    int colRadius = (s && s->col_radius >= 0) ? s->col_radius : 6;
+    if (tinted)
+        col->setStyleSheet(QString("#owl_kanban_column{background:%1;"
+                                   "border-radius:%2px;}")
+                               .arg(colBg.name()).arg(colRadius));
+    else
+        col->setStyleSheet(QString());
+
+    if (header) {
+        QString hbg = (s && s->header_bg >= 0)
+                          ? owl_table_rgb_css_a(s->header_bg, s->header_bg_alpha)
+                          : QString("#D7DAE0");
+        QString hfg = (s && s->header_fg >= 0)
+                          ? owl_table_rgb_css_a(s->header_fg, s->header_fg_alpha)
+                          : QString("#2A2A2A");
+        header->setStyleSheet(QString("#owl_kanban_header{background:%1;border-radius:4px;"
+                                      "padding:7px 8px;color:%2;}").arg(hbg).arg(hfg));
+    }
+    if (list) {
+        QString lborder = (s && s->col_border >= 0)
+                              ? owl_table_rgb_css(s->col_border) : QString("#DADCE0");
+        /* Colonne teintee : liste transparente pour laisser voir la couleur de
+         * fond derriere les cartes. Sinon : fond neutre par defaut. */
+        QString lbg = tinted ? QString("transparent") : QString("#F4F5F7");
+        list->setStyleSheet(QString("#owl_kanban_list{background:%1;border:1px solid %2;"
+                                    "border-radius:4px;}").arg(lbg).arg(lborder));
+        /* Propage le spec au delegate (fond/bordure/arrondi/padding/textes/
+         * selection/survol) et a la liste (opacite drag + ligne d'insertion). */
+        if (OwlKanbanCardDelegate* d =
+                static_cast<OwlKanbanCardDelegate*>(list->itemDelegate()))
+            d->setSpec(s);
+        static_cast<OwlKanbanList*>(list)->setSpec(s);
+    }
+}
+
+extern "C" int owl_ui_kanban_add_column(OwlControl* k, const char* title,
+                                        int bgColor) {
+    QWidget* board = kanban_board_of(k);
+    QHBoxLayout* lay = board ? qobject_cast<QHBoxLayout*>(board->layout()) : nullptr;
+    if (!lay) return -1;
+
+    /* Plus de ressort terminal : tous les items du layout sont des colonnes,
+     * count() == nb colonnes == ordinal 0-based de la nouvelle. */
+    int ordinal = lay->count();
+
+    QWidget* col = new QWidget(board);
+    col->setObjectName("owl_kanban_column");
+    col->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    /* Memorise la couleur par-colonne pour le re-style ulterieur (set_style). */
+    col->setProperty("owl_kanban_col_bg", bgColor);
+    QVBoxLayout* cl = new QVBoxLayout(col);
+    cl->setContentsMargins(0, 0, 0, 0);
+    cl->setSpacing(6);
+
+    QLabel* header = new QLabel(QString::fromUtf8(title ? title : ""), col);
+    header->setObjectName("owl_kanban_header");
+    QFont hf = header->font();
+    hf.setBold(true);
+    hf.setPointSizeF(hf.pointSizeF() + 1.0);
+    header->setFont(hf);
+    cl->addWidget(header);
+
+    QListWidget* list = new OwlKanbanList(col);
+    list->setObjectName("owl_kanban_list");
+    list->setItemDelegate(new OwlKanbanCardDelegate(list));
+    list->setFocusPolicy(Qt::NoFocus);
+    list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    list->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    cl->addWidget(list, 1);
+
+    /* Style de la colonne : defauts cables tant qu'aucun styleKanban n'est posé,
+     * sinon la spec memorisee sur le board. */
+    kanban_style_column(col, bgColor,
+                        reinterpret_cast<OwlKanbanScroll*>(k)->kanbanStyle());
+
+    lay->addWidget(col, 1);   /* stretch 1 : colonnes etirees a parts egales */
+    return ordinal;
+}
+
+extern "C" void owl_ui_kanban_add_card(OwlControl* k, int col,
+                                       const char* titre, const char* texte,
+                                       const char* date, const char* intervenant) {
+    QHBoxLayout* lay = kanban_layout_of(k);
+    if (!lay) return;
+    QListWidget* list = nullptr;
+    int ordinal = 0;
+    for (int i = 0; i < lay->count(); i++) {
+        QWidget* wc = lay->itemAt(i)->widget();
+        if (!wc) continue;
+        if (ordinal == col) {
+            list = wc->findChild<QListWidget*>("owl_kanban_list");
+            break;
+        }
+        ordinal++;
+    }
+    if (!list) return;
+    QListWidgetItem* it = new QListWidgetItem(list);
+    it->setData(OWL_KANBAN_TITRE_ROLE, QString::fromUtf8(titre ? titre : ""));
+    it->setData(OWL_KANBAN_TEXTE_ROLE, QString::fromUtf8(texte ? texte : ""));
+    it->setData(OWL_KANBAN_DATE_ROLE,  QString::fromUtf8(date ? date : ""));
+    it->setData(OWL_KANBAN_INTER_ROLE, QString::fromUtf8(intervenant ? intervenant : ""));
+}
+
+/*  — Champ Kanban stylé (styleKanban). Memorise la spec sur le board
+ * (scroll) et re-style le board (fond/marge/espacement) + chaque colonne
+ * existante (QSS + propagation du spec aux delegates/listes). Les colonnes
+ * ajoutees ensuite via owl_ui_kanban_add_column relisent la spec memorisee. */
+extern "C" void owl_ui_kanban_set_style(OwlControl* k,
+                                        const OwlKanbanStyleSpec* s) {
+    if (!k || !s) return;
+    OwlKanbanScroll* scroll = reinterpret_cast<OwlKanbanScroll*>(k);
+    scroll->setKanbanStyle(*s);
+
+    QWidget* board = kanban_board_of(k);
+    if (!board) return;
+
+    /* Board : fond (defaut #ECEDF0). */
+    QString bg = (s->board_bg >= 0)
+                     ? owl_table_rgb_css_a(s->board_bg, s->board_bg_alpha)
+                     : QString("#ECEDF0");
+    board->setStyleSheet(QString("#owl_kanban_board{background:%1;}").arg(bg));
+
+    if (QHBoxLayout* lay = qobject_cast<QHBoxLayout*>(board->layout())) {
+        int m = (s->board_margin >= 0) ? s->board_margin : 8;
+        lay->setContentsMargins(m, m, m, m);
+        lay->setSpacing(s->board_spacing >= 0 ? s->board_spacing : 10);
+        /* Re-style chaque colonne (spec stable memorise sur le scroll). */
+        for (int i = 0; i < lay->count(); i++) {
+            QWidget* col = lay->itemAt(i)->widget();
+            if (!col) continue;
+            QVariant bgp = col->property("owl_kanban_col_bg");
+            int bgColor = bgp.isValid() ? bgp.toInt() : -1;
+            kanban_style_column(col, bgColor, scroll->kanbanStyle());
+        }
+    }
 }
 
 /*  — Champ Arbre stylé (styleArbre). Mirror de owl_ui_liste_set_style :

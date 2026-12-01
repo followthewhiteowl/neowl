@@ -1,0 +1,3 @@
+// Compagnon trivial du projet de test : présence seule (le modèle projet
+// charge les compagnons avant le top-level de projet.owl, cf. ).
+nSentinelleCompagnon est un entier = 1

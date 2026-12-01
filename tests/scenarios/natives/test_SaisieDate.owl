@@ -1,0 +1,54 @@
+// @sujet : SaisieDate
+// @résumé : Ouvre un dialogue modal demandant une date à l'utilisateur et
+// retourne la valeur saisie.
+
+// Sans injection : la valeur par défaut est restituée, Validé passe à
+// Faux.
+PROCEDURE scenario_headless_sans_injection_renvoie_le_defaut()
+	dDefaut est une date   = ChaîneVersDate("20260101")
+	bValide est un booléen = Vrai
+	d       est une date   = SaisieDate("Date de naissance ?", dDefaut, bValide)
+	dbgVérifieEgalité(d, dDefaut, "Sans injection : la valeur par défaut est restituée")
+	dbgVérifieFaux(bValide, "Sans injection : Validé passe à Faux")
+FIN
+
+
+// Une date injectée directement (valeur typée, pas de chaîne à parser) est
+// restituée telle quelle.
+PROCEDURE scenario_injection_renvoie_la_valeur_simulee()
+	dInjectee est une date = ChaîneVersDate("20260512")
+	__DebugSaisieInjecte(dInjectee)
+	bValide est un booléen = Faux
+	d       est une date   = SaisieDate("Date de naissance ?", ChaîneVersDate("20260101"), bValide)
+	dbgVérifieEgalité(d, dInjectee, "La date injectée est restituée telle quelle")
+	dbgVérifieVrai(bValide, "Validé reflète l'injection")
+FIN
+
+
+// <Validé> est optionnel.
+PROCEDURE scenario_parametre_valide_omis()
+	dDefaut est une date = ChaîneVersDate("20260714")
+	d       est une date = SaisieDate("Date de naissance ?", dDefaut)
+	dbgVérifieEgalité(d, dDefaut, "Validé omis : la valeur par défaut est tout de même restituée")
+FIN
+
+
+// Forme anglaise canon : InputDate.
+PROCEDURE scenario_alias_anglais_inputdate()
+	dInjectee est une date = ChaîneVersDate("20260301")
+	__DebugSaisieInjecte(dInjectee)
+	d est une date = InputDate("Birth date?", ChaîneVersDate("20260101"))
+	dbgVérifieEgalité(d, dInjectee, "InputDate est l'alias EN canon de SaisieDate")
+FIN
+
+
+// Le paramètre <format> local permet d'interpréter une chaîne injectée
+// ambiguë (jour/mois inversables). Cf. tests/runtime/saisie_date_format/
+// pour la précédence complète local > projet > défaut JJ/MM/AAAA.
+PROCEDURE scenario_format_local_interprete_la_saisie_ambigue()
+	__DebugSaisieInjecte("05/12/2026")
+	bValide est un booléen = Faux
+	d       est une date   = SaisieDate("Date de naissance ?", ChaîneVersDate("20260101"), bValide, "MM/JJ/AAAA")
+	s       est une chaîne = d
+	dbgVérifieEgalité(s, "20260512", "Format local MM/JJ/AAAA : « 05/12/2026 » interprété comme 12 mai 2026")
+FIN

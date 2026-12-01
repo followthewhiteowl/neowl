@@ -17,6 +17,11 @@
 #include "owl_registry.h"
 #include "owl_globalvar_catalog.h"  /* filtrage des globals système prédéfinies */
 
+/* scanner.h non inclus ici : son enum TokenType entre en collision avec
+ * winnt.h (windows.h). On forward-declare la seule fonction utilisee pour le
+ * dedup canon des noms de locales. */
+int scanner_canonicalize_identifier(const char* src, int srcLen, char* buf, int bufSize);
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -626,6 +631,17 @@ bool owl_debug_get_stack(OwlDebugFrame* out, int max, int* outCount) {
     return true;
 }
 
+/*  — egalite de deux noms de locales en forme canon (accent-strip +
+ * casse-insensible), meme contrat que la resolution par nom du runtime. Sert
+ * au dedup scope-aware du panneau Variables. */
+static bool debug_local_name_equals(const char* a, const char* b) {
+    if (!a || !b) return false;
+    char ca[256], cb[256];
+    int la = scanner_canonicalize_identifier(a, (int)strlen(a), ca, sizeof(ca));
+    int lb = scanner_canonicalize_identifier(b, (int)strlen(b), cb, sizeof(cb));
+    return la == lb && memcmp(ca, cb, (size_t)la) == 0;
+}
+
 bool owl_debug_get_locals(int frameIdx, OwlDebugVariable* out, int max, int* outCount) {
     if (owl_debug_state.mode != DEBUG_PAUSED) {
         if (outCount) *outCount = 0;
@@ -651,13 +667,11 @@ bool owl_debug_get_locals(int frameIdx, OwlDebugVariable* out, int max, int* out
      * juste du bruit. Skip aussi les slots Procedure suivants (closures,
      * helpers internes du compiler). */
     int outIdx = 0;
-    char tmpName[DEBUG_STR_LEN];
     for (int i = 0; i < n; i++) {
         Value v = f->slots[i];
         if (IS_FUNCTION(v) || IS_NATIVE(v)) continue;
         /*  — nom reel de la locale/parametre si la table de debug
-         * info de la fonction le connait ; sinon fallback "slot N" (slots
-         * temporaires/internes sans nom declare). */
+         * info de la fonction le connait. */
         /*  — IP du point de pause dans le chunk de la frame : filtre
          * les noms de locales selon leur plage de validite, sinon un slot
          * recycle entre deux scopes sequentiels afficherait le nom du scope
@@ -667,13 +681,29 @@ bool owl_debug_get_locals(int frameIdx, OwlDebugVariable* out, int max, int* out
             : -1;
         const char* realName = (f->function)
             ? obj_function_local_name_at(f->function, i, frameIp) : NULL;
-        if (realName) {
-            fill_var(outIdx, realName, v, out);
-        } else {
-            snprintf(tmpName, DEBUG_STR_LEN, "slot %d", i);
-            fill_var(outIdx, tmpName, v, out);
+        /*  facet 1 — les slots VM temporaires/internes (bornes et pas
+         * de boucle POUR, scratch du compiler) n'ont pas de nom declare. On ne
+         * les expose plus comme variables user : plus de "slot N" parasite. */
+        if (!realName) continue;
+        /*  facet 3 — scope-aware. A l'IP de pause, un meme nom peut
+         * etre porte par plusieurs slots encore dans leur plage de validite
+         * quand une variable interne masque une variable homonyme du scope
+         * englobant (compteur POUR qui masque un `I est un entier` declare
+         * avant). La variable VALIDE est la plus interne, celle que resout le
+         * runtime (resolve_local prend le slot le plus haut) et que lit Trace.
+         * On ecrase l'entree deja posee pour ne garder que la masquante : son
+         * slot vient plus loin dans l'iteration, donc sa valeur gagne (facet 2
+         * — valeur affichee == valeur runtime reelle). */
+        int dupIdx = -1;
+        for (int k = 0; k < outIdx; k++) {
+            if (debug_local_name_equals(out[k].name, realName)) { dupIdx = k; break; }
         }
-        outIdx++;
+        if (dupIdx >= 0) {
+            fill_var(dupIdx, realName, v, out);
+        } else {
+            fill_var(outIdx, realName, v, out);
+            outIdx++;
+        }
     }
     if (outCount) *outCount = outIdx;
     return true;

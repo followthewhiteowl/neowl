@@ -1,0 +1,43 @@
+// Règles contextuelles du lot cœur HtmlNœud ( §3) : trois garanties
+// de rendu qui ne sont PAS de l'échappement générique et doivent rester
+// vraies quel que soit le contenu passé.
+//
+// ROUGE ACTUEL (aucune des trois règles n'est encore implémentée) :
+//   - <script>/<style> : le contenu est aujourd'hui échappé comme du texte
+//     normal (< devient &lt;), ce qui casse le JS/CSS inline.
+//   - Attribut booléen : la valeur Vrai/Faux est aujourd'hui coercée en
+//     chaîne et rendue `="")`, jamais en forme nue ni omise.
+//   - DOCTYPE : aucun préfixe n'est émis aujourd'hui pour une racine html.
+
+// --- Règle 1 : <script> conserve son contenu JS tel quel (pas de HTML-escape) ---
+nScript est un HtmlNœud = {Balise = script, Enfants = ["if (a < b) { x(); }"]}
+dbgVérifieEgalité(HtmlNœudVersChaîne(nScript), "<script>if (a < b) { x(); }</script>", "contenu <script> non échappé (JS brut)")
+
+// --- Règle 1bis : <style> conserve son contenu CSS tel quel ---
+// 'style' en balise bare collide à la canonisation avec le type composé
+// Style (sans rapport) : chaîne libre pour cibler sans ambiguïté la balise.
+nStyle est un HtmlNœud = {Balise = "style", Enfants = ["a > b { color: red }"]}
+dbgVérifieEgalité(HtmlNœudVersChaîne(nStyle), "<style>a > b { color: red }</style>", "contenu <style> non échappé (CSS brut)")
+
+// --- Règle 2 : attribut booléen Vrai -> rendu nu, sans "=valeur" ---
+// 'input' est un mot réservé (champ Saisie) : on passe la balise en chaîne
+// libre, forme déjà couverte par le socle (cas 7 du lot cœur).
+nCaseCochée est un HtmlNœud = {Balise = "input", Attributs = {"type":"checkbox", "checked":Vrai}}
+dbgVérifieEgalité(HtmlNœudVersChaîne(nCaseCochée), `<input type="checkbox" checked>`, "attribut booléen Vrai rendu nu (sans valeur)")
+
+// --- Règle 2bis : attribut booléen Faux -> attribut omis entièrement ---
+nCaseDécochée est un HtmlNœud = {Balise = "input", Attributs = {"type":"checkbox", "checked":Faux}}
+dbgVérifieEgalité(HtmlNœudVersChaîne(nCaseDécochée), `<input type="checkbox">`, "attribut booléen Faux complètement omis")
+
+// --- Règle 3 : racine <html> -> DOCTYPE HTML5 émis automatiquement ---
+// 'body' collide de même avec le widget Corps (name_en Body) : chaîne libre.
+nTête  est un HtmlNœud = {Balise = head, Enfants = []}
+nCorps est un HtmlNœud = {Balise = "body", Enfants = ["x"]}
+nPage  est un HtmlNœud = {Balise = html, Enfants = [nTête, nCorps]}
+dbgVérifieEgalité(HtmlNœudVersChaîne(nPage), "<!DOCTYPE html><html><head></head><body>x</body></html>", "racine html préfixée du DOCTYPE HTML5")
+
+// --- Règle 3bis : un fragment (racine != html) n'émet jamais de DOCTYPE ---
+nFragment est un HtmlNœud = {Balise = div, Enfants = ["x"]}
+dbgVérifieFaux(CommencePar(HtmlNœudVersChaîne(nFragment), "<!DOCTYPE"), "un fragment (racine div) ne porte pas de DOCTYPE")
+
+dbgBilanTest()

@@ -1,0 +1,81 @@
+// ================================================================
+// Image — oracle pixel-exact du remplissage alpha (dFond + dRectangle).
+//
+// Verrou de non-régression AVANT optimisation du fast-path alpha
+// : chaque combinaison (fond, source, opacité) fige la
+// valeur RGB exacte produite par le blend source-over actuel
+// (owl_image_stb.c, plot_blend l.607). Toute dérive de ±1 niveau
+// sur un canal doit faire rougir ce fichier.
+//
+// Formule verrouillée, par canal : out = (src*sa + dst*(255-sa) + 127) / 255
+// (division entière). Les valeurs ci-dessous sont lues en exécutant
+// ce fichier, pas devinées.
+// ================================================================
+
+// ----- Combo 1 : fond blanc, voile noir, opacité 128 (référence 50%) -----
+img1 est une Image = dCréeImage(10, 10, Blanc)
+dFond(img1, Noir, FondPlein, 0, 128)
+dRectangle(img1, 0, 0, 10, 10)
+dbgVérifieEgalité(dPixelCouleur(img1, 5, 5), RVB(127, 127, 127), "blanc+noir opacité 128 -> 127,127,127")
+
+// ----- Combo 2 : fond rouge, voile vert, opacité 64 -----
+img2 est une Image = dCréeImage(10, 10, RVB(255, 0, 0))
+dFond(img2, RVB(0, 255, 0), FondPlein, 0, 64)
+dRectangle(img2, 0, 0, 10, 10)
+dbgVérifieEgalité(dPixelCouleur(img2, 5, 5), RVB(191, 64, 0), "rouge+vert opacité 64 -> 191,64,0")
+
+// ----- Combo 3 : fond vert, voile bleu, opacité 45 -----
+img3 est une Image = dCréeImage(10, 10, RVB(0, 255, 0))
+dFond(img3, RVB(0, 0, 255), FondPlein, 0, 45)
+dRectangle(img3, 0, 0, 10, 10)
+dbgVérifieEgalité(dPixelCouleur(img3, 5, 5), RVB(0, 210, 45), "vert+bleu opacité 45 -> 0,210,45")
+
+// ----- Combo 4 : fond bleu, voile gris, opacité 100 -----
+img4 est une Image = dCréeImage(10, 10, RVB(0, 0, 255))
+dFond(img4, RVB(128, 128, 128), FondPlein, 0, 100)
+dRectangle(img4, 0, 0, 10, 10)
+dbgVérifieEgalité(dPixelCouleur(img4, 5, 5), RVB(50, 50, 205), "bleu+gris opacité 100 -> 50,50,205")
+
+// ----- Combo 5 : fond gris clair, voile rouge, opacité 200 -----
+img5 est une Image = dCréeImage(10, 10, RVB(200, 200, 200))
+dFond(img5, RVB(255, 0, 0), FondPlein, 0, 200)
+dRectangle(img5, 0, 0, 10, 10)
+dbgVérifieEgalité(dPixelCouleur(img5, 5, 5), RVB(243, 43, 43), "grisclair+rouge opacité 200 -> 243,43,43")
+
+// ----- Combo 6 : fond jaune, voile magenta, opacité 128 -----
+img6 est une Image = dCréeImage(10, 10, RVB(255, 255, 0))
+dFond(img6, RVB(255, 0, 255), FondPlein, 0, 128)
+dRectangle(img6, 0, 0, 10, 10)
+dbgVérifieEgalité(dPixelCouleur(img6, 5, 5), RVB(255, 127, 128), "jaune+magenta opacité 128 -> 255,127,128")
+
+// ----- Borne : opacité 0 -> le voile ne change RIEN, pixel = fond -----
+img7 est une Image = dCréeImage(10, 10, RVB(60, 70, 80))
+dFond(img7, RVB(255, 255, 255), FondPlein, 0, 0)
+dRectangle(img7, 0, 0, 10, 10)
+dbgVérifieEgalité(dPixelCouleur(img7, 5, 5), RVB(60, 70, 80), "opacité 0 -> pixel fond inchangé")
+
+// ----- Borne : opacité 255 -> overwrite opaque, pixel = source pure -----
+img8 est une Image = dCréeImage(10, 10, RVB(60, 70, 80))
+dFond(img8, RVB(10, 20, 30), FondPlein, 0, 255)
+dRectangle(img8, 0, 0, 10, 10)
+dbgVérifieEgalité(dPixelCouleur(img8, 5, 5), RVB(10, 20, 30), "opacité 255 -> pixel source pure")
+
+// ----- Idempotence : deux voiles noirs successifs opacité 128 sur fond blanc -----
+// Après 1er voile : 127,127,127 (combo 1). Après 2e voile (dst=127, src=0) : 63,63,63.
+img9 est une Image = dCréeImage(10, 10, Blanc)
+dFond(img9, Noir, FondPlein, 0, 128)
+dRectangle(img9, 0, 0, 10, 10)
+dFond(img9, Noir, FondPlein, 0, 128)
+dRectangle(img9, 0, 0, 10, 10)
+dbgVérifieEgalité(dPixelCouleur(img9, 5, 5), RVB(63, 63, 63), "deux voiles cumulés opacité 128 -> 63,63,63")
+
+// ----- Voile sur contenu déjà dessiné : deux blocs de couleur, un voile blanc par-dessus -----
+img10 est une Image = dCréeImage(20, 10, Blanc)
+dFond(img10, RVB(255, 0, 0), FondPlein, 0, 255)
+dRectangle(img10, 0, 0, 10, 10)
+dFond(img10, RVB(0, 0, 255), FondPlein, 0, 255)
+dRectangle(img10, 10, 0, 20, 10)
+dFond(img10, Blanc, FondPlein, 0, 90)
+dRectangle(img10, 0, 0, 20, 10)
+dbgVérifieEgalité(dPixelCouleur(img10, 5, 5), RVB(255, 90, 90), "voile blanc 90 sur bloc rouge -> 255,90,90")
+dbgVérifieEgalité(dPixelCouleur(img10, 15, 5), RVB(90, 90, 255), "voile blanc 90 sur bloc bleu -> 90,90,255")

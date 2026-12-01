@@ -652,10 +652,28 @@ typedef struct {
      * chemin async le flux n'est connu qu'apres essaie -> le reveil du flux doit
      * y etre pose la, pas au handoff (ou seul le jeton existe). */
     OwlTcpPool*       pool;
+
+    /*  — emprunt provider (owl dev) : l'executeur a ete EMPRUNTE au
+     * provider (compte, le maintient en vie), il faut le RENDRE des que le jeton
+     * se resout ou est abandonne (hfd_rend_emprunt). `emprunt_x` NULL une fois
+     * rendu -> rendu idempotent. NULL d'office hors provider (legacy / W5). */
+    void            (*async_rend)(void*, OwlHttpExecuteur*);
+    void*             async_user;
+    OwlHttpExecuteur* emprunt_x;
 } HttpFluxDrain;
 
 /* Reveil de la boucle depuis le producteur (defini plus bas). */
 static void http_flux_notif(void* user);
+
+/* Rend l'emprunt provider a TOUT site ou hd->jeton passe a NULL/
+ * abandon : des lors le reacteur ne touchera plus l'executeur, l'emprunt (et le
+ * verrou qu'il pose sur le reload owl dev) peut etre relache. Idempotent. */
+static void hfd_rend_emprunt(HttpFluxDrain* hd) {
+    if (hd->async_rend && hd->emprunt_x) {
+        hd->async_rend(hd->async_user, hd->emprunt_x);
+    }
+    hd->emprunt_x = NULL;
+}
 
 static int hfd_append(HttpFluxDrain* hd, const char* data, size_t len) {
     if (len == 0) return 0;
@@ -786,11 +804,13 @@ static OwlTcpFluxProgres http_flux_drain(OwlTcpConn* conn, void* appctx,
             if (pair_parti) {
                 owl_http_executeur_abandonne(hd->x_async, hd->jeton);
                 hd->jeton = NULL;
+                hfd_rend_emprunt(hd);   /*  : plus d'acces exec -> rendre */
                 return OWL_TCPS_FLUX_FINI;
             }
             return OWL_TCPS_FLUX_ATTEND;
         }
         hd->jeton = NULL;   /* resolu : plus jamais y toucher (l'exec peut le liberer) */
+        hfd_rend_emprunt(hd);   /*  : jeton resolu -> rendre l'emprunt */
         if (e == OWL_HTTP_ESSAIE_FLUX) {
             hd->rep = rep;                     /* flux : drain chunked (chemin W5) */
             /* Reveil du flux : sans ca, une pousse du producteur ne reveille PAS
@@ -928,6 +948,7 @@ static void http_flux_detruit(void* appctx, void* user) {
         owl_http_executeur_abandonne(hd->x_async, hd->jeton);
         hd->jeton = NULL;
     }
+    hfd_rend_emprunt(hd);   /*  : destruction du drain -> rendre l'emprunt (idempotent) */
     if (hd->rep) {
         /* Couper le reveil (plus de boucle a signaler) et stopper un
          * producteur eventuel AVANT de relacher la reference transport : la
@@ -1080,6 +1101,11 @@ typedef struct {
     OwlHttpExecuteur* x_async;
     OwlHttpJeton*     jeton;
     uint64_t          echeance;
+
+    /*  — emprunt provider (owl dev) a transferer au drain. NULL hors
+     * provider (legacy executeur_async / flux W5 synchrone). */
+    void            (*async_rend)(void*, OwlHttpExecuteur*);
+    void*             async_user;
 } FluxHandoff;
 
 /* Livre la requete accumulee au handler et ecrit la reponse.
@@ -1100,9 +1126,47 @@ static int sert_requete(OwlTcpConn* conn, const OwlHttpServeurConfig* cfg,
     /* Data-plane executeur ASYNC (W7) : deposer le job SANS attendre, puis
      * remettre le jeton au reacteur — le worker se libere aussitot (fin de la
      * retention sur l'executeur mono-thread). Uniquement sur le chemin reacteur
-     * (handoff dispo) et hors routes de controle (servies inline). */
-    if (cfg->executeur_async && handoff &&
+     * (handoff dispo) et hors routes de controle (servies inline).
+     *
+     *  — async_flux_seulement restreint ce handoff aux routes FLUX quand
+     * pose (owl serve) : le handoff bufferise force Connection: close, on ne
+     * l'applique donc PAS au data-plane bufferise keep-alive (statique deja servi
+     * inline par le bypass sans-VM de handler_rep ; HTML/JSON metier restent
+     * synchrones). serve_llm laisse le flag a 0 -> tout le data-plane reste async
+     * (comportement W7 d'origine, inchange). */
+    /*  — vtable PROVIDER (owl dev), PRIORITAIRE sur le legacy
+     * executeur_async : le provider EMPRUNTE un executeur (comptage qui le
+     * maintient en vie tant que le reacteur peut y toucher) et classe lui-meme
+     * flux/reload (il rend NULL hors route flux ou pendant un reload -> chemin
+     * synchrone ci-dessous, sur). Sur depot OK, l'emprunt est transfere au drain
+     * (handoff->async_rend/async_user), rendu a la resolution du jeton. Sur depot
+     * refuse, l'emprunt est rendu ici et on retombe sur le chemin synchrone. */
+    if (cfg->async_emprunte && handoff &&
         !owl_http_route_est_controle(req->chemin)) {
+        OwlHttpExecuteur* xa = cfg->async_emprunte(cfg->async_provider_user, req);
+        if (xa) {
+            OwlHttpJeton* j = NULL;
+            if (owl_http_executeur_depose(xa, req, &j) == OWL_HTTP_EXEC_OK) {
+                handoff->actif      = 1;
+                handoff->rep        = NULL;
+                handoff->head       = req->est_head;
+                handoff->x_async    = xa;
+                handoff->jeton      = j;
+                handoff->echeance   = owl_http_executeur_jeton_echeance(j);
+                handoff->async_rend = cfg->async_rend;
+                handoff->async_user = cfg->async_provider_user;
+                if (out_flux) *out_flux = true;   /* handoff -> conn migree, close */
+                return 200;   /* provisoire : le reacteur emettra la vraie reponse */
+            }
+            /* Depot refuse (file pleine) : rendre l'emprunt et retomber sur le
+             * chemin synchrone (sur) plutot que tenir l'executeur. */
+            if (cfg->async_rend) cfg->async_rend(cfg->async_provider_user, xa);
+        }
+        /* xa == NULL (hors flux / reload) : chemin synchrone handler_rep. */
+    } else if (cfg->executeur_async && handoff &&
+        !owl_http_route_est_controle(req->chemin) &&
+        (!cfg->async_flux_seulement ||
+         owl_http_service_route_est_flux(req->methode, req->chemin))) {
         OwlHttpJeton* j = NULL;
         if (owl_http_executeur_depose(cfg->executeur_async, req, &j)
                 != OWL_HTTP_EXEC_OK) {
@@ -1181,185 +1245,228 @@ static void rejette_et_ferme(OwlTcpConn* conn, const OwlHttpServeurConfig* cfg,
     owl_http_rep_libere(opaque);
 }
 
-/* Coeur du service. `handoff` non-NULL active la prise en charge des flux par
- * le reacteur (W5) : au lieu de drainer un flux en bloquant, la conn (ownership
- * transferee vers *out_conn) et la reponse sont remises via *handoff, et la
- * fonction rend sans fermer la conn. Rend le statut de la derniere reponse. */
-static int sert_connexion_impl(OwlTcpConn* conn_in,
-                               const OwlHttpServeurConfig* cfg,
-                               FluxHandoff* handoff, OwlTcpConn* out_conn) {
-    OwlTcpConn conn = *conn_in;
-    conn_in->fd = OWL_INVALID_SOCKET;   /* la propriete passe ici */
+/* ================================================================
+ * Etat de connexion keep-alive — park/resume event-driven
+ *
+ * Tout l'etat qui vivait sur la pile du worker (parseur llhttp VIVANT +
+ * reglages, accumulateurs, requete, residu, echeances, compteur) est reuni
+ * dans ce bloc. En mode reacteur il est ALLOUE SUR LE TAS : rien ne bouge,
+ * donc les pointeurs internes de llhttp (data -> &ctx, settings -> &reglages)
+ * restent valides d'un park a l'autre, et le parseur n'est JAMAIS re-init
+ * entre deux requetes (un reset du parseur est a lui seul un vecteur de
+ * smuggling, contrat §6). En mode bloquant il reste local a la pile — meme
+ * code, `peut_parker` a 0, le park degenere en reboucle bloquante.
+ * ================================================================ */
 
-    const OwlHttpLimites* lim = &cfg->limites;
+typedef enum {
+    KA_CLOSE = 0,   /* fin : fermer la conn + liberer l'etat */
+    KA_FLUX,        /* flux pris en charge par le reacteur (handoff rempli) */
+    KA_PARK         /* creux keep-alive sans residu : garer la conn sur le reacteur */
+} KaVerdict;
 
-    OwlHttpRequete req;
-    memset(&req, 0, sizeof(req));
-    snprintf(req.pair, sizeof(req.pair), "%s", conn.pair);
+typedef struct {
+    OwlTcpConn                  conn;
+    const OwlHttpServeurConfig* cfg;
 
-    Ctx ctx;
-    memset(&ctx, 0, sizeof(ctx));
-    ctx.cfg = cfg;
-    ctx.req = &req;
-
+    OwlHttpRequete    req;
+    Ctx               ctx;
     llhttp_settings_t reglages;
-    prepare_reglages(&reglages);
-    llhttp_t parseur;
-    llhttp_init(&parseur, HTTP_REQUEST, &reglages);
-    parseur.data = &ctx;
+    llhttp_t          parseur;
 
-    /* Meme preuve qu'entre deux requetes d'une meme connexion (A1.1a),
-     * appliquee a l'ENTREE : un etat non vierge ici signifierait qu'un
-     * residu a survecu d'une connexion a une autre — sur un worker
-     * reutilise, c'est la version concurrente du vecteur 6.1. Preuve,
-     * pas promesse : on relit le bloc plutot que de faire confiance au
-     * memset qui precede. */
-    if (!etat_vierge(&ctx)) {
-        rejette_et_ferme(&conn, cfg, 500);
-        owl_tcp_conn_ferme(&conn);
-        return 500;
-    }
-
-    int    statut      = 0;
-    int    rien_recu   = 1;
-    int    phase_corps = 0;
-    size_t nb_servies  = 0;
+    int    statut;
+    int    premiere;      /* 1re entree : controle d'etat vierge a l'ENTREE */
+    int    peut_parker;   /* 1 = mode reacteur (park possible), 0 = bloquant */
+    int    rien_recu;
+    int    phase_corps;
+    size_t nb_servies;
     char   tampon[8192];
 
-    /* Le RESIDU du pipelining. Deux requetes peuvent tenir dans un seul
-     * read() ; les octets qui suivent la premiere ne sont ni jetes, ni
-     * recopies ailleurs — ils restent exactement ou ils sont, et
-     * `consomme` dit jusqu'ou llhttp est alle. Toute autre gestion
-     * (recopie, concatenation, tampon de reprise) serait une occasion de
-     * fabriquer une requete a partir de morceaux, et c'est precisement
-     * ce que cherche le vecteur 6.5. */
-    size_t dispo    = 0;
-    size_t consomme = 0;
+    /* Residu du pipelining : consomme >= dispo signifie « plus rien en
+     * tampon » — c'est exactement la condition de park (creux keep-alive). */
+    size_t dispo;
+    size_t consomme;
 
-    /* Echeances ABSOLUES, pas un timeout par lecture : un client qui
-     * envoie un octet toutes les 30 ms ne doit pas pouvoir repousser
-     * indefiniment la limite en restant sous le timeout unitaire. C'est
-     * toute la difference entre une parade slowloris et une illusion. */
-    uint64_t echeance = owl_tcp_server_horloge_ms() +
-                        (uint64_t)lim->timeout_inactivite_ms;
+    uint64_t echeance;
+
+    /* Resultat KA_FLUX : handoff rempli par sert_requete + conn migree. */
+    FluxHandoff ho;
+    OwlTcpConn  flux_conn;
+} ConnKA;
+
+/* Prend possession de la connexion et arme l'etat de parsing. parseur.data et
+ * parseur.settings pointent DANS k : stables tant que k ne bouge pas. */
+static void conn_ka_init(ConnKA* k, OwlTcpConn* conn_in,
+                         const OwlHttpServeurConfig* cfg, int peut_parker) {
+    memset(k, 0, sizeof(*k));
+    k->conn = *conn_in;
+    conn_in->fd = OWL_INVALID_SOCKET;   /* la propriete passe ici */
+    k->cfg = cfg;
+
+    snprintf(k->req.pair, sizeof(k->req.pair), "%s", k->conn.pair);
+
+    k->ctx.cfg = cfg;
+    k->ctx.req = &k->req;
+
+    prepare_reglages(&k->reglages);
+    llhttp_init(&k->parseur, HTTP_REQUEST, &k->reglages);
+    k->parseur.data = &k->ctx;
+
+    k->premiere    = 1;
+    k->peut_parker = peut_parker;
+    k->rien_recu   = 1;
+    k->echeance    = owl_tcp_server_horloge_ms() +
+                     (uint64_t)cfg->limites.timeout_inactivite_ms;
+}
+
+static void conn_ka_libere_contenu(ConnKA* k) {
+    libere_requete(&k->req);
+    buf_libere(&k->ctx.cible);
+    buf_libere(&k->ctx.champ);
+    buf_libere(&k->ctx.valeur);
+    buf_libere(&k->ctx.corps);
+}
+
+static void conn_ka_detruit(ConnKA* k) {
+    conn_ka_libere_contenu(k);
+    free(k);
+}
+
+/* Fait avancer le service de la connexion : parse + sert autant de requetes
+ * que le tampon et le keep-alive en autorisent, EN BLOQUANT sur la lecture de
+ * CHAQUE requete (surface anti-smuggling inchangee). La seule difference avec
+ * l'ancienne boucle : au creux inter-requetes SANS residu pipeline, en mode
+ * reacteur, elle rend KA_PARK au lieu de bloquer le worker sur l'attente de la
+ * requete suivante. Reentrante : sur un resume, on la rappelle avec le meme k. */
+static KaVerdict conn_ka_avance(ConnKA* k) {
+    const OwlHttpLimites* lim = &k->cfg->limites;
+
+    /* Meme preuve qu'entre deux requetes (A1.1a), a l'ENTREE : un etat non
+     * vierge signifierait un residu survivant d'une connexion a une autre sur
+     * un worker reutilise (vecteur 6.1 concurrent). Une seule fois : sur un
+     * resume, l'etat a deja ete remis a zero par requete_suivante avant le park. */
+    if (k->premiere) {
+        k->premiere = 0;
+        if (!etat_vierge(&k->ctx)) {
+            k->statut = 500;
+            rejette_et_ferme(&k->conn, k->cfg, 500);
+            return KA_CLOSE;
+        }
+    }
 
     for (;;) {
-        if (consomme >= dispo) {
+        if (k->consomme >= k->dispo) {
             uint64_t maintenant = owl_tcp_server_horloge_ms();
-            if (maintenant >= echeance) break;
-            int restant = (int)(echeance - maintenant);
+            if (maintenant >= k->echeance) return KA_CLOSE;
+            int restant = (int)(k->echeance - maintenant);
 
-            int n = owl_tcp_conn_lit(&conn, tampon, sizeof(tampon), restant);
+            int n = owl_tcp_conn_lit(&k->conn, k->tampon, sizeof(k->tampon), restant);
 
-            if (n == OWL_TCPS_TIMEOUT || n == OWL_TCPS_ERREUR) break;
+            if (n == OWL_TCPS_TIMEOUT || n == OWL_TCPS_ERREUR) return KA_CLOSE;
 
             if (n == OWL_TCPS_FERME) {
-                llhttp_finish(&parseur);
-                /* Une requete EN COURS au moment du EOF est une requete
-                 * tronquee, donc un rejet. Entre deux requetes keep-alive,
-                 * le meme EOF est la fin normale de la conversation : c'est
-                 * `rien_recu`, remis a 1 apres chaque reponse, qui distingue
-                 * les deux. */
-                if (!rien_recu) {
-                    statut = ctx.r.rejet ? ctx.r.rejet : 400;
-                    rejette_et_ferme(&conn, cfg, statut);
+                llhttp_finish(&k->parseur);
+                /* Une requete EN COURS au moment du EOF est tronquee, donc un
+                 * rejet. Entre deux requetes keep-alive, le meme EOF est la fin
+                 * normale : `rien_recu` distingue les deux. */
+                if (!k->rien_recu) {
+                    k->statut = k->ctx.r.rejet ? k->ctx.r.rejet : 400;
+                    rejette_et_ferme(&k->conn, k->cfg, k->statut);
                 }
-                break;
+                return KA_CLOSE;
             }
 
-            if (rien_recu) {
-                rien_recu = 0;
-                echeance = owl_tcp_server_horloge_ms() + (uint64_t)lim->timeout_entetes_ms;
+            if (k->rien_recu) {
+                k->rien_recu = 0;
+                k->echeance = owl_tcp_server_horloge_ms() + (uint64_t)lim->timeout_entetes_ms;
             }
-            dispo    = (size_t)n;
-            consomme = 0;
+            k->dispo    = (size_t)n;
+            k->consomme = 0;
         }
 
-        llhttp_errno_t e = llhttp_execute(&parseur, tampon + consomme, dispo - consomme);
+        llhttp_errno_t e = llhttp_execute(&k->parseur, k->tampon + k->consomme,
+                                          k->dispo - k->consomme);
 
         if (e == HPE_PAUSED) {
-            /* Fin de message. `llhttp_get_error_pos` pointe le premier
-             * octet NON consomme : la frontiere exacte entre cette
-             * requete et le residu, calculee par le parseur et pas par
-             * nous. */
-            const char* arret = llhttp_get_error_pos(&parseur);
-            consomme = (size_t)(arret - tampon);
-            llhttp_resume(&parseur);
+            const char* arret = llhttp_get_error_pos(&k->parseur);
+            k->consomme = (size_t)(arret - k->tampon);
+            llhttp_resume(&k->parseur);
         } else if (e != HPE_OK) {
-            statut = ctx.r.rejet ? ctx.r.rejet : 400;
-            rejette_et_ferme(&conn, cfg, statut);
-            break;
+            k->statut = k->ctx.r.rejet ? k->ctx.r.rejet : 400;
+            rejette_et_ferme(&k->conn, k->cfg, k->statut);
+            return KA_CLOSE;
         } else {
-            consomme = dispo;
+            k->consomme = k->dispo;
         }
 
-        if (ctx.r.envoyer_100) {
-            ctx.r.envoyer_100 = 0;
+        if (k->ctx.r.envoyer_100) {
+            k->ctx.r.envoyer_100 = 0;
             static const char cent[] = "HTTP/1.1 100 Continue\r\n\r\n";
-            if (owl_tcp_conn_ecrit(&conn, cent, sizeof(cent) - 1,
-                                   lim->timeout_ecriture_ms) != OWL_TCPS_OK) break;
+            if (owl_tcp_conn_ecrit(&k->conn, cent, sizeof(cent) - 1,
+                                   lim->timeout_ecriture_ms) != OWL_TCPS_OK) return KA_CLOSE;
         }
 
-        if (!ctx.r.message_fini) {
-            if (ctx.r.entetes_finis && !phase_corps) {
-                phase_corps = 1;
-                echeance = owl_tcp_server_horloge_ms() + (uint64_t)lim->timeout_corps_ms;
+        if (!k->ctx.r.message_fini) {
+            if (k->ctx.r.entetes_finis && !k->phase_corps) {
+                k->phase_corps = 1;
+                k->echeance = owl_tcp_server_horloge_ms() + (uint64_t)lim->timeout_corps_ms;
             }
             continue;
         }
 
-        /* Requete complete. Decider AVANT de repondre si cette reponse
-         * est la derniere : le client doit l'apprendre dans les en-tetes
-         * de celle-ci, pas par une fermeture inexpliquee. */
-        bool encore = ctx.r.garder_connexion != 0
-                   && (nb_servies + 1) < lim->requetes_max_par_connexion;
+        /* Requete complete. Decider AVANT de repondre si c'est la derniere. */
+        bool encore = k->ctx.r.garder_connexion != 0
+                   && (k->nb_servies + 1) < lim->requetes_max_par_connexion;
 
         bool servi_flux = false;
-        statut = sert_requete(&conn, cfg, &ctx, encore, &servi_flux, handoff);
-        nb_servies++;
-        /* Flux pris en charge par le reacteur (W5) : transferer la conn au
-         * reacteur et rendre la main SANS drainer ni fermer (le worker est
-         * libere). conn.fd invalide -> le owl_tcp_conn_ferme final est un
-         * no-op, la propriete a bien migre. */
-        if (servi_flux && handoff && handoff->actif) {
-            if (out_conn) { *out_conn = conn; conn.fd = OWL_INVALID_SOCKET; }
-            break;
+        k->statut = sert_requete(&k->conn, k->cfg, &k->ctx, encore, &servi_flux,
+                                 k->peut_parker ? &k->ho : NULL);
+        k->nb_servies++;
+        /* Flux pris en charge par le reacteur (W5) : migrer la conn et rendre
+         * la main SANS drainer ni fermer (worker libere). */
+        if (servi_flux && k->peut_parker && k->ho.actif) {
+            k->flux_conn = k->conn;
+            k->conn.fd = OWL_INVALID_SOCKET;
+            return KA_FLUX;
         }
-        /* Un flux ferme toujours la connexion (Connection: close annonce,
-         * longueur inconnue) : on ne recycle pas la connexion apres. */
-        if (statut == 0 || !encore || servi_flux) break;
+        /* Un flux ferme toujours la connexion (longueur inconnue). */
+        if (k->statut == 0 || !encore || servi_flux) return KA_CLOSE;
 
-        requete_suivante(&ctx);
-        /* Preuve, pas promesse. Si le bloc n'est pas vierge, la requete
-         * suivante heriterait de la precedente : on ferme plutot que de
-         * servir un melange des deux. */
-        if (!etat_vierge(&ctx)) {
-            statut = 500;
-            rejette_et_ferme(&conn, cfg, 500);
-            break;
+        requete_suivante(&k->ctx);
+        /* Preuve, pas promesse : un bloc non vierge melangerait deux requetes. */
+        if (!etat_vierge(&k->ctx)) {
+            k->statut = 500;
+            rejette_et_ferme(&k->conn, k->cfg, 500);
+            return KA_CLOSE;
         }
 
-        rien_recu   = 1;
-        phase_corps = 0;
-        echeance = owl_tcp_server_horloge_ms() + (uint64_t)lim->timeout_inactivite_ms;
+        k->rien_recu   = 1;
+        k->phase_corps = 0;
+        k->echeance = owl_tcp_server_horloge_ms() + (uint64_t)lim->timeout_inactivite_ms;
+
+        /* PARK : creux keep-alive SANS residu pipeline. En mode reacteur, on
+         * gare la connexion (le timeout d'inactivite devient un timer reacteur)
+         * au lieu de bloquer le worker. Avec residu (consomme < dispo), on
+         * reboucle et on sert la requete pipelinee sur le worker — zero
+         * latence, pipelining preserve. En mode bloquant (peut_parker=0), on
+         * reboucle toujours et la lecture bloque, comportement anterieur. */
+        if (k->peut_parker && k->consomme >= k->dispo) {
+            return KA_PARK;
+        }
     }
-
-    owl_tcp_conn_ferme(&conn);
-
-    libere_requete(&req);
-    buf_libere(&ctx.cible);
-    buf_libere(&ctx.champ);
-    buf_libere(&ctx.valeur);
-    buf_libere(&ctx.corps);
-
-    return statut;
 }
 
 int owl_http_serveur_sert_connexion_acceptee(OwlTcpConn* conn_in,
                                              const OwlHttpServeurConfig* cfg) {
-    /* Chemin bloquant historique : pas de prise en charge reacteur, le drain
-     * de flux (le cas echeant) reste inline. */
-    return sert_connexion_impl(conn_in, cfg, NULL, NULL);
+    /* Chemin bloquant historique : pas de prise en charge reacteur (peut_parker
+     * = 0 -> jamais KA_PARK), handoff NULL -> le drain de flux reste inline
+     * (jamais KA_FLUX). Seul KA_CLOSE survient. ConnKA local a la pile. */
+    ConnKA k;
+    conn_ka_init(&k, conn_in, cfg, 0);
+    (void)conn_ka_avance(&k);
+    int statut = k.statut;
+    owl_tcp_conn_ferme(&k.conn);
+    conn_ka_libere_contenu(&k);
+    return statut;
 }
 
 int owl_http_serveur_sert_une_connexion(OwlTcpListener* l,
@@ -1394,65 +1501,128 @@ static void pool_sert_http(OwlTcpConn* conn, void* user) {
     owl_http_serveur_sert_connexion_acceptee(conn, (const OwlHttpServeurConfig*)user);
 }
 
-/* Service data-plane du front reacteur (, W5) : setup (lecture +
- * handler) sur le worker, puis, si la reponse est un flux, remise au reacteur
- * (drain POLLOUT) au lieu du drain bloquant. Rend 1 si le flux a ete pris en
- * charge (conn migree vers le reacteur), 0 si servi + ferme sur place. */
-static int pool_sert_http_reac(OwlTcpPool* p, OwlTcpConn* conn, void* user) {
-    const OwlHttpServeurConfig* cfg = (const OwlHttpServeurConfig*)user;
-
-    FluxHandoff ho;
-    memset(&ho, 0, sizeof(ho));
-    OwlTcpConn flux_conn;
-    memset(&flux_conn, 0, sizeof(flux_conn));
-    flux_conn.fd = OWL_INVALID_SOCKET;
-
-    sert_connexion_impl(conn, cfg, &ho, &flux_conn);
-    if (!ho.actif) return 0;   /* servi en entier + ferme par l'impl */
+/* Prise en charge reacteur d'un flux (W5/W7) a partir du handoff rempli par
+ * conn_ka_avance (verdict KA_FLUX). Construit le contexte de drain, remet la
+ * conn au reacteur, puis LIBERE le ConnKA (le flux vit sur son propre contexte,
+ * l'etat de parsing keep-alive n'a plus lieu d'etre). Rend 1 si la conn a
+ * migre, 0 si cleanup + fermeture sur place. */
+static int ka_flux_handoff(OwlTcpPool* p, ConnKA* k) {
+    FluxHandoff* ho = &k->ho;
+    OwlTcpConn flux_conn = k->flux_conn;
+    int pris = 0;
 
     HttpFluxDrain* hd = (HttpFluxDrain*)calloc(1, sizeof(HttpFluxDrain));
     if (!hd) {
         /* Pas de contexte : nettoyer selon le type de handoff. */
-        if (ho.jeton) {
-            owl_http_executeur_abandonne(ho.x_async, ho.jeton);
+        if (ho->jeton) {
+            owl_http_executeur_abandonne(ho->x_async, ho->jeton);
         } else {
-            owl_http_rep_flux_marque_consommateur_fini(ho.rep);
-            owl_http_rep_libere(ho.rep);
+            owl_http_rep_flux_marque_consommateur_fini(ho->rep);
+            owl_http_rep_libere(ho->rep);
         }
+        /*  : pas de drain pour porter l'emprunt -> le rendre ici. */
+        if (ho->async_rend && ho->x_async) ho->async_rend(ho->async_user, ho->x_async);
         owl_tcp_conn_ferme(&flux_conn);
+        conn_ka_detruit(k);
         return 0;
     }
-    hd->head = ho.head;
+    hd->head = ho->head;
     hd->pool = p;   /* pour reveiller la boucle depuis le producteur (W7, cf. drain) */
 
-    if (ho.jeton) {
+    if (ho->jeton) {
         /* Pending exec async (W7) : le reacteur resoudra le jeton via essaie.
          * Poser le reveil du jeton AVANT la remise (definit_notif declenche le
          * cb sur-le-champ si le job est deja resolu -> pas de reveil perdu).
          * L'echeance arme le timer de synthese 503 cote reacteur. */
-        hd->x_async = ho.x_async;
-        hd->jeton   = ho.jeton;
-        owl_http_executeur_jeton_definit_notif(ho.x_async, ho.jeton,
+        hd->x_async = ho->x_async;
+        hd->jeton   = ho->jeton;
+        /*  : l'emprunt provider suit le jeton ; http_flux_detruit /
+         * les sites de mise a NULL de hd->jeton le rendront. */
+        hd->async_rend = ho->async_rend;
+        hd->async_user = ho->async_user;
+        hd->emprunt_x  = ho->async_rend ? ho->x_async : NULL;
+        owl_http_executeur_jeton_definit_notif(ho->x_async, ho->jeton,
                                                http_flux_notif, p);
-        if (!owl_tcp_pool_reac_prise(p, &flux_conn, hd, ho.echeance)) {
+        if (!owl_tcp_pool_reac_prise(p, &flux_conn, hd, ho->echeance)) {
             http_flux_detruit(hd, NULL);   /* abandonne le jeton + free */
             owl_tcp_conn_ferme(&flux_conn);
-            return 0;
+        } else {
+            pris = 1;
         }
-        return 1;
+        conn_ka_detruit(k);
+        return pris;
     }
 
     /* Flux W5 : le producteur pousse des chunks, le reacteur draine POLLOUT. */
-    hd->rep = ho.rep;
-    owl_http_rep_flux_definit_notif(ho.rep, http_flux_notif, p);
+    hd->rep = ho->rep;
+    owl_http_rep_flux_definit_notif(ho->rep, http_flux_notif, p);
     if (!owl_tcp_pool_reac_prise(p, &flux_conn, hd, 0)) {
         /* Pool en arret : nettoyer nous-memes (http_flux_detruit relache la
          * reference et stoppe le producteur), fermer la conn restee a nous. */
         http_flux_detruit(hd, NULL);
         owl_tcp_conn_ferme(&flux_conn);
-        return 0;
+    } else {
+        pris = 1;
     }
-    return 1;
+    conn_ka_detruit(k);
+    return pris;
+}
+
+/* Traite le verdict de conn_ka_avance. Rend le « pris » attendu par le pool
+ * (1 = conn encore tenue par le reacteur : flux migre OU garee idle ; 0 = conn
+ * servie + fermee -> comptee par l'appelant). */
+static int ka_apres_verdict(OwlTcpPool* p, ConnKA* k, KaVerdict v) {
+    switch (v) {
+        case KA_PARK:
+            /* Garer la connexion keep-alive idle sur le reacteur : le worker se
+             * libere, le ConnKA (parseur vivant compris) survit cote reacteur. */
+            if (owl_tcp_pool_reac_gare(p, &k->conn, k)) return 1;
+            /* Pool en arret : finaliser proprement. */
+            owl_tcp_conn_ferme(&k->conn);
+            conn_ka_detruit(k);
+            return 0;
+        case KA_FLUX:
+            return ka_flux_handoff(p, k);
+        case KA_CLOSE:
+        default:
+            owl_tcp_conn_ferme(&k->conn);
+            conn_ka_detruit(k);
+            return 0;
+    }
+}
+
+/* Service data-plane du front reacteur (, W5 ; ) : setup +
+ * service sur le worker via un ConnKA alloue sur le tas, puis park/flux/close
+ * selon le verdict. Rend 1 si la conn est encore tenue par le reacteur (flux
+ * migre ou garee idle), 0 si servie + fermee sur place. */
+static int pool_sert_http_reac(OwlTcpPool* p, OwlTcpConn* conn, void* user) {
+    const OwlHttpServeurConfig* cfg = (const OwlHttpServeurConfig*)user;
+
+    ConnKA* k = (ConnKA*)malloc(sizeof(ConnKA));
+    if (!k) { owl_tcp_conn_ferme(conn); return 0; }
+    conn_ka_init(k, conn, cfg, 1 /* peut_parker : mode reacteur */);
+
+    KaVerdict v = conn_ka_avance(k);
+    return ka_apres_verdict(p, k, v);
+}
+
+/* Reprise d'une connexion keep-alive garee : le reacteur a vu une
+ * ligne de requete complete arriver sur une connexion idle. Il rend la conn +
+ * le ConnKA ; on restaure la conn dans k et on reprend le service (parseur
+ * reutilise, nb_servies conserve). Meme contrat de retour que pool_sert_http_reac. */
+static int pool_reprise_http_reac(OwlTcpPool* p, OwlTcpConn* conn, void* ctx) {
+    ConnKA* k = (ConnKA*)ctx;
+    k->conn = *conn;   /* propriete rendue par le reacteur */
+    KaVerdict v = conn_ka_avance(k);
+    return ka_apres_verdict(p, k, v);
+}
+
+/* Libere un ConnKA quand le reacteur finalise une connexion garee SEUL
+ * (echeance d'inactivite, EOF au creux, teardown) : la conn est deja fermee +
+ * comptee par le reacteur, il ne reste que l'etat de parsing a liberer. */
+static void pool_gare_detruit_http(void* ctx, void* user) {
+    (void)user;
+    conn_ka_detruit((ConnKA*)ctx);
 }
 
 /* Classification pour le front reacteur (, W2). Ne lit QUE la ligne
@@ -1522,5 +1692,12 @@ OwlTcpPool* owl_http_serveur_pool_demarre(OwlTcpListener* l,
                                          pool_sert_http_reac,
                                          http_flux_drain, http_flux_detruit,
                                          http_flux_delaimax,
-                                         NULL);
+                                         NULL,
+                                         /*  — keep-alive evenementiel :
+                                          * reprise des connexions garees idle +
+                                          * liberation de leur ConnKA + echeance
+                                          * d'inactivite = le timeout HTTP. */
+                                         pool_reprise_http_reac,
+                                         pool_gare_detruit_http,
+                                         cfg->limites.timeout_inactivite_ms);
 }

@@ -1,0 +1,29 @@
+// Fixture  — mode sessionFichier : stateful sur disque (JSON par
+// id), donc un redémarrage du process `owl serve` NE PERD PAS les sessions
+// en cours (contrairement au mode mémoire, cf. service_modes_memoire.owl).
+// Même handler que les deux autres fixtures de ce dossier -- seul
+// SessionParamètres..Mode change.
+ServiceCompteurModeFichier est un ServiceREST
+stSessionCompteurModes     est une Structure
+	nVues est un entier
+FIN
+
+PROPRIETES
+	UrlBase           = ["api"]
+	SessionStructure  = stSessionCompteurModes
+	SessionParamètres = {Mode: sessionFichier}
+FIN
+
+LitCompteur est une OpérationHTTP
+	PROPRIETES
+		Méthode  = httpGet
+		Chemin   = ["compteur"]
+		Réponses = [httpOK]
+		CodeÉtat = httpOK
+	FIN
+	PROCEDURE surRequête() : entier
+		MoiMême..Session.nVues = MoiMême..Session.nVues + 1
+		RENVOYER MoiMême..Session.nVues
+	FIN
+FIN
+FIN

@@ -8417,7 +8417,7 @@ static InterpretResult run(void) {
                  * selon la langue de rendu active pour ne regresser aucune des
                  * deux surfaces. Les formes affichees = orthographes reellement
                  * acceptees par la branche (pas d'alias EN advertise qui ne
-                 * matcherait pas, ex ..Count non reconnu sur un tableau). */
+                 * matcherait pas, ex ..Taille non reconnu sur un tableau). */
                 #define COLL_NO_PROP(frList, enList) do { \
                     char nameBuf[128]; \
                     int nl = fieldName->length < (int)sizeof(nameBuf) - 1 \
@@ -8438,17 +8438,20 @@ static InterpretResult run(void) {
                     return INTERPRET_RUNTIME_ERROR; \
                 } while (0)
 
-                /* Associative array property access: .Occurrence, .Vide */
+                /* Associative array property access: .Occurrence/.Count, .Vide/.Empty.
+                 * ..Count = forme EN de ..Occurrence (invariant bilingue). */
                 if (IS_ASSOC_ARRAY(instVal)) {
                     ObjAssocArray* a = AS_ASSOC_ARRAY(instVal);
                     if (fieldName->length == 10 && strncasecmp(fieldName->chars, "occurrence", 10) == 0) {
+                        vm_push(INTEGER_VAL(a->count));
+                    } else if (fieldName->length == 5 && strncasecmp(fieldName->chars, "count", 5) == 0) {
                         vm_push(INTEGER_VAL(a->count));
                     } else if ((fieldName->length == 4 && strncasecmp(fieldName->chars, "vide", 4) == 0) ||
                                (fieldName->length == 5 && strncasecmp(fieldName->chars, "empty", 5) == 0)) {
                         vm_push(BOOL_VAL(a->count == 0));
                     } else {
                         COLL_NO_PROP("..Occurrence, ..Vide",
-                                     "..Occurrence, ..Empty");
+                                     "..Count, ..Empty");
                     }
                     DISPATCH();
                 }
@@ -9144,10 +9147,13 @@ static InterpretResult run(void) {
                     DISPATCH();
                 }
 
-                /* Array property access: .Occurrence, .Vide */
+                /* Array property access: .Occurrence/.Count, .Vide/.Empty.
+                 * ..Count = forme EN de ..Occurrence (invariant bilingue). */
                 if (IS_ARRAY(instVal)) {
                     ObjArray* arr = AS_ARRAY(instVal);
                     if (fieldName->length == 10 && strncasecmp(fieldName->chars, "occurrence", 10) == 0) {
+                        vm_push(INTEGER_VAL(arr->elements.count));
+                    } else if (fieldName->length == 5 && strncasecmp(fieldName->chars, "count", 5) == 0) {
                         vm_push(INTEGER_VAL(arr->elements.count));
                     } else if (fieldName->length == 4 && strncasecmp(fieldName->chars, "vide", 4) == 0) {
                         vm_push(BOOL_VAL(arr->elements.count == 0));
@@ -9155,15 +9161,18 @@ static InterpretResult run(void) {
                         vm_push(BOOL_VAL(arr->elements.count == 0));
                     } else {
                         COLL_NO_PROP("..Occurrence, ..Vide",
-                                     "..Occurrence, ..Empty");
+                                     "..Count, ..Empty");
                     }
                     DISPATCH();
                 }
 
-                /* Collection property access: .Occurrence, .Vide */
+                /* Collection property access: .Occurrence/.Count, .Vide/.Empty.
+                 * ..Count = forme EN de ..Occurrence (invariant bilingue). */
                 if (IS_COLLECTION(instVal)) {
                     ObjCollection* coll = AS_COLLECTION(instVal);
                     if (fieldName->length == 10 && strncasecmp(fieldName->chars, "occurrence", 10) == 0) {
+                        vm_push(INTEGER_VAL(coll->elements.count));
+                    } else if (fieldName->length == 5 && strncasecmp(fieldName->chars, "count", 5) == 0) {
                         vm_push(INTEGER_VAL(coll->elements.count));
                     } else if (fieldName->length == 4 && strncasecmp(fieldName->chars, "vide", 4) == 0) {
                         vm_push(BOOL_VAL(coll->elements.count == 0));
@@ -9171,7 +9180,7 @@ static InterpretResult run(void) {
                         vm_push(BOOL_VAL(coll->elements.count == 0));
                     } else {
                         COLL_NO_PROP("..Occurrence, ..Vide",
-                                     "..Occurrence, ..Empty");
+                                     "..Count, ..Empty");
                     }
                     DISPATCH();
                 }
@@ -9180,8 +9189,11 @@ static InterpretResult run(void) {
                 /* JSON property access: jDoc.nom, jDoc.Occurrence, etc. */
                 if (IS_JSON(instVal)) {
                     ObjJson* json = AS_JSON(instVal);
-                    /* Built-in properties */
-                    if (strncasecmp(fieldName->chars, "occurrence", 10) == 0 && fieldName->length == 10) {
+                    /* Built-in properties. ..Count = forme EN de ..Occurrence
+                     * (invariant bilingue) : compte les elements d'un tableau
+                     * ou les membres d'un objet. */
+                    if ((strncasecmp(fieldName->chars, "occurrence", 10) == 0 && fieldName->length == 10) ||
+                        (strncasecmp(fieldName->chars, "count", 5) == 0 && fieldName->length == 5)) {
                         int count = 0;
                         if (json->jtype == JSON_T_ARRAY) count = json->as.arrayVal.count;
                         else if (json->jtype == JSON_T_OBJECT) count = json->as.objectVal.count;

@@ -20,9 +20,9 @@ MOD_BaseEN is a ReportTemplate
 				Y      = 10
 				Width  = 100
 				Height = 10
-				Label  = "Template : base label"
+				Caption = "Template : base label"
 			END
-			callback_observe("template:" + LBL_BaseEN..Label)
+			callback_observe("template:" + LBL_BaseEN..Caption)
 		END
 	END
 END

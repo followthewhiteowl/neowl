@@ -113,12 +113,20 @@ struct OwlImage {
     int            fond_hatch;    /* 0..5 (cf doc dFond) */
     int            fond_opacity;  /* 0..255 */
     /* Police courante (Lot I.3e). NULL si aucune police chargée. */
-    uint8_t*       font_data;     /* buffer TTF/OTF copié, possédé */
+    uint8_t*       font_data;     /* buffer TTF/OTF copié, possédé (chemin mémoire
+                                   * direct). NULL quand la police vient du cache
+                                   * partagé (font_cache_id != 0) : le buffer est
+                                   * alors possédé par le cache, jamais libéré ici. */
     int            font_data_size;
     stbtt_fontinfo font_info;
     bool           font_inited;
     int            font_point_size;  /* taille en points */
     int            font_attrs;       /* combinaison OwlFontAttr */
+    /*  — identifiant de l'entrée de cache de police réutilisée par
+     * cette image (0 = aucune, ou police venue d'un buffer mémoire direct).
+     * Stable pour une même (chemin, taille, attributs) : prouve qu'un rendu
+     * répété (frame après frame) ne re-parse pas le TTF. */
+    int            font_cache_id;
 };
 
 /* ================================================================
@@ -640,8 +648,32 @@ static void plot_thick(OwlImage* img, int cx, int cy,
     }
 }
 
-void owl_image_draw_line(OwlImage* img, int x1, int y1, int x2, int y2,
-                         OwlImageColor color, int width) {
+/*  — échelle effective (EchelleDessin utilisateur × ratio device,
+ * déjà composés dans img->drawScale) appliquée aux coordonnées et longueurs
+ * logiques pour peindre à la résolution device du backing. No-op STRICT à 1.0
+ * (Images classiques, ratio device 1 en headless) : les valeurs passent
+ * inchangées, aucune régression sur le dessin existant.
+ *
+ * scale_coord  : position/coordonnée (peut être négative, pas de plancher).
+ * scale_len    : taille/épaisseur (rayon, largeur de trait) — plancher à 1
+ *                px pour qu'une épaisseur scalée reste visible. */
+static inline int scale_coord(const OwlImage* img, int v) {
+    double s = img->drawScale;
+    if (s == 1.0) return v;
+    return (int)lround((double)v * s);
+}
+static inline int scale_len(const OwlImage* img, int v) {
+    double s = img->drawScale;
+    if (s == 1.0) return v;
+    int r = (int)lround((double)v * s);
+    return r < 1 ? 1 : r;
+}
+
+/* Cœur device (coordonnées DÉJÀ scalées) — utilisé par les primitives
+ * composites (contours, polylignes, soulignage texte) pour éviter le
+ * double-scaling : elles scalent leurs propres arguments puis délèguent ici. */
+static void draw_line_dev(OwlImage* img, int x1, int y1, int x2, int y2,
+                          OwlImageColor color, int width) {
     if (!owl_image_valid(img)) return;
     if (width < 1) width = 1;
     /* Bresenham standard. */
@@ -660,8 +692,18 @@ void owl_image_draw_line(OwlImage* img, int x1, int y1, int x2, int y2,
     }
 }
 
-void owl_image_fill_rect(OwlImage* img, int x1, int y1, int x2, int y2,
-                         OwlImageColor color) {
+void owl_image_draw_line(OwlImage* img, int x1, int y1, int x2, int y2,
+                         OwlImageColor color, int width) {
+    if (!owl_image_valid(img)) return;
+    draw_line_dev(img, scale_coord(img, x1), scale_coord(img, y1),
+                  scale_coord(img, x2), scale_coord(img, y2),
+                  color, scale_len(img, width));
+}
+
+/* Cœur device du rectangle plein (coords déjà scalées) — délégué par le
+ * dégradé pour son cas limite (épaisseur nulle). */
+static void fill_rect_dev(OwlImage* img, int x1, int y1, int x2, int y2,
+                          OwlImageColor color) {
     if (!owl_image_valid(img)) return;
     /* Normaliser : (x1,y1) = top-left, (x2,y2) = bottom-right inclus. */
     if (x1 > x2) { int t = x1; x1 = x2; x2 = t; }
@@ -672,27 +714,217 @@ void owl_image_fill_rect(OwlImage* img, int x1, int y1, int x2, int y2,
     if (x2 >= img->width)  x2 = img->width  - 1;
     if (y2 >= img->height) y2 = img->height - 1;
     if (x1 > x2 || y1 > y2) return;
-    for (int y = y1; y <= y2; y++) {
-        for (int x = x1; x <= x2; x++) {
-            plot_blend(img, x, y, color);
+
+    /* Fast-path : couleur + opacité constantes sur tout le rectangle.
+     * plot_blend par pixel re-décodait la couleur (color_to_rgba8),
+     * re-testait les bornes et re-branchait sur l'alpha à CHAQUE pixel.
+     * Ici on décode + on branche UNE fois, puis on parcourt le buffer
+     * en pointeur direct (rectangle déjà clippé aux bornes). */
+    uint8_t srgba[4];
+    color_to_rgba8(color, srgba);
+    int sa = srgba[3];
+    if (sa == 0) return;                 /* totalement transparent : no-op */
+
+    int      rowStride = img->width * 4;
+    uint8_t* row       = img->pixels + ((size_t)y1 * img->width + x1) * 4;
+
+    if (sa == 255) {
+        /* Overwrite opaque : aucun mix, on pose la couleur telle quelle. */
+        for (int y = y1; y <= y2; y++) {
+            uint8_t* p = row;
+            for (int x = x1; x <= x2; x++) {
+                p[0] = srgba[0]; p[1] = srgba[1]; p[2] = srgba[2]; p[3] = 255;
+                p += 4;
+            }
+            row += rowStride;
         }
+        return;
     }
+
+    /* Blend source-over inliné, BIT-EXACT avec plot_blend :
+     *   out = (src*sa + dst*(255-sa) + 127) / 255   (par canal).
+     * Le terme source (src*sa + 127) est constant sur le rectangle, donc
+     * hoisté hors boucle par canal. La division par 255 est laissée telle
+     * quelle : le compilateur la convertit en multiply-shift (diviseur
+     * constant), et c'est exactement la même expression entière que
+     * plot_blend — donc identique au pixel près. L'alpha SORTIE = alpha
+     * source (cf. plot_blend ). */
+    int     inv  = 255 - sa;
+    int     sc0  = srgba[0] * sa + 127;
+    int     sc1  = srgba[1] * sa + 127;
+    int     sc2  = srgba[2] * sa + 127;
+    uint8_t outA = (uint8_t)sa;
+    for (int y = y1; y <= y2; y++) {
+        uint8_t* p = row;
+        for (int x = x1; x <= x2; x++) {
+            p[0] = (uint8_t)((sc0 + p[0] * inv) / 255);
+            p[1] = (uint8_t)((sc1 + p[1] * inv) / 255);
+            p[2] = (uint8_t)((sc2 + p[2] * inv) / 255);
+            p[3] = outA;
+            p += 4;
+        }
+        row += rowStride;
+    }
+}
+
+void owl_image_fill_rect(OwlImage* img, int x1, int y1, int x2, int y2,
+                         OwlImageColor color) {
+    if (!owl_image_valid(img)) return;
+    fill_rect_dev(img, scale_coord(img, x1), scale_coord(img, y1),
+                  scale_coord(img, x2), scale_coord(img, y2), color);
 }
 
 void owl_image_draw_rect_outline(OwlImage* img, int x1, int y1,
                                  int x2, int y2,
                                  OwlImageColor color, int width) {
     if (!owl_image_valid(img)) return;
-    if (width < 1) width = 1;
+    /* Scaler coords + épaisseur puis déléguer aux segments device. */
+    x1 = scale_coord(img, x1); y1 = scale_coord(img, y1);
+    x2 = scale_coord(img, x2); y2 = scale_coord(img, y2);
+    width = scale_len(img, width);
     /* Normaliser. */
     if (x1 > x2) { int t = x1; x1 = x2; x2 = t; }
     if (y1 > y2) { int t = y1; y1 = y2; y2 = t; }
     /* 4 segments. Pour width=1, c'est juste 4 lignes ; pour width>1,
      * plot_thick élargit chaque pixel. */
-    owl_image_draw_line(img, x1, y1, x2, y1, color, width);   /* top */
-    owl_image_draw_line(img, x1, y2, x2, y2, color, width);   /* bottom */
-    owl_image_draw_line(img, x1, y1, x1, y2, color, width);   /* left */
-    owl_image_draw_line(img, x2, y1, x2, y2, color, width);   /* right */
+    draw_line_dev(img, x1, y1, x2, y1, color, width);   /* top */
+    draw_line_dev(img, x1, y2, x2, y2, color, width);   /* bottom */
+    draw_line_dev(img, x1, y1, x1, y2, color, width);   /* left */
+    draw_line_dev(img, x2, y1, x2, y2, color, width);   /* right */
+}
+
+/* ================================================================
+ * PRIMITIVES ANTICRÉNELÉES À COORDONNÉES FRACTIONNAIRES
+ *
+ * Convention du raster : le centre du pixel (c, r) est à la coordonnée
+ * device entière (c, r) — cohérent avec le chemin entier (une ligne
+ * verticale à x=10 remplit la colonne 10). Le sous-pixel vient des
+ * coordonnées fractionnaires : une verticale à x=10.5 répartit sa
+ * couverture sur les colonnes 10 et 11.
+ * ================================================================ */
+
+/* Pose un pixel avec une couverture fractionnaire cov∈[0,1] : l'alpha
+ * source est modulé par cov puis alpha-blendé. cov<=0 = no-op. */
+static inline void plot_cov(OwlImage* img, int x, int y,
+                            OwlImageColor color, double cov) {
+    if (cov <= 0.0) return;
+    if (cov > 1.0) cov = 1.0;
+    int srcA = (int)((color >> 24) & 0xFFu);
+    if (srcA == 0) srcA = 255;   /* couleur sans alpha explicite -> opaque */
+    int a = (int)((double)srcA * cov + 0.5);
+    if (a <= 0) return;
+    if (a > 255) a = 255;
+    OwlImageColor c = (color & 0x00FFFFFFu) | ((OwlImageColor)a << 24);
+    plot_blend(img, x, y, c);
+}
+
+/* Cœur device (coords DÉJÀ scalées) de la ligne anticrénelée. Modèle de
+ * couverture par distance au segment (capsule SDF) : couverture d'un pixel
+ * = clamp(demiLargeur + 0.5 - distance, 0, 1). */
+static void draw_line_aa_dev(OwlImage* img, double x1, double y1,
+                             double x2, double y2,
+                             OwlImageColor color, double w) {
+    if (!owl_image_valid(img)) return;
+    if (w < 1.0) w = 1.0;
+    double half = w * 0.5;
+    double pad  = half + 1.0;
+    double minx = (x1 < x2 ? x1 : x2) - pad;
+    double maxx = (x1 > x2 ? x1 : x2) + pad;
+    double miny = (y1 < y2 ? y1 : y2) - pad;
+    double maxy = (y1 > y2 ? y1 : y2) + pad;
+    int ix0 = (int)floor(minx), ix1 = (int)ceil(maxx);
+    int iy0 = (int)floor(miny), iy1 = (int)ceil(maxy);
+    if (ix0 < 0) ix0 = 0;
+    if (iy0 < 0) iy0 = 0;
+    if (ix1 > img->width  - 1) ix1 = img->width  - 1;
+    if (iy1 > img->height - 1) iy1 = img->height - 1;
+    double dx = x2 - x1, dy = y2 - y1;
+    double len2 = dx * dx + dy * dy;
+    for (int py = iy0; py <= iy1; py++) {
+        for (int px = ix0; px <= ix1; px++) {
+            double t = 0.0;
+            if (len2 > 1e-9) {
+                t = ((px - x1) * dx + (py - y1) * dy) / len2;
+                if (t < 0.0) t = 0.0; else if (t > 1.0) t = 1.0;
+            }
+            double cxp = x1 + t * dx, cyp = y1 + t * dy;
+            double ddx = px - cxp, ddy = py - cyp;
+            double dist = sqrt(ddx * ddx + ddy * ddy);
+            plot_cov(img, px, py, color, half + 0.5 - dist);
+        }
+    }
+}
+
+void owl_image_draw_line_aa(OwlImage* img, double x1, double y1,
+                            double x2, double y2,
+                            OwlImageColor color, int width) {
+    if (!owl_image_valid(img)) return;
+    double s = img->drawScale;
+    double w = (double)width * s;
+    if (w < 1.0) w = 1.0;
+    draw_line_aa_dev(img, x1 * s, y1 * s, x2 * s, y2 * s, color, w);
+}
+
+void owl_image_fill_rect_aa(OwlImage* img, double x1, double y1,
+                            double x2, double y2, OwlImageColor color) {
+    if (!owl_image_valid(img)) return;
+    double s = img->drawScale;
+    x1 *= s; y1 *= s; x2 *= s; y2 *= s;
+    if (x1 > x2) { double t = x1; x1 = x2; x2 = t; }
+    if (y1 > y2) { double t = y1; y1 = y2; y2 = t; }
+    /* Centre du pixel à la coordonnée entière : la cellule du pixel c
+     * couvre [c-0.5, c+0.5]. La zone pleine s'étend donc de x1-0.5 à
+     * x2+0.5 (dégénère en remplissage inclusif x1..x2 à coords entières). */
+    double rx0 = x1 - 0.5, rx1 = x2 + 0.5;
+    double ry0 = y1 - 0.5, ry1 = y2 + 0.5;
+    int ix0 = (int)floor(rx0), ix1 = (int)ceil(rx1);
+    int iy0 = (int)floor(ry0), iy1 = (int)ceil(ry1);
+    if (ix0 < 0) ix0 = 0;
+    if (iy0 < 0) iy0 = 0;
+    if (ix1 > img->width  - 1) ix1 = img->width  - 1;
+    if (iy1 > img->height - 1) iy1 = img->height - 1;
+    /* L'AA d'un rect plein ne concerne que les 4 bords fractionnaires :
+     * à l'intérieur, le recouvrement horizontal du pixel vaut 1 (ovx == 1).
+     * On encadre l'intervalle de colonnes pleines [L, R] depuis les deux
+     * bords et on y pose directement cov = ovy, sans recalculer ovx. */
+    for (int py = iy0; py <= iy1; py++) {
+        double cyl = py - 0.5, cyr = py + 0.5;
+        double ovy = (cyr < ry1 ? cyr : ry1) - (cyl > ry0 ? cyl : ry0);
+        if (ovy <= 0.0) continue;
+        if (ovy > 1.0) ovy = 1.0;
+        int px = ix0;
+        for (; px <= ix1; px++) {
+            double cxl = px - 0.5, cxr = px + 0.5;
+            double ovx = (cxr < rx1 ? cxr : rx1) - (cxl > rx0 ? cxl : rx0);
+            if (ovx >= 1.0) break;
+            if (ovx > 0.0) plot_cov(img, px, py, color, ovx * ovy);
+        }
+        int L = px;
+        int R = ix1;
+        for (; R >= L; R--) {
+            double cxl = R - 0.5, cxr = R + 0.5;
+            double ovx = (cxr < rx1 ? cxr : rx1) - (cxl > rx0 ? cxl : rx0);
+            if (ovx >= 1.0) break;
+            if (ovx > 0.0) plot_cov(img, R, py, color, ovx * ovy);
+        }
+        for (px = L; px <= R; px++) plot_cov(img, px, py, color, ovy);
+    }
+}
+
+void owl_image_draw_rect_outline_aa(OwlImage* img, double x1, double y1,
+                                    double x2, double y2,
+                                    OwlImageColor color, int width) {
+    if (!owl_image_valid(img)) return;
+    double s = img->drawScale;
+    x1 *= s; y1 *= s; x2 *= s; y2 *= s;
+    double w = (double)width * s;
+    if (w < 1.0) w = 1.0;
+    if (x1 > x2) { double t = x1; x1 = x2; x2 = t; }
+    if (y1 > y2) { double t = y1; y1 = y2; y2 = t; }
+    draw_line_aa_dev(img, x1, y1, x2, y1, color, w);   /* top */
+    draw_line_aa_dev(img, x1, y2, x2, y2, color, w);   /* bottom */
+    draw_line_aa_dev(img, x1, y1, x1, y2, color, w);   /* left */
+    draw_line_aa_dev(img, x2, y1, x2, y2, color, w);   /* right */
 }
 
 /* ================================================================
@@ -746,6 +978,8 @@ static bool point_in_ellipse(int cx, int cy, int rx, int ry, int px, int py) {
 void owl_image_fill_ellipse(OwlImage* img, int x1, int y1, int x2, int y2,
                             OwlImageColor color) {
     if (!owl_image_valid(img)) return;
+    x1 = scale_coord(img, x1); y1 = scale_coord(img, y1);
+    x2 = scale_coord(img, x2); y2 = scale_coord(img, y2);
     if (x1 > x2) { int t = x1; x1 = x2; x2 = t; }
     if (y1 > y2) { int t = y1; y1 = y2; y2 = t; }
     int cx2 = x1 + x2;  /* 2*cx, on évite la div par 2 pour précision */
@@ -776,6 +1010,9 @@ void owl_image_fill_ellipse(OwlImage* img, int x1, int y1, int x2, int y2,
 void owl_image_draw_ellipse_outline(OwlImage* img, int x1, int y1, int x2, int y2,
                                     OwlImageColor color, int width) {
     if (!owl_image_valid(img)) return;
+    x1 = scale_coord(img, x1); y1 = scale_coord(img, y1);
+    x2 = scale_coord(img, x2); y2 = scale_coord(img, y2);
+    width = scale_len(img, width);
     if (x1 > x2) { int t = x1; x1 = x2; x2 = t; }
     if (y1 > y2) { int t = y1; y1 = y2; y2 = t; }
     int rx = (x2 - x1) / 2;
@@ -797,9 +1034,11 @@ void owl_image_draw_ellipse_outline(OwlImage* img, int x1, int y1, int x2, int y
     }
 }
 
-void owl_image_draw_arc(OwlImage* img, int x1, int y1, int x2, int y2,
-                        int xs, int ys, int xe, int ye,
-                        OwlImageColor color, int width) {
+/* Cœur device de l'arc (coords déjà scalées) — délégué par les contours
+ * composites (corde, portion) après scaling de leurs propres arguments. */
+static void draw_arc_dev(OwlImage* img, int x1, int y1, int x2, int y2,
+                         int xs, int ys, int xe, int ye,
+                         OwlImageColor color, int width) {
     if (!owl_image_valid(img)) return;
     if (x1 > x2) { int t = x1; x1 = x2; x2 = t; }
     if (y1 > y2) { int t = y1; y1 = y2; y2 = t; }
@@ -834,10 +1073,25 @@ void owl_image_draw_arc(OwlImage* img, int x1, int y1, int x2, int y2,
     }
 }
 
+void owl_image_draw_arc(OwlImage* img, int x1, int y1, int x2, int y2,
+                        int xs, int ys, int xe, int ye,
+                        OwlImageColor color, int width) {
+    if (!owl_image_valid(img)) return;
+    draw_arc_dev(img, scale_coord(img, x1), scale_coord(img, y1),
+                 scale_coord(img, x2), scale_coord(img, y2),
+                 scale_coord(img, xs), scale_coord(img, ys),
+                 scale_coord(img, xe), scale_coord(img, ye),
+                 color, scale_len(img, width));
+}
+
 void owl_image_fill_chord(OwlImage* img, int x1, int y1, int x2, int y2,
                           int xs, int ys, int xe, int ye,
                           OwlImageColor color) {
     if (!owl_image_valid(img)) return;
+    x1 = scale_coord(img, x1); y1 = scale_coord(img, y1);
+    x2 = scale_coord(img, x2); y2 = scale_coord(img, y2);
+    xs = scale_coord(img, xs); ys = scale_coord(img, ys);
+    xe = scale_coord(img, xe); ye = scale_coord(img, ye);
     if (x1 > x2) { int t = x1; x1 = x2; x2 = t; }
     if (y1 > y2) { int t = y1; y1 = y2; y2 = t; }
     int rx = (x2 - x1) / 2;
@@ -888,15 +1142,25 @@ void owl_image_draw_chord_outline(OwlImage* img, int x1, int y1, int x2, int y2,
                                   int xs, int ys, int xe, int ye,
                                   OwlImageColor color, int width) {
     if (!owl_image_valid(img)) return;
+    /* Scaler puis déléguer aux cœurs device (évite le double-scaling). */
+    x1 = scale_coord(img, x1); y1 = scale_coord(img, y1);
+    x2 = scale_coord(img, x2); y2 = scale_coord(img, y2);
+    xs = scale_coord(img, xs); ys = scale_coord(img, ys);
+    xe = scale_coord(img, xe); ye = scale_coord(img, ye);
+    width = scale_len(img, width);
     /* Arc + corde droite. */
-    owl_image_draw_arc(img, x1, y1, x2, y2, xs, ys, xe, ye, color, width);
-    owl_image_draw_line(img, xs, ys, xe, ye, color, width);
+    draw_arc_dev(img, x1, y1, x2, y2, xs, ys, xe, ye, color, width);
+    draw_line_dev(img, xs, ys, xe, ye, color, width);
 }
 
 void owl_image_fill_pie(OwlImage* img, int x1, int y1, int x2, int y2,
                         int xs, int ys, int xe, int ye,
                         OwlImageColor color) {
     if (!owl_image_valid(img)) return;
+    x1 = scale_coord(img, x1); y1 = scale_coord(img, y1);
+    x2 = scale_coord(img, x2); y2 = scale_coord(img, y2);
+    xs = scale_coord(img, xs); ys = scale_coord(img, ys);
+    xe = scale_coord(img, xe); ye = scale_coord(img, ye);
     if (x1 > x2) { int t = x1; x1 = x2; x2 = t; }
     if (y1 > y2) { int t = y1; y1 = y2; y2 = t; }
     int rx = (x2 - x1) / 2;
@@ -926,12 +1190,321 @@ void owl_image_draw_pie_outline(OwlImage* img, int x1, int y1, int x2, int y2,
                                 int xs, int ys, int xe, int ye,
                                 OwlImageColor color, int width) {
     if (!owl_image_valid(img)) return;
+    x1 = scale_coord(img, x1); y1 = scale_coord(img, y1);
+    x2 = scale_coord(img, x2); y2 = scale_coord(img, y2);
+    xs = scale_coord(img, xs); ys = scale_coord(img, ys);
+    xe = scale_coord(img, xe); ye = scale_coord(img, ye);
+    width = scale_len(img, width);
     int cx = (x1 + x2) / 2;
     int cy = (y1 + y2) / 2;
-    /* Arc + 2 rayons centre→point. */
-    owl_image_draw_arc(img, x1, y1, x2, y2, xs, ys, xe, ye, color, width);
-    owl_image_draw_line(img, cx, cy, xs, ys, color, width);
-    owl_image_draw_line(img, cx, cy, xe, ye, color, width);
+    /* Arc + 2 rayons centre→point (cœurs device, coords déjà scalées). */
+    draw_arc_dev(img, x1, y1, x2, y2, xs, ys, xe, ye, color, width);
+    draw_line_dev(img, cx, cy, xs, ys, color, width);
+    draw_line_dev(img, cx, cy, xe, ye, color, width);
+}
+
+/* ================================================================
+ * FORMES COURBES ANTICRÉNELÉES À COORDONNÉES FRACTIONNAIRES
+ *
+ * Même convention de raster que  : le centre du pixel (c, r) est
+ * à la coordonnée device entière (c, r). Le remplissage d'une forme pleine
+ * dérive la couverture d'un pixel de bord du champ de distance signé à sa
+ * frontière : cov = clamp(0.5 + d / (2*AA_HALF), 0, 1), d positif à
+ * l'intérieur. AA_HALF > 0.5 est nécessaire pour qu'un bord/apex tombant
+ * pile entre deux centres de pixels (± 0.5) répartisse une couverture
+ * partielle de part et d'autre, au lieu de saturer d'un côté.
+ * ================================================================ */
+
+#ifndef OWL_PI
+#define OWL_PI 3.14159265358979323846
+#endif
+
+/* Demi-largeur du biseau sous-pixel (en pixels device). */
+#define AA_HALF 0.75
+
+/* Couverture [0,1] d'un pixel pour une ellipse pleine centrée (cx, cy) de
+ * rayons (rx, ry). Champ de distance signé approché au premier ordre :
+ * d ≈ -f / |∇f| avec f = (nx² + ny²) - 1 (négatif à l'intérieur). */
+static double ellipse_fill_cov(double cx, double cy, double rx, double ry,
+                               int px, int py) {
+    double dx = (double)px - cx;
+    double dy = (double)py - cy;
+    double nx = dx / rx, ny = dy / ry;
+    double f  = nx * nx + ny * ny - 1.0;     /* < 0 dedans */
+    double gx = 2.0 * dx / (rx * rx);
+    double gy = 2.0 * dy / (ry * ry);
+    double gl = sqrt(gx * gx + gy * gy);
+    double d  = (gl > 1e-9) ? (-f / gl) : (f < 0.0 ? 1e9 : -1e9);
+    return 0.5 + d / (2.0 * AA_HALF);
+}
+
+/* Angle paramétrique (repère écran, y inversé) d'un point par rapport au
+ * centre normalisé par les rayons — variante double de angle_at_point. */
+static double angle_at_pointd(double cx, double cy, double rx, double ry,
+                              double px, double py) {
+    if (rx == 0.0) rx = 1.0;
+    if (ry == 0.0) ry = 1.0;
+    double dx = (px - cx) / rx;
+    double dy = (cy - py) / ry;             /* y inversé */
+    return atan2(dy, dx);
+}
+
+void owl_image_fill_ellipse_aa(OwlImage* img, double x1, double y1,
+                               double x2, double y2, OwlImageColor color) {
+    if (!owl_image_valid(img)) return;
+    double s = img->drawScale;
+    x1 *= s; y1 *= s; x2 *= s; y2 *= s;
+    if (x1 > x2) { double t = x1; x1 = x2; x2 = t; }
+    if (y1 > y2) { double t = y1; y1 = y2; y2 = t; }
+    double cx = (x1 + x2) * 0.5, cy = (y1 + y2) * 0.5;
+    double rx = (x2 - x1) * 0.5, ry = (y2 - y1) * 0.5;
+    if (rx <= 0.0 || ry <= 0.0) return;
+    int ix0 = (int)floor(x1 - 1.0), ix1 = (int)ceil(x2 + 1.0);
+    int iy0 = (int)floor(y1 - 1.0), iy1 = (int)ceil(y2 + 1.0);
+    if (ix0 < 0) ix0 = 0;
+    if (iy0 < 0) iy0 = 0;
+    if (ix1 > img->width  - 1) ix1 = img->width  - 1;
+    if (iy1 > img->height - 1) iy1 = img->height - 1;
+    /* Fast-path intérieur : la couverture d'un pixel n'est partielle que dans
+     * l'anneau de bord (0 < cov < 1). Dès que cov >= 1 (pixel entièrement
+     * dedans), plot_cov sature de toute façon à 1 — autant y poser 1.0 en
+     * direct sans payer le champ de distance (sqrt) d'ellipse_fill_cov. Sur
+     * une scanline, la couverture est unimodale : {cov >= 1} est un intervalle
+     * [L, R] contigu, encadré en partant des deux bords. */
+    for (int py = iy0; py <= iy1; py++) {
+        int px = ix0;
+        for (; px <= ix1; px++) {
+            double cov = ellipse_fill_cov(cx, cy, rx, ry, px, py);
+            if (cov >= 1.0) break;
+            plot_cov(img, px, py, color, cov);
+        }
+        int L = px;
+        int R = ix1;
+        for (; R >= L; R--) {
+            double cov = ellipse_fill_cov(cx, cy, rx, ry, R, py);
+            if (cov >= 1.0) break;
+            plot_cov(img, R, py, color, cov);
+        }
+        for (px = L; px <= R; px++) plot_cov(img, px, py, color, 1.0);
+    }
+}
+
+/* Cœur device (coords déjà scalées) de l'arc anticrénelé : échantillonne
+ * la courbe et relie les points par des segments dLigne AA. */
+static void draw_arc_aa_dev(OwlImage* img, double x1, double y1,
+                            double x2, double y2,
+                            double xs, double ys, double xe, double ye,
+                            OwlImageColor color, double w) {
+    if (!owl_image_valid(img)) return;
+    if (x1 > x2) { double t = x1; x1 = x2; x2 = t; }
+    if (y1 > y2) { double t = y1; y1 = y2; y2 = t; }
+    double cx = (x1 + x2) * 0.5, cy = (y1 + y2) * 0.5;
+    double rx = (x2 - x1) * 0.5, ry = (y2 - y1) * 0.5;
+    if (rx <= 0.0 || ry <= 0.0) return;
+    double a_start = angle_at_pointd(cx, cy, rx, ry, xs, ys);
+    double a_end   = angle_at_pointd(cx, cy, rx, ry, xe, ye);
+    const double TAU = 2.0 * OWL_PI;
+    double span = a_end - a_start;
+    while (span <  0.0)  span += TAU;
+    while (span > TAU)   span -= TAU;
+    double rmax = rx > ry ? rx : ry;
+    int n = (int)(rmax * span * 4.0 / TAU);
+    if (n < 8) n = 8;
+    double pxprev = cx + rx * cos(a_start);
+    double pyprev = cy - ry * sin(a_start);
+    for (int i = 1; i <= n; i++) {
+        double t  = a_start + span * i / n;
+        double px = cx + rx * cos(t);
+        double py = cy - ry * sin(t);
+        draw_line_aa_dev(img, pxprev, pyprev, px, py, color, w);
+        pxprev = px; pyprev = py;
+    }
+}
+
+void owl_image_draw_arc_aa(OwlImage* img, double x1, double y1,
+                           double x2, double y2,
+                           double xs, double ys, double xe, double ye,
+                           OwlImageColor color, int width) {
+    if (!owl_image_valid(img)) return;
+    double s = img->drawScale;
+    double w = (double)width * s;
+    if (w < 1.0) w = 1.0;
+    draw_arc_aa_dev(img, x1 * s, y1 * s, x2 * s, y2 * s,
+                    xs * s, ys * s, xe * s, ye * s, color, w);
+}
+
+void owl_image_draw_ellipse_outline_aa(OwlImage* img, double x1, double y1,
+                                       double x2, double y2,
+                                       OwlImageColor color, int width) {
+    if (!owl_image_valid(img)) return;
+    double s = img->drawScale;
+    double w = (double)width * s;
+    if (w < 1.0) w = 1.0;
+    x1 *= s; y1 *= s; x2 *= s; y2 *= s;
+    if (x1 > x2) { double t = x1; x1 = x2; x2 = t; }
+    if (y1 > y2) { double t = y1; y1 = y2; y2 = t; }
+    double cx = (x1 + x2) * 0.5, cy = (y1 + y2) * 0.5;
+    double rx = (x2 - x1) * 0.5, ry = (y2 - y1) * 0.5;
+    if (rx <= 0.0 || ry <= 0.0) return;
+    double rmax = rx > ry ? rx : ry;
+    int n = (int)(rmax * 4.0);
+    if (n < 16) n = 16;
+    const double TAU = 2.0 * OWL_PI;
+    double pxprev = cx + rx, pyprev = cy;    /* t = 0 */
+    for (int i = 1; i <= n; i++) {
+        double t  = TAU * i / n;
+        double px = cx + rx * cos(t);
+        double py = cy + ry * sin(t);
+        draw_line_aa_dev(img, pxprev, pyprev, px, py, color, w);
+        pxprev = px; pyprev = py;
+    }
+}
+
+/* Finalise un pixel d'une zone corde/portion à partir de la couverture
+ * d'ellipse déjà connue (`ecov`). Isolée du scan de bbox pour que le
+ * fast-path intérieur puisse l'appeler avec ecov = 1.0 (couverture pleine)
+ * sans recalculer le champ de distance d'ellipse. Reproduit à l'identique
+ * l'ancien corps : clamp final par plot_cov, corde = min(ecov, demi-plan),
+ * portion = test binaire de secteur. */
+static inline void region_plot_pixel(OwlImage* img, int px, int py,
+                                     double ecov, int mode,
+                                     double cx, double cy, double rx, double ry,
+                                     double xs, double ys,
+                                     double dx_chord, double dy_chord,
+                                     double chord_len, double sign_arc,
+                                     double a_start, double a_end,
+                                     OwlImageColor color) {
+    if (ecov <= 0.0) return;
+    double cov = ecov;
+    if (mode == 0) {
+        /* Corde : couverture anticrénelée du demi-plan côté arc. */
+        if (chord_len > 1e-9) {
+            double sdt = ((double)px - xs) * dy_chord
+                       - ((double)py - ys) * dx_chord;
+            /* distance signée orientée (positive côté arc). */
+            double d = (sign_arc >= 0.0 ? sdt : -sdt) / chord_len;
+            double hc = 0.5 + d / (2.0 * AA_HALF);
+            if (hc < cov) cov = hc;
+        }
+    } else {
+        /* Portion : appartenance au secteur (test binaire au centre ;
+         * les deux rayons droits restent nets, raffinement futur). */
+        double a = angle_at_pointd(cx, cy, rx, ry, (double)px, (double)py);
+        if (!angle_in_arc(a, a_start, a_end)) return;
+    }
+    plot_cov(img, px, py, color, cov);
+}
+
+/* Remplissage AA d'une zone bornée par l'ellipse et une droite (corde) ou
+ * un secteur angulaire (portion). `mode` = 0 corde, 1 portion. */
+static void fill_ellipse_region_aa(OwlImage* img, double x1, double y1,
+                                   double x2, double y2,
+                                   double xs, double ys, double xe, double ye,
+                                   OwlImageColor color, int mode) {
+    if (!owl_image_valid(img)) return;
+    double s = img->drawScale;
+    x1 *= s; y1 *= s; x2 *= s; y2 *= s;
+    xs *= s; ys *= s; xe *= s; ye *= s;
+    if (x1 > x2) { double t = x1; x1 = x2; x2 = t; }
+    if (y1 > y2) { double t = y1; y1 = y2; y2 = t; }
+    double cx = (x1 + x2) * 0.5, cy = (y1 + y2) * 0.5;
+    double rx = (x2 - x1) * 0.5, ry = (y2 - y1) * 0.5;
+    if (rx <= 0.0 || ry <= 0.0) return;
+
+    /* Secteur angulaire (portion) : bornes d'angle paramétrique. */
+    double a_start = angle_at_pointd(cx, cy, rx, ry, xs, ys);
+    double a_end   = angle_at_pointd(cx, cy, rx, ry, xe, ye);
+
+    /* Corde : direction + côté de l'arc (signe du produit en croix). */
+    const double TAU = 2.0 * OWL_PI;
+    double span = a_end - a_start;
+    while (span <  0.0) span += TAU;
+    while (span > TAU)  span -= TAU;
+    double a_mid = a_start + span * 0.5;
+    double mx = cx + rx * cos(a_mid);
+    double my = cy - ry * sin(a_mid);
+    double dx_chord = xe - xs, dy_chord = ye - ys;
+    double chord_len = sqrt(dx_chord * dx_chord + dy_chord * dy_chord);
+    double sign_arc = (mx - xs) * dy_chord - (my - ys) * dx_chord;
+
+    int ix0 = (int)floor(x1 - 1.0), ix1 = (int)ceil(x2 + 1.0);
+    int iy0 = (int)floor(y1 - 1.0), iy1 = (int)ceil(y2 + 1.0);
+    if (ix0 < 0) ix0 = 0;
+    if (iy0 < 0) iy0 = 0;
+    if (ix1 > img->width  - 1) ix1 = img->width  - 1;
+    if (iy1 > img->height - 1) iy1 = img->height - 1;
+    /* Même fast-path intérieur que l'ellipse pleine : on encadre l'intervalle
+     * [L, R] où la couverture d'ellipse vaut 1 (via les deux bords), puis on
+     * finalise l'intérieur avec ecov = 1.0 — sans sqrt. La réduction corde
+     * (linéaire) et le test de secteur portion restent appliqués pixel par
+     * pixel, donc le rendu est identique. */
+    for (int py = iy0; py <= iy1; py++) {
+        int px = ix0;
+        for (; px <= ix1; px++) {
+            double ecov = ellipse_fill_cov(cx, cy, rx, ry, px, py);
+            if (ecov >= 1.0) break;
+            region_plot_pixel(img, px, py, ecov, mode, cx, cy, rx, ry,
+                              xs, ys, dx_chord, dy_chord, chord_len, sign_arc,
+                              a_start, a_end, color);
+        }
+        int L = px;
+        int R = ix1;
+        for (; R >= L; R--) {
+            double ecov = ellipse_fill_cov(cx, cy, rx, ry, R, py);
+            if (ecov >= 1.0) break;
+            region_plot_pixel(img, R, py, ecov, mode, cx, cy, rx, ry,
+                              xs, ys, dx_chord, dy_chord, chord_len, sign_arc,
+                              a_start, a_end, color);
+        }
+        for (px = L; px <= R; px++) {
+            region_plot_pixel(img, px, py, 1.0, mode, cx, cy, rx, ry,
+                              xs, ys, dx_chord, dy_chord, chord_len, sign_arc,
+                              a_start, a_end, color);
+        }
+    }
+}
+
+void owl_image_fill_chord_aa(OwlImage* img, double x1, double y1,
+                             double x2, double y2,
+                             double xs, double ys, double xe, double ye,
+                             OwlImageColor color) {
+    fill_ellipse_region_aa(img, x1, y1, x2, y2, xs, ys, xe, ye, color, 0);
+}
+
+void owl_image_fill_pie_aa(OwlImage* img, double x1, double y1,
+                           double x2, double y2,
+                           double xs, double ys, double xe, double ye,
+                           OwlImageColor color) {
+    fill_ellipse_region_aa(img, x1, y1, x2, y2, xs, ys, xe, ye, color, 1);
+}
+
+void owl_image_draw_chord_outline_aa(OwlImage* img, double x1, double y1,
+                                     double x2, double y2,
+                                     double xs, double ys, double xe, double ye,
+                                     OwlImageColor color, int width) {
+    if (!owl_image_valid(img)) return;
+    double s = img->drawScale;
+    double w = (double)width * s;
+    if (w < 1.0) w = 1.0;
+    draw_arc_aa_dev(img, x1 * s, y1 * s, x2 * s, y2 * s,
+                    xs * s, ys * s, xe * s, ye * s, color, w);
+    draw_line_aa_dev(img, xs * s, ys * s, xe * s, ye * s, color, w);
+}
+
+void owl_image_draw_pie_outline_aa(OwlImage* img, double x1, double y1,
+                                   double x2, double y2,
+                                   double xs, double ys, double xe, double ye,
+                                   OwlImageColor color, int width) {
+    if (!owl_image_valid(img)) return;
+    double s = img->drawScale;
+    double w = (double)width * s;
+    if (w < 1.0) w = 1.0;
+    double cx = (x1 + x2) * 0.5 * s;
+    double cy = (y1 + y2) * 0.5 * s;
+    draw_arc_aa_dev(img, x1 * s, y1 * s, x2 * s, y2 * s,
+                    xs * s, ys * s, xe * s, ye * s, color, w);
+    draw_line_aa_dev(img, cx, cy, xs * s, ys * s, color, w);
+    draw_line_aa_dev(img, cx, cy, xe * s, ye * s, color, w);
 }
 
 /* ================================================================
@@ -941,6 +1514,19 @@ void owl_image_draw_pie_outline(OwlImage* img, int x1, int y1, int x2, int y2,
 void owl_image_fill_polygon(OwlImage* img, const int* coords, int count,
                             OwlImageColor color) {
     if (!owl_image_valid(img) || !coords || count < 3) return;
+
+    /* Scaling device : copie scalée des sommets si échelle != 1.0 (sinon
+     * on travaille directement sur le tableau d'origine, zéro alloc). */
+    int* scaled = NULL;
+    if (img->drawScale != 1.0) {
+        scaled = (int*)malloc(sizeof(int) * 2 * count);
+        if (!scaled) return;
+        for (int i = 0; i < count; i++) {
+            scaled[2 * i]     = scale_coord(img, coords[2 * i]);
+            scaled[2 * i + 1] = scale_coord(img, coords[2 * i + 1]);
+        }
+        coords = scaled;
+    }
 
     /* Bornes verticales du polygone, clampées à l'image. */
     int ymin = coords[1];
@@ -952,13 +1538,13 @@ void owl_image_fill_polygon(OwlImage* img, const int* coords, int count,
     }
     if (ymin < 0) ymin = 0;
     if (ymax >= img->height) ymax = img->height - 1;
-    if (ymin > ymax) return;
+    if (ymin > ymax) { free(scaled); return; }
 
     /* Pour chaque ligne y, on calcule les x d'intersection avec les
      * arêtes du polygone, on trie, et on remplit entre paires. La
      * limite max d'intersections par ligne est `count`. */
     int* xs = (int*)malloc(sizeof(int) * count);
-    if (!xs) return;
+    if (!xs) { free(scaled); return; }
 
     for (int y = ymin; y <= ymax; y++) {
         int n = 0;
@@ -994,24 +1580,132 @@ void owl_image_fill_polygon(OwlImage* img, const int* coords, int count,
         }
     }
     free(xs);
+    free(scaled);
 }
 
 void owl_image_draw_polyline(OwlImage* img, const int* coords, int count,
                              OwlImageColor color, int width, bool closed) {
     if (!owl_image_valid(img) || !coords || count < 2) return;
     if (width < 1) width = 1;
+    width = scale_len(img, width);
+    /* Segments tracés via le cœur device : on scale chaque sommet à la volée. */
     for (int i = 0; i + 1 < count; i++) {
-        owl_image_draw_line(img,
-            coords[2 * i],     coords[2 * i + 1],
-            coords[2 * i + 2], coords[2 * i + 3],
+        draw_line_dev(img,
+            scale_coord(img, coords[2 * i]),     scale_coord(img, coords[2 * i + 1]),
+            scale_coord(img, coords[2 * i + 2]), scale_coord(img, coords[2 * i + 3]),
             color, width);
     }
     if (closed && count >= 3) {
-        owl_image_draw_line(img,
-            coords[2 * (count - 1)],     coords[2 * (count - 1) + 1],
-            coords[0],                   coords[1],
+        draw_line_dev(img,
+            scale_coord(img, coords[2 * (count - 1)]), scale_coord(img, coords[2 * (count - 1) + 1]),
+            scale_coord(img, coords[0]),               scale_coord(img, coords[1]),
             color, width);
     }
+}
+
+/* ================================================================
+ * POLYGONES / POLYLIGNES / POINTS ANTICRÉNELÉS
+ * ================================================================ */
+
+/* Distance² du point (px, py) au segment [a, b]. */
+static double seg_dist2(double px, double py, double ax, double ay,
+                        double bx, double by) {
+    double dx = bx - ax, dy = by - ay;
+    double len2 = dx * dx + dy * dy;
+    double t = 0.0;
+    if (len2 > 1e-12) {
+        t = ((px - ax) * dx + (py - ay) * dy) / len2;
+        if (t < 0.0) t = 0.0; else if (t > 1.0) t = 1.0;
+    }
+    double qx = ax + t * dx, qy = ay + t * dy;
+    double ex = px - qx, ey = py - qy;
+    return ex * ex + ey * ey;
+}
+
+/* Test d'inclusion even-odd d'un point dans un polygone (coords device). */
+static bool point_in_polygon(const double* c, int count, double px, double py) {
+    bool in = false;
+    for (int i = 0, j = count - 1; i < count; j = i++) {
+        double yi = c[2 * i + 1], yj = c[2 * j + 1];
+        double xi = c[2 * i],     xj = c[2 * j];
+        if (((yi > py) != (yj > py)) &&
+            (px < (xj - xi) * (py - yi) / (yj - yi) + xi)) {
+            in = !in;
+        }
+    }
+    return in;
+}
+
+void owl_image_fill_polygon_aa(OwlImage* img, const double* coords, int count,
+                               OwlImageColor color) {
+    if (!owl_image_valid(img) || !coords || count < 3) return;
+    double s = img->drawScale;
+    /* Copie scalée device. */
+    double* c = (double*)malloc(sizeof(double) * 2 * count);
+    if (!c) return;
+    for (int i = 0; i < 2 * count; i++) c[i] = coords[i] * s;
+
+    double minx = c[0], maxx = c[0], miny = c[1], maxy = c[1];
+    for (int i = 1; i < count; i++) {
+        double x = c[2 * i], y = c[2 * i + 1];
+        if (x < minx) minx = x; if (x > maxx) maxx = x;
+        if (y < miny) miny = y; if (y > maxy) maxy = y;
+    }
+    int ix0 = (int)floor(minx - 1.0), ix1 = (int)ceil(maxx + 1.0);
+    int iy0 = (int)floor(miny - 1.0), iy1 = (int)ceil(maxy + 1.0);
+    if (ix0 < 0) ix0 = 0;
+    if (iy0 < 0) iy0 = 0;
+    if (ix1 > img->width  - 1) ix1 = img->width  - 1;
+    if (iy1 > img->height - 1) iy1 = img->height - 1;
+    for (int py = iy0; py <= iy1; py++) {
+        for (int px = ix0; px <= ix1; px++) {
+            /* Distance (non signée) à la frontière = min sur les arêtes. */
+            double best = 1e30;
+            for (int i = 0, j = count - 1; i < count; j = i++) {
+                double d2 = seg_dist2((double)px, (double)py,
+                                      c[2 * j], c[2 * j + 1],
+                                      c[2 * i], c[2 * i + 1]);
+                if (d2 < best) best = d2;
+            }
+            double dist = sqrt(best);
+            bool inside = point_in_polygon(c, count, (double)px, (double)py);
+            double d = inside ? dist : -dist;     /* signée : + dedans */
+            plot_cov(img, px, py, color, 0.5 + d / (2.0 * AA_HALF));
+        }
+    }
+    free(c);
+}
+
+void owl_image_draw_polyline_aa(OwlImage* img, const double* coords, int count,
+                                OwlImageColor color, int width, bool closed) {
+    if (!owl_image_valid(img) || !coords || count < 2) return;
+    double s = img->drawScale;
+    double w = (double)width * s;
+    if (w < 1.0) w = 1.0;
+    for (int i = 0; i + 1 < count; i++) {
+        draw_line_aa_dev(img,
+            coords[2 * i]     * s, coords[2 * i + 1] * s,
+            coords[2 * i + 2] * s, coords[2 * i + 3] * s, color, w);
+    }
+    if (closed && count >= 3) {
+        draw_line_aa_dev(img,
+            coords[2 * (count - 1)] * s, coords[2 * (count - 1) + 1] * s,
+            coords[0] * s,               coords[1] * s, color, w);
+    }
+}
+
+void owl_image_draw_point_aa(OwlImage* img, double x, double y,
+                             OwlImageColor color) {
+    if (!owl_image_valid(img)) return;
+    double s = img->drawScale;
+    double fx = x * s, fy = y * s;
+    int ix = (int)floor(fx), iy = (int)floor(fy);
+    double tx = fx - (double)ix, ty = fy - (double)iy;
+    /* Répartition bilinéaire de l'unité d'encre sur les 4 pixels voisins. */
+    plot_cov(img, ix,     iy,     color, (1.0 - tx) * (1.0 - ty));
+    plot_cov(img, ix + 1, iy,     color, tx * (1.0 - ty));
+    plot_cov(img, ix,     iy + 1, color, (1.0 - tx) * ty);
+    plot_cov(img, ix + 1, iy + 1, color, tx * ty);
 }
 
 /* ================================================================
@@ -1037,38 +1731,294 @@ bool owl_image_set_font_memory(OwlImage* img, const uint8_t* data, int size,
         free(copy);
         return false;
     }
-    /* Remplacer la police existante. */
-    free(img->font_data);
+    /* Remplacer la police existante (buffer possédé par l'image). */
+    if (img->font_data) free(img->font_data);
     img->font_data      = copy;
     img->font_data_size = size;
     img->font_info      = info;
     img->font_inited    = true;
     img->font_point_size = point_size > 0 ? point_size : 12;
     img->font_attrs     = attrs;
+    img->font_cache_id  = 0;  /* buffer mémoire direct, hors cache */
     return true;
+}
+
+/*  — cache de polices chargées par fichier, partagé par toutes les
+ * images. Clé = (chemin, taille, attributs). Les buffers de police sont lus et
+ * parsés UNE fois puis conservés : un rendu répété (frame après frame d'un Champ
+ * Canevas) réutilise l'entrée sans relire ni re-parser le TTF. Le cache est
+ * permanent sur la durée du process (les polices sont peu nombreuses) : les
+ * stbtt_fontinfo pointent dans ses buffers, qui ne sont donc jamais déplacés ni
+ * libérés tant qu'une image les référence. */
+typedef struct {
+    char*          path;        /* chemin possédé */
+    int            point_size;
+    int            attrs;
+    uint8_t*       data;        /* buffer TTF/OTF possédé par le cache */
+    int            data_size;
+    stbtt_fontinfo info;        /* parsé une fois ; ses pointeurs visent `data` */
+    int            id;          /* handle stable, >= 1 */
+} OwlFontCacheEntry;
+
+static OwlFontCacheEntry* g_font_cache = NULL;
+static int                g_font_cache_count = 0;
+static int                g_font_cache_cap = 0;
+static int                g_font_cache_next_id = 1;
+
+static OwlFontCacheEntry* font_cache_lookup(const char* path, int point_size,
+                                            int attrs) {
+    for (int i = 0; i < g_font_cache_count; i++) {
+        OwlFontCacheEntry* e = &g_font_cache[i];
+        if (e->point_size == point_size && e->attrs == attrs
+            && e->path && strcmp(e->path, path) == 0) {
+            return e;
+        }
+    }
+    return NULL;
+}
+
+/* Charge le fichier, parse, insère une entrée de cache. NULL si échec (fichier
+ * illisible ou police invalide). */
+static OwlFontCacheEntry* font_cache_insert(const char* path, int point_size,
+                                            int attrs) {
+    FILE* f = owl_image_fopen_rb(path);
+    if (!f) return NULL;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
+    long sz = ftell(f);
+    if (sz <= 0 || sz > (1 << 28)) { fclose(f); return NULL; }
+    if (fseek(f, 0, SEEK_SET) != 0) { fclose(f); return NULL; }
+    uint8_t* buf = (uint8_t*)malloc((size_t)sz);
+    if (!buf) { fclose(f); return NULL; }
+    size_t rd = fread(buf, 1, (size_t)sz, f);
+    fclose(f);
+    if ((long)rd != sz) { free(buf); return NULL; }
+
+    int offset = stbtt_GetFontOffsetForIndex(buf, 0);
+    if (offset < 0) offset = 0;
+    stbtt_fontinfo info;
+    if (!stbtt_InitFont(&info, buf, offset)) { free(buf); return NULL; }
+
+    if (g_font_cache_count >= g_font_cache_cap) {
+        int newCap = g_font_cache_cap ? g_font_cache_cap * 2 : 8;
+        OwlFontCacheEntry* grown = (OwlFontCacheEntry*)realloc(
+            g_font_cache, (size_t)newCap * sizeof(OwlFontCacheEntry));
+        if (!grown) { free(buf); return NULL; }
+        g_font_cache = grown;
+        g_font_cache_cap = newCap;
+    }
+    size_t plen = strlen(path) + 1;
+    char* pcopy = (char*)malloc(plen);
+    if (!pcopy) { free(buf); return NULL; }
+    memcpy(pcopy, path, plen);
+    OwlFontCacheEntry* e = &g_font_cache[g_font_cache_count++];
+    e->path       = pcopy;
+    e->point_size = point_size;
+    e->attrs      = attrs;
+    e->data       = buf;
+    e->data_size  = (int)sz;
+    e->info       = info;
+    e->id         = g_font_cache_next_id++;
+    return e;
 }
 
 bool owl_image_set_font_file(OwlImage* img, const char* path,
                              int point_size, int attrs) {
     if (!img || !path) return false;
-    FILE* f = owl_image_fopen_rb(path);
-    if (!f) return false;
-    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return false; }
-    long sz = ftell(f);
-    if (sz <= 0 || sz > (1 << 28)) { fclose(f); return false; }
-    if (fseek(f, 0, SEEK_SET) != 0) { fclose(f); return false; }
-    uint8_t* buf = (uint8_t*)malloc((size_t)sz);
-    if (!buf) { fclose(f); return false; }
-    size_t rd = fread(buf, 1, (size_t)sz, f);
-    fclose(f);
-    if ((long)rd != sz) { free(buf); return false; }
-    bool ok = owl_image_set_font_memory(img, buf, (int)sz, point_size, attrs);
-    free(buf);
-    return ok;
+    if (point_size <= 0) point_size = 12;
+    OwlFontCacheEntry* e = font_cache_lookup(path, point_size, attrs);
+    if (!e) e = font_cache_insert(path, point_size, attrs);
+    if (!e) return false;
+    /* Libère le buffer possédé par l'image le cas échéant : la police vient
+     * désormais du cache (jamais libérée ici). font_info référence e->data,
+     * stable pour la vie du process. */
+    if (img->font_data) { free(img->font_data); img->font_data = NULL; }
+    img->font_data_size  = e->data_size;
+    img->font_info       = e->info;
+    img->font_inited     = true;
+    img->font_point_size = point_size;
+    img->font_attrs      = attrs;
+    img->font_cache_id   = e->id;
+    return true;
+}
+
+int owl_image_font_cache_id(const OwlImage* img) {
+    return img ? img->font_cache_id : 0;
 }
 
 bool owl_image_has_font(const OwlImage* img) {
     return img && img->font_inited;
+}
+
+/* ================================================================
+ * CACHE DE BITMAPS DE GLYPHES
+ * ================================================================
+ * Sans cache, chaque appel à draw_text re-rastérisait chaque glyphe
+ * depuis ses contours (stbtt_GetCodepointBitmap[Subpixel]) puis
+ * libérait le bitmap. Une frame type Matrix re-rastérise ainsi les
+ * mêmes ~90 caractères 60×/sec : coûteux pour rien.
+ *
+ * Clé = (font_cache_id, codepoint, bits du float `scale`, bucket).
+ *  - font_cache_id (≥1, stable par (chemin, taille, attrs)) identifie
+ *    la police parsée. Les id sont monotones, jamais réutilisés : pas
+ *    d'invalidation fine nécessaire. font_cache_id == 0 (police chargée
+ *    depuis un buffer mémoire direct, hors cache) => pas de mise en
+ *    cache, rastérisation directe comme avant.
+ *  - scale (= ScaleForPixelHeight(point_size * drawScale)) est inclus
+ *    en bits bruts : drawScale peut varier par image, et deux échelles
+ *    distinctes produisent des bitmaps distincts.
+ *  - bucket : chemin entier => 0 (shift 0.0, appel strictement
+ *    identique à l'ancien GetCodepointBitmap). Chemin sous-pixel => la
+ *    partie fractionnaire de l'origine est quantifiée en 4 buckets
+ *    (0, .25, .5, .75) ; l'écart de rendu reste au niveau de
+ *    l'anti-aliasing des bords (cœur de trait et fond inchangés).
+ *
+ * Le cache POSSÈDE les bitmaps (plus de stbtt_FreeBitmap par appel sur
+ * le chemin caché). Permanent sur la vie du process comme le cache de
+ * police, mais borné : au-delà du cap dur il est vidé en entier
+ * (flush), ce qui garantit l'absence de croissance illimitée. */
+
+#define OWL_GLYPH_CACHE_MAX_CAP 16384
+
+typedef struct {
+    int            font_id;     /* font_cache_id, >= 1 */
+    int            codepoint;
+    uint32_t       scale_bits;  /* bits bruts du float scale */
+    int            bucket;      /* 0..3 (0 = position entière / shift 0) */
+    unsigned char* bitmap;      /* possédé ; NULL si glyphe vide (w/h == 0) */
+    int            w, h;
+    int            xoff, yoff;
+    bool           used;
+} OwlGlyphCacheEntry;
+
+static OwlGlyphCacheEntry* g_glyph_cache = NULL;
+static int                 g_glyph_cache_cap = 0;  /* puissance de 2, 0 = non alloué */
+static int                 g_glyph_cache_count = 0;
+
+static inline uint32_t glyph_hash(int font_id, int cp, uint32_t scale_bits,
+                                  int bucket) {
+    uint32_t h = 2166136261u;  /* FNV-1a */
+    h = (h ^ (uint32_t)font_id)   * 16777619u;
+    h = (h ^ (uint32_t)cp)        * 16777619u;
+    h = (h ^ scale_bits)          * 16777619u;
+    h = (h ^ (uint32_t)bucket)    * 16777619u;
+    return h;
+}
+
+/* Rastérise un glyphe (point de rastérisation unique). bucket 0 reproduit
+ * exactement l'ancien appel entier ; bucket > 0 injecte le shift sous-pixel
+ * quantifié. Bitmap possédé par l'appelant. */
+static unsigned char* raster_glyph(stbtt_fontinfo* info, float scale, int bucket,
+                                   int cp, int* gw, int* gh, int* xoff, int* yoff) {
+    if (bucket == 0) {
+        return stbtt_GetCodepointBitmap(info, 0.0f, scale, cp, gw, gh, xoff, yoff);
+    }
+    return stbtt_GetCodepointBitmapSubpixel(info, scale, scale,
+                                            (float)bucket * 0.25f, 0.0f, cp,
+                                            gw, gh, xoff, yoff);
+}
+
+static void glyph_cache_flush(void) {
+    if (!g_glyph_cache) return;
+    for (int i = 0; i < g_glyph_cache_cap; i++) {
+        if (g_glyph_cache[i].used && g_glyph_cache[i].bitmap) {
+            stbtt_FreeBitmap(g_glyph_cache[i].bitmap, NULL);
+        }
+    }
+    memset(g_glyph_cache, 0, (size_t)g_glyph_cache_cap * sizeof(OwlGlyphCacheEntry));
+    g_glyph_cache_count = 0;
+}
+
+/* Double la capacité et réinsère (les bitmaps possédés suivent leur entrée,
+ * pas de libération). false si l'allocation échoue. */
+static bool glyph_cache_grow(void) {
+    int newCap = g_glyph_cache_cap ? g_glyph_cache_cap * 2 : 256;
+    OwlGlyphCacheEntry* nt =
+        (OwlGlyphCacheEntry*)calloc((size_t)newCap, sizeof(OwlGlyphCacheEntry));
+    if (!nt) return false;
+    for (int i = 0; i < g_glyph_cache_cap; i++) {
+        OwlGlyphCacheEntry* e = &g_glyph_cache[i];
+        if (!e->used) continue;
+        uint32_t h = glyph_hash(e->font_id, e->codepoint, e->scale_bits, e->bucket)
+                     & (uint32_t)(newCap - 1);
+        while (nt[h].used) h = (h + 1) & (uint32_t)(newCap - 1);
+        nt[h] = *e;
+    }
+    free(g_glyph_cache);
+    g_glyph_cache = nt;
+    g_glyph_cache_cap = newCap;
+    return true;
+}
+
+/* Renvoie l'entrée (hit ou miss rastérisé). NULL seulement si l'allocation
+ * initiale échoue : l'appelant retombe alors sur la rastérisation directe. */
+static OwlGlyphCacheEntry* glyph_cache_get(stbtt_fontinfo* info, int font_id,
+                                           int cp, float scale, int bucket) {
+    uint32_t scale_bits;
+    memcpy(&scale_bits, &scale, sizeof(scale_bits));
+
+    if (!g_glyph_cache) {
+        g_glyph_cache = (OwlGlyphCacheEntry*)calloc(256, sizeof(OwlGlyphCacheEntry));
+        if (!g_glyph_cache) return NULL;
+        g_glyph_cache_cap = 256;
+    }
+    /* Garde le facteur de charge < 70 % (sondage linéaire). */
+    if ((g_glyph_cache_count + 1) * 10 >= g_glyph_cache_cap * 7) {
+        if (g_glyph_cache_cap >= OWL_GLYPH_CACHE_MAX_CAP || !glyph_cache_grow()) {
+            glyph_cache_flush();
+        }
+    }
+
+    uint32_t mask = (uint32_t)(g_glyph_cache_cap - 1);
+    uint32_t h = glyph_hash(font_id, cp, scale_bits, bucket) & mask;
+    while (g_glyph_cache[h].used) {
+        OwlGlyphCacheEntry* e = &g_glyph_cache[h];
+        if (e->font_id == font_id && e->codepoint == cp
+            && e->scale_bits == scale_bits && e->bucket == bucket) {
+            return e;  /* hit */
+        }
+        h = (h + 1) & mask;
+    }
+
+    /* Miss : rastérise une fois et conserve. */
+    int gw = 0, gh = 0, xoff = 0, yoff = 0;
+    unsigned char* bmp = raster_glyph(info, scale, bucket, cp, &gw, &gh, &xoff, &yoff);
+    OwlGlyphCacheEntry* e = &g_glyph_cache[h];
+    e->used       = true;
+    e->font_id    = font_id;
+    e->codepoint  = cp;
+    e->scale_bits = scale_bits;
+    e->bucket     = bucket;
+    e->bitmap     = bmp;
+    e->w          = gw;
+    e->h          = gh;
+    e->xoff       = xoff;
+    e->yoff       = yoff;
+    g_glyph_cache_count++;
+    return e;
+}
+
+/* Composite un bitmap de glyphe (couverture 0..255) à (gx0, gy0). Logique
+ * identique à l'ancien double-loop inline des deux draw_text. */
+static void blit_glyph(OwlImage* img, const unsigned char* bitmap,
+                       int gw, int gh, int gx0, int gy0,
+                       uint8_t srcR, uint8_t srcG, uint8_t srcB, uint8_t srcA) {
+    for (int gy = 0; gy < gh; gy++) {
+        int py = gy0 + gy;
+        if (py < 0 || py >= img->height) continue;
+        for (int gx = 0; gx < gw; gx++) {
+            int px = gx0 + gx;
+            if (px < 0 || px >= img->width) continue;
+            uint8_t intensity = bitmap[gy * gw + gx];
+            if (intensity == 0) continue;
+            int a = (intensity * srcA + 127) / 255;
+            OwlImageColor c =
+                  ((OwlImageColor)a    << 24)
+                | ((OwlImageColor)srcB << 16)
+                | ((OwlImageColor)srcG <<  8)
+                | ((OwlImageColor)srcR);
+            plot_blend(img, px, py, c);
+        }
+    }
 }
 
 /* Décode un codepoint UTF-8 en partant de *p. Avance *p au caractère
@@ -1101,8 +2051,15 @@ void owl_image_draw_text(OwlImage* img, int x, int y,
                          const char* utf8_text, OwlImageColor color) {
     if (!owl_image_valid(img) || !owl_image_has_font(img) || !utf8_text) return;
 
+    /*  — échelle effective : coords d'ancrage scalées ET taille de
+     * glyphe rendue à la résolution device (texte NET, pas upscalé). Les
+     * fonctions de mesure (owl_image_text_width_px/height_px) restent LOGIQUES
+     * (elles ne lisent pas drawScale) : parité canon + centrage correct. */
+    double ds = img->drawScale;
+    x = scale_coord(img, x);
+    y = scale_coord(img, y);
     float scale = stbtt_ScaleForPixelHeight(&img->font_info,
-                                            (float)img->font_point_size);
+                                            (float)img->font_point_size * (float)ds);
     int ascent, descent, lineGap;
     stbtt_GetFontVMetrics(&img->font_info, &ascent, &descent, &lineGap);
     int baseline = y + (int)(ascent * scale);
@@ -1133,34 +2090,35 @@ void owl_image_draw_text(OwlImage* img, int x, int y,
         int adv, lsb;
         stbtt_GetCodepointHMetrics(&img->font_info, cp, &adv, &lsb);
 
+        /* Position entière => bucket 0 (shift 0.0), bitmap pixel-identique
+         * à l'ancien appel GetCodepointBitmap. Cache si la police vient du
+         * cache partagé (font_cache_id != 0), sinon rastérisation directe. */
         int gw = 0, gh = 0, xoff = 0, yoff = 0;
-        unsigned char* bitmap = stbtt_GetCodepointBitmap(
-            &img->font_info, 0.0f, scale, cp, &gw, &gh, &xoff, &yoff);
+        unsigned char* bitmap;
+        bool owns = false;
+        if (img->font_cache_id != 0) {
+            OwlGlyphCacheEntry* e = glyph_cache_get(&img->font_info,
+                img->font_cache_id, cp, scale, 0);
+            if (e) {
+                bitmap = e->bitmap; gw = e->w; gh = e->h;
+                xoff = e->xoff; yoff = e->yoff;
+            } else {
+                bitmap = raster_glyph(&img->font_info, scale, 0, cp,
+                                      &gw, &gh, &xoff, &yoff);
+                owns = true;
+            }
+        } else {
+            bitmap = raster_glyph(&img->font_info, scale, 0, cp,
+                                  &gw, &gh, &xoff, &yoff);
+            owns = true;
+        }
 
         if (bitmap && gw > 0 && gh > 0) {
             int gx0 = cursor_x + (int)(lsb * scale) + xoff;
             int gy0 = baseline + yoff;
-            for (int gy = 0; gy < gh; gy++) {
-                int py = gy0 + gy;
-                if (py < 0 || py >= img->height) continue;
-                for (int gx = 0; gx < gw; gx++) {
-                    int px = gx0 + gx;
-                    if (px < 0 || px >= img->width) continue;
-                    uint8_t intensity = bitmap[gy * gw + gx];
-                    if (intensity == 0) continue;
-                    /* Alpha composite : intensité * srcA / 255. */
-                    int a = (intensity * srcA + 127) / 255;
-                    /* Construire la couleur 0xAABBGGRR. */
-                    OwlImageColor c =
-                          ((OwlImageColor)a    << 24)
-                        | ((OwlImageColor)srcB << 16)
-                        | ((OwlImageColor)srcG <<  8)
-                        | ((OwlImageColor)srcR);
-                    plot_blend(img, px, py, c);
-                }
-            }
+            blit_glyph(img, bitmap, gw, gh, gx0, gy0, srcR, srcG, srcB, srcA);
         }
-        if (bitmap) stbtt_FreeBitmap(bitmap, NULL);
+        if (owns && bitmap) stbtt_FreeBitmap(bitmap, NULL);
 
         cursor_x += (int)(adv * scale);
         prev_cp = cp;
@@ -1178,16 +2136,118 @@ void owl_image_draw_text(OwlImage* img, int x, int y,
         if (img->font_attrs & OWL_FONT_ATTR_SOULIGNE) {
             int ly = baseline + (int)(-descent * scale * 0.5f);
             for (int t = 0; t < line_thickness; t++) {
-                owl_image_draw_line(img, x, ly + t, x + text_pixel_width, ly + t,
-                                    line_color, 1);
+                draw_line_dev(img, x, ly + t, x + text_pixel_width, ly + t,
+                              line_color, 1);
             }
         }
         if (img->font_attrs & OWL_FONT_ATTR_BARRE) {
             int ly = baseline - (int)(ascent * scale * 0.30f);
             for (int t = 0; t < line_thickness; t++) {
-                owl_image_draw_line(img, x, ly + t, x + text_pixel_width, ly + t,
-                                    line_color, 1);
+                draw_line_dev(img, x, ly + t, x + text_pixel_width, ly + t,
+                              line_color, 1);
             }
+        }
+    }
+}
+
+void owl_image_draw_text_subpixel(OwlImage* img, double x, int y,
+                                  const char* utf8_text, OwlImageColor color) {
+    if (!owl_image_valid(img) || !owl_image_has_font(img) || !utf8_text) return;
+
+    double ds   = img->drawScale;
+    double devx = x * ds;          /* abscisse device (sous-pixel) */
+    y = scale_coord(img, y);
+    float scale = stbtt_ScaleForPixelHeight(&img->font_info,
+                                            (float)img->font_point_size * (float)ds);
+    int ascent, descent, lineGap;
+    stbtt_GetFontVMetrics(&img->font_info, &ascent, &descent, &lineGap);
+    int baseline = y + (int)(ascent * scale);
+
+    uint8_t srcR = (uint8_t)(color & 0xFFu);
+    uint8_t srcG = (uint8_t)((color >>  8) & 0xFFu);
+    uint8_t srcB = (uint8_t)((color >> 16) & 0xFFu);
+    uint8_t srcA = (uint8_t)((color >> 24) & 0xFFu);
+    if (srcA == 0) srcA = 255;
+
+    float penx = (float)devx;      /* curseur device réel (fractionnaire) */
+    const char* p   = utf8_text;
+    const char* end = utf8_text + strlen(utf8_text);
+    int prev_cp = 0;
+    while (p < end) {
+        int cp = decode_utf8(&p, end);
+        if (cp < 0 || cp == 0) continue;
+
+        if (prev_cp != 0) {
+            int kern = stbtt_GetCodepointKernAdvance(&img->font_info, prev_cp, cp);
+            penx += kern * scale;
+        }
+
+        int adv, lsb;
+        stbtt_GetCodepointHMetrics(&img->font_info, cp, &adv, &lsb);
+
+        /* Origine du glyphe = curseur + left-side bearing. Le décalage
+         * sous-pixel (partie fractionnaire de cette origine) est quantifié
+         * en 4 buckets (0, .25, .5, .75) pour rendre la clé de cache finie
+         * tout en gardant un rendu visuellement identique : seul l'AA des
+         * bords bouge d'un quart de pixel au plus, le cœur du trait non.
+         * Un shift arrondi à 1.0 revient au bucket 0 du pixel suivant. */
+        float gxf = penx + lsb * scale;
+        int   gxi = (int)floorf(gxf);
+        float sx  = gxf - (float)gxi;
+        int   bucket = (int)(sx * 4.0f + 0.5f);
+        if (bucket >= 4) { bucket = 0; gxi += 1; }
+
+        int gw = 0, gh = 0, xoff = 0, yoff = 0;
+        unsigned char* bitmap;
+        bool owns = false;
+        if (img->font_cache_id != 0) {
+            OwlGlyphCacheEntry* e = glyph_cache_get(&img->font_info,
+                img->font_cache_id, cp, scale, bucket);
+            if (e) {
+                bitmap = e->bitmap; gw = e->w; gh = e->h;
+                xoff = e->xoff; yoff = e->yoff;
+            } else {
+                bitmap = raster_glyph(&img->font_info, scale, bucket, cp,
+                                      &gw, &gh, &xoff, &yoff);
+                owns = true;
+            }
+        } else {
+            bitmap = raster_glyph(&img->font_info, scale, bucket, cp,
+                                  &gw, &gh, &xoff, &yoff);
+            owns = true;
+        }
+
+        if (bitmap && gw > 0 && gh > 0) {
+            int gx0 = gxi + xoff;
+            int gy0 = baseline + yoff;
+            blit_glyph(img, bitmap, gw, gh, gx0, gy0, srcR, srcG, srcB, srcA);
+        }
+        if (owns && bitmap) stbtt_FreeBitmap(bitmap, NULL);
+
+        penx += adv * scale;
+        prev_cp = cp;
+    }
+
+    /* Soulignage / barré : trait horizontal (non sous-pixel, suffisant). */
+    int x0 = (int)floor(devx);
+    int text_pixel_width = (int)(penx + 0.5f) - x0;
+    if (text_pixel_width > 0 && img->font_attrs &
+        (OWL_FONT_ATTR_SOULIGNE | OWL_FONT_ATTR_BARRE)) {
+        int line_thickness = (int)((float)img->font_point_size / 12.0f);
+        if (line_thickness < 1) line_thickness = 1;
+        OwlImageColor line_color = color;
+        if (((line_color >> 24) & 0xFFu) == 0) line_color |= 0xFF000000u;
+        if (img->font_attrs & OWL_FONT_ATTR_SOULIGNE) {
+            int ly = baseline + (int)(-descent * scale * 0.5f);
+            for (int t = 0; t < line_thickness; t++)
+                draw_line_dev(img, x0, ly + t, x0 + text_pixel_width, ly + t,
+                              line_color, 1);
+        }
+        if (img->font_attrs & OWL_FONT_ATTR_BARRE) {
+            int ly = baseline - (int)(ascent * scale * 0.30f);
+            for (int t = 0; t < line_thickness; t++)
+                draw_line_dev(img, x0, ly + t, x0 + text_pixel_width, ly + t,
+                              line_color, 1);
         }
     }
 }
@@ -1792,6 +2852,8 @@ void owl_image_flood_fill(OwlImage* img, int x, int y,
                           OwlImageColor fill_color,
                           bool has_border, OwlImageColor border_color) {
     if (!owl_image_valid(img)) return;
+    x = scale_coord(img, x);
+    y = scale_coord(img, y);
     if (x < 0 || y < 0 || x >= img->width || y >= img->height) return;
 
     /* Couleur cible (BGR 24 bits, alpha ignoré pour la comparaison). */
@@ -1855,6 +2917,8 @@ void owl_image_fill_rect_gradient(OwlImage* img, int x1, int y1,
                                   OwlImageColor c1, OwlImageColor c2,
                                   int angle) {
     if (!owl_image_valid(img)) return;
+    x1 = scale_coord(img, x1); y1 = scale_coord(img, y1);
+    x2 = scale_coord(img, x2); y2 = scale_coord(img, y2);
     /* Normaliser. */
     if (x1 > x2) { int t = x1; x1 = x2; x2 = t; }
     if (y1 > y2) { int t = y1; y1 = y2; y2 = t; }
@@ -1884,8 +2948,8 @@ void owl_image_fill_rect_gradient(OwlImage* img, int x1, int y1,
     if (dir == 0 || dir == 2) span = orig_x2 - orig_x1;
     else                      span = orig_y2 - orig_y1;
     if (span <= 0) {
-        /* Rectangle d'épaisseur 0 ou 1 : remplir avec c1. */
-        owl_image_fill_rect(img, x1, y1, x2, y2, c1);
+        /* Rectangle d'épaisseur 0 ou 1 : remplir avec c1 (coords déjà device). */
+        fill_rect_dev(img, x1, y1, x2, y2, c1);
         return;
     }
 
@@ -1909,6 +2973,74 @@ void owl_image_fill_rect_gradient(OwlImage* img, int x1, int y1,
             rgba[2] = (uint8_t)((rgba1[2] * (256 - t) + rgba2[2] * t) >> 8);
             rgba[3] = (uint8_t)((rgba1[3] * (256 - t) + rgba2[3] * t) >> 8);
             plot_blend(img, x, y, rgba8_to_color(rgba));
+        }
+    }
+}
+
+void owl_image_fill_rect_gradient_aa(OwlImage* img, double x1, double y1,
+                                     double x2, double y2,
+                                     OwlImageColor c1, OwlImageColor c2,
+                                     int angle) {
+    if (!owl_image_valid(img)) return;
+    double s = img->drawScale;
+    x1 *= s; y1 *= s; x2 *= s; y2 *= s;
+    if (x1 > x2) { double t = x1; x1 = x2; x2 = t; }
+    if (y1 > y2) { double t = y1; y1 = y2; y2 = t; }
+
+    int a = ((angle % 360) + 360) % 360;
+    int dir;  /* 0=L→R, 1=T→B, 2=R→L, 3=B→T */
+    if      (a < 45 || a >= 315) dir = 0;
+    else if (a < 135)            dir = 1;
+    else if (a < 225)            dir = 2;
+    else                         dir = 3;
+
+    uint8_t rgba1[4], rgba2[4];
+    color_to_rgba8(c1, rgba1);
+    color_to_rgba8(c2, rgba2);
+
+    double span = (dir == 0 || dir == 2) ? (x2 - x1) : (y2 - y1);
+    if (span <= 0.0) {                       /* bbox dégénérée : c1 plein AA. */
+        owl_image_fill_rect_aa(img, x1 / s, y1 / s, x2 / s, y2 / s, c1);
+        return;
+    }
+
+    /* Mêmes bords d'aire que fill_rect_aa : la cellule du pixel c couvre
+     * [c-0.5, c+0.5], la zone pleine s'étend de x1-0.5 à x2+0.5. */
+    double rx0 = x1 - 0.5, rx1 = x2 + 0.5;
+    double ry0 = y1 - 0.5, ry1 = y2 + 0.5;
+    int ix0 = (int)floor(rx0), ix1 = (int)ceil(rx1);
+    int iy0 = (int)floor(ry0), iy1 = (int)ceil(ry1);
+    if (ix0 < 0) ix0 = 0;
+    if (iy0 < 0) iy0 = 0;
+    if (ix1 > img->width  - 1) ix1 = img->width  - 1;
+    if (iy1 > img->height - 1) iy1 = img->height - 1;
+    for (int py = iy0; py <= iy1; py++) {
+        double cyl = py - 0.5, cyr = py + 0.5;
+        double ovy = (cyr < ry1 ? cyr : ry1) - (cyl > ry0 ? cyl : ry0);
+        if (ovy <= 0.0) continue;
+        if (ovy > 1.0) ovy = 1.0;
+        for (int px = ix0; px <= ix1; px++) {
+            double cxl = px - 0.5, cxr = px + 0.5;
+            double ovx = (cxr < rx1 ? cxr : rx1) - (cxl > rx0 ? cxl : rx0);
+            if (ovx <= 0.0) continue;
+            if (ovx > 1.0) ovx = 1.0;
+
+            double pos;
+            switch (dir) {
+                case 0:  pos = (double)px - x1; break;  /* L→R */
+                case 1:  pos = (double)py - y1; break;  /* T→B */
+                case 2:  pos = x2 - (double)px; break;  /* R→L */
+                default: pos = y2 - (double)py; break;  /* B→T */
+            }
+            double t = pos / span;
+            if (t < 0.0) t = 0.0;
+            if (t > 1.0) t = 1.0;
+            uint8_t rgba[4];
+            rgba[0] = (uint8_t)(rgba1[0] * (1.0 - t) + rgba2[0] * t + 0.5);
+            rgba[1] = (uint8_t)(rgba1[1] * (1.0 - t) + rgba2[1] * t + 0.5);
+            rgba[2] = (uint8_t)(rgba1[2] * (1.0 - t) + rgba2[2] * t + 0.5);
+            rgba[3] = (uint8_t)(rgba1[3] * (1.0 - t) + rgba2[3] * t + 0.5);
+            plot_cov(img, px, py, rgba8_to_color(rgba), ovx * ovy);
         }
     }
 }
