@@ -1,0 +1,20 @@
+// Window neighbor — resource for the bilingual scenario of
+// test_champ_calendrier.owl. English-only declaration form.
+
+FEN_CalendarEN is a Window
+	PROPERTIES
+		Title  = "Calendar"
+		Layout = dispFree
+		Width  = 400
+		Height = 400
+	END
+
+	CAL_EN is a Field Calendar
+		PROPERTIES
+			X      = 10
+			Y      = 10
+			Width  = 360
+			Height = 360
+		END
+	END
+END

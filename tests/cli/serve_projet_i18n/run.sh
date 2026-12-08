@@ -39,6 +39,9 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 OWL_ROOT="$(cd "$ROOT/../../.." && pwd)"
 
+# shellcheck source=tests/cli/serve/_lib.sh
+. "$ROOT/../serve/_lib.sh"
+
 OWL="${OWL_BIN:-$OWL_ROOT/build/owl.exe}"
 if [ ! -f "$OWL" ]; then
     echo "owl.exe introuvable: $OWL — lance 'make' d'abord"
@@ -49,7 +52,7 @@ FIXT="$OWL_ROOT/tests/internal_fixtures/cli_serve_projet_i18n"
 FAIL=0
 
 # Lance `owl serve $1` (cible relative au CWD $FIXT) sur le port $2, attend
-# le montage (borne 5 s), interroge GET /langue, tue le process, imprime le
+# le montage (budget helper), interroge GET /langue, tue le process, imprime le
 # resultat sous le label $3. Retourne 0 si "en-US", 1 sinon.
 monte_et_interroge() {
     local cible="$1" port="$2" label="$3"
@@ -58,29 +61,20 @@ monte_et_interroge() {
     (cd "$FIXT" && "$OWL" serve "$cible" --port "$port") > "$out" 2>&1 &
     local pid=$!
 
-    local deadline=$((SECONDS + 5))
-    local state="timeout"
-    while [ $SECONDS -lt $deadline ]; do
-        if grep -q "en écoute" "$out" 2>/dev/null || grep -q "en ecoute" "$out" 2>/dev/null; then
-            state="monte"
-            break
-        fi
-        if ! kill -0 "$pid" 2>/dev/null; then
-            state="sorti"
-            break
-        fi
-        sleep 0.2
-    done
+    local state
+    serve_wait_mount "$out" "" "$pid"
+    case $? in
+        0) state="monte"   ;;
+        1) state="sorti"   ;;
+        *) state="timeout" ;;
+    esac
 
     local corps="" rc=1
     if [ "$state" = "monte" ]; then
         corps="$(curl -s "http://127.0.0.1:$port/langue" 2>/dev/null)"
     fi
 
-    if kill -0 "$pid" 2>/dev/null; then
-        kill "$pid" 2>/dev/null
-        wait "$pid" 2>/dev/null
-    fi
+    serve_teardown "$pid"
 
     local contenu; contenu="$(cat "$out")"
     rm -f "$out"
@@ -102,7 +96,7 @@ monte_et_interroge() {
             rc=1
             ;;
         timeout)
-            echo "$label: RESULT: RED (timeout -- ni montage ni sortie detectes sous 5s)"
+            echo "$label: RESULT: RED (timeout -- ni montage ni sortie detectes dans le budget)"
             rc=1
             ;;
     esac

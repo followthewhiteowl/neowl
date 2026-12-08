@@ -1,0 +1,44 @@
+// Fenetre voisine du test NbCarteMax : indice visuel « colonne pleine ».
+//
+// Deux colonnes cote a cote :
+//   - PLEINE : NbCarteMax = 1, une carte -> plafond atteint. Son en-tete est
+//     grise (fond desature, texte attenue) : indice visuel sobre.
+//   - LIBRE  : NbCarteMax = -1 (illimite), une carte -> jamais pleine. En-tete
+//     avec le fond d'en-tete par defaut.
+//
+// Le test sonde la bande d'en-tete de chaque colonne (dCopieImageChamp +
+// dPixelCouleur) : la colonne pleine montre le gris d'indice, la libre le
+// fond par defaut.
+
+FEN_KanbanPlein est une Fenêtre
+	PROPRIETES
+		Titre       = "Kanban — colonne pleine (NbCarteMax)"
+		Disposition = dispLibre
+		Largeur     = 600
+		Hauteur     = 420
+	FIN
+
+	KAN_Plein est un Champ Kanban
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 560
+			Hauteur = 380
+		FIN
+	FIN
+
+	PROCEDURE FinInitialisation()
+		colPleine est un Champ = KanbanAjouteListe(KAN_Plein, "Pleine")
+		colLibre  est un Champ = KanbanAjouteListe(KAN_Plein, "Libre")
+
+		colPleine..NbCarteMax = 1   // plafonnee a 1 -> pleine des la 1re carte
+
+		cP est un kanbanCarte
+		cP..Titre = "p"
+		KanbanAjouteCarte(KAN_Plein, colPleine, cP)
+
+		cL est un kanbanCarte
+		cL..Titre = "l"
+		KanbanAjouteCarte(KAN_Plein, colLibre, cL)
+	FIN
+FIN

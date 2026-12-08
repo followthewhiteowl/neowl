@@ -1,0 +1,7 @@
+//  — une Structure (type de donnée pur) déclarée seule au top-level
+// devient lançable directement (`owl StructSeule.owl`) : elle n'attend aucun
+// affichage, donc pas de garde anti-silence. Son code top-level s'exécute, ou
+// no-op exit 0 s'il n'y a que la déclaration (cas présent).
+StructSeule est une Structure
+	x est un entier
+FIN

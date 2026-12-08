@@ -139,8 +139,14 @@
   /* getenv() renvoie du narrow (code page ANSI) : une variable d'env contenant
    * un chemin accentué (profil "Zoé" -> %TEMP%, %APPDATA%) arrive en mojibake.
    * On lit la valeur en UTF-16 puis on la reconvertit en UTF-8, comme le reste
-   * de la couche fichier. Le buffer statique est recopié immédiatement par
-   * l'appelant (dispatch natif mono-thread, pas d'aliasing entre deux lectures). */
+   * de la couche fichier. Dimensionnement DYNAMIQUE : première passe (buffer
+   * NULL) pour la taille requise, allocation d'un buffer statique réutilisé
+   * entre appels, seconde passe. Un buffer fixe tronquait silencieusement les
+   * valeurs > 1023 octets (PATH Windows typique), faisant échouer la conversion.
+   * Le buffer statique est recopié immédiatement par l'appelant (dispatch natif
+   * mono-thread) : un seul résultat est vivant à la fois — les appelants qui
+   * enchaînent des lectures court-circuitent sur NULL (owl_getenv("TEMP") sinon
+   * "TMP"…), jamais deux valeurs vivantes en parallèle. Pas d'aliasing. */
   static const char* owl_getenv(const char* name) {
       wchar_t wname[128];
       int i = 0;
@@ -148,8 +154,17 @@
       wname[i] = L'\0';
       const wchar_t* wv = _wgetenv(wname);
       if (wv == NULL) return NULL;
-      static char buf[1024];
-      int n = WideCharToMultiByte(CP_UTF8, 0, wv, -1, buf, (int)sizeof(buf), NULL, NULL);
+      int need = WideCharToMultiByte(CP_UTF8, 0, wv, -1, NULL, 0, NULL, NULL);
+      if (need <= 0) return NULL;
+      static char* buf = NULL;
+      static int cap = 0;
+      if (need > cap) {
+          char* nb = (char*)realloc(buf, (size_t)need);
+          if (nb == NULL) return NULL;
+          buf = nb;
+          cap = need;
+      }
+      int n = WideCharToMultiByte(CP_UTF8, 0, wv, -1, buf, cap, NULL, NULL);
       if (n <= 0) return NULL;
       return buf;
   }

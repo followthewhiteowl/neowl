@@ -62,7 +62,9 @@ void stdlib_llm_init(void); /*  : type LLM (GGUF .Charge/.Génère) + OptionsGé
 void stdlib_dataset_init(void); /*  : ImageVersTenseur + types ImageÉtiquetée/Dataset + chargeurs */
 void stdlib_detection_init(void); /*  : IoU + SuppressionNonMax/NonMaxSuppression */
 void stdlib_pays_init(void); /*  : types Pays/Continent + enum continentXxx + PaysListe */
+void stdlib_calendrier_init(void); /*  : natives Champ Calendrier (Select/Position/SelectPlus) */
 void stdlib_xls_init(void);      /*  : type xlsDocument + ecriture/lecture .xlsx */
+void stdlib_docx_init(void);     /*  : type docDocument + lecture .docx -> texte */
 void stdlib_io_init(void);
 /* Active le flush par ligne de stdout (sortie non-TTY) — cf. stdlib_io.c. */
 void owl_io_set_line_flush(bool enabled);

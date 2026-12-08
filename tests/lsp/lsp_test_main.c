@@ -3490,6 +3490,32 @@ static void test_dot_dot_libelle(void) {
     json_free(params);
 }
 
+/*  — `CNT_X..` propose les props Conteneur, pas celles d'une Colonne.
+ * Le scan userControls[] stockait le Conteneur avec le char 'C' (collision avec
+ * la table canon DSL_KIND_CHARS ou 'C' = Colonne). Resultat : la resolution
+ * receveur..prop (receiverType "DSL_%c" -> dsl_kind_string) retournait "Colonne"
+ * pour un Conteneur. Ce test verrouille les deux sens : la prop Conteneur doit
+ * etre proposee, la prop Colonne-only ne doit PAS l'etre. */
+static void test_dot_dot_conteneur(void) {
+    printf("\n[TEST] fix/2607 : CNT_X.. propose props Conteneur (pas Colonne)\n");
+    const char* src =
+        "FEN_X est une Fenetre\n"
+        "\tCNT_Bloc est un Conteneur\n"
+        "\t\tVisible = Vrai\n"
+        "\tFIN\n"
+        "\n"
+        "\tx = CNT_Bloc..\n"
+        "FIN\n";
+    setup_doc(URI, src);
+    JsonValue* params = make_completion_params(URI, 5, 15);
+    JsonValue* items = handle_completion(params);
+    ASSERT_HAS    (items, "Disposition",    "CNT.. (prop Conteneur)");
+    ASSERT_NOT_HAS(items, "MasqueAffichage", "CNT.. (prop Colonne-only absente)");
+    ASSERT_NOT_HAS(items, "Annee",          "CNT.. (regression Date)");
+    json_free(items);
+    json_free(params);
+}
+
 /*  — `MoiMême..` / `MySelf..` propose le socle commun de proprietes
  * de champ (intersection stricte du catalogue DSL sur tous les widgets champ).
  * MoiMême est generique : dans une procedure agnostique le type reel du champ
@@ -19861,6 +19887,7 @@ int main(int argc, char** argv) {
     test_dot_dot_saisie();
     test_dot_dot_bouton();
     test_dot_dot_libelle();
+    test_dot_dot_conteneur();
     test_dot_dot_moimeme();
     test_dot_dot_monchamp_mafenetre();
     test_dot_dot_httprequete();

@@ -521,6 +521,20 @@ static const OwlSignature sig_debug_table_cellule_cadrage[] = {
      "Alignement du contenu de la cellule : sentinel cadrageH ou cadrageV selon l'axe"},
     {0}
 };
+/*  — __DebugTableCelluleCaseCadrage(champ, ligne, colonne, quoi) :
+ * position horizontale RÉELLE de l'indicateur de case d'une cellule booléenne. */
+static const OwlParam p_debug_table_cellule_case_cadrage[] = {
+    {"champ",   "tout",   "Champ Table dont on lit la position de la case d'une cellule."},
+    {"ligne",   "entier", "Numéro de ligne 1-based."},
+    {"colonne", "entier", "Numéro de colonne 1-based."},
+    {"quoi",    "entier", "0 verdict (chGauche/chCentre/chDroite), 1 centre X relatif, 2 largeur cellule, 3 largeur case."},
+    {0}
+};
+static const OwlSignature sig_debug_table_cellule_case_cadrage[] = {
+    {4, p_debug_table_cellule_case_cadrage, "entier",
+     "Position de l'indicateur de case : verdict sentinel ou mesure px selon `quoi`"},
+    {0}
+};
 /*  — __DebugTableCelluleMasque(champ, ligne, colonne) : masque effectif
  * (forme canon) de l'éditeur transitoire d'une cellule de Table. */
 static const OwlParam p_debug_table_cellule_masque[] = {
@@ -711,6 +725,66 @@ static const OwlParam p_debug_bouton_calendrier_choisir[] = {
 };
 static const OwlSignature sig_debug_bouton_calendrier_choisir[] = {
     {4, p_debug_bouton_calendrier_choisir, "booleen", "Vrai si le bouton est arme et la date appliquee"},
+    {0}
+};
+/*  — __DebugCalendrierEtat(champ) : etat REEL du QCalendarWidget d'un
+ * Champ Calendrier monte, descripteur
+ * "sel=AAAAMMJJ|mois=AAAAMM|min=AAAAMMJJ|max=AAAAMMJJ|premierjour=N" (test-only). */
+static const OwlParam p_debug_calendrier_etat[] = {
+    {"champ", "tout", "Champ Calendrier dont on lit l'etat effectif du widget."},
+    {0}
+};
+static const OwlSignature sig_debug_calendrier_etat[] = {
+    {1, p_debug_calendrier_etat, "chaine", "Descripteur sel|mois|min|max|premierjour lu sur le widget"},
+    {0}
+};
+/*  — crochets de test : emettent les signaux reels du widget pour
+ * mesurer l'emission des events surSelectionJour / surAffichageMois. */
+static const OwlParam p_debug_calendrier_simule_clic[] = {
+    {"champ", "tout", "Champ Calendrier cible (reference ou nom)."},
+    {"date",  "date", "Date du jour a cliquer (signal clicked synthetise)."},
+    {0}
+};
+static const OwlSignature sig_debug_calendrier_simule_clic[] = {
+    {2, p_debug_calendrier_simule_clic, "rien", NULL},
+    {0}
+};
+static const OwlParam p_debug_calendrier_simule_mois[] = {
+    {"champ",  "tout",   "Champ Calendrier cible (reference ou nom)."},
+    {"annee",  "entier", "Annee du mois affiche (signal currentPageChanged)."},
+    {"mois",   "entier", "Mois affiche (1-12)."},
+    {0}
+};
+static const OwlSignature sig_debug_calendrier_simule_mois[] = {
+    {3, p_debug_calendrier_simule_mois, "rien", NULL},
+    {0}
+};
+/*  — mesures du rendu reel (locale, taille widget, min fenetre). */
+static const OwlParam p_debug_calendrier_champ[] = {
+    {"champ", "tout", "Champ Calendrier cible (reference ou nom)."},
+    {0}
+};
+static const OwlSignature sig_debug_calendrier_locale[] = {
+    {1, p_debug_calendrier_champ, "chaine", "Nom de la locale du widget (ex. fr_FR)"},
+    {0}
+};
+static const OwlSignature sig_debug_calendrier_taille[] = {
+    {1, p_debug_calendrier_champ, "chaine", "Taille du widget, descripteur largeur|hauteur"},
+    {0}
+};
+static const OwlSignature sig_debug_fenetre_min_taille[] = {
+    {0, NULL, "chaine", "Taille minimale de la fenetre courante, descripteur largeur|hauteur"},
+    {0}
+};
+/*  — couleur de fond REELLEMENT PEINTE pour un jour precis, echantillonnee
+ * sur un grab offscreen du widget (mesure le rendu, pas le store). */
+static const OwlParam p_debug_calendrier_pixel_jour[] = {
+    {"champ", "tout", "Champ Calendrier cible (reference ou nom)."},
+    {"date",  "date", "Jour precis dont on echantillonne le pixel de fond peint."},
+    {0}
+};
+static const OwlSignature sig_debug_calendrier_pixel_jour[] = {
+    {2, p_debug_calendrier_pixel_jour, "entier", "Entier couleur du fond peint (-1 si hors page affichee)"},
     {0}
 };
 /*  — clavier : ToucheEnfoncee(code) / EnvoieTouche(code). */
@@ -2823,6 +2897,11 @@ static OwlNativeDef DEFS[] = {
       .descFR="Alignement réel du contenu d'une cellule de Table, axe horizontal ou vertical (API interne de test).",
       .descEN="Real content alignment of a table cell, horizontal or vertical axis (internal test API).",
       .signatures=sig_debug_table_cellule_cadrage },
+    { .canonical="__DebugTableCelluleCaseCadrage", .canonicalAscii="__DebugTableCelluleCaseCadrage",
+      .nameEN="__DebugTableCellCheckAlignment", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Position horizontale réelle de l'indicateur de case d'une cellule booléenne de Table (API interne de test).",
+      .descEN="Real horizontal position of a boolean table cell's check indicator (internal test API).",
+      .signatures=sig_debug_table_cellule_case_cadrage },
     { .canonical="__DebugTableCelluleMasque", .canonicalAscii="__DebugTableCelluleMasque",
       .nameEN="__DebugTableCellMask", .category="Test", .flags=OWL_NAT_INTERNAL,
       .descFR="Masque de saisie effectif de l'éditeur d'une cellule de Table (API interne de test).",
@@ -2888,6 +2967,41 @@ static OwlNativeDef DEFS[] = {
       .descFR="Simule la selection d'une date dans l'assistant d'un champ de saisie (API interne de test).",
       .descEN="Simulates picking a date in an input field's assistant (internal test API).",
       .signatures=sig_debug_bouton_calendrier_choisir },
+    { .canonical="__DebugCalendrierEtat", .canonicalAscii="__DebugCalendrierEtat",
+      .nameEN="__DebugCalendarState", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Etat effectif du widget calendrier monte : selection, mois affiche, bornes, 1er jour (API interne de test).",
+      .descEN="Effective state of the mounted calendar widget: selection, shown month, bounds, first day (internal test API).",
+      .signatures=sig_debug_calendrier_etat },
+    { .canonical="__DebugCalendrierSimuleClicJour", .canonicalAscii="__DebugCalendrierSimuleClicJour",
+      .nameEN="__DebugCalendarSimulateDayClick", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Emet le signal de clic d'un jour sur un champ calendrier monte pour declencher surSelectionJour (API interne de test).",
+      .descEN="Emits a day-click signal on a mounted calendar field to trigger onDaySelected (internal test API).",
+      .signatures=sig_debug_calendrier_simule_clic },
+    { .canonical="__DebugCalendrierSimuleAffichageMois", .canonicalAscii="__DebugCalendrierSimuleAffichageMois",
+      .nameEN="__DebugCalendarSimulateMonthShown", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Emet le signal de changement de mois affiche sur un champ calendrier monte pour declencher surAffichageMois (API interne de test).",
+      .descEN="Emits a shown-month change signal on a mounted calendar field to trigger onMonthShown (internal test API).",
+      .signatures=sig_debug_calendrier_simule_mois },
+    { .canonical="__DebugCalendrierLocale", .canonicalAscii="__DebugCalendrierLocale",
+      .nameEN="__DebugCalendarLocale", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Nom de la locale effective du widget calendrier monte, ex. fr_FR (API interne de test).",
+      .descEN="Effective locale name of the mounted calendar widget, e.g. fr_FR (internal test API).",
+      .signatures=sig_debug_calendrier_locale },
+    { .canonical="__DebugCalendrierTaille", .canonicalAscii="__DebugCalendrierTaille",
+      .nameEN="__DebugCalendarSize", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Taille effective du widget calendrier monte, descripteur largeur|hauteur (API interne de test).",
+      .descEN="Effective size of the mounted calendar widget, width|height descriptor (internal test API).",
+      .signatures=sig_debug_calendrier_taille },
+    { .canonical="__DebugCalendrierPixelJour", .canonicalAscii="__DebugCalendrierPixelJour",
+      .nameEN="__DebugCalendarDayPixel", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Couleur de fond reellement peinte pour un jour precis du calendrier monte, echantillonnee sur un grab offscreen (entier couleur, -1 si hors page affichee) (API interne de test).",
+      .descEN="Background color actually painted for a specific day of the mounted calendar, sampled on an offscreen grab (color integer, -1 if off the shown page) (internal test API).",
+      .signatures=sig_debug_calendrier_pixel_jour },
+    { .canonical="__DebugFenetreMinTaille", .canonicalAscii="__DebugFenetreMinTaille",
+      .nameEN="__DebugWindowMinSize", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Taille minimale effective de la fenetre courante, descripteur largeur|hauteur (API interne de test).",
+      .descEN="Effective minimum size of the current window, width|height descriptor (internal test API).",
+      .signatures=sig_debug_fenetre_min_taille },
     { .canonical="__DebugOmbreFlou", .canonicalAscii="__DebugOmbreFlou",
       .nameEN="__DebugShadowBlur", .category="Test", .flags=OWL_NAT_INTERNAL,
       .descFR="Rayon de flou de l'ombre portee courante d'un champ (API interne de test).",

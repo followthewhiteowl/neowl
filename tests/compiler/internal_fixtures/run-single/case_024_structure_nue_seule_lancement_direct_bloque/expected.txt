@@ -1,3 +1,0 @@
-target: StructSeule.owl
-exit_code: non-zero
-output_present: StructSeule

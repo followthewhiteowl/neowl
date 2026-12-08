@@ -1,0 +1,153 @@
+// @sujet : xlsDocument, xlsSupprimeFeuille, xlsRécupèreFusion
+// @résumé : Suppression d'une feuille d'un classeur Excel (.xlsx) et lecture de la plage fusionnée d'une cellule.
+
+
+// Suppression d'une feuille par sa position : le nombre de feuilles décroît et
+// la feuille qui suivait la feuille supprimée glisse à sa place.
+PROCEDURE PUBLIQUE scenario_supprime_feuille_par_position()
+	doc est un xlsDocument
+	doc[1, 1] = "A"
+	xlsAjouteFeuille(doc, "F2")
+	xlsFeuilleEnCours(doc, 2)
+	doc[1, 1] = "B"
+	xlsAjouteFeuille(doc, "F3")
+	xlsFeuilleEnCours(doc, 3)
+	doc[1, 1] = "C"
+	dbgVérifieEgalité(doc..NombreFeuille, 3, "le classeur contient 3 feuilles avant suppression")
+
+	ok est un booléen = xlsSupprimeFeuille(doc, 2)
+	dbgVérifieVrai(ok, "xlsSupprimeFeuille supprime la feuille en position 2")
+	dbgVérifieEgalité(doc..NombreFeuille, 2, "le classeur contient 2 feuilles après suppression")
+
+	xlsFeuilleEnCours(doc, 1)
+	dbgVérifieEgalité(xlsDonnée(doc, 1, 1), "A", "la première feuille conserve son contenu")
+	xlsFeuilleEnCours(doc, 2)
+	dbgVérifieEgalité(xlsDonnée(doc, 1, 1), "C", "la feuille qui suivait la feuille supprimée a glissé en position 2")
+	xlsFerme(doc)
+FIN
+
+
+// Suppression sans position : c'est la feuille courante qui part, et la nouvelle
+// feuille courante devient la feuille suivante.
+PROCEDURE PUBLIQUE scenario_supprime_feuille_courante()
+	doc est un xlsDocument
+	doc[1, 1] = "A"
+	xlsAjouteFeuille(doc, "F2")
+	xlsFeuilleEnCours(doc, 2)
+	doc[1, 1] = "B"
+	xlsAjouteFeuille(doc, "F3")
+	xlsFeuilleEnCours(doc, 3)
+	doc[1, 1] = "C"
+
+	xlsFeuilleEnCours(doc, 2)
+	ok est un booléen = xlsSupprimeFeuille(doc)
+	dbgVérifieVrai(ok, "xlsSupprimeFeuille sans position supprime la feuille courante")
+	dbgVérifieEgalité(doc..NombreFeuille, 2, "le classeur contient 2 feuilles après suppression de la courante")
+	dbgVérifieEgalité(xlsDonnée(doc, 1, 1), "C", "après suppression de la feuille courante, la courante devient la feuille suivante")
+	xlsFerme(doc)
+FIN
+
+
+// Après suppression d'une feuille située avant la feuille courante, l'indice de
+// la courante est décrémenté pour rester sur la même feuille.
+PROCEDURE PUBLIQUE scenario_supprime_feuille_avant_courante()
+	doc est un xlsDocument
+	doc[1, 1] = "A"
+	xlsAjouteFeuille(doc, "F2")
+	xlsFeuilleEnCours(doc, 2)
+	doc[1, 1] = "B"
+	xlsAjouteFeuille(doc, "F3")
+	xlsFeuilleEnCours(doc, 3)
+	doc[1, 1] = "C"
+
+	// courante = feuille 3 ("C"), on supprime la feuille 2 (située avant)
+	xlsSupprimeFeuille(doc, 2)
+	dbgVérifieEgalité(xlsDonnée(doc, 1, 1), "C", "la feuille courante reste la même après suppression d'une feuille située avant elle")
+	xlsFerme(doc)
+FIN
+
+
+// Round-trip : une suppression de feuille est persistée à la sauvegarde et
+// confirmée à la relecture.
+PROCEDURE PUBLIQUE scenario_supprime_feuille_round_trip()
+	doc est un xlsDocument
+	doc[1, 1] = "Garde"
+	xlsAjouteFeuille(doc, "ASupprimer")
+	xlsFeuilleEnCours(doc, 2)
+	doc[1, 1] = "Perdu"
+	xlsSupprimeFeuille(doc, 2)
+	xlsSauve(doc, "test_xls_suppr_rt.xlsx")
+	xlsFerme(doc)
+
+	relu est un xlsDocument = xlsOuvre("test_xls_suppr_rt.xlsx", xlsEcriture)
+	dbgVérifieEgalité(xlsNbFeuille(relu), 1, "la relecture confirme qu'il ne reste qu'une feuille")
+	xlsFeuilleEnCours(relu, 1)
+	dbgVérifieEgalité(xlsDonnée(relu, 1, 1), "Garde", "la feuille conservée garde son contenu après round-trip")
+	xlsFerme(relu)
+	fSupprime("test_xls_suppr_rt.xlsx")
+FIN
+
+
+// Cas limite : un classeur garde toujours au moins une feuille ; supprimer
+// l'unique feuille est refusé sans crash.
+PROCEDURE PRIVÉE scenario_edge_supprime_derniere_feuille_refusee()
+	doc est un xlsDocument
+	doc[1, 1] = "Seule"
+	ok est un booléen = xlsSupprimeFeuille(doc, 1)
+	dbgVérifieFaux(ok, "supprimer l'unique feuille est refusé : un classeur garde toujours au moins une feuille")
+	dbgVérifieEgalité(doc..NombreFeuille, 1, "le classeur conserve sa feuille après un refus de suppression")
+	xlsFerme(doc)
+FIN
+
+
+// Cas limite : une position hors bornes est refusée sans toucher au classeur.
+PROCEDURE PRIVÉE scenario_edge_supprime_position_invalide()
+	doc est un xlsDocument
+	doc[1, 1] = "A"
+	xlsAjouteFeuille(doc, "F2")
+	ok est un booléen = xlsSupprimeFeuille(doc, 99)
+	dbgVérifieFaux(ok, "une position de feuille hors bornes est refusée")
+	dbgVérifieEgalité(doc..NombreFeuille, 2, "un refus de suppression ne modifie pas le nombre de feuilles")
+	xlsFerme(doc)
+FIN
+
+
+// xlsRécupèreFusion renvoie la plage d'une cellule fusionnée, par coordonnées.
+// Le coin haut-gauche comme n'importe quelle cellule intérieure renvoient la
+// même plage "A1:B2".
+PROCEDURE PUBLIQUE scenario_recupere_fusion_par_coordonnees()
+	doc est un xlsDocument
+	doc[2, 2] = "Titre"
+	xlsFusionneCellule(doc, "B2", "D4")
+
+	plage est une chaîne = xlsRécupèreFusion(doc, 2, 2)
+	dbgVérifieEgalité(plage, "B2:D4", "la cellule coin haut-gauche renvoie la plage fusionnée B2:D4")
+
+	plageInterieure est une chaîne = xlsRécupèreFusion(doc, 3, 3)
+	dbgVérifieEgalité(plageInterieure, "B2:D4", "une cellule intérieure à la fusion renvoie la même plage")
+	xlsFerme(doc)
+FIN
+
+
+// xlsRécupèreFusion sur une cellule hors de toute fusion renvoie une chaîne vide.
+PROCEDURE PUBLIQUE scenario_recupere_fusion_non_fusionnee()
+	doc est un xlsDocument
+	doc[2, 2] = "Titre"
+	xlsFusionneCellule(doc, "B2", "D4")
+
+	vide est une chaîne = xlsRécupèreFusion(doc, 10, 10)
+	dbgVérifieEgalité(vide, "", "une cellule hors de toute fusion renvoie une chaîne vide")
+	xlsFerme(doc)
+FIN
+
+
+// xlsRécupèreFusion accepte aussi la forme par nom de cellule.
+PROCEDURE PUBLIQUE scenario_recupere_fusion_par_nom()
+	doc est un xlsDocument
+	doc[2, 2] = "Titre"
+	xlsFusionneCellule(doc, "B2", "D4")
+
+	plageNom est une chaîne = xlsRécupèreFusion(doc, "C3")
+	dbgVérifieEgalité(plageNom, "B2:D4", "la forme par nom de cellule renvoie la même plage fusionnée")
+	xlsFerme(doc)
+FIN

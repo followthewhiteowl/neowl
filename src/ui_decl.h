@@ -106,6 +106,13 @@ typedef enum {
                            * CONTROL_KINDS) ni un type variable : materialisee en
                            * ObjUiControl autonome, son store porte Titre, CouleurFond,
                            * NbCarteMax, la collection ..Carte et ..Occurrence. */
+    OWL_CONTROL_CALENDRIER, /* Champ Calendrier — vue mois permanente. Widget
+                           * positionne (X/Y/Largeur/Hauteur). Etat logique
+                           * headless : date selectionnee (= ..Valeur, type date
+                           * fort), mois affiche, bornes BorneMin/BorneMax, 1er
+                           * jour de la semaine (0-6 / enum jourSemaine), format
+                           * memorise. Rendu Qt QCalendarWidget = lot ulterieur ;
+                           * ce lot est headless (modele in-memory). */
     OWL_CONTROL_WINDOW,   /* Fenetre — virtuel, pas un sous-champ. Sert au
                            * dispatch runtime FEN_X..Prop via ObjUiControl. */
 } OwlControlKind;

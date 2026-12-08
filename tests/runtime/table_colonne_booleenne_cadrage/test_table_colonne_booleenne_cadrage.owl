@@ -1,0 +1,79 @@
+// Verrou de mesure —  : le CadrageHorizontal déclaré sur une COLONNE
+// booléenne (case à cocher) doit déplacer RÉELLEMENT l'indicateur de case dans
+// la cellule, pas seulement le texte (vidé pour une colonne booléenne).
+//
+// PIÈGE (règle 9, mesure ≠ store) : TextAlignmentRole dirait « centré » alors
+// que l'œil voit la case à gauche. On lit donc la position RÉELLE de
+// l'indicateur de case via le rect QStyle (SE_ItemViewItemCheckIndicator), le
+// même que celui qu'emploient le peintre et le hit-test du clic :
+//   __DebugTableCelluleCaseCadrage(champ, ligne, colonne, quoi) -> entier
+//     quoi = 0 : verdict sentinel chGauche / chCentre / chDroite.
+//
+// Avant le fix : QCommonStyle place l'indicateur en leading (gauche) quel que
+// soit le cadrage → les colonnes Centre / Droite mesurent chGauche (rouge).
+// Après : l'indicateur suit le cadrage de colonne, lignes héritées comprises.
+//
+// Non observable en headless (le rect QStyle n'existe que sur un widget
+// matérialisé) : rig GUI réel offscreen obligatoire.
+
+TestModeHeadless(Faux)
+
+OuvreSoeur(FEN_TableColonneBooleenneCadrage)
+dbgVérifieFaux(ErreurDétectée, "Fenêtre ouverte sans erreur")
+
+// --- Colonne booléenne SANS cadrage : case en leading (gauche) ---
+// Témoin de non-régression du défaut.
+dbgVérifieEgalité(__DebugTableCelluleCaseCadrage(TAB_Cases, 1, 2, 0), chGauche,
+"Colonne booléenne par défaut : case à gauche (ligne 1)")
+dbgVérifieEgalité(__DebugTableCelluleCaseCadrage(TAB_Cases, 2, 2, 0), chGauche,
+"Colonne booléenne par défaut : case à gauche (ligne 2, héritage)")
+
+// --- Colonne booléenne CadrageHorizontal = chCentre : case centrée ---
+dbgVérifieEgalité(__DebugTableCelluleCaseCadrage(TAB_Cases, 1, 3, 0), chCentre,
+"Colonne booléenne chCentre : case centrée (ligne 1)")
+dbgVérifieEgalité(__DebugTableCelluleCaseCadrage(TAB_Cases, 2, 3, 0), chCentre,
+"Colonne booléenne chCentre : case centrée (ligne 2, héritage)")
+
+// --- Colonne booléenne CadrageHorizontal = chDroite : case à droite ---
+dbgVérifieEgalité(__DebugTableCelluleCaseCadrage(TAB_Cases, 1, 4, 0), chDroite,
+"Colonne booléenne chDroite : case à droite (ligne 1)")
+dbgVérifieEgalité(__DebugTableCelluleCaseCadrage(TAB_Cases, 2, 4, 0), chDroite,
+"Colonne booléenne chDroite : case à droite (ligne 2, héritage)")
+
+// --- Non-régression  : colonne TEXTE chCentre reste centrée ---
+// L'alignement du contenu texte passe toujours par TextAlignmentRole, intact.
+dbgVérifieEgalité(__DebugTableCelluleCadrage(TAB_Cases, 1, 5, Faux), chCentre,
+"Colonne texte chCentre : contenu texte toujours centré (non-régression)")
+
+// ===================================================================
+// Table STYLÉE (TAB_CasesStyle) — ordre « piège » cadrage-puis-style :
+// setStyleSheet enveloppe le proxy de cadrage dans un QStyleSheetStyle.
+// La case doit suivre RÉELLEMENT le cadrage de colonne à travers cette
+// couche de feuille (cas d'usage réel = tables stylées).
+// ===================================================================
+
+// Témoin : colonne booléenne stylée sans cadrage → case en leading (gauche).
+dbgVérifieEgalité(__DebugTableCelluleCaseCadrage(TAB_CasesStyle, 1, 2, 0), chGauche,
+"Table stylée, colonne booléenne par défaut : case à gauche (ligne 1)")
+dbgVérifieEgalité(__DebugTableCelluleCaseCadrage(TAB_CasesStyle, 2, 2, 0), chGauche,
+"Table stylée, colonne booléenne par défaut : case à gauche (ligne 2, héritage)")
+
+// Colonne booléenne stylée chCentre → case centrée malgré le QStyleSheetStyle.
+dbgVérifieEgalité(__DebugTableCelluleCaseCadrage(TAB_CasesStyle, 1, 3, 0), chCentre,
+"Table stylée, colonne booléenne chCentre : case centrée (ligne 1)")
+dbgVérifieEgalité(__DebugTableCelluleCaseCadrage(TAB_CasesStyle, 2, 3, 0), chCentre,
+"Table stylée, colonne booléenne chCentre : case centrée (ligne 2, héritage)")
+
+// Colonne booléenne stylée chDroite → case à droite (pas de double-centrage).
+dbgVérifieEgalité(__DebugTableCelluleCaseCadrage(TAB_CasesStyle, 1, 4, 0), chDroite,
+"Table stylée, colonne booléenne chDroite : case à droite (ligne 1)")
+dbgVérifieEgalité(__DebugTableCelluleCaseCadrage(TAB_CasesStyle, 2, 4, 0), chDroite,
+"Table stylée, colonne booléenne chDroite : case à droite (ligne 2, héritage)")
+
+// Non-régression  sur table stylée : colonne TEXTE chCentre centrée.
+dbgVérifieEgalité(__DebugTableCelluleCadrage(TAB_CasesStyle, 1, 5, Faux), chCentre,
+"Table stylée, colonne texte chCentre : contenu texte toujours centré (non-régression)")
+
+Ferme(FEN_TableColonneBooleenneCadrage)
+
+dbgBilanTest()

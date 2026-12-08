@@ -485,6 +485,13 @@ done:
     return result;
 }
 
+/* Forward decl : helper de recherche length-aware (defini plus bas, ~4209).
+ * Partage avec Contient/ChaineSupprime — itere sur haylen, donc sur-NUL safe
+ * contrairement a strstr. */
+static const char* find_with_opts(const char* hay, int haylen,
+                                  const char* needle, int needlelen,
+                                  int opts, int* matchLen);
+
 /* Position(s, search [, start]) - find codepoint position (base 1), 0 if not found.
  * Bytes-wise search is safe on UTF-8 (self-synchronizing), but start arg
  * and return value are codepoint-indexed per canon contract. */
@@ -568,7 +575,14 @@ static Value fn_position(int argCount, Value* args) {
 
     int byteStart = str_byte_at_cp(haystack, startIdx);
     if (byteStart >= haystack->length) return INTEGER_VAL(0);
-    const char* found = strstr(haystack->chars + byteStart, needle->chars);
+    /* find_with_opts itere sur la longueur reelle (haylen) : un motif place
+     * apres un octet NUL reste trouvable, contrairement a strstr qui s'arrete
+     * au premier NUL. opts=0 = comparaison byte-exacte, sensible a la casse. */
+    int matchLen;
+    const char* found = find_with_opts(haystack->chars + byteStart,
+                                       haystack->length - byteStart,
+                                       needle->chars, needle->length,
+                                       0, &matchLen);
     if (found == NULL) return INTEGER_VAL(0);
     int byteOff = (int)(found - haystack->chars);
     return INTEGER_VAL(str_cp_at_byte(haystack, byteOff) + 1);
@@ -639,22 +653,28 @@ static Value fn_remplace(int argCount, Value* args) {
 
     if (old->length == 0) return args[0];
 
-    /* Count occurrences first */
+    /* Count occurrences first. find_with_opts itere sur la longueur reelle :
+     * un motif place apres un octet NUL est compte (strstr s'arreterait au NUL). */
+    const char* end = src->chars + src->length;
     int count = 0;
     const char* p = src->chars;
-    while ((p = strstr(p, old->chars)) != NULL) {
+    int mlen;
+    const char* hit;
+    while ((hit = find_with_opts(p, (int)(end - p), old->chars, old->length,
+                                 0, &mlen)) != NULL) {
         count++;
-        p += old->length;
+        p = hit + old->length;
     }
     if (count == 0) return args[0];
 
-    /* Build result */
+    /* Build result. Parcours byte-aware (p < end), pas d'arret au NUL. */
     int newLen = src->length + count * (rep->length - old->length);
     char* buf = ALLOCATE(char, newLen + 1);
     char* dst = buf;
     p = src->chars;
-    while (*p) {
-        if (strncmp(p, old->chars, old->length) == 0) {
+    while (p < end) {
+        if (end - p >= old->length &&
+            memcmp(p, old->chars, (size_t)old->length) == 0) {
             memcpy(dst, rep->chars, rep->length);
             dst += rep->length;
             p += old->length;
@@ -809,11 +829,17 @@ static Value fn_occurrence(int argCount, Value* args) {
     if (needle == NULL) return INTEGER_VAL(0);
     if (needle->length == 0) return INTEGER_VAL(0);
 
+    /* Byte-aware : find_with_opts itere sur la longueur reelle, un motif place
+     * apres un octet NUL est compte (strstr s'arreterait au NUL). */
+    const char* end = hs->chars + hs->length;
     int count = 0;
     const char* p = hs->chars;
-    while ((p = strstr(p, needle->chars)) != NULL) {
+    int mlen;
+    const char* hit;
+    while ((hit = find_with_opts(p, (int)(end - p), needle->chars, needle->length,
+                                 0, &mlen)) != NULL) {
         count++;
-        p += needle->length;
+        p = hit + needle->length;
     }
     return INTEGER_VAL(count);
 }

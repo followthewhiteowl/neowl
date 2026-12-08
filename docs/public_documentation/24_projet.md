@@ -135,11 +135,19 @@ compagnon (référence typée, pas une chaîne) :
 
 | Champ              | Rôle                                                   |
 |--------------------|--------------------------------------------------------|
-| `Thème`            | Thème de styles appliqué au projet (instance `est un Thème`). |
-| `FenêtreDémarrage` | Fenêtre ouverte au lancement (instance `est une Fenêtre`). |
+| `Thème`              | Thème de styles appliqué au projet (instance `est un Thème`). |
+| `FenêtreDémarrage`   | Fenêtre ouverte au lancement (instance `est une Fenêtre`). |
+| `WebserviceDémarrage`| Service web démarré au lancement (instance `est un ServiceREST`). |
 
 Non renseignés, ces champs valent « aucun » : pas de thème, et un projet
 sans fenêtre de démarrage n'ouvre aucune interface automatiquement.
+
+`FenêtreDémarrage` et `WebserviceDémarrage` sont **mutuellement exclusifs** :
+un projet est soit une interface, soit un service web. Les renseigner tous
+les deux est une erreur de compilation. Quand `WebserviceDémarrage` est
+renseigné, lancer le projet (`owl .` ou `owl <dossier>`) **démarre le
+service** et reste en écoute (`127.0.0.1:8080` par défaut, surchargé par
+`--port` / `--bind`), au lieu d'exécuter le programme puis de rendre la main.
 
 ### 3.3 Formats d'affichage par défaut
 

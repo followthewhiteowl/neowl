@@ -660,6 +660,7 @@ const char* owl_control_kind_name(OwlControlKind kind) {
         case OWL_CONTROL_CANEVAS:   return "Canevas";
         case OWL_CONTROL_KANBAN:    return "Kanban";
         case OWL_CONTROL_KANBAN_COLONNE: return "ListeKanban";
+        case OWL_CONTROL_CALENDRIER: return "Calendrier";
         case OWL_CONTROL_WINDOW:    return "Fenetre";
     }
     return "?";
@@ -705,6 +706,8 @@ OwlControlKind owl_control_kind_from_name(const char* name) {
     if (name_eq_ci(name, "Canevas") || name_eq_ci(name, "Canvas"))
                                        return OWL_CONTROL_CANEVAS;
     if (name_eq_ci(name, "Kanban"))    return OWL_CONTROL_KANBAN;
+    if (name_eq_ci(name, "Calendrier") || name_eq_ci(name, "Calendar"))
+                                       return OWL_CONTROL_CALENDRIER;
     return OWL_CONTROL_LABEL; /* default fallback, ne devrait pas arriver */
 }
 
@@ -851,6 +854,13 @@ static const OwlControlKindInfo CONTROL_KINDS[] = {
      "Tableau de colonnes (« listes ») portant des cartes déplaçables, pour organiser un flux de travail.",
      "Board of columns (« lists ») holding movable cards, to organize a workflow.",
      OWL_KIND_GENRE_M},   /* un kanban */
+    /* Champ Calendrier — vue mois permanente. La valeur du champ est la date
+     * sélectionnée (type date fort). defaultProperty="Valeur" : affectation
+     * scalaire directe de la date sélectionnée. */
+    {"Calendrier",          NULL,        "Calendar",         true,  "Valeur", "CAL_",
+     "Vue mensuelle permanente pour sélectionner une date, avec bornes et premier jour de semaine réglables.",
+     "Permanent monthly view to select a date, with adjustable bounds and first day of week.",
+     OWL_KIND_GENRE_M},   /* un calendrier */
     /* Colonne : sous-element de Table, pas un widget runtime independant.
      * is_widget=false car owl_control_kind_of_info ne resout pas
      * "Colonne" en OwlControlKind (il n'y a pas d'enum dedie). */
@@ -940,7 +950,8 @@ static bool kind_from_canon(const char* canon, OwlControlKind* out) {
         OWL_CONTROL_INTERRUPTEUR, OWL_CONTROL_ZONE_REPETEE,
         OWL_CONTROL_JAUGE, OWL_CONTROL_CODEBARRE,
         OWL_CONTROL_ONGLET, OWL_CONTROL_VOLET, OWL_CONTROL_ARBRE,
-        OWL_CONTROL_CANEVAS, OWL_CONTROL_KANBAN, OWL_CONTROL_WINDOW,
+        OWL_CONTROL_CANEVAS, OWL_CONTROL_KANBAN, OWL_CONTROL_CALENDRIER,
+        OWL_CONTROL_WINDOW,
     };
     for (size_t i = 0; i < sizeof(candidates)/sizeof(candidates[0]); i++) {
         OwlControlKind k = candidates[i];

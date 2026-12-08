@@ -1,0 +1,104 @@
+// @sujet : styleCalendrier, rendu par catégorie MESURÉ AU PIXEL (peinture custom)
+// @résumé : les catégories de styleCalendrier posées sur Calendrier..Style sont
+// PEINTES par la sous-classe OwlCalendarWidget (paintCell). Un vrai champ
+// Calendrier est monté offscreen ; __DebugCalendrierPixelJour échantillonne la
+// couleur de FOND RÉELLEMENT PEINTE d'une case (grab offscreen du viewport,
+// PAS le descripteur stocké). Chaque catégorie à fond est vérifiée au pixel.
+//
+// Résolution d'une case : per-day > Sélection > Aujourdhui > WeekEnd > HorsMois
+// > Jour normal. On choisit des dates qui tombent sans ambiguïté dans chaque
+// catégorie (un jour HorsMois pris en semaine pour ne pas être capté par WeekEnd).
+//
+// Ressource DSL : FEN_Calendrier.owl (voisin).
+
+
+// Page fixée sur juillet 2026 (Jul 1 = mercredi). Cases choisies :
+//   Jul 8 (mer)  = Jour normal ;   Jul 11 (sam) = WeekEnd ;
+//   Jul 15 (mer) = Sélection ;     Jun 30 (mar, visible en 1re ligne) = HorsMois ;
+//   Jul 9 (jeu)  = per-day (doit l'emporter sur la catégorie Jour).
+PROCEDURE PUBLIQUE scenario_styleCalendrier_fonds_categories_peints_au_pixel()
+	TestModeHeadless(Faux)
+	OuvreSoeur(FEN_Calendrier)
+	Temporise(50)
+
+	CAL..Valeur = ChaîneVersDate("20260715")
+
+	STY est un styleCalendrier
+	STY..Jour..CouleurFond      = Blanc
+	STY..WeekEnd..CouleurFond   = Rouge
+	STY..HorsMois..CouleurFond  = GrisClair
+	STY..Sélection..CouleurFond = Bleu
+	CAL..Style                  = STY
+
+	CAL[ChaîneVersDate("20260709")]..CouleurFond = Vert
+
+	Temporise(20)
+
+	dbgVérifieEgalité(__DebugCalendrierPixelJour(CAL, ChaîneVersDate("20260708")),
+	Blanc, "Jour normal : la case d'un jour ouvré du mois est peinte en blanc")
+
+	dbgVérifieEgalité(__DebugCalendrierPixelJour(CAL, ChaîneVersDate("20260711")),
+	Rouge, "WeekEnd : la case d'un samedi est peinte en rouge")
+
+	dbgVérifieEgalité(__DebugCalendrierPixelJour(CAL, ChaîneVersDate("20260715")),
+	Bleu, "Sélection : la case du jour sélectionné est peinte en bleu")
+
+	dbgVérifieEgalité(__DebugCalendrierPixelJour(CAL, ChaîneVersDate("20260630")),
+	GrisClair, "HorsMois : la case d'un jour du mois adjacent visible est peinte en gris clair")
+
+	dbgVérifieEgalité(__DebugCalendrierPixelJour(CAL, ChaîneVersDate("20260709")),
+	Vert, "per-day > catégorie : le fond posé sur un jour précis l'emporte sur la catégorie Jour")
+
+	Ferme(FEN_Calendrier)
+FIN
+
+
+// Aujourd'hui dépend de la date de run : on amène la page sur le mois courant en
+// sélectionnant le 1er (ou le 2) du mois, de sorte que la case d'aujourd'hui soit
+// visible SANS être la sélection. Vérifie à la fois le fond Aujourdhui peint et la
+// priorité Sélection > Aujourdhui (la case sélectionnée garde SA couleur).
+PROCEDURE PUBLIQUE scenario_styleCalendrier_aujourdhui_et_priorite_selection_au_pixel()
+	TestModeHeadless(Faux)
+	OuvreSoeur(FEN_Calendrier)
+	Temporise(50)
+
+	dAuj     est une date   = DateSys()
+	sMois    est une chaîne = Gauche(DateVersChaîne(dAuj, "AAAAMMJJ"), 6)
+	sJourSel est une chaîne = "01"
+	SI dAuj..Jour = 1 ALORS sJourSel = "02"
+	dSel est une date = ChaîneVersDate(sMois + sJourSel)
+
+	CAL..Valeur = dSel
+
+	STY est un styleCalendrier
+	STY..Aujourdhui..CouleurFond = JauneClair
+	STY..Sélection..CouleurFond  = MagentaClair
+	CAL..Style                   = STY
+
+	Temporise(20)
+
+	dbgVérifieEgalité(__DebugCalendrierPixelJour(CAL, dAuj),
+	JauneClair, "Aujourdhui : la case du jour courant est peinte en jaune")
+
+	dbgVérifieEgalité(__DebugCalendrierPixelJour(CAL, dSel),
+	MagentaClair, "Sélection > Aujourdhui : la case sélectionnée garde la couleur de Sélection")
+
+	Ferme(FEN_Calendrier)
+FIN
+
+
+// Une date hors de la page affichée n'est jamais peinte : la mesure rend -1
+// (honnêteté de la sonde — elle ne fabrique pas une couleur depuis le store).
+PROCEDURE PUBLIQUE scenario_styleCalendrier_date_hors_page_non_mesurable()
+	TestModeHeadless(Faux)
+	OuvreSoeur(FEN_Calendrier)
+	Temporise(50)
+
+	CAL..Valeur = ChaîneVersDate("20260715")
+	Temporise(20)
+
+	dbgVérifieEgalité(__DebugCalendrierPixelJour(CAL, ChaîneVersDate("20251225")),
+	-1, "Une date d'un mois non affiché n'est pas peinte : la sonde pixel rend -1")
+
+	Ferme(FEN_Calendrier)
+FIN

@@ -654,6 +654,18 @@
 #define OWL_KANBAN_LISTE_TOTAL       (OWL_KANBAN_COMPTAGE_BASE + 2)
 #define OWL_KANBAN_LISTE_VISIBLE     (OWL_KANBAN_COMPTAGE_BASE + 3)
 
+/* cmd* — destination d'un flux (stdout / stderr) d'un process lance par
+ * ExecuteCommande. cmdCapture = garde le flux pour lecture ; cmdConsole =
+ * herite le fd du parent (non garde) ; cmdIgnore = jette (NUL / /dev/null) ;
+ * cmdFusionne = stderr verse dans stdout (legal seulement sur ModeErreur).
+ * Sentinel-zone : evite une collision avec un entier naturel. Valeurs
+ * internes OWL (reimplementation, pas de valeur canon externe requise). */
+#define OWL_CMD_BASE                 OWL_SENTINEL_OFFSET(124)
+#define OWL_CMD_CAPTURE              (OWL_CMD_BASE + 0)
+#define OWL_CMD_CONSOLE              (OWL_CMD_BASE + 1)
+#define OWL_CMD_IGNORE               (OWL_CMD_BASE + 2)
+#define OWL_CMD_FUSIONNE             (OWL_CMD_BASE + 3)
+
 /* a* — mode d'iteration de ArbreRecupereFils (aPremier reinitialise le
  * curseur et renvoie le 1er fils direct, aSuivant renvoie le fils suivant).
  * Sentinel-zone : evite une collision avec un entier naturel. */

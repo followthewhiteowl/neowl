@@ -1,23 +1,23 @@
-/*  — la page "Nouveautes" de l'aide doit lister les PROPRIETES de
- * widget nouvellement apparues, pas seulement les fiches nommees
- * (natives/types/enums/consts/widgets/chapitres). Regression reelle, de bout
- * en bout (support #439) : `..Plan`/`..Plane` (propriete de plan de fenetre,
- * nouveaute surfacee tardivement) etait absente des Nouveautes parce que
- * `collect_doc_fiches` n'enumerait pas les proprietes -> l'univers du diff ne
- * les contenait jamais.
+/* Navigabilite de la propriete de widget `..Plan` (plan de fenetre) dans
+ * l'aide HTML generee. Historiquement  (support #439).
  *
- * Verification en deux temps sur la sortie reelle de `--dump-doc-html` (le
- * meme generateur que la page livree, baseline chargee depuis
- * tools/doc_fiches_baseline.tsv) :
- *   1. NOVELTIES contient bien l'entree propriete `{"k":"property","n":"Plan"}`
- *      -> `..Plan` ressort (la baseline seedee contient toutes les autres
- *      proprietes SAUF Plan, donc seule Plan surface : pas de flood).
- *   2. DSLPROPS porte la propriete Plan avec son alias EN `"en":"Plane"`
- *      -> la fiche est navigable sous les DEUX formes (FR ..Plan / EN ..Plane),
- *      l'invariant bilingue tient.
+ * Historique / re-scope (, decision dev option A) :  avait
+ * fait ressortir `..Plan` dans la page "Nouveautes" via une exclusion
+ * deliberee de la baseline doc (tools/doc_fiches_baseline.tsv). Ce rattrapage
+ * 1.7.0->1.8.0 est OBSOLETE : la release 1.10.0 a re-gele la baseline, `..Plan`
+ * y est desormais legitimement presente -> ce n'est plus une "nouveaute".
+ * L'assertion NOVELTIES correspondante dependait d'un etat de baseline par
+ * nature transitoire (piege anticipe par le reviewer ) et a donc ete
+ * RETIREE.
  *
- * Boite noire, calque widget_prop_regression_scan.c. Rouge AVANT 
- * (aucune propriete dans l'univers du diff), vert apres. */
+ * Ce qui RESTE verifie, durable et independant de toute baseline : la propriete
+ * `..Plan` est enumeree dans le catalogue de proprietes de l'aide HTML
+ * (DSLPROPS) sous ses DEUX formes canoniques FR `..Plan` / EN `..Plane`
+ * (invariant bilingue, Regle 6). Rouge si le generateur doc-html cesse
+ * d'emettre la propriete ou son alias EN.
+ *
+ * Boite noire sur la sortie reelle de `--dump-doc-html` (meme generateur que
+ * la page livree). */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -88,32 +88,25 @@ int main(int argc, char** argv) {
 
     int fails = 0;
 
-    /* 1. Plan ressort comme nouveaute propriete. */
-    if (strstr(out, "{\"k\":\"property\",\"n\":\"Plan\"") != NULL) {
-        printf("  OK  NOVELTIES contient la propriete nouvelle ..Plan\n");
-    } else {
-        fprintf(stderr, "FAIL: `{\"k\":\"property\",\"n\":\"Plan\"}` absent de NOVELTIES "
-                "(..Plan ne ressort pas dans les Nouveautes)\n");
-        fails++;
-    }
-
-    /* 2. Navigable FR ..Plan ET EN ..Plane (invariant bilingue). */
+    /* Navigable FR ..Plan ET EN ..Plane (invariant bilingue) dans le catalogue
+     * de proprietes de l'aide HTML generee. Prouve aussi que le generateur
+     * enumere bien les proprietes de widget (sinon Plan serait absente). */
     if (strstr(out, "\"n\":\"Plan\",\"en\":\"Plane\"") != NULL) {
         printf("  OK  DSLPROPS porte la propriete Plan avec alias EN Plane\n");
     } else {
         fprintf(stderr, "FAIL: `\"n\":\"Plan\",\"en\":\"Plane\"` absent de DSLPROPS "
-                "(fiche Plan non navigable sous sa forme EN ..Plane)\n");
+                "(propriete Plan non navigable sous sa forme EN ..Plane)\n");
         fails++;
     }
 
     free(out);
 
-    printf("=== feat/2392 ..Plan dans les Nouveautes de l'aide ===\n");
+    printf("=== propriete ..Plan/..Plane navigable bilingue dans l'aide HTML ===\n");
     printf("Echecs : %d\n", fails);
     if (fails > 0) {
         printf("RESULT: RED (%d)\n", fails);
         return 1;
     }
-    printf("RESULT: GREEN (..Plan listee en Nouveautes, bilingue)\n");
+    printf("RESULT: GREEN (..Plan/..Plane presente dans DSLPROPS)\n");
     return 0;
 }

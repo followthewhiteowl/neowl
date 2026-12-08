@@ -1,0 +1,7 @@
+//  — une Énumération (type de donnée pur) déclarée seule au top-level
+// devient lançable directement : no-op, exit 0, aucune erreur anti-silence.
+eCouleur est une Énumération
+	Rouge
+	Vert
+	Bleu
+FIN

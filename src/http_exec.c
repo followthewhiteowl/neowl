@@ -31,6 +31,7 @@
 #include "http_openapi.h"          /*  : generateur du document OpenAPI 3 */
 #include "session_store.h"         /*  : store de session par visiteur (memoire) */
 #include "sentinels.h"             /*  : OWL_SESSION_MEMOIRE/FICHIER/COOKIE */
+#include "debug_stdio.h"           /*  : attache differee du debogueur (owl serve --debug) */
 /* scanner.h n'est PAS inclus ici : son enum TokenType entre en collision avec
  * winnt.h (windows.h, tire par l'abstraction thread). On declare le seul
  * symbole utile (lecture accent-insensible des champs de reponse). */
@@ -3610,6 +3611,15 @@ static void* hx_thread_fn(void* arg)
     hx_deverrouille(&x->m);
 
     if (ok && initOk) {
+        /*  — `owl serve --debug` : attacher le debogueur a CETTE VM
+         * (son proprietaire) et rejouer les breakpoints pending. L'attache est
+         * faite ICI, apres vm_init + prepare_vm + FinInitialisation et AVANT que
+         * le drain ne traite la moindre requete : hx_drain_loop (ci-dessous) ne
+         * demarre qu'apres ce retour, donc un handler surRequête ne peut tourner
+         * sans que ses breakpoints soient deja armes. Gate interne (wait_for_run).
+         * No-op hors serve-debug (zero overhead en serve nominal). */
+        debug_stdio_attach_now();
+
         /* Pool de drain (LOT 3) : APRES le bootstrap one-shot, lancer M-1
          * threads exécuteurs supplémentaires. Le maitre est le M-ieme drain.
          * Tous drainent le MEME FIFO (sous x->m) ; le GIL serialise l'execution

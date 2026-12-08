@@ -1,0 +1,60 @@
+// Runtime GUI (widgets montés, offscreen) : les deux événements du Champ
+// Calendrier sont émis pour de vrai. On synthétise un clic utilisateur sur un
+// jour et un changement de mois affiché (via les signaux réels du widget), puis
+// on vérifie que les handlers ont bien été appelés avec le bon paramètre.
+//
+// __DebugCalendrierSimuleClicJour(CAL, date)       -> signal clicked(QDate)
+// __DebugCalendrierSimuleAffichageMois(CAL, an, mois) -> signal currentPageChanged
+//
+// surAffichageMois(mois est une date) : mois = 1er jour du mois affiché, cohérent
+// avec CalendrierPosition. surSélectionJour(jour est une date) : jour cliqué.
+
+// Globals mis à jour par les handlers de FEN_CalendrierEvents (cross-fichier).
+gNbAffichageMois_evt est un entier = 0
+gNbSelectionJour_evt est un entier = 0
+gDernierMois_evt est une date
+gDernierJour_evt est une date
+
+TestModeHeadless(Faux)
+
+
+OuvreSoeur(FEN_CalendrierEvents)
+Temporise(50)
+
+// Au départ, rien n'a été émis.
+dbgVérifieEgalité(gNbSelectionJour_evt, 0, "Aucune sélection émise à l'ouverture")
+dbgVérifieEgalité(gNbAffichageMois_evt, 0, "Aucun affichage de mois émis à l'ouverture")
+
+// --- 1. Sélection d'un jour par l'utilisateur -> surSélectionJour(jour).
+__DebugCalendrierSimuleClicJour(CAL, ChaîneVersDate("20260615"))
+Temporise(20)
+dbgVérifieEgalité(gNbSelectionJour_evt, 1, "surSélectionJour émis exactement une fois")
+dbgVérifieEgalité(gDernierJour_evt, ChaîneVersDate("20260615"),
+"Le paramètre jour = la date réellement cliquée")
+
+// --- 2. Changement de mois affiché -> surAffichageMois(mois = 1er du mois).
+__DebugCalendrierSimuleAffichageMois(CAL, 2026, 9)
+Temporise(20)
+dbgVérifieEgalité(gNbAffichageMois_evt, 1, "surAffichageMois émis exactement une fois")
+dbgVérifieEgalité(gDernierMois_evt, ChaîneVersDate("20260901"),
+"Le paramètre mois = 1er jour du mois affiché (cohérent avec CalendrierPosition)")
+
+// --- 3. Second clic : le compteur avance, pas de blocage/ré-entrance.
+__DebugCalendrierSimuleClicJour(CAL, ChaîneVersDate("20260903"))
+Temporise(20)
+dbgVérifieEgalité(gNbSelectionJour_evt, 2, "surSélectionJour émis une seconde fois")
+dbgVérifieEgalité(gDernierJour_evt, ChaîneVersDate("20260903"),
+"Le paramètre jour suit la nouvelle date cliquée")
+
+// --- 4. Mutation programmatique du modèle (sync widget) : NE DOIT PAS émettre
+// surSélectionJour ni surAffichageMois (ce ne sont pas des gestes utilisateur).
+CalendrierSelectPlus(CAL, ChaîneVersDate("20260720"))
+Temporise(20)
+dbgVérifieEgalité(gNbSelectionJour_evt, 2,
+"La sélection programmatique n'émet pas surSélectionJour")
+dbgVérifieEgalité(gNbAffichageMois_evt, 1,
+"Le repositionnement programmatique du mois n'émet pas surAffichageMois")
+
+
+Ferme(FEN_CalendrierEvents)
+dbgBilanTest()

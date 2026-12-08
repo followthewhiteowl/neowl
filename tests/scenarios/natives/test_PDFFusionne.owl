@@ -1,0 +1,138 @@
+// @sujet : PDFFusionne
+// @résumé : Fusionne plusieurs fichiers PDF existants en un seul, dans l'ordre
+// des arguments. La mesure ne se contente jamais du booléen de retour : le
+// fichier résultat est relu avec PDFNombreDePages pour vérifier que le nombre
+// de pages produit est bien la somme des entrées (auto-cohérence des deux
+// natives du même chantier).
+
+// Construit un PDF de n pages à l'emplacement donné, via des sauts de page.
+PROCEDURE pdffusionne_construit(chemin est une chaîne, nPages est un entier)
+	iDestination(iPDFGénérique, chemin)
+	compteur est un entier = 1
+	TANTQUE compteur <= nPages
+		iImprime("Page " + compteur)
+		SI compteur < nPages ALORS
+			iSautePage()
+		FIN
+		compteur += 1
+	FIN
+	iFinImprime()
+FIN
+
+// ════════════════════════════════════════════════════════════════════════════════════
+// SECTION PUBLIQUE — scénarios documentaires (usage typique, valeur pédagogique)
+// ════════════════════════════════════════════════════════════════════════════════════
+
+// Fusionner deux fichiers PDF produit un fichier dont le nombre de pages est
+// la somme exacte des deux entrées.
+PROCEDURE PUBLIQUE scenario_fusionne_deux_fichiers()
+	cheminA      est une chaîne = fRepTemp() + "test_pdffusionne_a.pdf"
+	cheminB      est une chaîne = fRepTemp() + "test_pdffusionne_b.pdf"
+	cheminSortie est une chaîne = fRepTemp() + "test_pdffusionne_ab.pdf"
+	pdffusionne_construit(cheminA, 1)
+	pdffusionne_construit(cheminB, 2)
+
+	bSucces est un booléen = PDFFusionne(cheminSortie, cheminA, cheminB)
+
+	dbgVérifieVrai(bSucces, "la fusion de deux fichiers réussit")
+	dbgVérifieEgalité(PDFNombreDePages(cheminSortie), 3,
+	"le résultat compte la somme exacte des pages des deux entrées (1 + 2)")
+FIN
+
+// La forme variadique accepte 3 fichiers (ou plus) : le résultat compte la
+// somme des trois entrées.
+PROCEDURE PUBLIQUE scenario_fusionne_trois_fichiers_variadique()
+	cheminA      est une chaîne = fRepTemp() + "test_pdffusionne_var_a.pdf"
+	cheminB      est une chaîne = fRepTemp() + "test_pdffusionne_var_b.pdf"
+	cheminC      est une chaîne = fRepTemp() + "test_pdffusionne_var_c.pdf"
+	cheminSortie est une chaîne = fRepTemp() + "test_pdffusionne_var_abc.pdf"
+	pdffusionne_construit(cheminA, 1)
+	pdffusionne_construit(cheminB, 1)
+	pdffusionne_construit(cheminC, 2)
+
+	bSucces est un booléen = PDFFusionne(cheminSortie, cheminA, cheminB, cheminC)
+
+	dbgVérifieVrai(bSucces, "la fusion de trois fichiers réussit")
+	dbgVérifieEgalité(PDFNombreDePages(cheminSortie), 4,
+	"le résultat compte la somme exacte des pages des trois entrées (1 + 1 + 2)")
+FIN
+
+// La forme anglaise PDFMerge produit un résultat identique (même nombre de
+// pages) à la forme française, sur des entrées équivalentes.
+PROCEDURE PUBLIQUE scenario_alias_anglais_equivalent()
+	cheminA      est une chaîne = fRepTemp() + "test_pdffusionne_en_a.pdf"
+	cheminB      est une chaîne = fRepTemp() + "test_pdffusionne_en_b.pdf"
+	cheminSortie est une chaîne = fRepTemp() + "test_pdffusionne_en_ab.pdf"
+	pdffusionne_construit(cheminA, 2)
+	pdffusionne_construit(cheminB, 3)
+
+	bSucces est un booléen = PDFMerge(cheminSortie, cheminA, cheminB)
+
+	dbgVérifieVrai(bSucces, "PDFMerge réussit comme PDFFusionne")
+	dbgVérifieEgalité(PDFNombreDePages(cheminSortie), 5,
+	"PDFMerge produit la même somme de pages que PDFFusionne (2 + 3)")
+FIN
+
+// ════════════════════════════════════════════════════════════════════════════════════
+// SECTION PRIVEE — edge cases techniques (invisible dans owl examples)
+// ════════════════════════════════════════════════════════════════════════════════════
+
+// Un des fichiers sources est absent : pas de crash, échec propre signalé.
+PROCEDURE PRIVÉE scenario_edge_fichier_source_absent()
+	cheminA      est une chaîne = fRepTemp() + "test_pdffusionne_edge_a.pdf"
+	cheminAbsent est une chaîne = fRepTemp() + "test_pdffusionne_edge_jamais_cree.pdf"
+	cheminSortie est une chaîne = fRepTemp() + "test_pdffusionne_edge_sortie1.pdf"
+	pdffusionne_construit(cheminA, 1)
+	fSupprime(cheminAbsent)
+
+	bSucces est un booléen = PDFFusionne(cheminSortie, cheminA, cheminAbsent)
+	bErreur est un booléen = ErreurDétectée
+
+	dbgVérifieFaux(bSucces, "la fusion échoue proprement quand une source est absente")
+	dbgVérifieVrai(bErreur, "une source absente déclenche ErreurDétectée")
+FIN
+
+// Un des fichiers sources existe mais n'est pas un PDF valide : échec propre.
+PROCEDURE PRIVÉE scenario_edge_source_corrompue()
+	cheminA        est une chaîne = fRepTemp() + "test_pdffusionne_edge_corrompu_a.pdf"
+	cheminCorrompu est une chaîne = fRepTemp() + "test_pdffusionne_edge_corrompu.pdf"
+	cheminSortie   est une chaîne = fRepTemp() + "test_pdffusionne_edge_sortie2.pdf"
+	pdffusionne_construit(cheminA, 1)
+	fSauveTexte(cheminCorrompu, "Ceci n'est pas un contenu PDF valide.")
+
+	bSucces est un booléen = PDFFusionne(cheminSortie, cheminA, cheminCorrompu)
+	bErreur est un booléen = ErreurDétectée
+
+	dbgVérifieFaux(bSucces, "la fusion échoue proprement quand une source est corrompue")
+	dbgVérifieVrai(bErreur, "une source corrompue déclenche ErreurDétectée")
+FIN
+
+// Moins de deux fichiers à fusionner (un seul fichier source) : échec propre,
+// pas de fichier résultat produit par accident.
+PROCEDURE PRIVÉE scenario_edge_moins_de_deux_entrees()
+	cheminA      est une chaîne = fRepTemp() + "test_pdffusionne_edge_unseul_a.pdf"
+	cheminSortie est une chaîne = fRepTemp() + "test_pdffusionne_edge_unseul_sortie.pdf"
+	pdffusionne_construit(cheminA, 1)
+
+	bSucces est un booléen = PDFFusionne(cheminSortie, cheminA)
+	bErreur est un booléen = ErreurDétectée
+
+	dbgVérifieFaux(bSucces, "fusionner un seul fichier (moins de deux entrées) échoue proprement")
+	dbgVérifieVrai(bErreur, "moins de deux entrées à fusionner déclenche ErreurDétectée")
+FIN
+
+// Le chemin de sortie pointe vers un répertoire qui n'existe pas : écriture
+// impossible, échec propre (pas de crash).
+PROCEDURE PRIVÉE scenario_edge_sortie_non_ecrivable()
+	cheminA      est une chaîne = fRepTemp() + "test_pdffusionne_edge_nonecrit_a.pdf"
+	cheminB      est une chaîne = fRepTemp() + "test_pdffusionne_edge_nonecrit_b.pdf"
+	cheminSortie est une chaîne = fRepTemp() + "test_pdffusionne_dossier_inexistant_xyz/sortie.pdf"
+	pdffusionne_construit(cheminA, 1)
+	pdffusionne_construit(cheminB, 1)
+
+	bSucces est un booléen = PDFFusionne(cheminSortie, cheminA, cheminB)
+	bErreur est un booléen = ErreurDétectée
+
+	dbgVérifieFaux(bSucces, "un chemin de sortie non écrivable échoue proprement")
+	dbgVérifieVrai(bErreur, "un chemin de sortie non écrivable déclenche ErreurDétectée")
+FIN

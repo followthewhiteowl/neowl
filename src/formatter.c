@@ -4280,7 +4280,7 @@ static void emit_normalized_line(const char* line, int len, Buffer* out,
             i++;
             if (i < len) {
                 char n = line[i];
-                if ((c == '<' && (n == '=' || n == '>')) ||
+                if ((c == '<' && (n == '=' || n == '>' || n == '-')) ||   /* `<=`, `<>`, ou `<-` (reference) */
                     (c == '>' && n == '=') ||
                     (c == '=' && (n == '=' || n == ']' || n == '>')) ||   /* `==`, `=]`, ou `=>` (lambda) */
                     (c == '!' && n == '=') ||
@@ -5643,6 +5643,27 @@ static const char* format_line_content(const char* p, Buffer* out,
                         }
                     }
                 }
+                /*  — cascade `<receveur indexe>..Police..<sous-prop>` en
+                 * translate : le receveur indexe (`Cellule[1,1]`, `CAL[date]`) n'a
+                 * pas pu etre type par le marcheur, donc `Police`/`Font` est emis
+                 * par ce chemin catalogue-a-plat avec cascadeType encore -1, et le
+                 * segment suivant (`..Nom`/`..Taille`) partait verbatim. On rearme
+                 * cascadeType sur le type composite Police : le `..<sous-prop>`
+                 * suivant resout alors via le chemin type en tete de boucle
+                 * (Nom->Name, Taille->Size).
+                 *
+                 * Perimetre borne a Police/Font (tranche dev) : le trou racine
+                 * (perte de type apres TOUT receveur indexe non resolu) touche
+                 * aussi `..Cadre..`, `..Bordure..`, laisses verbatim. Correctif
+                 * cible, pas une refonte du marcheur de cascade.
+                 *
+                 * Homonyme-safety : ce chemin n'est atteint qu'en `..` (invariant
+                 * 6 : `..` = propriete de type compose) ; un champ utilisateur
+                 * `Police` d'une Structure s'ecrit en `.` et ne passe jamais ici. */
+                if (g_fmt_target_lang != OWL_TRANSLATE_NONE &&
+                    (ident_equal_ci_accent(wordStart, wordLen, "Police", 6) ||
+                     ident_equal_ci_accent(wordStart, wordLen, "Font", 4)))
+                    cascadeType = fmt_composite_type_index("Police", 6);
                 if (pnorm != NULL) {
                     buf_puts(out, pnorm);
                 } else {

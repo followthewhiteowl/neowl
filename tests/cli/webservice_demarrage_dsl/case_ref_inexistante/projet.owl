@@ -1,0 +1,9 @@
+// WebserviceDémarrage pointe une instance qui n'existe dans aucun
+// compagnon : référence invalide, doit être rejetée avec un message
+// pointant le champ.
+AppRefInexistante est un Projet
+	PROPRIETES
+		Langues             = [langueFrançais]
+		WebserviceDémarrage = ServiceInexistant
+	FIN
+FIN

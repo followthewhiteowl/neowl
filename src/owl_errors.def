@@ -451,13 +451,6 @@ OWL_ERROR(E_SEM_AMBIGUOUS_SYMBOL, "semantic",
           "Symbole ambigu, utiliser le nom qualifié (ex: "
           "collection.Nom).",
           "Ambiguous symbol, use qualified name (e.g. collection.Name).")
-OWL_ERROR(E_SEM_REASSIGN_REFERENCE_OP, "semantic",
-          "L'opérateur '<-' n'est pas nécessaire en OWL : '=' sur un "
-          "objet donne déjà une référence. Utilisez '<=' pour forcer "
-          "une copie profonde.",
-          "Operator '<-' is not needed in OWL: '=' on an object already "
-          "gives a reference. Use '<=' to force a deep copy.")
-
 /* --- Call / parameter / default semantic errors --- */
 OWL_ERROR(E_SEM_EXECUTE_NEEDS_PROC_ARG, "semantic",
           "'Exécute' attend au moins un argument procédure.",
@@ -2252,6 +2245,14 @@ OWL_ERROR(E_SEM_PROJET_LANGUES_MANQUANT, "semantic",
           "Langues (ex. : Langues = [langueFran\xc3\xa7" "ais]).",
           "The project must declare at least one language through the "
           "Languages field (e.g. Languages = [languageFrench]).")
+OWL_ERROR(E_SEM_PROJET_DEMARRAGE_EXCLUSIF, "semantic",
+          "Un projet d\xc3\xa9signe un seul point de d\xc3\xa9marrage : "
+          "Fen\xc3\xaatreD\xc3\xa9marrage (projet avec interface) et "
+          "WebserviceD\xc3\xa9marrage (service web) ne peuvent pas "
+          "\xc3\xaatre renseign\xc3\xa9s ensemble.",
+          "A project designates a single startup entry point: "
+          "StartupWindow (interface project) and StartupWebservice "
+          "(web service) cannot both be set.")
 OWL_ERROR(E_SEM_PROJET_POLICES_NON_CHAINE, "semantic",
           "Le champ Polices n'accepte que des chemins de fichier entre "
           "guillemets (ex. : Polices = [\"polices/manrope.ttf\"]).",

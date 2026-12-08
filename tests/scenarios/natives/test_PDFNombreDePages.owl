@@ -1,0 +1,117 @@
+// @sujet : PDFNombreDePages
+// @résumé : Nombre total de pages d'un fichier PDF, mot de passe d'ouverture
+// optionnel. Les fixtures sont générées à la volée (iDestination + iSautePage)
+// pour un nombre de pages connu avec certitude, sans fichier binaire committé.
+
+// ════════════════════════════════════════════════════════════════════════════════════
+// SECTION PUBLIQUE — scénarios documentaires (usage typique, valeur pédagogique)
+// ════════════════════════════════════════════════════════════════════════════════════
+
+// Un PDF d'une seule page renvoie 1.
+PROCEDURE PUBLIQUE scenario_compte_une_page()
+	chemin est une chaîne = fRepTemp() + "test_pdfnombredepages_1page.pdf"
+	iDestination(iPDFGénérique, chemin)
+	iImprime("Page unique.")
+	iFinImprime()
+
+	nPages est un entier = PDFNombreDePages(chemin)
+
+	dbgVérifieEgalité(nPages, 1, "un PDF sans saut de page compte une seule page")
+FIN
+
+// Un PDF découpé par trois sauts de page compte quatre pages.
+PROCEDURE PUBLIQUE scenario_compte_plusieurs_pages()
+	chemin est une chaîne = fRepTemp() + "test_pdfnombredepages_4pages.pdf"
+	iDestination(iPDFGénérique, chemin)
+	iImprime("Première page.")
+	iSautePage()
+	iImprime("Deuxième page.")
+	iSautePage()
+	iImprime("Troisième page.")
+	iSautePage()
+	iImprime("Quatrième page.")
+	iFinImprime()
+
+	nPages est un entier = PDFNombreDePages(chemin)
+
+	dbgVérifieEgalité(nPages, 4, "trois sauts de page produisent un PDF de quatre pages")
+FIN
+
+// Un PDF protégé par un mot de passe d'ouverture se compte correctement dès
+// lors que le mot de passe est fourni en second argument.
+PROCEDURE PUBLIQUE scenario_compte_les_pages_avec_mot_de_passe_ouverture()
+	chemin est une chaîne      = fRepTemp() + "test_pdfnombredepages_protege.pdf"
+	param  est un pdfParamètre
+	param..MotDePasseOuverture = "ouvrepdf123"
+	iParamètrePDF(param)
+	iDestination(iPDFGénérique, chemin)
+	iImprime("Première page protégée.")
+	iSautePage()
+	iImprime("Deuxième page protégée.")
+	iFinImprime()
+
+	nPages est un entier = PDFNombreDePages(chemin, "ouvrepdf123")
+
+	dbgVérifieEgalité(nPages, 2, "un PDF chiffré se compte correctement avec le bon mot de passe")
+FIN
+
+// La forme anglaise PDFNumberOfPages renvoie exactement la même valeur que la
+// forme française sur le même fichier.
+PROCEDURE PUBLIQUE scenario_alias_anglais_equivalent()
+	chemin est une chaîne = fRepTemp() + "test_pdfnombredepages_alias.pdf"
+	iDestination(iPDFGénérique, chemin)
+	iImprime("Page A.")
+	iSautePage()
+	iImprime("Page B.")
+	iSautePage()
+	iImprime("Page C.")
+	iFinImprime()
+
+	dbgVérifieEgalité(PDFNumberOfPages(chemin), PDFNombreDePages(chemin),
+	"PDFNumberOfPages et PDFNombreDePages renvoient la même valeur sur le même fichier")
+FIN
+
+// ════════════════════════════════════════════════════════════════════════════════════
+// SECTION PRIVEE — edge cases techniques (invisible dans owl examples)
+// ════════════════════════════════════════════════════════════════════════════════════
+
+// Un fichier absent ne doit jamais faire planter l'exécution : l'erreur est
+// posée proprement, vérifiée AVANT toute autre instruction (sentinelle g_err_fresh).
+PROCEDURE PRIVÉE scenario_edge_fichier_absent()
+	chemin est une chaîne = fRepTemp() + "test_pdfnombredepages_jamais_cree.pdf"
+	fSupprime(chemin)
+
+	nPages  est un entier  = PDFNombreDePages(chemin)
+	bErreur est un booléen = ErreurDétectée
+
+	dbgVérifieVrai(bErreur, "un fichier PDF absent déclenche ErreurDétectée")
+FIN
+
+// Un fichier existant mais qui n'est pas un PDF valide (en-tête absente, octets
+// arbitraires) ne doit pas faire planter l'exécution non plus.
+PROCEDURE PRIVÉE scenario_edge_fichier_corrompu()
+	chemin est une chaîne = fRepTemp() + "test_pdfnombredepages_corrompu.pdf"
+	fSauveTexte(chemin, "Ceci n'est pas un contenu PDF valide.")
+
+	nPages  est un entier  = PDFNombreDePages(chemin)
+	bErreur est un booléen = ErreurDétectée
+
+	dbgVérifieVrai(bErreur, "un fichier qui n'est pas un PDF valide déclenche ErreurDétectée")
+FIN
+
+// Un PDF chiffré interrogé sans le bon mot de passe (ou sans mot de passe du
+// tout) ne doit pas planter : l'erreur est posée proprement.
+PROCEDURE PRIVÉE scenario_edge_mot_de_passe_incorrect()
+	chemin est une chaîne      = fRepTemp() + "test_pdfnombredepages_mdp_incorrect.pdf"
+	param  est un pdfParamètre
+	param..MotDePasseOuverture = "lebonmdp"
+	iParamètrePDF(param)
+	iDestination(iPDFGénérique, chemin)
+	iImprime("Page protégée.")
+	iFinImprime()
+
+	nPages  est un entier  = PDFNombreDePages(chemin, "unmauvaismdp")
+	bErreur est un booléen = ErreurDétectée
+
+	dbgVérifieVrai(bErreur, "un mauvais mot de passe d'ouverture déclenche ErreurDétectée")
+FIN

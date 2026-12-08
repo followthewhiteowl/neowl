@@ -9,7 +9,7 @@ FIN
 
 PROCEDURE scenario_singleton_mutation_persistante()
 	// Modification via une reference au singleton.
-	cConfig.m_Inst.sNom = "production"
+	cConfig.m_Inst.sNom     = "production"
 	cConfig.m_Inst.nVersion = 42
 
 	dbgVérifieEgalité(cConfig.m_Inst.sNom, "production", "Mutation singleton persiste (sNom)")
@@ -20,7 +20,10 @@ PROCEDURE scenario_singleton_meme_instance()
 	// Deux acces distincts referencent le MEME objet, pas deux copies.
 	cConfig.m_Inst.sNom = "alpha"
 
-	oRef est un cConfig = cConfig.m_Inst
+	// AJUSTEMENT  : '=' copie desormais en surface. Le motif
+	// singleton veut explicitement que oRef SOIT l'instance partagee, donc
+	// '<-' (reference), pas '='.
+	oRef est un cConfig <- cConfig.m_Inst
 	dbgVérifieEgalité(oRef.sNom, "alpha", "Reference partage la valeur")
 
 	// Mutation via la reference visible cote singleton.

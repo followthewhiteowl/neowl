@@ -56,6 +56,9 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 OWL_ROOT="$(cd "$ROOT/../../.." && pwd)"
 
+# shellcheck source=tests/cli/serve/_lib.sh
+. "$ROOT/../serve/_lib.sh"
+
 OWL="${OWL_BIN:-$OWL_ROOT/build/owl.exe}"
 if [ ! -f "$OWL" ]; then
     echo "owl.exe introuvable: $OWL -- lance 'make' d'abord"
@@ -111,18 +114,12 @@ demarre_dev() {
     (cd "$FIXT_DIR" && OWL_VM_THREADS="$nb_threads" "$OWL" dev "$FICHIER" --port "$port") > "$out" 2>&1 &
     SERVEUR_PID=$!
 
-    local deadline=$((SECONDS + 5))
-    while [ $SECONDS -lt $deadline ]; do
-        if grep -qE "en écoute|en ecoute" "$out" 2>/dev/null; then
-            SERVEUR_ETAT="monte"
-            break
-        fi
-        if ! kill -0 "$SERVEUR_PID" 2>/dev/null; then
-            SERVEUR_ETAT="sorti"
-            break
-        fi
-        sleep 0.2
-    done
+    serve_wait_mount "$out" "" "$SERVEUR_PID"
+    case $? in
+        0) SERVEUR_ETAT="monte"   ;;
+        1) SERVEUR_ETAT="sorti"   ;;
+        *) SERVEUR_ETAT="timeout" ;;
+    esac
 
     SERVEUR_LOG="$(cat "$out")"
     rm -f "$out"

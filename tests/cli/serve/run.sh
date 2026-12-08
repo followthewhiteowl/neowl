@@ -28,6 +28,9 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 OWL_ROOT="$(cd "$ROOT/../../.." && pwd)"
 
+# shellcheck source=tests/cli/serve/_lib.sh
+. "$ROOT/_lib.sh"
+
 OWL="${OWL_BIN:-$OWL_ROOT/build/owl.exe}"
 if [ ! -f "$OWL" ]; then
     echo "owl.exe introuvable: $OWL — lance 'make' d'abord"
@@ -45,29 +48,21 @@ OUT="$(mktemp)"
 (cd "$PROJET_DIR" && "$OWL" serve "$(basename "$API")" --port "$PORT") > "$OUT" 2>&1 &
 PID=$!
 
-# Attente bornée (5 s) : soit le process meurt vite (échec de compilation --
-# rouge attendu aujourd'hui), soit il imprime la ligne de montage ("en
-# écoute") et reste vivant en attente de Ctrl-C (vert attendu après fix).
-DEADLINE=$((SECONDS + 5))
-STATE="timeout"
-while [ $SECONDS -lt $DEADLINE ]; do
-    if grep -q "en écoute" "$OUT" 2>/dev/null || grep -q "en ecoute" "$OUT" 2>/dev/null; then
-        STATE="monte"
-        break
-    fi
-    if ! kill -0 "$PID" 2>/dev/null; then
-        STATE="sorti"
-        break
-    fi
-    sleep 0.2
-done
+# Attente bornée : soit le process meurt vite (échec de compilation -- rouge
+# attendu avant fix), soit il imprime la ligne de montage ("en écoute") et reste
+# vivant en attente de Ctrl-C (vert attendu après fix). Budget généreux par
+# défaut (helper) pour absorber le cold-start Defender ; retour immédiat dès le
+# montage. Override possible via $OWL_SERVE_MOUNT_BUDGET.
+serve_wait_mount "$OUT" "" "$PID"
+case $? in
+    0) STATE="monte"   ;;
+    1) STATE="sorti"   ;;
+    *) STATE="timeout" ;;
+esac
 
 # Nettoyage systématique : jamais de serveur de test qui continue à tourner
 # après ce script, quel que soit l'état constaté.
-if kill -0 "$PID" 2>/dev/null; then
-    kill "$PID" 2>/dev/null
-    wait "$PID" 2>/dev/null
-fi
+serve_teardown "$PID"
 
 CONTENU="$(cat "$OUT")"
 rm -f "$OUT"
@@ -90,7 +85,7 @@ case "$STATE" in
         exit 1
         ;;
     timeout)
-        echo "cli_serve_projet_multi: RESULT: RED (timeout -- ni erreur de compilation ni montage détectés sous 5s)"
+        echo "cli_serve_projet_multi: RESULT: RED (timeout -- ni erreur de compilation ni montage détectés dans le budget)"
         exit 1
         ;;
 esac

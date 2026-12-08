@@ -1,0 +1,34 @@
+// @sujet : CalendrierSelect, CalendarSelect
+// @résumé : renvoie la date actuellement sélectionnée d'un champ Calendrier,
+// posée au préalable par CalendrierSelectPlus — type de retour `date`.
+//
+// Ressource DSL : FEN_Calendrier.owl (voisin).
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_calendrierSelect_renvoie_la_date_posee()
+	Ouvre(FEN_Calendrier)
+
+	uneDate est une date = ChaîneVersDate("20260615")
+	CalendrierSelectPlus(CAL, uneDate)
+
+	dSelection est une date = CalendrierSelect(CAL)
+	dbgVérifieEgalité(dSelection, uneDate, "CalendrierSelect renvoie la date posée par CalendrierSelectPlus")
+
+	Ferme(FEN_Calendrier)
+FIN
+
+
+// Forme anglaise.
+PROCEDURE PUBLIQUE scenario_calendarSelect_bilingue()
+	Ouvre(FEN_Calendrier)
+
+	uneDate est une date = ChaîneVersDate("20260704")
+	CalendarSelectPlus(CAL, uneDate)
+
+	dSelection est une date = CalendarSelect(CAL)
+	dbgCheckEqual(dSelection, uneDate, "CalendarSelect mirrors CalendrierSelect")
+
+	Ferme(FEN_Calendrier)
+FIN

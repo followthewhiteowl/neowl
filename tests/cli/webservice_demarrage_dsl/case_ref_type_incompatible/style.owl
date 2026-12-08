@@ -1,0 +1,9 @@
+// Compagnon : une instance de style, PAS un service web. Enveloppée dans
+// une Collection pour rester visible depuis projet.owl. Sert à vérifier
+// que WebserviceDémarrage rejette toute référence dont le type n'est pas
+// ServiceREST (, même garde que FenêtreDémarrage / Fenêtre).
+COL_Style est une CollectionDeProcédures
+	StyleIncompatible est un styleBouton = {
+		CadreExtérieur = { CouleurFond = Rouge }
+	}
+FIN

@@ -39,4 +39,30 @@ bool debug_stdio_start(void);
  * son enregistrement). No-op si le mode stdio n'a pas demarre. */
 void debug_stdio_wait_for_run(void);
 
+/* ================================================================
+ * Variante SERVEUR ( — `owl serve --debug`)
+ *
+ * Meme protocole ligne-a-ligne, mais la VM ne vit PAS sur le thread qui
+ * appelle ce start : elle naitra plus tard sur le thread executeur du
+ * serve (http_exec.c, ). Deux differences avec debug_stdio_start :
+ *
+ *   1. l'attache (owl_debug_attach, qui snapshote vm.globals) est DIFFEREE
+ *      jusqu'a debug_stdio_attach_now(), appele SUR le thread executeur une
+ *      fois sa VM prete — l'attache doit se faire sur le thread proprietaire
+ *      de la VM ;
+ *   2. les breakpoints recus avant l'attache sont memorises dans une liste
+ *      locale (pending) INDEPENDANTE de owl_debug_state : le vm_init du
+ *      thread executeur remet owl_debug_state a zero, la liste pending leur
+ *      survit et est rejouee a l'attache.
+ *
+ * Le reste (hello, gate run/continue, get_stack/locals, event stopped) est
+ * identique a debug_stdio_start. ================================================================ */
+bool debug_stdio_start_serve(void);
+
+/* Attache le debogueur a la VM COURANTE et rejoue les breakpoints pending.
+ * A appeler UNE FOIS sur le thread executeur du serve, apres vm_init +
+ * compilation + FinInitialisation et AVANT de servir la moindre requete.
+ * No-op si debug_stdio_start_serve n'a pas demarre. */
+void debug_stdio_attach_now(void);
+
 #endif

@@ -1,0 +1,4 @@
+target: StructCode.owl
+exit_code: 0
+output_present: STRUCT_CODE:7
+output_absent: ne peut pas être

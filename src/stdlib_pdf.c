@@ -44,6 +44,16 @@
 #include <stdlib.h>
 #include <string.h>
 
+/*  — manipulation de PDF externes (comptage de pages, fusion) via qpdf.
+ * La lib qpdf est linkee statiquement dans le build GUI (OWL_HAS_QPDF). En
+ * l'absence de qpdf (ne devrait pas arriver pour ce module, compile GUI-only),
+ * les natives posent une soft-error propre. */
+#ifdef OWL_HAS_QPDF
+#  include <qpdf/qpdf-c.h>
+#  include <qpdf/qpdfjob-c.h>
+#  include <qpdf/Constants.h>
+#endif
+
 static OwlPdfDoc* g_doc = NULL;
 /* Chemin du PDF en cours d'ecriture. Capture par iDestination, lu par
  * iFinImprime pour le hook qpdf post-traitement. */
@@ -1583,6 +1593,13 @@ static void etat_page_break_with_hook(OwlPdfDoc* d);
  * pour localiser le BasDePage a reserver lors de la pagination automatique. */
 static const OwlEtatDecl* g_current_etat = NULL;
 
+/*  — rect du fond image composite au DERNIER iImprimeEtat, en mm
+ * (origine coin haut-gauche de la page physique). Expose par le hook
+ * iEtatFondRect pour verifier le calage. g_etat_fond_present=false si aucun
+ * fond n'a ete emis (ImageFondImprimee=Faux ou ImageFond vide/introuvable). */
+static bool   g_etat_fond_present = false;
+static double g_etat_fond_rect[4] = {0, 0, 0, 0};
+
 /* Garde-fou anti-recursion pour le hook iSautePage : quand le hook s'execute
  * (BasDePage -> saut -> HautDePage), un appel iSautePage fait depuis le
  * code de BasDePage/HautDePage doit faire un saut "brut" sans relancer le
@@ -1834,6 +1851,58 @@ static void apply_etat_properties(OwlPdfDoc* d, const OwlEtatDecl* etat) {
     }
     owl_pdf_set_page_size_mm(d, w, h);
     if (hasMarges) owl_pdf_set_margins(d, mh, mb, mg, md);
+}
+
+/*  — chemin du fond image dont le chargement a echoue au dernier
+ * iImprimeEtat (sinon NULL). L'erreur est levee en FIN d'iImprimeEtat, pas dans
+ * composite_etat_background : le rendu du corps qui suit dispatche des natives,
+ * chacune RAZ le flag soft-error (owl_clear_error), ce qui effacerait
+ * ErreurDetectee avant le retour. On differe donc l'emission apres tout rendu.
+ * Le pointeur vise la const_value (ObjString) de la prop ImageFond, racinee par
+ * le decl (vm.etats) le temps de l'impression. */
+static const char* g_etat_fond_err_path = NULL;
+
+/*  — compose le fond image pre-imprime de l'Etat, plein-page et SOUS
+ * le corps (empile en premier, avant tout rendu de bloc). Lit ImageFond
+ * (chemin) et ImageFondImprimee (booleen). Memorise le rect composite pour le
+ * hook iEtatFondRect. A appeler APRES owl_etat_prepare_props (les props a
+ * evaluateur, type `fRepTemp() + "..."`, sont alors resolues en const_value)
+ * et APRES apply_etat_properties (la taille de page est fixee).
+ *
+ * - ImageFondImprimee != Vrai        -> aucun fond (cas papier pre-imprime).
+ * - ImageFond vide / non chaine       -> aucun fond.
+ * - fichier introuvable / pas image   -> pose g_etat_fond_err_path (erreur
+ *                                        differee en fin d'iImprimeEtat), pas de
+ *                                        fond, jamais de crash.
+ * - sinon                             -> fond plein-page [0,0,page_w,page_h]. */
+static void composite_etat_background(OwlPdfDoc* d, const OwlEtatDecl* etat) {
+    g_etat_fond_present = false;
+    g_etat_fond_rect[0] = g_etat_fond_rect[1] = 0;
+    g_etat_fond_rect[2] = g_etat_fond_rect[3] = 0;
+    g_etat_fond_err_path = NULL;
+    if (!d || !etat) return;
+
+    const OwlPropertyInit* pPrn = etat_find_prop(etat, "ImageFondImprimee");
+    bool printed = pPrn && pPrn->is_constant && IS_BOOL(pPrn->const_value)
+                   && AS_BOOL(pPrn->const_value);
+    if (!printed) return;
+
+    const OwlPropertyInit* pImg = etat_find_prop(etat, "ImageFond");
+    if (!pImg || !pImg->is_constant || !IS_STRING(pImg->const_value)) return;
+    const char* path = AS_CSTRING(pImg->const_value);
+    if (!path || path[0] == '\0') return;  /* ImageFond vide -> pas de fond */
+
+    /* Dimensions PHYSIQUES (marges non deduites) : le fond couvre toute la
+     * feuille, les marges ne cadrent que les champs. */
+    double w = owl_pdf_paper_width_mm(d);
+    double h = owl_pdf_paper_height_mm(d);
+    if (!owl_pdf_image_fullpage(d, path, w, h)) {
+        g_etat_fond_err_path = path;  /* erreur levee en fin d'iImprimeEtat */
+        return;
+    }
+    g_etat_fond_rect[0] = 0; g_etat_fond_rect[1] = 0;
+    g_etat_fond_rect[2] = w; g_etat_fond_rect[3] = h;
+    g_etat_fond_present = true;
 }
 
 /* ============================================================
@@ -2248,6 +2317,11 @@ static Value fn_i_imprime_etat(int argCount, Value* args) {
         g_ench_break_before = 0;
     }
 
+    /*  — fond image pre-imprime : empile l'image plein-page SOUS le
+     * corps, avant tout rendu de bloc. No-op si ImageFondImprimee != Vrai ou
+     * ImageFond vide ; erreur propre si le fichier est introuvable/non-image. */
+    composite_etat_background(d, etat);
+
     /* Pose l'Etat courant pour iImprimeBloc(). Restoré a la fin (idiome
      * scope-guard manuel — la VM est mono-thread donc OK). */
     const OwlEtatDecl* prev_current = g_current_etat;
@@ -2482,6 +2556,18 @@ static Value fn_i_imprime_etat(int argCount, Value* args) {
      * un enchaînement : tous les états partagent un seul doc, que
      * iEnchaînementImprime finalise à la fin. */
     if (!g_in_enchainement) finalize_print();
+    /*  — erreur de fond image differee (ImageFond introuvable / non
+     * reconnu). Levee ICI, apres tout rendu : les natives du corps auraient RAZ
+     * le flag soft-error si on l'avait posee dans composite_etat_background. */
+    if (g_etat_fond_err_path) {
+        owl_emit_native_error(E_NATIVE_IMAGE_LOAD_FAILURE, "iImprimeEtat",
+                              "native", "iImprimeEtat",
+                              "path", g_etat_fond_err_path,
+                              "detail", "fichier introuvable ou format image non reconnu",
+                              NULL);
+        g_etat_fond_err_path = NULL;
+        return BOOL_VAL(false);
+    }
     return BOOL_VAL(true);
 }
 
@@ -2685,6 +2771,27 @@ static Value fn_i_imprime_bloc(int argCount, Value* args) {
     }
     run_etat_block(d, b);
     return BOOL_VAL(true);
+}
+
+/* iEtatFondRect(<Etat>) — . Hook moteur de verification du calage.
+ * Renvoie un tableau de reels [X, Y, Largeur, Hauteur] en mm (origine coin
+ * haut-gauche de la page) du fond image REELLEMENT composite au dernier
+ * iImprimeEtat. Tableau vide (Taille=0) si aucun fond n'a ete emis
+ * (ImageFondImprimee=Faux, ImageFond vide, ou fichier introuvable). Le nom de
+ * l'Etat documente l'intention ; l'etat composite est global (le PDF peut deja
+ * etre finalise). */
+static Value fn_i_etat_fond_rect(int argCount, Value* args) {
+    OWL_REQUIRE_ARG("iEtatFondRect", "1", 0, IS_STRING(args[0]),
+                    "chaîne", NIL_VAL);
+    ObjArray* arr = obj_new_array();
+    vm_push(OBJ_VAL(arr));  /* GC root : obj_array_push peut grow -> GC */
+    if (g_etat_fond_present) {
+        for (int i = 0; i < 4; i++) {
+            obj_array_push(arr, REAL_VAL(g_etat_fond_rect[i]));
+        }
+    }
+    vm_pop();
+    return OBJ_VAL(arr);
 }
 
 /* ============================================================
@@ -3436,6 +3543,124 @@ static Value fn_i_imprime_image(int argCount, Value* args) {
 }
 
 /* ============================================================
+ *  — Manipulation de PDF externes (fichier a fichier) via qpdf.
+ * ============================================================ */
+
+/* PDFNombreDePages(<fichier> [, <motDePasse>]) -> entier.
+ * Ouvre le PDF en lecture via qpdf et renvoie son nombre de pages. En cas
+ * d'echec (fichier absent, PDF corrompu, mot de passe incorrect), pose une
+ * soft-error (ErreurDetectee = Vrai) et renvoie 0 sans planter. */
+static Value fn_pdf_nombre_de_pages(int argCount, Value* args) {
+    const char* path = (argCount >= 1) ? arg_str(args[0], NULL) : NULL;
+    if (!path || !*path) {
+        owl_emit_native_error(E_NATIVE_ARG_TYPE_MISMATCH, "PDFNombreDePages",
+                              "arg", "1",
+                              "expected", "chaine",
+                              "actual", "autre",
+                              NULL);
+        return INTEGER_VAL(0);
+    }
+    const char* password = (argCount >= 2 && IS_STRING(args[1]))
+                               ? AS_CSTRING(args[1]) : NULL;
+#ifdef OWL_HAS_QPDF
+    qpdf_data q = qpdf_init();
+    qpdf_set_suppress_warnings(q, QPDF_TRUE);
+    QPDF_ERROR_CODE rc = qpdf_read(q, path, password);
+    if (rc & QPDF_ERRORS) {
+        owl_emit_native_error(E_NATIVE_IO_OPEN_FAILURE, "PDFNombreDePages",
+                              "path", path,
+                              "detail", "PDF illisible, absent ou mot de passe incorrect",
+                              NULL);
+        qpdf_cleanup(&q);
+        return INTEGER_VAL(0);
+    }
+    int n = qpdf_get_num_pages(q);
+    if (n < 0) {
+        owl_emit_native_error(E_NATIVE_IO_OPEN_FAILURE, "PDFNombreDePages",
+                              "path", path,
+                              "detail", "nombre de pages indeterminable",
+                              NULL);
+        qpdf_cleanup(&q);
+        return INTEGER_VAL(0);
+    }
+    qpdf_cleanup(&q);
+    return INTEGER_VAL(n);
+#else
+    owl_emit_native_error(E_NATIVE_IO_OPEN_FAILURE, "PDFNombreDePages",
+                          "path", path,
+                          "detail", "support PDF non disponible dans ce build",
+                          NULL);
+    return INTEGER_VAL(0);
+#endif
+}
+
+/* PDFFusionne(<fichier resultat>, <fichier 1>, <fichier 2> [, ...]) -> booleen.
+ * Concatene N fichiers PDF (>= 2) dans l'ordre des arguments vers le fichier
+ * resultat. Plancher runtime : au moins un resultat + 2 sources. En cas
+ * d'echec (source absente/corrompue, sortie non ecrivable), pose une
+ * soft-error (ErreurDetectee = Vrai) et renvoie Faux sans planter. */
+static Value fn_pdf_fusionne(int argCount, Value* args) {
+    /* Plancher d'arite au runtime : resultat + >= 2 sources (ADR : l'arite
+     * minimale d'une variadique n'est pas exprimee au niveau signature). */
+    if (argCount < 3) {
+        owl_emit_native_error(E_NATIVE_ARG_MISSING, "PDFFusionne",
+                              "arg", "au moins un fichier resultat et deux fichiers a fusionner",
+                              NULL);
+        return BOOL_VAL(false);
+    }
+    for (int i = 0; i < argCount; i++) {
+        if (!IS_STRING(args[i])) {
+            owl_emit_native_error(E_NATIVE_ARG_TYPE_MISMATCH, "PDFFusionne",
+                                  "arg", (i == 0) ? "1" : "source",
+                                  "expected", "chaine",
+                                  "actual", "autre",
+                                  NULL);
+            return BOOL_VAL(false);
+        }
+    }
+    const char* out = AS_CSTRING(args[0]);
+#ifdef OWL_HAS_QPDF
+    /* argv : qpdf --empty --pages src1 src2 ... -- sortie
+     * Taille = 4 fixes (qpdf, --empty, --pages, --) + 1 sortie + N sources + NULL. */
+    int nSources = argCount - 1;
+    int nArgv = 5 + nSources + 1;
+    const char** argv = (const char**)malloc(sizeof(char*) * (size_t)nArgv);
+    if (!argv) {
+        owl_emit_native_error(E_NATIVE_OUT_OF_MEMORY, "PDFFusionne", NULL);
+        return BOOL_VAL(false);
+    }
+    int k = 0;
+    argv[k++] = "qpdf";
+    argv[k++] = "--empty";
+    argv[k++] = "--pages";
+    for (int i = 1; i < argCount; i++) argv[k++] = AS_CSTRING(args[i]);
+    argv[k++] = "--";
+    argv[k++] = out;
+    argv[k++] = NULL;
+
+    int rc = qpdfjob_run_from_argv(argv);
+    free(argv);
+
+    /* 0 = succes, 3 = succes avec avertissements, 2 = erreur. */
+    bool ok = (rc != qpdf_exit_error);
+    if (!ok) {
+        owl_emit_native_error(E_NATIVE_IO_OPEN_FAILURE, "PDFFusionne",
+                              "path", out,
+                              "detail", "fusion impossible : source absente/corrompue ou sortie non ecrivable",
+                              NULL);
+        return BOOL_VAL(false);
+    }
+    return BOOL_VAL(true);
+#else
+    owl_emit_native_error(E_NATIVE_IO_OPEN_FAILURE, "PDFFusionne",
+                          "path", out,
+                          "detail", "support PDF non disponible dans ce build",
+                          NULL);
+    return BOOL_VAL(false);
+#endif
+}
+
+/* ============================================================
  * Registry — wiring des implementations
  *
  * Les donnees de registre (array DEFS, signatures, enums refs) vivent dans
@@ -3455,6 +3680,7 @@ void stdlib_pdf_impls_wire(void) {
     stdlib_pdf_defs_set_impl("iParametre",           fn_i_parametre);
     stdlib_pdf_defs_set_impl("iImprimeEtat",         fn_i_imprime_etat);
     stdlib_pdf_defs_set_impl("iImprimeBloc",         fn_i_imprime_bloc);
+    stdlib_pdf_defs_set_impl("iEtatFondRect",        fn_i_etat_fond_rect);
     stdlib_pdf_defs_set_impl("iEnchainementAjoute",  fn_i_enchainement_ajoute);
     stdlib_pdf_defs_set_impl("iEnchainementImprime", fn_i_enchainement_imprime);
     /* Mise en page */
@@ -3500,6 +3726,9 @@ void stdlib_pdf_impls_wire(void) {
     stdlib_pdf_defs_set_impl("iEllipse",             fn_i_ellipse);
     /* Image */
     stdlib_pdf_defs_set_impl("iImprimeImage",        fn_i_imprime_image);
+    /* Manipulation de PDF externes */
+    stdlib_pdf_defs_set_impl("PDFNombreDePages",     fn_pdf_nombre_de_pages);
+    stdlib_pdf_defs_set_impl("PDFFusionne",          fn_pdf_fusionne);
     /*  — native cachee pour `Ancetre()` nu dans un champ d'etat
      * surcharge (heritage de modele). Hors registre (nom interne `__`). */
     owl_define_native("__etat_ancetre_champ", fn_etat_ancetre_champ, 0);

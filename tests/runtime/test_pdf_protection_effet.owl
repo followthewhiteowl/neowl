@@ -1,0 +1,92 @@
+Trace("=== Effet reel de la protection PDF (chiffrement / signets / PDF-A3b) ===")
+
+// Ce test verrouille l'EFFET MESURE des options de protection de iParametrePDF.
+// On genere un PDF par option, on recharge les octets produits (encLatin1 =
+// 1 octet -> 1 caractere, lecture fidele du binaire) et on verifie la presence
+// des marqueurs structurels PDF qui prouvent que l'option a ete appliquee :
+//   - chiffrement       -> dictionnaire /Encrypt dans le trailer
+//   - signets 1/page    -> arbre /Outlines
+//   - PDF/A-3b          -> metadonnee XMP <pdfaid:part>3
+// Contre-preuve : un PDF sans option ne contient NI /Encrypt NI /Outlines.
+
+pdfprot_racine est une chaîne = fRepTemp() + "/owl_pdf_prot_effet"
+
+// Renvoie la position (base 1, 0 si absent) d'un marqueur dans les octets du PDF.
+PROCÉDURE pdfprot_marqueur(cheminPDF est une chaîne, marqueur est une chaîne) : entier
+    octets est une chaîne = fChargeTexte(cheminPDF, encLatin1)
+    RENVOYER Position(octets, marqueur)
+FIN
+
+// --- 1. Baseline : aucune option -> ni chiffrement ni signets (contre-preuve) ---
+pdfprot_base est une chaîne = pdfprot_racine + "_base.pdf"
+iDestination(iPDFGénérique, pdfprot_base)
+iImprime("Document de reference sans protection")
+iFinImprime()
+dbgVérifieVrai(fTaille(pdfprot_base) > 0, "Baseline : PDF genere")
+dbgVérifieEgalité(pdfprot_marqueur(pdfprot_base, "/Encrypt"), 0, "Baseline : aucun /Encrypt")
+dbgVérifieEgalité(pdfprot_marqueur(pdfprot_base, "/Outlines"), 0, "Baseline : aucun /Outlines")
+
+// --- 2. Mot de passe d'ouverture -> PDF chiffre (/Encrypt present) ---
+pdfprot_open est une chaîne = pdfprot_racine + "_mdpopen.pdf"
+paramOpen est un pdfParamètre
+paramOpen..MotDePasseOuverture = "ouverture123"
+iParamètrePDF(paramOpen)
+iDestination(iPDFGénérique, pdfprot_open)
+iImprime("Document protege par mot de passe d'ouverture")
+iFinImprime()
+dbgVérifieVrai(pdfprot_marqueur(pdfprot_open, "/Encrypt") > 0, "Mdp ouverture : PDF chiffre (/Encrypt)")
+
+// --- 3. Mot de passe owner -> PDF chiffre (/Encrypt present) ---
+pdfprot_owner est une chaîne = pdfprot_racine + "_mdpowner.pdf"
+paramOwner est un pdfParamètre
+paramOwner..MotDePasseModification = "owner456"
+iParamètrePDF(paramOwner)
+iDestination(iPDFGénérique, pdfprot_owner)
+iImprime("Document protege par mot de passe owner")
+iFinImprime()
+dbgVérifieVrai(pdfprot_marqueur(pdfprot_owner, "/Encrypt") > 0, "Mdp owner : PDF chiffre (/Encrypt)")
+
+// --- 4. Flags de protection (impression + selection) -> /Encrypt + /P ---
+pdfprot_flags est une chaîne = pdfprot_racine + "_flags.pdf"
+paramFlags est un pdfParamètre
+paramFlags..MotDePasseModification = "owner456"
+paramFlags..Protection = iProtectionImpression + iProtectionSélection
+iParamètrePDF(paramFlags)
+iDestination(iPDFGénérique, pdfprot_flags)
+iImprime("Document avec permissions restreintes")
+iFinImprime()
+dbgVérifieVrai(pdfprot_marqueur(pdfprot_flags, "/Encrypt") > 0, "Flags : PDF chiffre (/Encrypt)")
+dbgVérifieVrai(pdfprot_marqueur(pdfprot_flags, "/P ") > 0, "Flags : dictionnaire de permissions (/P)")
+
+// --- 5. Signets 1 par page -> arbre /Outlines present ---
+pdfprot_signet est une chaîne = pdfprot_racine + "_signet.pdf"
+paramSignet est un pdfParamètre
+paramSignet..Signet = Vrai
+iParamètrePDF(paramSignet)
+iDestination(iPDFGénérique, pdfprot_signet)
+iImprime("Premiere page")
+iSautePage()
+iImprime("Deuxieme page")
+iFinImprime()
+dbgVérifieVrai(pdfprot_marqueur(pdfprot_signet, "/Outlines") > 0, "Signet : arbre /Outlines present")
+
+// --- 6. PDF/A-3b -> metadonnee XMP pdfaid:part=3 ---
+pdfprot_a3b est une chaîne = pdfprot_racine + "_a3b.pdf"
+paramA3b est un pdfParamètre
+paramA3b..Protection = iPDFA3b
+iParamètrePDF(paramA3b)
+iDestination(iPDFGénérique, pdfprot_a3b)
+iImprime("Document archive PDF/A-3b")
+iFinImprime()
+dbgVérifieVrai(pdfprot_marqueur(pdfprot_a3b, "<pdfaid:part>3") > 0, "PDF/A-3b : conformite pdfaid part 3")
+dbgVérifieEgalité(pdfprot_marqueur(pdfprot_base, "<pdfaid:part>3"), 0, "Baseline : pas de conformite PDF/A-3b (contre-preuve)")
+
+// Nettoyage
+fSupprime(pdfprot_base)
+fSupprime(pdfprot_open)
+fSupprime(pdfprot_owner)
+fSupprime(pdfprot_flags)
+fSupprime(pdfprot_signet)
+fSupprime(pdfprot_a3b)
+
+dbgBilanTest()

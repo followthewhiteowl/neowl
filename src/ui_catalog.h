@@ -44,6 +44,11 @@ typedef enum {
                                 * prop n'accepte qu'une instance de ce type ;
                                 * la cascade `..SousChamp` est validee compile-
                                 * time contre les champs du type. */
+    OWL_PROP_TYPE_DATE,        /* date. Se comporte comme VARIANT au build
+                                * (meme expression acceptee, ex. ChaineVersDate)
+                                * ; la seule divergence est la metadonnee emise
+                                * (--vscode-data : "date") pour que le designer
+                                * offre un editeur date-picker. */
 } OwlPropType;
 
 /* Representation du defaut canon d'une propriete DSL ( Veine Y).

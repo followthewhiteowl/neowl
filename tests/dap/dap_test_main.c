@@ -958,6 +958,258 @@ static void test_stderr_runtime_error_forwarded(const char* fixtures) {
     dap_kill(&p);
 }
 
+/* ================================================================
+ * T11 : mode serve ( Lot 2a) — un launch portant mode:"serve"
+ * + projectDir doit faire spawner par owl-dap `owl serve --debug <dir>`
+ * (enfant long-vivant) au lieu de `owl --debug-stdio <file>`. On verifie
+ * le contrat observable de bout en bout avec le VRAI protocole DAP
+ * frame : setBreakpoints sur le handler surRequete, une VRAIE requete
+ * HTTP qui doit mettre la VM en pause (stopped/breakpoint), continue qui
+ * relache la reponse, et une 2e requete qui re-pause (le serveur
+ * survit — ce n'est PAS un debuggee one-shot comme le mode fichier).
+ *
+ * La requete HTTP est emise par un `curl` enfant, lance en arriere-plan
+ * (non bloquant) pendant qu'on attend l'event stopped sur le pipe DAP —
+ * le serveur ne repondra qu'apres le `continue`, donc curl doit rester
+ * en vie pendant la pause (meme contrat que tests/cli/serve_debug_dap/
+ * run.sh, qui verifie la meme chose cote protocole ligne owl-debug-stdio).
+ *
+ * ROUGE ATTENDU AUJOURD'HUI : owl-dap ne connait que l'attribut "program"
+ * dans launch (dap_server.c::handle_launch) — mode/projectDir sont
+ * ignores. Sans "program", g_pending_program reste vide -> aucun spawn
+ * au configurationDone (dap_server.c::handle_configurationDone repond
+ * juste OK sans rien demarrer) -> aucun event stopped n'arrivera jamais,
+ * le test rougit sur un TIMEOUT a l'etape stopped_1 — c'est la bonne
+ * raison (mode serve pas encore cable), pas un crash ni une erreur de
+ * syntaxe DAP.
+ *
+ * Forme de l'attribut PROVISOIRE (cf. ticket , section "Questions
+ * de design" — a trancher avec l'implementeur) : {"mode":"serve",
+ * "projectDir":<dir>,"port":<port>}. Si l'implementation retient un autre
+ * nom d'attribut, ce test devra etre ajuste — signale en spec_conflicts
+ * du rapport, pas une divergence a bricoler ici.
+ */
+
+/* Resout un chemin de fichier temporaire unique (tag + pid), cross-platform. */
+static void dap_temp_path(char* out, size_t cap, const char* tag) {
+#ifdef _WIN32
+    char dir[512];
+    DWORD n = GetTempPathA((DWORD)sizeof(dir), dir);
+    if (n == 0 || n >= sizeof(dir)) { strncpy(dir, ".\\", sizeof(dir)); }
+    snprintf(out, cap, "%sowl_dap_test_%s_%lu.txt", dir, tag, (unsigned long)GetCurrentProcessId());
+#else
+    const char* dir = getenv("TMPDIR");
+    if (!dir || !dir[0]) dir = "/tmp";
+    snprintf(out, cap, "%s/owl_dap_test_%s_%d.txt", dir, tag, (int)getpid());
+#endif
+}
+
+/* Spawn `curl -s -o <outFile> --max-time 20 <url>` en arriere-plan (non
+ * bloquant — contrairement a dap_spawn, on ne lui parle pas, on attend
+ * juste sa fin). Retourne un handle opaque (HANDLE sous Windows, pid_t
+ * caste en intptr_t sous POSIX), NULL/0 si spawn echoue. */
+#ifdef _WIN32
+static HANDLE curl_spawn_async(const char* url, const char* outFile) {
+    char cmdline[1600];
+    snprintf(cmdline, sizeof(cmdline),
+        "curl -s -o \"%s\" --max-time 20 \"%s\"", outFile, url);
+    STARTUPINFOA si = {0};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi = {0};
+    BOOL ok = CreateProcessA(NULL, cmdline, NULL, NULL, FALSE,
+                              CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+    if (!ok) return NULL;
+    CloseHandle(pi.hThread);
+    return pi.hProcess;
+}
+static bool curl_is_alive(HANDLE h) {
+    DWORD code = 0;
+    if (!GetExitCodeProcess(h, &code)) return false;
+    return code == STILL_ACTIVE;
+}
+static void curl_join(HANDLE h, int timeoutMs) {
+    WaitForSingleObject(h, (DWORD)timeoutMs);
+    CloseHandle(h);
+}
+static void curl_kill(HANDLE h) {
+    TerminateProcess(h, 1);
+    CloseHandle(h);
+}
+#else
+static pid_t curl_spawn_async(const char* url, const char* outFile) {
+    pid_t pid = fork();
+    if (pid < 0) return -1;
+    if (pid == 0) {
+        int devnull = open("/dev/null", O_WRONLY);
+        if (devnull >= 0) { dup2(devnull, STDOUT_FILENO); dup2(devnull, STDERR_FILENO); close(devnull); }
+        execlp("curl", "curl", "-s", "-o", outFile, "--max-time", "20", url, (char*)NULL);
+        _exit(127);
+    }
+    return pid;
+}
+static bool curl_is_alive(pid_t pid) {
+    int status;
+    pid_t r = waitpid(pid, &status, WNOHANG);
+    return r == 0;
+}
+static void curl_join(pid_t pid, int timeoutMs) {
+    long long deadline = now_ms() + timeoutMs;
+    int status;
+    while (now_ms() < deadline) {
+        if (waitpid(pid, &status, WNOHANG) != 0) return;
+#ifdef _WIN32
+        Sleep(20);
+#else
+        struct timespec ts = {0, 20 * 1000000L};
+        nanosleep(&ts, NULL);
+#endif
+    }
+}
+static void curl_kill(pid_t pid) {
+    kill(pid, SIGKILL);
+    int status;
+    waitpid(pid, &status, 0);
+}
+#endif
+
+/* Lit un fichier entier (texte court) dans buf, trim des \r\n finaux. */
+static void read_small_file(const char* path, char* buf, size_t cap) {
+    buf[0] = '\0';
+    FILE* f = fopen(path, "rb");
+    if (!f) return;
+    size_t n = fread(buf, 1, cap - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    while (n > 0 && (buf[n-1] == '\n' || buf[n-1] == '\r')) buf[--n] = '\0';
+}
+
+static void test_serve_mode(void) {
+    DapProc p = {0};
+    if (!dap_spawn(&p)) { report("serve_mode", false, "spawn owl-dap echoue"); return; }
+
+    const char* fixtureRel = env_or("OWL_DAP_SERVE_FIXTURE", "tests/cli/serve_debug_dap");
+    char* fixtureAbs = abspath_dup(fixtureRel);
+    char serviceRel[1024];
+    snprintf(serviceRel, sizeof(serviceRel), "%s/service.owl", fixtureRel);
+    char* serviceAbs = abspath_dup(serviceRel);
+    /*  — chemin de breakpoint style VSCode Windows (backslashes) : owl-dap
+     * doit normaliser \ -> / avant de forwarder au child, sinon le serialiseur JSON
+     * laisse des backslashes nus que le child interprete comme des echappements
+     * (\t -> TAB...) et le breakpoint ne matche jamais le fichier du handler. */
+    char serviceBS[1024];
+    {
+        size_t i = 0;
+        for (const char* q = serviceAbs; *q && i < sizeof(serviceBS) - 1; q++) {
+            serviceBS[i++] = (*q == '/') ? '\\' : *q;
+        }
+        serviceBS[i] = '\0';
+    }
+    char fixtureEsc[1024]; json_escape_path(fixtureAbs, fixtureEsc, sizeof(fixtureEsc));
+
+    int port = atoi(env_or("OWL_SERVE_TEST_PORT", "19624"));
+    char url[256];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/api/ping", port);
+
+    int seq = 1;
+    bool seqOk = dap_write_request(&p, seq++, "initialize", "{}");
+    JsonValue* initResp = seqOk ? dap_wait_for(&p, NULL, "initialize", 4000) : NULL;
+    seqOk = seqOk && initResp && json_get_bool(initResp, "success", false);
+    if (initResp) json_free(initResp);
+
+    char launchArgs[1536];
+    snprintf(launchArgs, sizeof(launchArgs),
+        "{\"mode\":\"serve\",\"projectDir\":\"%s\",\"port\":%d}", fixtureEsc, port);
+    seqOk = seqOk && dap_write_request(&p, seq++, "launch", launchArgs);
+    JsonValue* launchResp = seqOk ? dap_wait_for(&p, NULL, "launch", 4000) : NULL;
+    bool launchOk = launchResp && json_get_bool(launchResp, "success", false);
+    if (launchResp) json_free(launchResp);
+
+    int bl[1] = {18};  /* service.owl:18 — message est une chaine = "pong" */
+    seqOk = seqOk && dap_set_breakpoints(&p, &seq, serviceBS, bl, 1);  /* backslash style VSCode */
+    seqOk = seqOk && dap_write_request(&p, seq++, "configurationDone", "{}");
+
+    bool hitBp1 = false, hitBp2 = false, resp1Ok = false, resp2Ok = false;
+    const char* failReason = NULL;
+
+    if (seqOk) {
+        char body1[512], body2[512];
+        dap_temp_path(body1, sizeof(body1), "body1");
+        dap_temp_path(body2, sizeof(body2), "body2");
+
+#ifdef _WIN32
+        HANDLE curl1 = curl_spawn_async(url, body1);
+#else
+        pid_t curl1 = curl_spawn_async(url, body1);
+#endif
+        JsonValue* s1 = dap_wait_for(&p, "stopped", NULL, 8000);
+        if (s1) {
+            hitBp1 = path_endswith(stopped_path(s1), "service.owl") && stopped_line(s1) == 18;
+            json_free(s1);
+        } else {
+            failReason = "aucun event stopped recu (mode serve non spawne — mode/projectDir pas encore cable sur handle_launch ?)";
+        }
+
+        if (curl1) {
+            if (hitBp1) {
+                /* la requete DOIT rester en attente pendant la pause. */
+                if (!curl_is_alive(curl1)) {
+                    failReason = "la requete HTTP s'est terminee AVANT le continue — le handler n'a pas vraiment pause";
+                }
+                dap_write_request(&p, seq++, "continue", "{\"threadId\":1}");
+                JsonValue* contResp = dap_wait_for(&p, NULL, "continue", 4000);
+                if (contResp) json_free(contResp);
+                curl_join(curl1, 5000);
+            } else {
+                curl_kill(curl1);
+            }
+            char buf1[512]; read_small_file(body1, buf1, sizeof(buf1));
+            resp1Ok = hitBp1 && strcmp(buf1, "pong") == 0;
+            if (hitBp1 && !resp1Ok && !failReason) failReason = "reponse HTTP n'1 inattendue apres continue";
+        }
+        remove(body1);
+
+        if (hitBp1 && resp1Ok) {
+#ifdef _WIN32
+            HANDLE curl2 = curl_spawn_async(url, body2);
+#else
+            pid_t curl2 = curl_spawn_async(url, body2);
+#endif
+            JsonValue* s2 = dap_wait_for(&p, "stopped", NULL, 8000);
+            if (s2) {
+                hitBp2 = path_endswith(stopped_path(s2), "service.owl") && stopped_line(s2) == 18;
+                json_free(s2);
+            } else if (!failReason) {
+                failReason = "pas de 2e event stopped — le serveur n'a pas survecu a la 1ere requete (mode one-shot ?)";
+            }
+            if (curl2) {
+                if (hitBp2) {
+                    dap_write_request(&p, seq++, "continue", "{\"threadId\":1}");
+                    JsonValue* contResp2 = dap_wait_for(&p, NULL, "continue", 4000);
+                    if (contResp2) json_free(contResp2);
+                    curl_join(curl2, 5000);
+                } else {
+                    curl_kill(curl2);
+                }
+                char buf2[512]; read_small_file(body2, buf2, sizeof(buf2));
+                resp2Ok = hitBp2 && strcmp(buf2, "pong") == 0;
+                if (hitBp2 && !resp2Ok && !failReason) failReason = "reponse HTTP n'2 inattendue apres continue";
+            }
+            remove(body2);
+        }
+    } else {
+        failReason = "sequence DAP initiale echouee (initialize/launch/setBreakpoints/configurationDone)";
+    }
+
+    (void)launchOk; /* informatif seulement : aujourd'hui "mode"/"projectDir" sont ignores,
+                      * launch repond quand meme success=true (seul "program" est valide/invalide) —
+                      * le vrai signal du rouge attendu est l'absence de stopped, pas launchOk. */
+
+    report("serve_mode", seqOk && hitBp1 && resp1Ok && hitBp2 && resp2Ok, failReason);
+    free(fixtureAbs);
+    free(serviceAbs);
+    dap_kill(&p);
+}
+
 int main(void) {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
@@ -975,6 +1227,7 @@ int main(void) {
     test_window_event_handler(fixtures);
     test_trace_output_forwarded(fixtures);
     test_stderr_runtime_error_forwarded(fixtures);
+    test_serve_mode();
 
     printf("----------------------------------------------\n");
     printf("BILAN: %d cas, %d OK, %d FAIL\n", g_pass + g_fail, g_pass, g_fail);

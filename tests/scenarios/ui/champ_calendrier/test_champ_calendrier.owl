@@ -1,0 +1,127 @@
+// @sujet : Champ Calendrier, Calendar, jourSemaine
+// @résumé : déclaration du champ Calendrier (bilingue Calendar), round-trip
+// des propriétés de bornes/format/1er jour de la semaine (entier ou enum
+// jourSemaine), et forme EN de la déclaration + des propriétés.
+//
+// Ressources DSL : FEN_Calendrier.owl (FR) et FEN_CalendarEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_calendrier_declaration_et_format_memorise_par_defaut()
+	Ouvre(FEN_Calendrier)
+
+	dbgVérifieEgalité(CAL..FormatMémorisé, "AAAAMMJJ", "FormatMémorisé par défaut : AAAAMMJJ")
+
+	Ferme(FEN_Calendrier)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_calendrier_bornes_round_trip()
+	Ouvre(FEN_Calendrier)
+
+	dMin est une date = ChaîneVersDate("20260101")
+	dMax est une date = ChaîneVersDate("20261231")
+
+	CAL..BorneMin = dMin
+	CAL..BorneMax = dMax
+
+	dbgVérifieEgalité(CAL..BorneMin, dMin, "BorneMin relue telle qu'écrite")
+	dbgVérifieEgalité(CAL..BorneMax, dMax, "BorneMax relue telle qu'écrite")
+
+	Ferme(FEN_Calendrier)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_calendrier_formatMemorise_personnalise_round_trip()
+	Ouvre(FEN_Calendrier)
+
+	CAL..FormatMémorisé = "JJ/MM/AAAA"
+	dbgVérifieEgalité(CAL..FormatMémorisé, "JJ/MM/AAAA", "FormatMémorisé personnalisé relu tel qu'écrit")
+
+	Ferme(FEN_Calendrier)
+FIN
+
+
+// Num1erJourDeLaSemaine accepte à la fois l'enum jourSemaine et l'entier brut
+// 0-6, les deux formes convergent à la relecture.
+PROCEDURE PUBLIQUE scenario_calendrier_num1erJourDeLaSemaine_entier_et_enum()
+	Ouvre(FEN_Calendrier)
+
+	CAL..Num1erJourDeLaSemaine = 3
+	dbgVérifieEgalité(CAL..Num1erJourDeLaSemaine, 3, "Num1erJourDeLaSemaine posé en entier relu tel qu'écrit")
+
+	CAL..Num1erJourDeLaSemaine = jourLundi
+	dbgVérifieEgalité(CAL..Num1erJourDeLaSemaine, jourLundi, "Num1erJourDeLaSemaine posé via jourLundi relu tel qu'écrit")
+	dbgVérifieEgalité(CAL..Num1erJourDeLaSemaine, 1, "jourLundi converge avec l'entier 1 à la relecture")
+
+	CAL..Num1erJourDeLaSemaine = jourDimanche
+	dbgVérifieEgalité(CAL..Num1erJourDeLaSemaine, 0, "jourDimanche converge avec l'entier 0 à la relecture")
+
+	CAL..Num1erJourDeLaSemaine = jourSamedi
+	dbgVérifieEgalité(CAL..Num1erJourDeLaSemaine, 6, "jourSamedi converge avec l'entier 6 à la relecture")
+
+	Ferme(FEN_Calendrier)
+FIN
+
+
+// Forme anglaise de la déclaration du champ et des propriétés : même
+// comportement, symboles EN.
+PROCEDURE PUBLIQUE scenario_calendrier_bilingue()
+	OuvreSoeur(FEN_CalendarEN)
+
+	dbgCheckEqual(CAL_EN..MemoryFormat, "AAAAMMJJ", "MemoryFormat default mirrors FormatMémorisé")
+
+	dMin est une date = ChaîneVersDate("20260101")
+	dMax est une date = ChaîneVersDate("20261231")
+	CAL_EN..MinValue = dMin
+	CAL_EN..MaxValue = dMax
+	dbgCheckEqual(CAL_EN..MinValue, dMin, "MinValue read back as written")
+	dbgCheckEqual(CAL_EN..MaxValue, dMax, "MaxValue read back as written")
+
+	CAL_EN..Num1stDayOfTheWeek = 2
+	dbgCheckEqual(CAL_EN..Num1stDayOfTheWeek, 2, "Num1stDayOfTheWeek mirrors Num1erJourDeLaSemaine")
+
+	// Forme EN plausible de l'enum jourSemaine — nom à confirmer par
+	// l'implémenteur (cf. cadrage §6 D2, non figé).
+	CAL_EN..Num1stDayOfTheWeek = weekdayMonday
+	dbgCheckEqual(CAL_EN..Num1stDayOfTheWeek, 1, "weekdayMonday converges with integer 1")
+
+	Ferme(FEN_CalendarEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — enum jourSemaine (couverture complète des 7 valeurs)
+// ===========================================================================
+
+
+// Les 7 constantes jourSemaine couvrent exactement 0..6, vérifiées par
+// convergence avec l'entier à la relecture de la propriété — pas de
+// comparaison nue entre constantes (règle 8).
+PROCEDURE PRIVÉE scenario_edge_jourSemaine_sept_valeurs_distinctes()
+	Ouvre(FEN_Calendrier)
+
+	CAL..Num1erJourDeLaSemaine = jourDimanche
+	dbgVérifieEgalité(CAL..Num1erJourDeLaSemaine, 0, "jourDimanche = 0")
+
+	CAL..Num1erJourDeLaSemaine = jourLundi
+	dbgVérifieEgalité(CAL..Num1erJourDeLaSemaine, 1, "jourLundi = 1")
+
+	CAL..Num1erJourDeLaSemaine = jourMardi
+	dbgVérifieEgalité(CAL..Num1erJourDeLaSemaine, 2, "jourMardi = 2")
+
+	CAL..Num1erJourDeLaSemaine = jourMercredi
+	dbgVérifieEgalité(CAL..Num1erJourDeLaSemaine, 3, "jourMercredi = 3")
+
+	CAL..Num1erJourDeLaSemaine = jourJeudi
+	dbgVérifieEgalité(CAL..Num1erJourDeLaSemaine, 4, "jourJeudi = 4")
+
+	CAL..Num1erJourDeLaSemaine = jourVendredi
+	dbgVérifieEgalité(CAL..Num1erJourDeLaSemaine, 5, "jourVendredi = 5")
+
+	CAL..Num1erJourDeLaSemaine = jourSamedi
+	dbgVérifieEgalité(CAL..Num1erJourDeLaSemaine, 6, "jourSamedi = 6")
+
+	Ferme(FEN_Calendrier)
+FIN

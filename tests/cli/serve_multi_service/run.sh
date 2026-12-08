@@ -48,6 +48,9 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 OWL_ROOT="$(cd "$ROOT/../../.." && pwd)"
 
+# shellcheck source=tests/cli/serve/_lib.sh
+. "$ROOT/../serve/_lib.sh"
+
 OWL="${OWL_BIN:-$OWL_ROOT/build/owl.exe}"
 if [ ! -f "$OWL" ]; then
     echo "owl.exe introuvable: $OWL — lance 'make' d'abord"
@@ -73,15 +76,42 @@ FAIL=0
 cas_collision() {
     local port="${OWL_SERVE_TEST_PORT_COLLISION:-18991}"
     local out; out="$(mktemp)"
+    local budget="${OWL_SERVE_COLLISION_BUDGET:-30}"
 
-    ( cd "$FIXT_ROOT/collision" && timeout 8 "$OWL" serve --port "$port" ) > "$out" 2>&1
-    local rc=$?
+    # La detection de collision fait echouer serve AVANT le bind (fail-loud).
+    # On lance en tache de fond et on attend que le process SORTE, plutot
+    # qu'un `timeout N` aveugle qui tuerait serve avant qu'il n'imprime
+    # l'erreur sous la taxe Defender cold-start (compile+detection peut
+    # depasser plusieurs secondes au 1er spawn d'un binaire frais). Budget
+    # genereux ; retour immediat des que serve sort. Plafond dur pour ne pas
+    # pendre si serve montait quand meme (ce serait la vraie non-detection,
+    # RED pour bonne raison).
+    ( cd "$FIXT_ROOT/collision" && "$OWL" serve --port "$port" ) > "$out" 2>&1 &
+    local pid=$!
+
+    local deadline=$((SECONDS + budget))
+    local rc=124
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        if ! kill -0 "$pid" 2>/dev/null; then
+            wait "$pid" 2>/dev/null
+            rc=$?
+            break
+        fi
+        sleep 0.2
+    done
+
+    # Budget ecoule sans sortie : serve ecoute toujours -> vraie
+    # non-detection. Le tuer proprement, rc reste 124 (RED bonne raison).
+    if kill -0 "$pid" 2>/dev/null; then
+        serve_teardown "$pid"
+        rc=124
+    fi
 
     local contenu; contenu="$(cat "$out")"
     rm -f "$out"
 
     if [ "$rc" -eq 124 ]; then
-        echo "cli_serve_multi_service_collision: RESULT: RED (bonne raison -- serve a demarre et ecoute encore apres 8s, la collision GET /alpha entre ServiceAlpha et ServiceBeta n'est pas detectee, premier-gagne silencieux)"
+        echo "cli_serve_multi_service_collision: RESULT: RED (bonne raison -- serve a demarre et ecoute encore apres ${budget}s, la collision GET /alpha entre ServiceAlpha et ServiceBeta n'est pas detectee, premier-gagne silencieux)"
         echo "--- sortie ---"
         echo "$contenu"
         return 1
@@ -118,19 +148,13 @@ cas_union_distinctes() {
     ( cd "$FIXT_ROOT/union_distinctes" && "$OWL" serve --port "$port" ) > "$out" 2>&1 &
     local pid=$!
 
-    local deadline=$((SECONDS + 10))
-    local state="timeout"
-    while [ $SECONDS -lt $deadline ]; do
-        if grep -qE "en écoute|en ecoute" "$out" 2>/dev/null; then
-            state="monte"
-            break
-        fi
-        if ! kill -0 "$pid" 2>/dev/null; then
-            state="sorti"
-            break
-        fi
-        sleep 0.2
-    done
+    local state
+    serve_wait_mount "$out" 30 "$pid"
+    case $? in
+        0) state="monte"   ;;
+        1) state="sorti"   ;;
+        *) state="timeout" ;;
+    esac
 
     local rc=1
     if [ "$state" = "monte" ]; then
@@ -143,10 +167,7 @@ cas_union_distinctes() {
 
         local contenu; contenu="$(cat "$out")"
 
-        if kill -0 "$pid" 2>/dev/null; then
-            kill "$pid" 2>/dev/null
-            wait "$pid" 2>/dev/null
-        fi
+        serve_teardown "$pid"
 
         local routes_ok=1
         if [ "$code_alpha" != "200" ] || [ "$corps_alpha" != "reponse-alpha" ]; then routes_ok=0; fi
@@ -177,10 +198,7 @@ cas_union_distinctes() {
     else
         local contenu; contenu="$(cat "$out")"
         rm -f "$out"
-        if kill -0 "$pid" 2>/dev/null; then
-            kill "$pid" 2>/dev/null
-            wait "$pid" 2>/dev/null
-        fi
+        serve_teardown "$pid"
         echo "cli_serve_multi_service_union: RESULT: RED (MAUVAISE raison -- etat=$state, ni montage ni sortie propre detectes)"
         echo "--- sortie ---"
         echo "$contenu"
@@ -200,19 +218,13 @@ cas_mono() {
     ( cd "$FIXT_ROOT/mono" && "$OWL" serve --port "$port" ) > "$out" 2>&1 &
     local pid=$!
 
-    local deadline=$((SECONDS + 10))
-    local state="timeout"
-    while [ $SECONDS -lt $deadline ]; do
-        if grep -qE "en écoute|en ecoute" "$out" 2>/dev/null; then
-            state="monte"
-            break
-        fi
-        if ! kill -0 "$pid" 2>/dev/null; then
-            state="sorti"
-            break
-        fi
-        sleep 0.2
-    done
+    local state
+    serve_wait_mount "$out" 30 "$pid"
+    case $? in
+        0) state="monte"   ;;
+        1) state="sorti"   ;;
+        *) state="timeout" ;;
+    esac
 
     local rc=1
     local corps="" code=""
@@ -253,19 +265,13 @@ cas_disjoint_urlbase() {
     ( cd "$FIXT_ROOT/disjoint_urlbase" && "$OWL" serve --port "$port" ) > "$out" 2>&1 &
     local pid=$!
 
-    local deadline=$((SECONDS + 10))
-    local state="timeout"
-    while [ $SECONDS -lt $deadline ]; do
-        if grep -qE "en écoute|en ecoute" "$out" 2>/dev/null; then
-            state="monte"
-            break
-        fi
-        if ! kill -0 "$pid" 2>/dev/null; then
-            state="sorti"
-            break
-        fi
-        sleep 0.2
-    done
+    local state
+    serve_wait_mount "$out" 30 "$pid"
+    case $? in
+        0) state="monte"   ;;
+        1) state="sorti"   ;;
+        *) state="timeout" ;;
+    esac
 
     local rc=1
     if [ "$state" = "monte" ]; then
@@ -278,10 +284,7 @@ cas_disjoint_urlbase() {
 
         local contenu; contenu="$(cat "$out")"
 
-        if kill -0 "$pid" 2>/dev/null; then
-            kill "$pid" 2>/dev/null
-            wait "$pid" 2>/dev/null
-        fi
+        serve_teardown "$pid"
 
         if [ "$code_clients" = "200" ] && [ "$corps_clients" = "client-42" ] \
             && [ "$code_commandes" = "200" ] && [ "$corps_commandes" = "commande-7" ]; then
@@ -296,10 +299,7 @@ cas_disjoint_urlbase() {
     else
         local contenu; contenu="$(cat "$out")"
         rm -f "$out"
-        if kill -0 "$pid" 2>/dev/null; then
-            kill "$pid" 2>/dev/null
-            wait "$pid" 2>/dev/null
-        fi
+        serve_teardown "$pid"
         echo "cli_serve_multi_service_disjoint_urlbase: RESULT: RED (MAUVAISE raison -- etat=$state, ni montage ni sortie propre detectes -- possible faux-positif de collision entre /clients/{id} et /commandes/{id})"
         echo "--- sortie ---"
         echo "$contenu"

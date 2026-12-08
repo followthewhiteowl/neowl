@@ -16,21 +16,34 @@ sMsgCycle1433 est une chaîne = "Copie impossible : cette valeur se contient ell
 
 // ----------------------------------------------------------------------
 // Porte 3 : le paramètre LOCAL. Aucun opérateur de copie visible — chaque
-// appel recopie l'argument. C'est la porte la plus vicieuse.
+// appel recopie l'argument.
+//
+// AJUSTEMENT  : LOCAL devient une copie de SURFACE (plus de deep
+// implicite). Sur un objet cyclique, l'appel ne leve donc PLUS — la copie
+// de surface ne descend pas dans le cycle, elle le partage (comme `=`).
+// La garantie « cycle -> erreur claire » reste assuree, mais uniquement
+// par `<=` (cf. portes 1 et 2 ci-dessous, et 4bis en non-regression).
 // ----------------------------------------------------------------------
 PROCEDURE ParCopie1433(LOCAL o est un cNoeud1433)
-	Trace("jamais atteint : " + o.sNom)
+	// o.oEnfant partage le meme objet que la source (a1433 lui-meme, puisque
+	// a1433.oEnfant = a1433) : ecrire ici mute la source via le cycle partage.
+	o.oEnfant.sNom = "via-cycle-partage"
+	// o lui-meme est une copie de 1er niveau independante de la source :
+	// cette ecriture NE doit PAS se voir sur a1433.
+	o.sNom = "copie-locale"
 FIN
 
 
 // ----------------------------------------------------------------------
 // 1. Cycle direct : a.oEnfant = a, puis copie explicite.
 // ----------------------------------------------------------------------
-bLevee1433a est un booléen = Faux
-sRecu1433a est une chaîne = ""
-a1433 est un cNoeud1433()
+bLevee1433a est un booléen      = Faux
+sRecu1433a  est une chaîne      = ""
+a1433       est un cNoeud1433()
 a1433.sNom = "a"
-a1433.oEnfant = a1433
+// AJUSTEMENT  : '=' copie desormais en surface (plus de partage de
+// champ composite). Construire le cycle reel exige '<-' (reference explicite).
+a1433.oEnfant <- a1433
 
 QUAND EXCEPTION DANS
 	aCopie1433 est un cNoeud1433 <= a1433
@@ -48,14 +61,16 @@ dbgVérifieEgalité(sRecu1433a, sMsgCycle1433, "cycle direct : le message nomme 
 // 2. Cycle indirect : b -> c -> b. Le vrai piege : aucun champ ne pointe
 //    vers son propre porteur, c'est la boucle a deux qui se referme.
 // ----------------------------------------------------------------------
-bLevee1433b est un booléen = Faux
-sRecu1433b est une chaîne = ""
-b1433 est un cNoeud1433()
+bLevee1433b est un booléen      = Faux
+sRecu1433b  est une chaîne      = ""
+b1433       est un cNoeud1433()
 b1433.sNom = "b"
 c1433 est un cNoeud1433()
 c1433.sNom = "c"
-b1433.oEnfant = c1433
-c1433.oEnfant = b1433
+// AJUSTEMENT  : idem, '<-' pour que le cycle indirect b->c->b existe
+// reellement (sinon '=' copierait et aucun cycle ne se formerait).
+b1433.oEnfant <- c1433
+c1433.oEnfant <- b1433
 
 QUAND EXCEPTION DANS
 	bCopie1433 est un cNoeud1433 <= b1433
@@ -70,43 +85,48 @@ dbgVérifieEgalité(sRecu1433b, sMsgCycle1433, "cycle indirect : meme message qu
 
 
 // ----------------------------------------------------------------------
-// 3. Paramètre LOCAL : la copie est implicite, le refus doit l'etre aussi.
+// 2bis. Le programme continue : le refus de `<=` est une erreur rattrapable,
+//    pas une sortie brutale. La valeur source n'a pas ete abimee au passage.
+//    Verifie AVANT la porte 3 : celle-ci va volontairement muter a1433.
 // ----------------------------------------------------------------------
-bLevee1433c est un booléen = Faux
-sRecu1433c est une chaîne = ""
-
-QUAND EXCEPTION DANS
-	ParCopie1433(a1433)
-FAIRE
-	bLevee1433c = Vrai
-	sRecu1433c  = ExceptionInfo(errMessage)
-FIN
-
-dbgVérifieVrai(bLevee1433c, "parametre LOCAL : l'appel est refuse au lieu de faire disparaitre le programme")
-dbgVérifieEgalité(sRecu1433c, sMsgCycle1433, "parametre LOCAL : meme message")
+dbgVérifieEgalité(a1433.sNom, "a", "apres refus <= : la valeur source est intacte")
+dbgVérifieEgalité(a1433.oEnfant.sNom, "a", "apres refus <= : le cycle de la source est intact")
 
 
 // ----------------------------------------------------------------------
-// 4. Le programme continue : le refus est une erreur rattrapable, pas une
-//    sortie brutale. La valeur source n'a pas ete abimee au passage.
+// 3. Paramètre LOCAL sur un objet cyclique : AJUSTEMENT  — plus de
+//    levee (LOCAL = copie de surface). L'appel reussit ; o.oEnfant partage
+//    le cycle avec la source (via a1433, objet cyclique sur lui-meme),
+//    mais o lui-meme reste une copie de 1er niveau independante.
 // ----------------------------------------------------------------------
-dbgVérifieEgalité(a1433.sNom, "a", "apres refus : la valeur source est intacte")
-dbgVérifieEgalité(a1433.oEnfant.sNom, "a", "apres refus : le cycle de la source est intact")
+ParCopie1433(a1433)
+
+// o.oEnfant.sNom = "via-cycle-partage" a mute a1433 directement (puisque
+// o.oEnfant EST a1433, partage via le cycle non-descendu par la copie de
+// surface). La valeur finale n'est PAS "copie-locale" : la derniere
+// ecriture du test (o.sNom = "copie-locale") visait la copie o, distincte
+// de a1433, donc invisible depuis la source.
+dbgVérifieEgalité(a1433.sNom, "via-cycle-partage", "parametre LOCAL sur cyclique : aucune levee, o.oEnfant partage le cycle de la source (copie de surface, fix/2534)")
 
 
 // ----------------------------------------------------------------------
-// 5. NON-REGRESSION — une chaine profonde legitime se copie toujours.
+// 4. NON-REGRESSION — une chaine profonde legitime se copie toujours.
 //    11 niveaux, soit largement au-dela de l'imbrication reelle observee
 //    dans le depot (7, chaine de style).
 // ----------------------------------------------------------------------
+// AJUSTEMENT  : `=` devient copie de surface. Ce motif construit la
+// chaine par aliasing explicite — le pointeur de parcours ET le lien
+// d'enfant doivent rester des REFERENCES (<-) pour que la mutation se
+// propage dans le graphe racine, sinon chaque lien se detache dans une
+// copie jetable et la chaine ne se forme jamais au-dela du niveau 1.
 racine1433 est un cNoeud1433()
 racine1433.sNom = "n0"
-courant1433 est un cNoeud1433 = racine1433
+courant1433 est un cNoeud1433 <- racine1433
 POUR i1433 = 1 À 10
 	suivant1433 est un cNoeud1433()
 	suivant1433.sNom = "n" + i1433
-	courant1433.oEnfant = suivant1433
-	courant1433 = suivant1433
+	courant1433.oEnfant <- suivant1433
+	courant1433 <- suivant1433
 FIN
 
 profonde1433 est un cNoeud1433 <= racine1433
@@ -120,14 +140,14 @@ dbgVérifieEgalité(racine1433.oEnfant.sNom, "n1", "chaine profonde : ecrire dan
 
 
 // ----------------------------------------------------------------------
-// 6. NON-REGRESSION — un sous-objet reference DEUX FOIS reste DUPLIQUE.
+// 5. NON-REGRESSION — un sous-objet reference DEUX FOIS reste DUPLIQUE.
 //    C'est le comportement d'aujourd'hui et il doit le rester : ecrire dans
 //    l'un des deux champs de la copie ne doit pas se voir dans l'autre.
 // ----------------------------------------------------------------------
 gabarit1433 est un cGabarit1433()
 gabarit1433.sTexte = "modele"
 porteur1433 est un cPorteur1433()
-porteur1433.oPrimaire = gabarit1433
+porteur1433.oPrimaire   = gabarit1433
 porteur1433.oSecondaire = gabarit1433
 
 copiePorteur1433 est un cPorteur1433 <= porteur1433

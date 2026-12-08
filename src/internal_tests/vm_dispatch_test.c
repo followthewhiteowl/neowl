@@ -61,9 +61,11 @@
  * comportement : 5 labels distincts pointent vers la meme sequence.
  * Si l'implementer ajoute OP_COUNT mais oublie un opcode dans la table
  * dispatch, la suite de tests runtime reveillera le L_BAD_OP. */
-_Static_assert(OP_COUNT == 117,
+_Static_assert(OP_COUNT == 118,
                "OP_COUNT doit correspondre au nombre reel d'opcodes "
-               "uniques (117 au 2026-10-16 : +4 variantes get-or-create JSON "
+               "uniques (118 au 2026-12-01 : +OP_SHALLOW_COPY fix/2534, "
+               "copie de surface de `=` / LOCAL (ADR_0278) ; "
+               "117 au 2026-10-16 : +4 variantes get-or-create JSON "
                "fix/2271 : OP_STRUCT_GET_OR_CREATE_OBJ/ARR + "
                "OP_ARRAY_GET_OR_CREATE_OBJ/ARR, auto-vivification des chemins "
                "JSON profonds en ecriture ; "

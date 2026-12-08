@@ -1,0 +1,9 @@
+// Champ WebserviceDémarrage (forme FR) du bloc 'est un Projet' : référence
+// typée (sans guillemets) vers une instance 'est un ServiceREST' déclarée
+// dans le compagnon service.owl (, miroir de FenêtreDémarrage).
+AppWeb est un Projet
+	PROPRIETES
+		Langues             = [langueFrançais]
+		WebserviceDémarrage = ServiceDemo
+	FIN
+FIN

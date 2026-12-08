@@ -1,0 +1,25 @@
+// Fenêtre voisine — ressource pour test_calendrier_bornes_declaratif.owl.
+// Un Champ Calendrier dont les bornes date sont posées DÉCLARATIVEMENT dans le
+// bloc PROPRIETES via ChaîneVersDate(...). Verrou de non-régression du retype
+// BorneMin/BorneMax en type de propriété date : l'expression acceptée au build
+// et la borne effective sur le widget réel restent identiques.
+
+FEN_CalBornesDecl est une Fenêtre
+	PROPRIETES
+		Titre       = "Calendrier bornes déclaratives"
+		Disposition = dispLibre
+		Largeur     = 420
+		Hauteur     = 420
+	FIN
+
+	CAL est un Champ Calendrier
+		PROPRIETES
+			X        = 10
+			Y        = 10
+			Largeur  = 380
+			Hauteur  = 380
+			BorneMin = ChaîneVersDate("20260101")
+			BorneMax = ChaîneVersDate("20261231")
+		FIN
+	FIN
+FIN

@@ -1,0 +1,56 @@
+//  : Position tronquait la recherche au premier octet NUL (sémantique
+// C-string via strstr) au lieu de respecter la longueur réelle de la chaîne.
+// Les chaînes OWL connaissent leur longueur réelle, octets NUL inclus.
+// Référence de comportement : .Contient, qui traite déjà bien toute la longueur.
+
+// Un motif placé APRÈS un octet NUL doit être trouvé à sa vraie position.
+PROCEDURE PUBLIQUE test_position_motif_apres_nul()
+	s est une chaîne = "AAA" + Caract(0) + "BBB"
+	dbgVérifieEgalité(Taille(s), 7, "la chaîne garde ses 7 octets, NUL inclus")
+	dbgVérifieEgalité(Position(s, "BBB"), 5, "le motif après le NUL est trouvé en position 5")
+FIN
+
+// Parité avec .Contient : même verdict de présence sur chaîne avec NUL.
+PROCEDURE PUBLIQUE test_position_parite_contient()
+	s est une chaîne = "AAA" + Caract(0) + "BBB"
+	trouvéParPosition est un booléen = (Position(s, "BBB") > 0)
+	dbgVérifieEgalité(trouvéParPosition, s.Contient("BBB"), "Position et .Contient s'accordent sur la présence")
+	dbgVérifieVrai(s.Contient("BBB"), "référence : .Contient voit le motif après le NUL")
+FIN
+
+// Recherche en arrière (DepuisFin) respecte aussi la longueur réelle.
+PROCEDURE PUBLIQUE test_position_apres_nul_depuis_fin()
+	s est une chaîne = "BBB" + Caract(0) + "BBB"
+	dbgVérifieEgalité(Position(s, "BBB", 0, DepuisFin), 5, "DepuisFin trouve la dernière occurrence après le NUL")
+FIN
+
+// Non-régression : sans octet NUL, le comportement est inchangé.
+PROCEDURE PUBLIQUE test_position_sans_nul_inchangee()
+	s est une chaîne = "Bonjour le monde"
+	dbgVérifieEgalité(Position(s, "monde"), 12, "position standard inchangée sans NUL")
+	dbgVérifieEgalité(Position(s, "xyz"), 0, "motif absent renvoie 0")
+FIN
+
+// Remplace : un motif placé APRÈS un octet NUL doit être remplacé, pas ignoré.
+PROCEDURE PUBLIQUE test_remplace_motif_apres_nul()
+	s est une chaîne = "AAA" + Caract(0) + "BBB"
+	r est une chaîne = Remplace(s, "BBB", "X")
+	dbgVérifieEgalité(Taille(r), 5, "AAA + NUL + X = 5 octets après remplacement du motif après le NUL")
+FIN
+
+// Remplace : sans octet NUL, le remplacement reste inchangé.
+PROCEDURE PUBLIQUE test_remplace_sans_nul_inchangee()
+	r est une chaîne = Remplace("abcabc", "bc", "X")
+	dbgVérifieEgalité(r, "aXaX", "remplacement standard inchangé sans NUL")
+FIN
+
+// Occurrence : compte toutes les occurrences, y compris celles après un octet NUL.
+PROCEDURE PUBLIQUE test_occurrence_motif_apres_nul()
+	s est une chaîne = "BBB" + Caract(0) + "BBB"
+	dbgVérifieEgalité(Occurrence(s, "BBB"), 2, "les deux occurrences sont comptées, NUL inclus")
+FIN
+
+// Occurrence : sans octet NUL, le comptage reste inchangé.
+PROCEDURE PUBLIQUE test_occurrence_sans_nul_inchangee()
+	dbgVérifieEgalité(Occurrence("abcabcabc", "abc"), 3, "comptage standard inchangé sans NUL")
+FIN

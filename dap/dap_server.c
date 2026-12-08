@@ -305,7 +305,20 @@ static void send_set_breakpoint_to_child(const char* file, int line) {
     JsonValue* req = json_new_object();
     json_object_set(req, "cmd", json_new_string("set_breakpoint"));
     JsonValue* a = json_new_object();
-    if (file) json_object_set(a, "file", json_new_string(file));
+    if (file) {
+        /*  — normalise les separateurs \ -> / AVANT la serialisation.
+         * La VM stocke les chemins source en forward-slash (frame->function->
+         * filename), et surtout : le protocole ligne evite ainsi tout backslash
+         * a echapper dans le JSON. Un chemin Windows brut (c:\a\b) serialise sans
+         * echappement cote enfant devient c:<TAB>... (\t interprete), le
+         * breakpoint ne matche alors jamais le fichier du handler. */
+        char norm[1024];
+        size_t n = 0;
+        for (const char* p = file; *p && n < sizeof(norm) - 1; p++)
+            norm[n++] = (*p == '\\') ? '/' : *p;
+        norm[n] = '\0';
+        json_object_set(a, "file", json_new_string(norm));
+    }
     json_object_set(a, "line", json_new_int(line));
     json_object_set(req, "args", a);
     JsonValue* resp = dap_child_request(req, 2000);
@@ -343,7 +356,35 @@ static void flush_pending_breakpoints_to_child(void) {
  * maintenant, revele par les logs DAP tracker. */
 static char g_pending_program[1024] = {0};
 
+/* Mode serve : quand launch porte {"mode":"serve","projectDir":...,
+ * "port":...}, on spawn `owl serve --debug <dir> [--port N]` au lieu de
+ * `owl --debug-stdio <file>`. Memorise ici, spawn differe a configurationDone
+ * (meme pattern que g_pending_program). */
+static bool g_pending_serve = false;
+static char g_pending_project_dir[1024] = {0};
+static int  g_pending_port = 0;
+
 static void handle_launch(int64_t seq, JsonValue* args) {
+    const char* mode = args ? json_get_string(args, "mode") : NULL;
+    if (mode && strcmp(mode, "serve") == 0) {
+        const char* projectDir = args ? json_get_string(args, "projectDir") : NULL;
+        int64_t port = args ? json_get_int(args, "port", 0) : 0;
+        if (!projectDir || !projectDir[0]) {
+            dap_log("launch FAILED: serve mode but projectDir is empty");
+            dap_send_response(seq, "launch", false, NULL);
+            return;
+        }
+        g_pending_serve = true;
+        g_pending_program[0] = '\0';
+        strncpy(g_pending_project_dir, projectDir, sizeof(g_pending_project_dir) - 1);
+        g_pending_project_dir[sizeof(g_pending_project_dir) - 1] = '\0';
+        g_pending_port = (int)port;
+        dap_log("launch serve projectDir=%s port=%d (deferred until configurationDone)",
+                g_pending_project_dir, g_pending_port);
+        dap_send_response(seq, "launch", true, NULL);
+        return;
+    }
+
     const char* program = args ? json_get_string(args, "program") : NULL;
     dap_log("launch program=%s (deferred until configurationDone)",
             program ? program : "(null)");
@@ -353,6 +394,8 @@ static void handle_launch(int64_t seq, JsonValue* args) {
         return;
     }
     /* Memorise le program pour configurationDone. Pas de spawn encore. */
+    g_pending_serve = false;
+    g_pending_project_dir[0] = '\0';
     strncpy(g_pending_program, program, sizeof(g_pending_program) - 1);
     g_pending_program[sizeof(g_pending_program) - 1] = '\0';
     dap_send_response(seq, "launch", true, NULL);
@@ -405,11 +448,17 @@ static void handle_terminate(int64_t seq) {
  * Si pas de program memorise (ex: attach mode futur, ou launch a echoue),
  * on repond OK quand meme. */
 static void handle_configurationDone(int64_t seq) {
-    if (g_pending_program[0] && !dap_child_is_running()) {
-        if (!dap_child_spawn(g_pending_program, on_child_line)) {
-            dap_log("configurationDone FAILED: dap_child_spawn returned false");
+    bool wantSpawn = (g_pending_serve && g_pending_project_dir[0]) || g_pending_program[0];
+    if (wantSpawn && !dap_child_is_running()) {
+        bool spawned = g_pending_serve
+            ? dap_child_spawn_serve(g_pending_project_dir, g_pending_port, on_child_line)
+            : dap_child_spawn(g_pending_program, on_child_line);
+        if (!spawned) {
+            dap_log("configurationDone FAILED: child spawn returned false");
             dap_send_response(seq, "configurationDone", false, NULL);
             g_pending_program[0] = '\0';
+            g_pending_serve = false;
+            g_pending_project_dir[0] = '\0';
             return;
         }
         flush_pending_breakpoints_to_child();
@@ -421,6 +470,8 @@ static void handle_configurationDone(int64_t seq) {
         JsonValue* runResp = dap_child_request(runReq, 2000);
         if (runResp) json_free(runResp);
         g_pending_program[0] = '\0';
+        g_pending_serve = false;
+        g_pending_project_dir[0] = '\0';
     }
     dap_send_response(seq, "configurationDone", true, NULL);
 }

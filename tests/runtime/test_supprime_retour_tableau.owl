@@ -3,6 +3,15 @@
 //   - Supprime renvoie le tableau receveur (forme fonction + méthode)
 //   - Chaînage avec autres natives chaînables (Ajoute)
 //   - Divergence canon de référence (le comportement de référence retourne entier "toujours 1", OWL retourne tableau)
+//
+// AJUSTEMENT  (decision dev) : '=' devient une copie de SURFACE
+// (plus un partage total), meme traitement que test_famille_chainable_retour_receveur.owl.
+// Les assertions qui verifiaient qu'une mutation POSTERIEURE via le receveur
+// de retour ('r', 'r2', 'ra', 'ra2', 'ra3') remontait vers la source ('t',
+// 't2', 'ta', 'ta2', 'ta3') via '=' ont ete remplacees par l'assertion
+// inverse (la source reste inchangee). Les assertions de CHAINAGE pur
+// (mutation directe sur le receveur d'origine, sans passer par '=')
+// restent intactes.
 // =====================================================================
 
 Trace("=== Supprime retour tableau (pattern famille chainable) ===")
@@ -19,9 +28,9 @@ dbgVérifieEgalité(r..Occurrence, 2, "Supprime forme fonction renvoie tableau a
 dbgVérifieEgalité(t..Occurrence, 2, "1 element supprime dans t")
 dbgVérifieEgalité(r[1], "a", "ordre preserve dans r apres suppression milieu")
 dbgVérifieEgalité(r[2], "c", "element suivant remonte dans r")
-// Verifier que r et t partagent la meme reference : mutation via r affecte t
+//  : '=' copie r en surface, r n'est plus un alias de t
 r.Ajoute("d")
-dbgVérifieEgalité(t..Occurrence, 3, "mutation via r affecte t (meme reference)")
+dbgVérifieEgalité(t..Occurrence, 2, "mutation via r n'affecte plus t (copie de surface, fix/2534)")
 
 // =====================================================================
 // (b) Forme méthode renvoie aussi le tableau
@@ -31,9 +40,9 @@ t2.Ajoute("x")
 r2 est un tableau de chaînes = t2.Supprime(1)
 dbgVérifieEgalité(r2..Occurrence, 0, "Supprime methode renvoie tableau vide")
 dbgVérifieEgalité(t2..Occurrence, 0, "tableau vide apres suppression unique elem")
-// Mutation via r2 affecte t2
+//  : '=' copie r2 en surface, r2 n'est plus un alias de t2
 r2.Ajoute("y")
-dbgVérifieEgalité(t2..Occurrence, 1, "mutation via r2 affecte t2 (meme reference)")
+dbgVérifieEgalité(t2..Occurrence, 0, "mutation via r2 n'affecte plus t2 (copie de surface, fix/2534)")
 
 // =====================================================================
 // (c) Chaînage croisé Ajoute/Supprime (non-régression critique)
@@ -62,9 +71,9 @@ ra est un tableau associatif de chaînes = Supprime(ta, "nom")
 dbgVérifieEgalité(ra..Occurrence, 1, "Supprime assoc renvoie tableau avec bon contenu")
 dbgVérifieEgalité(ta..Occurrence, 1, "1 cle restante dans ta")
 dbgVérifieEgalité(ta["nom"], "", "cle supprimee lit le defaut")
-// Mutation via ra affecte ta
+//  : '=' copie ra en surface, ra n'est plus un alias de ta
 ra["ville"] = "Paris"
-dbgVérifieEgalité(ta..Occurrence, 2, "mutation via ra affecte ta (meme reference)")
+dbgVérifieEgalité(ta..Occurrence, 1, "mutation via ra n'affecte plus ta (copie de surface, fix/2534)")
 
 // Forme méthode assoc
 ta2 est un tableau associatif de chaînes
@@ -73,8 +82,9 @@ ta2["k2"] = "v2"
 ra2 est un tableau associatif de chaînes = ta2.Supprime("k1")
 dbgVérifieEgalité(ra2..Occurrence, 1, "Supprime methode assoc renvoie tableau")
 dbgVérifieEgalité(ta2..Occurrence, 1, "1 cle restante apres Supprime methode")
+//  : '=' copie ra2 en surface, ra2 n'est plus un alias de ta2
 ra2["k3"] = "v3"
-dbgVérifieEgalité(ta2..Occurrence, 2, "mutation via ra2 affecte ta2")
+dbgVérifieEgalité(ta2..Occurrence, 1, "mutation via ra2 n'affecte plus ta2 (copie de surface, fix/2534)")
 
 // =====================================================================
 // (f) Cas tordu : tableau vide après suppression (chaînage continue)
@@ -105,7 +115,8 @@ ta3["b"] = "2"
 ra3 est un tableau associatif de chaînes = TableauSupprime(ta3, "a")
 dbgVérifieEgalité(ra3..Occurrence, 1, "TableauSupprime renvoie tableau (herite)")
 dbgVérifieEgalité(ta3..Occurrence, 1, "TableauSupprime retire 1 cle")
+//  : '=' copie ra3 en surface, ra3 n'est plus un alias de ta3
 ra3["c"] = "3"
-dbgVérifieEgalité(ta3..Occurrence, 2, "mutation via ra3 affecte ta3")
+dbgVérifieEgalité(ta3..Occurrence, 1, "mutation via ra3 n'affecte plus ta3 (copie de surface, fix/2534)")
 
 dbgBilanTest()

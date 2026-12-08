@@ -1578,6 +1578,82 @@ static const OwlControlPropDef PROPS_JAUGE_FIELD[] = {
     NOTE_PROP,
 };
 
+/* Champ Calendrier — vue mois permanente (V1 : selection simple). La valeur du
+ * champ est la date selectionnee (..Valeur, type date fort, pas une chaine).
+ * Les bornes et la selection sont stockees telles quelles dans le store
+ * headless ; le rendu Qt (QCalendarWidget) est un lot ulterieur. */
+static const OwlControlPropDef PROPS_CALENDRIER_FIELD[] = {
+    { "X",              NULL, "X",              OWL_PROP_TYPE_INT,      NULL,
+      "Position X en pixels.", "X position in pixels.", NULL DFT_AUTO },
+    { "Y",              NULL, "Y",              OWL_PROP_TYPE_INT,      NULL,
+      "Position Y en pixels.", "Y position in pixels.", NULL DFT_AUTO },
+    { "Largeur",        NULL, "Width",          OWL_PROP_TYPE_INT,      NULL,
+      "Largeur en pixels.", "Width in pixels.", NULL DFT_INT(300) },
+    { "Hauteur",        NULL, "Height",         OWL_PROP_TYPE_INT,      NULL,
+      "Hauteur en pixels.", "Height in pixels.", NULL DFT_INT(220) },
+    { "Visible",        NULL, "Visible",        OWL_PROP_TYPE_BOOL,     NULL,
+      "Champ affiche.", "Control visible.", NULL DFT_BOOL(1) },
+    { "Gris\xc3\xa9",   "Grise", "Grayed",    OWL_PROP_TYPE_BOOL,     NULL,
+      "Champ desactive.", "Control grayed out.", NULL DFT_BOOL(0) },
+    { "Etat",           NULL, "State",          OWL_PROP_TYPE_ENUM,     "etat",
+      "Etat unifie.", "Unified state.", NULL DFT_ENUM("Actif") },
+    { "Bulle",          NULL, "Tooltip",        OWL_PROP_TYPE_MULTILINGUE, NULL,
+      "Texte d'info-bulle. Accepte une chaine simple (coerce auto) ou un litteral inline multilingue {langueXxx: \"...\"}.",
+      "Tooltip text. Accepts a plain string (auto-coerced) or an inline multilingual literal {langueXxx: \"...\"}.", NULL DFT_NULL },
+    { "Couleur",        NULL, "Color",          OWL_PROP_TYPE_COLOR,    NULL,
+      "Couleur du texte des jours.", "Day text color.", NULL DFT_NULL },
+    { "CouleurFond",    NULL, "BackgroundColor", OWL_PROP_TYPE_COLOR,   NULL,
+      "Couleur de fond du calendrier.", "Calendar background color.", NULL DFT_NULL },
+    { "Cadre",          NULL, "Border",         OWL_PROP_TYPE_OBJECT,   NULL,
+      "Descripteur de cadre compose.", "Composite border descriptor.", "Cadre" DFT_NULL },
+    { "Opacit\xc3\xa9", "Opacite", "Opacity",   OWL_PROP_TYPE_INT,      NULL,
+      "Opacite 0..100.", "Opacity 0..100.", NULL DFT_INT(100) },
+    { "Altitude",       NULL, "Altitude",       OWL_PROP_TYPE_INT,  NULL,
+      "Z-order intra-fenetre.", "Intra-window z-order.", NULL DFT_NULL },
+    { "CurseurSouris",  NULL, "MouseCursor",    OWL_PROP_TYPE_ENUM, "curseurs",
+      "Forme du curseur de survol.", "Hover cursor shape.", NULL DFT_NULL },
+    /* Specifiques Calendrier */
+    { "Valeur",         NULL, "Value",          OWL_PROP_TYPE_VARIANT,  NULL,
+      "Date actuellement selectionnee (type date). Lecture/ecriture.",
+      "Currently selected date (date type). Read/write.", NULL DFT_NULL },
+    { "BorneMin",       NULL, "MinValue",       OWL_PROP_TYPE_DATE,  NULL,
+      "Date la plus ancienne selectionnable (borne inferieure).",
+      "Earliest selectable date (lower bound).", NULL DFT_NULL },
+    { "BorneMax",       NULL, "MaxValue",       OWL_PROP_TYPE_DATE,  NULL,
+      "Date la plus recente selectionnable (borne superieure).",
+      "Latest selectable date (upper bound).", NULL DFT_NULL },
+    { "Num1erJourDeLaSemaine", NULL, "Num1stDayOfTheWeek", OWL_PROP_TYPE_ENUM,
+                                                "jourSemaine",
+      "Premier jour affiche a gauche de la grille : valeur jourSemaine "
+      "(jourDimanche..jourSamedi) ou l'entier equivalent 0 (dimanche) a 6 (samedi).",
+      "First day shown on the left of the grid: a jourSemaine value "
+      "(weekdaySunday..weekdaySaturday) or the equivalent integer 0 (Sunday) to 6 (Saturday).",
+      NULL DFT_ENUM("jourDimanche") },
+    { "FormatM\xc3\xa9moris\xc3\xa9", "FormatMemorise", "MemoryFormat",
+                                                OWL_PROP_TYPE_STRING,   NULL,
+      "Format d'affichage/relecture chaine de la date selectionnee (defaut AAAAMMJJ).",
+      "String display/read-back format of the selected date (default AAAAMMJJ).", NULL DFT_STR("AAAAMMJJ") },
+    /*  — style typé du Champ Calendrier (styleCalendrier). Struct de
+     * sous-elements : Fond (le panneau) et huit cellules par categorie (Jour,
+     * WeekEnd, HorsMois, Aujourdhui, Sélection, Entête, NumSemaine, Navigation).
+     * La cascade `CAL..Style..SousElement..Prop` est validee compile-time contre
+     * les champs de styleCalendrier (mecanisme OBJECT prop, cf Style sur la
+     * Table). Coexiste avec le stylage par jour precis (CAL[date]..prop). */
+    { "Style",          NULL, "Style",          OWL_PROP_TYPE_OBJECT,   NULL,
+      "Descripteur de style typé du champ (styleCalendrier). Sous-elements : "
+      "Fond (le panneau) et huit cellules par categorie : Jour, WeekEnd, "
+      "HorsMois, Aujourdhui, Sélection, Entête, NumSemaine, Navigation.",
+      "Typed style descriptor of the field (styleCalendar). Sub-elements: "
+      "Background (the panel) and eight per-category cells: Day, Weekend, "
+      "OutOfMonth, Today, Selected, Header, WeekNumber, Navigation.",
+      "styleCalendrier" DFT_NULL },
+    FONT_PROPS,
+    LAYOUT_CHILD_PROPS,
+    GROUPE_PROP,
+    PLAN_PROP,
+    NOTE_PROP,
+};
+
 /* Champ Arbre — vue hierarchique mono-colonne. Props de base uniquement : le
  * contenu arborescent se peuple par les natives Arbre* (ArbreAjoute...), pas par
  * une propriete declarative. */
@@ -2088,6 +2164,14 @@ static const OwlControlPropDef PROPS_ETAT[] = {
       "Marge gauche en mm.",               "Left margin in mm.", NULL DFT_INT(0) },
     { "MargeDroite", NULL, "RightMargin",  OWL_PROP_TYPE_INT,   NULL,
       "Marge droite en mm.",               "Right margin in mm.", NULL DFT_INT(0) },
+    /* Fond de formulaire pre-imprime : image posee plein-page sous les champs.
+     * apply_etat_properties / composite_etat_background les lisent au print. */
+    { "ImageFond",   NULL, "BackgroundImage", OWL_PROP_TYPE_STRING, NULL,
+      "Chemin de l'image de fond du formulaire, posee plein-page sous les champs. Vide = pas de fond.",
+      "Path of the form background image, laid full-page under the fields. Empty = no background.", NULL DFT_STR("") },
+    { "ImageFondImprim\xc3\xa9""e", "ImageFondImprimee", "BackgroundImagePrinted", OWL_PROP_TYPE_BOOL, NULL,
+      "Emet le fond dans la sortie (Vrai) ou le laisse comme calque de positionnement non imprime (Faux, defaut).",
+      "Emits the background in the output (True) or keeps it as a non-printed positioning layer (False, default).", NULL DFT_BOOL(0) },
 };
 
 /* DSL Etat V2 — proprietes des sous-blocs (EnTeteDocument, Corps, ...).
@@ -2367,6 +2451,10 @@ const OwlControlPropDef* owl_control_catalog_find(OwlControlKind kind,
             return find_in(PROPS_KANBAN_COLONNE,
                            sizeof(PROPS_KANBAN_COLONNE)/sizeof(PROPS_KANBAN_COLONNE[0]),
                            prop_name);
+        case OWL_CONTROL_CALENDRIER:
+            return find_in(PROPS_CALENDRIER_FIELD,
+                           sizeof(PROPS_CALENDRIER_FIELD)/sizeof(PROPS_CALENDRIER_FIELD[0]),
+                           prop_name);
         case OWL_CONTROL_WINDOW:
             /* Pour la fenetre, utiliser owl_window_catalog_find directement. */
             return find_in(PROPS_WINDOW,
@@ -2511,6 +2599,7 @@ const char* owl_prop_type_name(OwlPropType t) {
         case OWL_PROP_TYPE_STRING:    return "chaine";
         case OWL_PROP_TYPE_BOOL:      return "booleen";
         case OWL_PROP_TYPE_VARIANT:   return "tout";
+        case OWL_PROP_TYPE_DATE:      return "date";
         case OWL_PROP_TYPE_POSITION:  return "position (entier, entier)";
         case OWL_PROP_TYPE_COLOR:     return "couleur (entier RGB)";
         case OWL_PROP_TYPE_ENUM:      return "valeur d'enum";
@@ -2947,6 +3036,28 @@ static const OwlEnum E_ModeAffichageKanban = {
     .descEN="Kanban field display mode: single-list (one scrolling column) "
             "or multi-list (columns side by side).",
     .values=E_ModeAffichageKanban_values, .combinable=false
+};
+
+/* jourSemaine — jour de la semaine, 1er jour affiche d'un Champ Calendrier.
+ * Les sept valeurs valent exactement 0 (dimanche) a 6 (samedi) : l'entier est
+ * la semantique, pas un sentinel arbitraire. Formes EN weekday* (weekdaySunday
+ * .. weekdaySaturday). Extension hors-canon assumee (lisibilite, pilier 2). */
+static const char* const E_JourSemaine_values[] = {
+    "jourDimanche", "jourLundi", "jourMardi", "jourMercredi",
+    "jourJeudi", "jourVendredi", "jourSamedi", NULL
+};
+static const OwlEnum E_JourSemaine = {
+    .name="jourSemaine", .nameAscii="jourSemaine", .nameEN="weekday",
+    .category="UI",
+    .descFR="Jour de la semaine (dimanche a samedi), notamment le premier jour "
+            "affiche d'un Champ Calendrier.",
+    .descEN="Day of the week (Sunday to Saturday), in particular the first day "
+            "shown by a Calendar field.",
+    .values=E_JourSemaine_values, .combinable=false,
+    /* Les valeurs 0 (dimanche) .. 6 (samedi) SONT la semantique : le canon et
+     * les tests comparent la propriete relue a ces entiers. Sentinel-er
+     * detruirait cette convergence. Opt-out explicite de la zone sentinel. */
+    .force_small_int=true
 };
 
 /* ActionSouris — action utilisateur simulee par TestSimuleSouris.
@@ -3547,6 +3658,17 @@ static const OwlConstDef UI_CONSTS[] = {
          "Shows all columns side by side.",
          "displayModeKanbanMultiList"),
 
+    /* jourSemaine — Champ Calendrier. Les valeurs sont les numeros de jour
+     * canoniques 0 (dimanche) .. 6 (samedi) ; le test de convergence avec
+     * l'entier impose ces valeurs exactes. */
+    C_UI_EN("jourDimanche", 0, "Dimanche.",  "Sunday.",    "weekdaySunday"),
+    C_UI_EN("jourLundi",    1, "Lundi.",     "Monday.",    "weekdayMonday"),
+    C_UI_EN("jourMardi",    2, "Mardi.",     "Tuesday.",   "weekdayTuesday"),
+    C_UI_EN("jourMercredi", 3, "Mercredi.",  "Wednesday.", "weekdayWednesday"),
+    C_UI_EN("jourJeudi",    4, "Jeudi.",     "Thursday.",  "weekdayThursday"),
+    C_UI_EN("jourVendredi", 5, "Vendredi.",  "Friday.",    "weekdayFriday"),
+    C_UI_EN("jourSamedi",   6, "Samedi.",    "Saturday.",  "weekdaySaturday"),
+
     /* ActionSouris — action simulee par TestSimuleSouris. */
     C_UI_EN("ClicGauche",       OWL_ACTION_SOURIS_CLIC_G,
          "Clic souris bouton gauche (simule par TestSimuleSouris).",
@@ -3629,8 +3751,8 @@ static const OwlConstDef UI_CONSTS[] = {
          "PDF/A-1b (archivage long terme).",
          "PDF/A-1b (long-term archival).", "iPDFA1b"),
     C_UI_EN("iPDFA3b",                OWL_PDF_A3B,
-         "PDF/A-3b (archivage avec attachments). NON supporté par le rendu PDF de base — via post-traitement qpdf prévu.",
-         "PDF/A-3b (archival with attachments). NOT supported by base PDF rendering — via qpdf post-processing planned.", "iPDFA3b"),
+         "PDF/A-3b (archivage long terme autorisant les pièces jointes embarquées).",
+         "PDF/A-3b (long-term archival allowing embedded attachments).", "iPDFA3b"),
 
     /* iParametrePDF — signets (qpdf post-traitement). */
     C_UI_EN("iSignetAucun",           OWL_PDF_SIGNET_AUCUN,
@@ -3640,22 +3762,23 @@ static const OwlConstDef UI_CONSTS[] = {
          "Un signet par page (\"Page N\").",
          "One bookmark per page (\"Page N\").", "iBookmarkPage"),
 
-    /* iParametrePDF — protection (chiffrement + ACL). NON supporté par
-     * Qt6 — via qpdf prévu. Constantes acceptées pour conformité syntaxe. */
+    /* iParametrePDF — protection (chiffrement + permissions). Les flags sont
+     * appliques en post-traitement (chiffrement du PDF + bitmask de permissions,
+     * cf. pdf_postprocess.c). */
     C_UI_EN("iProtectionAucune",      OWL_PDF_PROT_AUCUNE,
          "Aucune protection (défaut).", "No protection (default).", "iProtectionNone"),
     C_UI_EN("iProtectionImpression",  OWL_PDF_PROT_IMPRESSION,
-         "Bloque l'impression. NON supporté par le rendu PDF de base — via post-traitement qpdf prévu.",
-         "Block printing. NOT supported by base PDF rendering — via qpdf post-processing planned.", "iProtectionPrinting"),
+         "Interdit l'impression du PDF.",
+         "Prevents printing the PDF.", "iProtectionPrinting"),
     C_UI_EN("iProtectionModification", OWL_PDF_PROT_MODIFICATION,
-         "Bloque la modification. NON supporté par le rendu PDF de base — via post-traitement qpdf prévu.",
-         "Block modification. NOT supported by base PDF rendering — via qpdf post-processing planned.", "iProtectionModification"),
+         "Interdit la modification du contenu du PDF.",
+         "Prevents modifying the PDF content.", "iProtectionModification"),
     C_UI_EN("iProtectionS\xc3\xa9lection", OWL_PDF_PROT_SELECTION,
-         "Bloque la copie/sélection. NON supporté par le rendu PDF de base — via post-traitement qpdf prévu.",
-         "Block copy/selection. NOT supported by base PDF rendering — via qpdf post-processing planned.", "iProtectionSelection"),
+         "Interdit la copie et la sélection de texte.",
+         "Prevents text copy and selection.", "iProtectionSelection"),
     C_UI_EN("iProtectionCommentaire", OWL_PDF_PROT_COMMENTAIRE,
-         "Bloque l'ajout/modification de commentaires. NON supporté par le rendu PDF de base — via post-traitement qpdf prévu.",
-         "Block comment add/modify. NOT supported by base PDF rendering — via qpdf post-processing planned.", "iProtectionComment"),
+         "Interdit l'ajout et la modification de commentaires.",
+         "Prevents adding or modifying comments.", "iProtectionComment"),
 
     /* iCreePolice — style (combinable bitwise). */
     C_UI_EN("iNormal",            OWL_IPOL_NORMAL,    "Police normale.",       "Plain font.", "iNormal"),
@@ -4079,7 +4202,7 @@ void stdlib_ui_catalog_init(void) {
         &E_ColTypes, &E_OrientationsTable, &E_EtatsTableInitial, &E_ModeLoupe,
         &E_ToInfo, &E_TsInfo, &E_TiXY, &E_tdOperation, &E_tdCibleRelative,
         &E_TaInfo, &E_FiltreType, &E_SelMode,
-        &E_ZrSens, &E_ModeAffichageKanban, &E_ActionSouris, &E_PoliceEtirement,
+        &E_ZrSens, &E_ModeAffichageKanban, &E_JourSemaine, &E_ActionSouris, &E_PoliceEtirement,
         &E_IDest, &E_IZoom, &E_IStyle, &E_IFamily, &E_ITrait, &E_IBrosse, &E_IBord, &E_IAlign, &E_IEchelle, &E_IInfoImpr,
         &E_EtatFormat, &E_EtatOrient,
         &E_pdfProtection,
@@ -4146,6 +4269,8 @@ void stdlib_ui_catalog_init(void) {
         (int)(sizeof(PROPS_CANEVAS_FIELD)/sizeof(PROPS_CANEVAS_FIELD[0])));
     register_dsl_props_table("Kanban",   PROPS_KANBAN,
         (int)(sizeof(PROPS_KANBAN)/sizeof(PROPS_KANBAN[0])));
+    register_dsl_props_table("Calendrier", PROPS_CALENDRIER_FIELD,
+        (int)(sizeof(PROPS_CALENDRIER_FIELD)/sizeof(PROPS_CALENDRIER_FIELD[0])));
     /* Cle = forme ascii canon du kind colonne (owl_control_kind_name) ; la
      * colonne n'est pas un bloc DSL, mais l'index plat la rend visible du LSP
      * et du doc (precedent CelluleTable / LibelleEtat). */
@@ -4225,6 +4350,15 @@ Value owl_ui_headless_default(ObjUiControl* c, const char* prop) {
      * Le type reste VARIANT (accepte aussi ObjImage/ObjIcone en ecriture),
      * seul le defaut de lecture back est une chaine vide. */
     if (strcasecmp(prop, "Image") == 0) return OBJ_VAL(obj_copy_string("", 0));
+    /* Champ Calendrier : FormatMémorisé lu avant toute ecriture rend le format
+     * canon par defaut (AAAAMMJJ), pas la chaine vide du case STRING ci-dessous.
+     * Symetrique du DFT_STR("AAAAMMJJ") du catalogue. */
+    if (c->kind == OWL_CONTROL_CALENDRIER
+        && (strcasecmp(prop, "FormatM\xc3\xa9moris\xc3\xa9") == 0
+            || strcasecmp(prop, "FormatMemorise") == 0
+            || strcasecmp(prop, "MemoryFormat") == 0)) {
+        return OBJ_VAL(obj_copy_string("AAAAMMJJ", 8));
+    }
     /*  — ModeLoupe/MagnifierMode : la lecture d'un enum non ecrit rend
      * NIL par defaut (case ENUM ci-dessous), mais le canon expose un defaut
      * concret (rechercheCommencePar). On resout le defaut vers son entier
@@ -4243,6 +4377,7 @@ Value owl_ui_headless_default(ObjUiControl* c, const char* prop) {
             return INTEGER_VAL(0);
         case OWL_PROP_TYPE_POSITION:
         case OWL_PROP_TYPE_VARIANT:
+        case OWL_PROP_TYPE_DATE:      /* date ≈ variant : pas de defaut scalaire */
         case OWL_PROP_TYPE_ENUM:
         default:
             return NIL_VAL;

@@ -1,0 +1,21 @@
+// Fenêtre voisine — ressource pour test_calendrier_rendu.owl. Un Champ
+// Calendrier monté (widgets Qt réels, offscreen) : bornes, 1er jour et
+// sélection sont posés par programmation dans le test.
+
+FEN_CalendrierRendu est une Fenêtre
+	PROPRIETES
+		Titre       = "Calendrier (rendu)"
+		Disposition = dispLibre
+		Largeur     = 420
+		Hauteur     = 420
+	FIN
+
+	CAL est un Champ Calendrier
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 380
+			Hauteur = 380
+		FIN
+	FIN
+FIN

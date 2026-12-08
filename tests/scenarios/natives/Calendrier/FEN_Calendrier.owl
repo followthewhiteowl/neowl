@@ -1,0 +1,20 @@
+// Fenêtre voisine — ressource pour les tests de natives Calendrier*/Calendar*
+// de ce dossier. Un champ Calendrier sans sélection à l'ouverture.
+
+FEN_Calendrier est une Fenêtre
+	PROPRIETES
+		Titre       = "Calendrier"
+		Disposition = dispLibre
+		Largeur     = 400
+		Hauteur     = 400
+	FIN
+
+	CAL est un Champ Calendrier
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 360
+			Hauteur = 360
+		FIN
+	FIN
+FIN

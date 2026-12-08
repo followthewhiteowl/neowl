@@ -1,0 +1,11 @@
+//  — une Énumération suivie de code top-level : le fichier compile et
+// tourne valablement. Le lancement direct ne doit plus refuser : le code
+// top-level s'exécute (sortie visible), exit 0.
+eCouleur est une Énumération
+	Rouge
+	Vert
+	Bleu
+FIN
+
+c est un eCouleur = eCouleur.Vert
+Trace("ENUM_CODE:" + (c = eCouleur.Vert))

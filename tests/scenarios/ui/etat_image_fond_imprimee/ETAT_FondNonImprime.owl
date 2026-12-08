@@ -1,0 +1,27 @@
+// Ressource État : ImageFond déclaré et le fichier existe bien sur disque,
+// mais ImageFondImprimée reste absente (défaut Faux) — le fond ne doit
+// donc pas sortir dans le PDF, même si l'image est disponible.
+// Voisine de test_etat_image_fond_imprimee.owl.
+
+ETAT_FondNonImprime est un État
+	PROPRIETES
+		Format      = formatA4
+		Orientation = orientPortrait
+		ImageFond   = fRepTemp() + "\owl_test_fond_non_imprime.png"
+	FIN
+
+	Corps est un Corps
+		PROPRIETES
+			Hauteur = 10
+		FIN
+		RUB_Client est un Champ Libellé
+			PROPRIETES
+				X       = 42
+				Y       = 65
+				Largeur = 80
+				Hauteur = 6
+				Libellé = "Dupont"
+			FIN
+		FIN
+	FIN
+FIN

@@ -1996,6 +1996,7 @@ static const char* prop_type_name_lang(OwlPropType t, DocLang lang) {
         case OWL_PROP_TYPE_STRING:      return "string";
         case OWL_PROP_TYPE_BOOL:        return "boolean";
         case OWL_PROP_TYPE_VARIANT:     return "any";
+        case OWL_PROP_TYPE_DATE:        return "date";
         case OWL_PROP_TYPE_POSITION:    return "position (integer, integer)";
         case OWL_PROP_TYPE_COLOR:       return "color (RGB integer)";
         case OWL_PROP_TYPE_ENUM:        return "enum value";
@@ -7220,6 +7221,69 @@ static int explain_enum(const OwlEnum* e, const DocOpts* opts,
     return 0;
 }
 
+/* Constructions DSL hors CONTROL_KINDS qui portent une table de propriétés
+ * (ui_catalog.c, register_dsl_props_table) mais ne sont pas des widgets
+ * posables : cellule de Table, sous-blocs d'un État, DSL de service REST.
+ * Elles n'ont donc pas d'entrée OwlControlKind. Sans cette table, `owl explain`
+ * les déclarait « inconnu » alors qu'un vrai widget résout — et F1 ne trouvait
+ * rien dessus. On les expose comme des sous-blocs (is_widget=false) : même
+ * rendu que les sous-blocs d'État déjà dans CONTROL_KINDS (Colonne, Corps…),
+ * props filtrées sur nameAscii (la clé register_dsl_props_table).
+ *
+ * nameEN suit la convention des sous-blocs frères de CONTROL_KINDS
+ * (EnTêteDocument ⇄ DocumentHeader) : qualifieur d'abord, en réutilisant la
+ * graphie EN canon déjà posée pour le nom-tête dans le registry — État ⇄
+ * Report, Libellé ⇄ Label, Image ⇄ Image, CodeBarres ⇄ BarCodes, Cellule ⇄
+ * Cell, Table ⇄ Table. ServiceREST reste FR=EN (sigle commun). Les
+ * descriptions sont bilingues. L'invariant FR⇄EN est gardé par la règle 5c
+ * du self-test, étendue à cette table. */
+static const OwlControlKindInfo DSL_EXTRA_KINDS[] = {
+    {"ServiceREST", NULL, NULL, false, NULL, NULL,
+     "Service web exposant des opérations HTTP, avec une URL de base et des "
+     "paramètres d'authentification partagés.",
+     "Web service exposing HTTP operations, with a shared base URL and "
+     "authentication settings.",
+     OWL_KIND_GENRE_M},   /* un service REST */
+    {"Op\xc3\xa9rationHTTP", "OperationHTTP", "HTTPOperation", false, NULL, NULL,
+     "Opération d'un service web : une méthode HTTP associée à un chemin et à "
+     "ses paramètres.",
+     "Operation of a web service: an HTTP method bound to a path and its "
+     "parameters.",
+     OWL_KIND_GENRE_F},   /* une opération HTTP */
+    {"CelluleTable", NULL, "TableCell", false, NULL, NULL,
+     "Cellule d'une Table : intersection d'une ligne et d'une colonne, dont "
+     "l'apparence se règle individuellement.",
+     "Cell of a Table: the intersection of a row and a column, whose "
+     "appearance can be set individually.",
+     OWL_KIND_GENRE_F},   /* une cellule de table */
+    {"bloc\xc3\x89tat", "blocEtat", "ReportBlock", false, NULL, NULL,
+     "Bloc structurel d'un État : regroupe des champs imprimés ensemble, avec "
+     "sa propre hauteur.",
+     "Structural block of a Report: groups fields printed together, with its "
+     "own height.",
+     OWL_KIND_GENRE_M},   /* un bloc d'état */
+    {"Libell\xc3\xa9\xc3\x89tat", "LibelleEtat", "ReportLabel", false, NULL, NULL,
+     "Libellé imprimé dans un État : texte fixe positionné dans un bloc.",
+     "Label printed in a Report: fixed text positioned inside a block.",
+     OWL_KIND_GENRE_M},   /* un libellé d'état */
+    {"Image\xc3\x89tat", "ImageEtat", "ReportImage", false, NULL, NULL,
+     "Image imprimée dans un État : illustration positionnée et cadrée dans "
+     "un bloc.",
+     "Image printed in a Report: artwork positioned and framed inside a block.",
+     OWL_KIND_GENRE_F},   /* une image d'état */
+    {"CodeBarres\xc3\x89tat", "CodeBarresEtat", "ReportBarCodes", false, NULL, NULL,
+     "Code-barres imprimé dans un État : symbole encodant une valeur, "
+     "positionné dans un bloc.",
+     "Barcode printed in a Report: a symbol encoding a value, positioned "
+     "inside a block.",
+     OWL_KIND_GENRE_M},   /* un code-barres d'état */
+    {NULL, NULL, NULL, false, NULL, NULL, NULL, NULL, OWL_KIND_GENRE_NONE},
+};
+
+const OwlControlKindInfo* owl_dsl_extra_kinds_table(void) {
+    return DSL_EXTRA_KINDS;
+}
+
 /* Lookup case+accent insensible d'un widget kind par nom.
  * Pour les widget kinds *runtime* (is_widget=true), out_kind reçoit la
  * valeur d'OwlControlKind correspondante. Pour les sous-blocs DSL
@@ -7227,7 +7291,8 @@ static int explain_enum(const OwlEnum* e, const DocOpts* opts,
  * out_kind est mis à -1 — l'appelant doit router sur le catalogue
  * approprié via le name de l'info.
  *
- * Retourne info (pointeur dans CONTROL_KINDS) si trouvé, NULL sinon. */
+ * Retourne info (pointeur dans CONTROL_KINDS ou dans DSL_EXTRA_KINDS) si
+ * trouvé, NULL sinon. */
 static const OwlControlKindInfo*
 find_widget_kind(const char* name, int* out_kind) {
     if (!name || !*name) return NULL;
@@ -7252,6 +7317,17 @@ find_widget_kind(const char* name, int* out_kind) {
                 *out_kind = -1;  /* sous-bloc DSL : pas de OwlControlKind */
             }
         }
+        return k;
+    }
+    /* Constructions DSL hors CONTROL_KINDS (service REST, cellule de Table,
+     * sous-blocs d'État) : toujours des sous-blocs, out_kind = -1. */
+    for (const OwlControlKindInfo* k = DSL_EXTRA_KINDS; k->nameFR; k++) {
+        int hit =
+            (k->nameFR    && word_eq_ci(name, nlen, k->nameFR))    ||
+            (k->nameAscii && word_eq_ci(name, nlen, k->nameAscii)) ||
+            (k->nameEN    && word_eq_ci(name, nlen, k->nameEN));
+        if (!hit) continue;
+        if (out_kind) *out_kind = -1;
         return k;
     }
     return NULL;
@@ -7312,7 +7388,17 @@ static const char* widget_kind_parent_context(const OwlControlKindInfo* info,
             return en ? "part of a Submenu" : "fait partie d'un SousMenu";
         if (kind_name_eq(info->nameFR, "MenuSéparateur"))
             return en ? "part of a Submenu" : "fait partie d'un SousMenu";
-        /* Sous-blocs structurels d'un Etat (EnTeteDocument, Corps, ...). */
+        /* Constructions DSL hors CONTROL_KINDS. ServiceREST est top-level ;
+         * l'opération s'imbrique dans un service ; la cellule dans une Table. */
+        if (kind_name_eq(info->nameFR, "ServiceREST"))
+            return NULL;                       /* top-level */
+        if (kind_name_eq(info->nameFR, "OpérationHTTP"))
+            return en ? "part of a RESTService"
+                      : "fait partie d'un ServiceREST";
+        if (kind_name_eq(info->nameFR, "CelluleTable"))
+            return en ? "part of a Table" : "fait partie d'une Table";
+        /* Sous-blocs structurels d'un Etat (EnTeteDocument, Corps, blocÉtat,
+         * LibelléÉtat, ImageÉtat, CodeBarresÉtat, ...). */
         return en ? "part of a Report" : "fait partie d'un État";
     }
     /* Widget runtime — Fenêtre n'a pas de parent. */

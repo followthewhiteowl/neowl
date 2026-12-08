@@ -125,6 +125,15 @@ static const OwlSignature sig_imprime_bloc[] = {
     {1, p_imprime_bloc, "booleen", "Vrai si le bloc a ete trouve et imprime"},
     {0}
 };
+static const OwlParam p_etat_fond_rect[] = {
+    {"etat","chaine","Nom de l'État dont on lit le rectangle de fond composité"},
+    {0}
+};
+static const OwlSignature sig_etat_fond_rect[] = {
+    {1, p_etat_fond_rect, "tableau de réels",
+     "Rectangle [X, Y, Largeur, Hauteur] en mm du fond composité au dernier iImprimeEtat ; tableau vide si aucun fond"},
+    {0}
+};
 
 /* iDestination : 0 = getter, 1 = type seul, 2 = type + chemin (PDF) ou
  * type + tableau (iImageMemoire). p_dest_img documente la 2e syntaxe arite 2. */
@@ -396,6 +405,29 @@ static const OwlSignature sig_ench_imprime[] = {
     {0}
 };
 
+/*  — manipulation de PDF externes (fichier a fichier). */
+static const OwlParam p_pdf_nb_pages[] = {
+    {"fichier","chaine","Chemin du fichier PDF a lire"},
+    {"motDePasse","chaine","Optionnel : mot de passe d'ouverture du PDF"},
+    {0}
+};
+static const OwlSignature sig_pdf_nb_pages[] = {
+    { 1, p_pdf_nb_pages, "entier", "Nombre de pages du PDF" },
+    { 2, p_pdf_nb_pages, "entier", "Nombre de pages d'un PDF protege (avec mot de passe)" },
+    {0}
+};
+/* PDFFusionne : variadique (resultat + >= 2 sources). Le plancher d'arite
+ * minimale (3) est verifie au runtime. */
+static const OwlParam p_pdf_fusionne[] = {
+    {"resultat","chaine","Chemin du fichier PDF resultat (ecrase s'il existe)"},
+    {"source","chaine","Fichiers PDF a concatener, dans l'ordre (au moins deux)"},
+    {0}
+};
+static const OwlSignature sig_pdf_fusionne[] = {
+    {-1, p_pdf_fusionne, "booleen", "Vrai si la fusion a reussi"},
+    {0}
+};
+
 /* DEFS non-const : les .impl sont poses par stdlib_pdf_defs_set_impl() (GUI)
  * avant stdlib_pdf_defs_register(). Console laisse .impl=NULL. */
 static OwlNativeDef DEFS[] = {
@@ -424,8 +456,8 @@ static OwlNativeDef DEFS[] = {
     { .canonical="iParam\xc3\xa8trePDF", .canonicalAscii="iParametrePDF",
       .nameEN="iParameterPDF",
       .category="Etats",
-      .descFR="Fixe les options du PDF généré : niveau de gris, PDF/A, signets, mots de passe et options de protection. À appeler AVANT iDestination. iPDFNiveauGris et iPDFA1b sont effectifs. Les autres options (signets, chiffrement, PDF/A-3b, attachments) sont actuellement acceptées syntaxiquement mais avec un warning runtime sur stderr.",
-      .descEN="Sets PDF generation options: grayscale, PDF/A, bookmarks, passwords and protection options. Must be called BEFORE iDestination. iPDFNiveauGris and iPDFA1b are effective. Other options (bookmarks, encryption, PDF/A-3b, attachments) are currently accepted syntactically but with a runtime warning on stderr.",
+      .descFR="Fixe les options du PDF généré : niveau de gris, PDF/A (1b ou 3b), signets (un par page), mots de passe (ouverture et modification) et protection (impression, sélection, modification, commentaire). À appeler AVANT iDestination.",
+      .descEN="Sets PDF generation options: grayscale, PDF/A (1b or 3b), bookmarks (one per page), passwords (open and owner) and protection (printing, selection, modification, comments). Must be called BEFORE iDestination.",
       .signatures=sig_parametre_pdf },
     { .canonical="iParam\xc3\xa8tre", .canonicalAscii="iParametre",
       .nameEN="iParameter",
@@ -443,6 +475,12 @@ static OwlNativeDef DEFS[] = {
       .descFR="Imprime manuellement un bloc nommé de l'État en cours d'impression. Utilisé typiquement depuis PROCEDURE Lecture pour répéter le Corps sur N enregistrements, ou pour déclencher un bloc Itération libre. Ne peut être appelé que pendant l'exécution d'un État (code d'initialisation, Lecture, Filtre, sous-bloc, Fermeture).",
       .descEN="Manually prints a named block of the Report currently printing. Typically used from PROCEDURE Read to repeat the Body over N records, or to trigger a free Iteration block. Can only be called during Report execution (initialization code, Read, Filter, sub-block, Closing).",
       .signatures=sig_imprime_bloc },
+    { .canonical="i\xc3\x89tatFondRect", .canonicalAscii="iEtatFondRect",
+      .nameEN="iReportBackgroundRect",
+      .category="Etats",
+      .descFR="Renvoie le rectangle [X, Y, Largeur, Hauteur] en mm (origine coin haut-gauche de la page) du fond image réellement composité au dernier iImprimeEtat. Tableau vide si aucun fond n'a été émis (ImageFondImprimée à Faux, ImageFond vide ou fichier introuvable). Permet de vérifier le calage du fond d'un formulaire pré-imprimé.",
+      .descEN="Returns the rectangle [X, Y, Width, Height] in mm (top-left page origin) of the background image actually composited at the last iPrintReport. Empty array if no background was emitted (BackgroundImagePrinted False, BackgroundImage empty, or file not found). Lets you verify the alignment of a pre-printed form background.",
+      .signatures=sig_etat_fond_rect },
     { .canonical="iEncha\xc3\xaenementAjoute", .canonicalAscii="iEnchainementAjoute",
       .nameEN="iSequencingAdd",
       .category="Etats",
@@ -656,6 +694,18 @@ static OwlNativeDef DEFS[] = {
       .descFR="Empile une image dans le buffer d'impression. 3 formes : position + zoom (3-4 args), zone délimitée (5-6 args), découpe partielle (9-10 args). Mode iAffichageNormal/Homothétique/HomoCentré.",
       .descEN="Pushes an image into the print buffer. 3 forms: position + zoom (3-4 args), bounded zone (5-6 args), partial crop (9-10 args). Mode iDisplayNormal/Homothetic/HomoCentered.",
       .signatures=sig_image },
+
+    /* Manipulation de PDF externes */
+    { .canonical="PDFNombreDePages", .nameEN="PDFNumberOfPages",
+      .category="Etats",
+      .descFR="Renvoie le nombre de pages d'un fichier PDF existant. Un mot de passe d'ouverture peut être fourni en second argument pour un PDF protégé. En cas d'échec (fichier absent, PDF illisible, mot de passe incorrect), renvoie 0 et positionne ErreurDétectée.",
+      .descEN="Returns the number of pages of an existing PDF file. An open password can be supplied as a second argument for a protected PDF. On failure (missing file, unreadable PDF, wrong password), returns 0 and sets ErrorOccurred.",
+      .signatures=sig_pdf_nb_pages },
+    { .canonical="PDFFusionne", .nameEN="PDFMerge",
+      .category="Etats",
+      .descFR="Concatène plusieurs fichiers PDF existants en un seul, dans l'ordre des arguments (au moins deux fichiers source). Le premier argument est le fichier résultat, écrasé s'il existe. Renvoie Vrai si la fusion a réussi ; en cas d'échec (source absente ou corrompue, sortie non écrivable, moins de deux sources), renvoie Faux et positionne ErreurDétectée.",
+      .descEN="Concatenates several existing PDF files into one, in argument order (at least two source files). The first argument is the result file, overwritten if it exists. Returns True if the merge succeeded; on failure (missing or corrupted source, non-writable output, fewer than two sources), returns False and sets ErrorOccurred.",
+      .signatures=sig_pdf_fusionne },
 };
 
 void stdlib_pdf_defs_set_impl(const char* canonical, NativeFn fn) {

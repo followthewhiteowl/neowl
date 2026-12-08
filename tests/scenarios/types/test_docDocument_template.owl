@@ -1,0 +1,165 @@
+// @sujet : docDocument, DocRemplace
+// @résumé : Remplissage de gabarit — ouvrir un modèle .docx, remplacer des
+// placeholders « {{champ}} » par leur valeur, sauvegarder en préservant la
+// mise en forme du modèle (pas une régénération à plat). La préservation est
+// prouvée en inspectant le `word/document.xml` du fichier produit (via
+// zipOuvre/zipExtraitFichier) : un marqueur de mise en forme absent du
+// sérialiseur à plat (le run gras `<w:b/>`) doit survivre au remplacement.
+// Fixtures committées dans fixtures/ : gabarit_mise_en_forme.docx (un run
+// gras suivi d'un placeholder), gabarit_placeholder_fractionne.docx
+// (placeholder coupé en deux runs par un changement de mise en forme —
+// limite assumée de ce lot, voir scénario dédié).
+//
+// Limite assumée : un placeholder doit être d'un seul tenant dans un même
+// run `<w:t>`. Un gabarit tapé simplement (sans changement de format au
+// milieu du marqueur) satisfait cette contrainte. Si Word a fractionné le
+// marqueur en plusieurs runs, DocRemplace ne le reconnaît pas (scénario
+// scenario_edge_placeholder_fractionne_non_reconnu le constate explicitement).
+
+PROCEDURE docrepl_construit_modele(chemin est une chaîne, texte est une chaîne)
+	doc est un docDocument
+	DocAjoute(doc, texte)
+	DocSauve(doc, chemin)
+FIN
+
+// ════════════════════════════════════════════════════════════════════════════════════
+// SECTION PUBLIQUE — scénarios documentaires (usage typique, valeur pédagogique)
+// ════════════════════════════════════════════════════════════════════════════════════
+
+// Remplacement simple : chaque placeholder du modèle est remplacé par sa
+// valeur, round-trip complet via DocSauve/DocOuvre/DocVersTexte.
+PROCEDURE PUBLIQUE scenario_remplacement_simple_round_trip()
+	chemin est une chaîne = fRepTemp() + "test_docdocument_template_simple.docx"
+	sortie est une chaîne = fRepTemp() + "test_docdocument_template_simple_sortie.docx"
+	docrepl_construit_modele(chemin, "Bonjour {{nom}}, votre dossier {{ref}}.")
+
+	modele est un docDocument = DocOuvre(chemin)
+	DocRemplace(modele, "{{nom}}", "Jean Dupont")
+	DocRemplace(modele, "{{ref}}", "A-123")
+	DocSauve(modele, sortie)
+
+	texte est une chaîne = DocVersTexte(DocOuvre(sortie))
+	dbgVérifieEgalité(texte, "Bonjour Jean Dupont, votre dossier A-123.",
+	"DocRemplace substitue chaque placeholder par sa valeur, relu après sauvegarde")
+	dbgVérifieFaux(Contient(texte, "{{"), "plus aucun marqueur de placeholder après remplacement")
+FIN
+
+// Deux occurrences du même placeholder dans le même document sont toutes
+// les deux remplacées.
+PROCEDURE PUBLIQUE scenario_remplacement_occurrences_multiples()
+	chemin est une chaîne = fRepTemp() + "test_docdocument_template_multi.docx"
+	sortie est une chaîne = fRepTemp() + "test_docdocument_template_multi_sortie.docx"
+	docrepl_construit_modele(chemin, "{{nom}} recommande {{nom}} à tous ses proches.")
+
+	modele est un docDocument = DocOuvre(chemin)
+	DocRemplace(modele, "{{nom}}", "Jean")
+	DocSauve(modele, sortie)
+
+	texte est une chaîne = DocVersTexte(DocOuvre(sortie))
+	dbgVérifieEgalité(texte, "Jean recommande Jean à tous ses proches.",
+	"les deux occurrences du même placeholder sont remplacées")
+FIN
+
+// La mise en forme du modèle (ici un run gras qui n'est pas concerné par le
+// remplacement) survit au remplacement : la preuve passe par l'inspection du
+// `word/document.xml` produit, pas seulement par le texte relu. Si DocSauve
+// régénérait à plat (comme le ferait un docDocument construit de zéro), le
+// marqueur `<w:b/>` disparaîtrait.
+PROCEDURE PUBLIQUE scenario_preservation_mise_en_forme()
+	sortie est une chaîne = fRepTemp() + "test_docdocument_template_preservation_sortie.docx"
+
+	modele est un docDocument = DocOuvre("./tests/scenarios/types/fixtures/gabarit_mise_en_forme.docx")
+	DocRemplace(modele, "{{nom}}", "Jean Dupont")
+	DocRemplace(modele, "{{ref}}", "A-123")
+	DocSauve(modele, sortie)
+
+	texte est une chaîne = DocVersTexte(DocOuvre(sortie))
+	dbgVérifieEgalité(texte, "Cher Jean Dupont," + LF + "Votre dossier A-123 est traité.",
+	"le texte relu contient les valeurs substituées, mise en forme mise à part")
+
+	archiveSortie est une zipArchive = zipOuvre(sortie)
+	xmlSortie     est une chaîne     = zipExtraitFichier(archiveSortie, "word/document.xml", zipEnMémoire)
+
+	dbgVérifieVrai(Contient(xmlSortie, "<w:b/>"),
+	"le run gras du modèle (non concerné par le remplacement) survit dans le document.xml produit")
+	dbgVérifieVrai(Contient(xmlSortie, "Cher"),
+	"le texte non-placeholder du modèle n'est pas perdu dans le document.xml produit")
+	dbgVérifieFaux(Contient(xmlSortie, "{{nom}}"), "le placeholder {{nom}} a bien été substitué dans le XML")
+	dbgVérifieFaux(Contient(xmlSortie, "{{ref}}"), "le placeholder {{ref}} a bien été substitué dans le XML")
+FIN
+
+// Les formes anglaises DocReplace / DocOpen / DocAdd / DocSave / DocToText
+// produisent le même résultat que leurs équivalents français.
+PROCEDURE PUBLIQUE scenario_formes_bilingues()
+	chemin est une chaîne = fRepTemp() + "test_docdocument_template_bilingue.docx"
+	sortie est une chaîne = fRepTemp() + "test_docdocument_template_bilingue_sortie.docx"
+
+	doc est un docDocument
+	DocAdd(doc, "Hello {{name}}, your file {{ref}}.")
+	DocSave(doc, chemin)
+
+	modele est un docDocument = DocOpen(chemin)
+	DocReplace(modele, "{{name}}", "Jane Doe")
+	DocReplace(modele, "{{ref}}", "B-456")
+	DocSave(modele, sortie)
+
+	texte est une chaîne = DocToText(DocOpen(sortie))
+	dbgVérifieEgalité(texte, "Hello Jane Doe, your file B-456.",
+	"DocReplace (forme anglaise) produit le même résultat que DocRemplace")
+FIN
+
+// ════════════════════════════════════════════════════════════════════════════════════
+// SECTION PRIVEE — edge cases techniques (invisible dans owl examples)
+// ════════════════════════════════════════════════════════════════════════════════════
+
+// Un texte à remplacer vide laisse le document inchangé.
+PROCEDURE PRIVÉE scenario_edge_texte_a_remplacer_vide()
+	doc est un docDocument
+	DocAjoute(doc, "Bonjour {{nom}}.")
+	DocRemplace(doc, "", "ignoré")
+	bErreur est un booléen = ErreurDétectée
+	dbgVérifieFaux(bErreur, "un texte à remplacer vide n'est pas une erreur")
+
+	texte est une chaîne = DocVersTexte(doc)
+	dbgVérifieEgalité(texte, "Bonjour {{nom}}.", "le document n'est pas modifié quand le texte à remplacer est vide")
+FIN
+
+// Un texte de remplacement vide supprime toutes les occurrences du texte à
+// remplacer.
+PROCEDURE PRIVÉE scenario_edge_remplacement_par_chaine_vide_supprime()
+	doc est un docDocument
+	DocAjoute(doc, "Bonjour {{nom}}, à bientôt {{nom}}.")
+	DocRemplace(doc, "{{nom}}", "")
+	texte est une chaîne = DocVersTexte(doc)
+	dbgVérifieEgalité(texte, "Bonjour , à bientôt .", "un remplacement par chaîne vide supprime chaque occurrence")
+FIN
+
+// DocRemplace sur un document construit de toutes pièces (jamais ouvert
+// depuis un fichier, donc sans structure source à préserver) opère sur les
+// paragraphes en mémoire, comme DocAjoute/DocSauve le font déjà pour ce cas :
+// aucune erreur, cohérent avec le reste de la famille docDocument.
+PROCEDURE PRIVÉE scenario_edge_document_construit_sans_structure_source()
+	doc est un docDocument
+	DocAjoute(doc, "Bonjour {{nom}}.")
+	DocRemplace(doc, "{{nom}}", "Jean")
+	bErreur est un booléen = ErreurDétectée
+	dbgVérifieFaux(bErreur, "un document construit de zéro n'a pas de structure source, mais DocRemplace opère sur ses paragraphes sans erreur")
+
+	texte est une chaîne = DocVersTexte(doc)
+	dbgVérifieEgalité(texte, "Bonjour Jean.", "le remplacement est bien appliqué au paragraphe en mémoire")
+FIN
+
+// Limite assumée de ce lot, constatée explicitement (pas une tolérance
+// passive) : un placeholder fractionné par Word en deux runs distincts (un
+// changement de mise en forme au milieu du marqueur) n'est pas reconnu.
+PROCEDURE PRIVÉE scenario_edge_placeholder_fractionne_non_reconnu()
+	sortie est une chaîne = fRepTemp() + "test_docdocument_template_fractionne_sortie.docx"
+
+	modele est un docDocument = DocOuvre("./tests/scenarios/types/fixtures/gabarit_placeholder_fractionne.docx")
+	DocRemplace(modele, "{{nom}}", "Jean Dupont")
+	DocSauve(modele, sortie)
+
+	texte est une chaîne = DocVersTexte(DocOuvre(sortie))
+	dbgVérifieVrai(Contient(texte, "{{nom}}"),
+	"un placeholder fractionné sur deux runs n'est pas remplacé — limite single-run documentée")
+FIN

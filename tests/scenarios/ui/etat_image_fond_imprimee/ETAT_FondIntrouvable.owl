@@ -1,0 +1,27 @@
+// Ressource État : ImageFond pointe vers un fichier qui n'existe jamais
+// sur disque — doit lever une erreur propre à l'impression, jamais planter
+// la VM. Voisine de test_etat_image_fond_imprimee.owl.
+
+ETAT_FondIntrouvable est un État
+	PROPRIETES
+		Format            = formatA4
+		Orientation       = orientPortrait
+		ImageFond         = fRepTemp() + "\owl_test_fond_introuvable_9f3c.png"
+		ImageFondImprimée = Vrai
+	FIN
+
+	Corps est un Corps
+		PROPRIETES
+			Hauteur = 10
+		FIN
+		RUB_Client est un Champ Libellé
+			PROPRIETES
+				X       = 42
+				Y       = 65
+				Largeur = 80
+				Hauteur = 6
+				Libellé = "Dupont"
+			FIN
+		FIN
+	FIN
+FIN

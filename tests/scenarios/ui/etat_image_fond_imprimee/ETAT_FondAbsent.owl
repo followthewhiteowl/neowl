@@ -1,0 +1,25 @@
+// Ressource État : ne déclare ni ImageFond ni ImageFondImprimée — état
+// ordinaire, pour verrouiller la non-régression des états qui ignorent
+// totalement le fond pré-imprimé. Voisine de test_etat_image_fond_imprimee.owl.
+
+ETAT_FondAbsent est un État
+	PROPRIETES
+		Format      = formatA4
+		Orientation = orientPortrait
+	FIN
+
+	Corps est un Corps
+		PROPRIETES
+			Hauteur = 10
+		FIN
+		RUB_Client est un Champ Libellé
+			PROPRIETES
+				X       = 42
+				Y       = 65
+				Largeur = 80
+				Hauteur = 6
+				Libellé = "Dupont"
+			FIN
+		FIN
+	FIN
+FIN

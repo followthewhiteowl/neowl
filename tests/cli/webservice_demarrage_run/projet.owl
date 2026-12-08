@@ -1,0 +1,9 @@
+// Frontière projet web : WebserviceDémarrage renseigné ->
+// `owl .` / `owl <dir>` (= F9) doit DÉMARRER le service au lieu de sortir
+// en 0. Comportement bloquant, même défaut bind/port que `owl serve`.
+AppWeb est un Projet
+	PROPRIETES
+		Langues             = [langueFrançais]
+		WebserviceDémarrage = ServiceDemo
+	FIN
+FIN

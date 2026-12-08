@@ -403,6 +403,16 @@ placé après un bloc `GLOBAL` revient aux membres d'instance sans
 changer la visibilité courante, exactement comme `GLOBAL` ne modifie
 pas la visibilité.
 
+**Copie et partage d'une instance.** Une instance de classe suit le
+modèle de copie commun aux composites : `=` en fait une **copie de
+surface** (nouvel objet de 1er niveau, membres imbriqués partagés),
+`<=` une **copie profonde**, et `<-` partage la **même instance** (un
+alias explicite). À ne pas confondre avec les membres `GLOBAL` : ceux-ci
+sont partagés entre *toutes* les instances par nature (ils vivent au
+niveau de la classe), indépendamment de l'opérateur d'affectation
+utilisé sur une instance. Le modèle complet est dans
+[`05_operateurs.md`](05_operateurs.md) § 5.
+
 ---
 
 ## 5. Héritage

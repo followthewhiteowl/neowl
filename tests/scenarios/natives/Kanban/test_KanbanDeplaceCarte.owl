@@ -119,9 +119,120 @@ PROCEDURE PUBLIQUE scenario_kanban_moveCard_bilingue()
 FIN
 
 
+// Changement de liste vers une colonne pleine (NbCarteMax atteint) : le
+// déplacement est refusé, la carte reste dans sa colonne d'origine et les
+// comptages des deux colonnes sont inchangés — cohérent avec le plafond que
+// KanbanAjouteCarte applique déjà au modèle.
+PROCEDURE PUBLIQUE scenario_kanban_deplace_carte_refuse_colonne_pleine()
+	Ouvre(FEN_Kanban)
+
+	colOrigine est un Champ = KanbanAjouteListe(KAN_Principal, "A faire")
+	colDest    est un Champ = KanbanAjouteListe(KAN_Principal, "Fait")
+	colDest..NbCarteMax = 1
+
+	cDest est un kanbanCarte
+	cDest..Titre = "Déjà faite"
+	KanbanAjouteCarte(KAN_Principal, colDest, cDest)   // colDest pleine (1/1)
+
+	cOrig est un kanbanCarte
+	cOrig..Titre = "A déplacer"
+	KanbanAjouteCarte(KAN_Principal, colOrigine, cOrig)
+
+	cible est un kanbanCarte = colOrigine..Carte[1]
+	bOk   est un booléen     = KanbanDéplaceCarte(KAN_Principal, cible, colDest)
+
+	dbgVérifieEgalité(bOk, Faux, "déplacement vers une colonne pleine refusé")
+	dbgVérifieEgalité(colDest..Occurrence, 1, "colonne pleine non débordée (reste à 1)")
+	dbgVérifieEgalité(colOrigine..Occurrence, 1, "carte conservée dans la colonne d'origine")
+	dbgVérifieEgalité(colOrigine..Carte[1]..Titre, "A déplacer", "la carte n'a pas bougé")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
 // ===========================================================================
 // PROCEDURES PRIVEES — cas limites
 // ===========================================================================
+
+
+// NbCarteMax = -1 (illimité, valeur par défaut) : aucune colonne n'est jamais
+// « pleine », le déplacement passe quel que soit le nombre de cartes déjà là.
+PROCEDURE PRIVÉE scenario_edge_nbcartemax_illimite_jamais_plein()
+	Ouvre(FEN_Kanban)
+
+	colOrigine est un Champ = KanbanAjouteListe(KAN_Principal, "A faire")
+	colDest    est un Champ = KanbanAjouteListe(KAN_Principal, "Fait")
+	// colDest garde NbCarteMax = -1 (défaut) : illimité.
+
+	cD1 est un kanbanCarte
+	cD1..Titre = "d1"
+	cD2 est un kanbanCarte
+	cD2..Titre = "d2"
+	KanbanAjouteCarte(KAN_Principal, colDest, cD1)
+	KanbanAjouteCarte(KAN_Principal, colDest, cD2)
+
+	cOrig est un kanbanCarte
+	cOrig..Titre = "o1"
+	KanbanAjouteCarte(KAN_Principal, colOrigine, cOrig)
+
+	cible est un kanbanCarte = colOrigine..Carte[1]
+	bOk   est un booléen     = KanbanDéplaceCarte(KAN_Principal, cible, colDest)
+
+	dbgVérifieEgalité(bOk, Vrai, "déplacement accepté (colonne illimitée)")
+	dbgVérifieEgalité(colDest..Occurrence, 3, "colonne destination à 3 cartes")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// NbCarteMax = 0 : colonne verrouillée, aucune carte acceptée, même sur une
+// colonne vide. Le déplacement est refusé et rien ne bouge.
+PROCEDURE PRIVÉE scenario_edge_nbcartemax_zero_colonne_verrouillee()
+	Ouvre(FEN_Kanban)
+
+	colOrigine est un Champ = KanbanAjouteListe(KAN_Principal, "A faire")
+	colDest    est un Champ = KanbanAjouteListe(KAN_Principal, "Verrou")
+	colDest..NbCarteMax = 0
+
+	cOrig est un kanbanCarte
+	cOrig..Titre = "o1"
+	KanbanAjouteCarte(KAN_Principal, colOrigine, cOrig)
+
+	cible est un kanbanCarte = colOrigine..Carte[1]
+	bOk   est un booléen     = KanbanDéplaceCarte(KAN_Principal, cible, colDest)
+
+	dbgVérifieEgalité(bOk, Faux, "déplacement refusé (colonne verrouillée)")
+	dbgVérifieEgalité(colDest..Occurrence, 0, "colonne verrouillée reste vide")
+	dbgVérifieEgalité(colOrigine..Occurrence, 1, "carte conservée à l'origine")
+
+	Ferme(FEN_Kanban)
+FIN
+
+
+// Réordonnancement DANS une colonne pleine (le compte ne change pas) : autorisé,
+// le plafond ne concerne que les ajouts, pas les permutations internes.
+PROCEDURE PRIVÉE scenario_edge_reordonne_dans_colonne_pleine_autorise()
+	Ouvre(FEN_Kanban)
+
+	col est un Champ = KanbanAjouteListe(KAN_Principal, "A faire")
+	col..NbCarteMax = 2
+
+	c1 est un kanbanCarte
+	c1..Titre = "Carte 1"
+	c2 est un kanbanCarte
+	c2..Titre = "Carte 2"
+	KanbanAjouteCarte(KAN_Principal, col, c1)
+	KanbanAjouteCarte(KAN_Principal, col, c2)   // col pleine (2/2)
+
+	cible est un kanbanCarte = col..Carte[1]
+	bOk   est un booléen     = KanbanDéplaceCarte(KAN_Principal, cible, 2)
+
+	dbgVérifieEgalité(bOk, Vrai, "réordonnancement intra-colonne pleine autorisé")
+	dbgVérifieEgalité(col..Occurrence, 2, "..Occurrence inchangée")
+	dbgVérifieEgalité(col..Carte[2]..Titre, "Carte 1", "Carte 1 déplacée en position 2")
+
+	Ferme(FEN_Kanban)
+FIN
 
 
 // Déplacement vers une colonne destination vide : la carte devient la

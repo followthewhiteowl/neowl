@@ -1,0 +1,145 @@
+// Fenêtre voisine — ressource pour test_table_colonne_booleenne_cadrage.owl.
+//
+// Un Champ Table dont plusieurs colonnes booléennes (case à cocher) déclarent
+// un CadrageHorizontal différent, pour verrouiller le fait que l'alignement de
+// colonne agit RÉELLEMENT sur l'indicateur de case (et pas seulement sur le
+// texte, qui est vidé pour une colonne booléenne) :
+//   - COL_Gauche : booléenne, aucun cadrage déclaré → case en leading (gauche),
+//                  témoin de non-régression du défaut.
+//   - COL_Centre : booléenne, CadrageHorizontal = chCentre → case centrée.
+//   - COL_Droite : booléenne, CadrageHorizontal = chDroite → case à droite.
+//   - COL_TexteCentre : colonne TEXTE, CadrageHorizontal = chCentre → non-
+//                  régression de l'alignement du contenu texte.
+//
+// Les lignes sont ajoutées dans FinInitialisation (donc APRÈS la déclaration des
+// colonnes) : la case doit hériter du cadrage persisté sur la colonne.
+//
+// Rig GUI réel obligatoire (TestModeHeadless(Faux)) : le rect de l'indicateur de
+// case (QStyle) n'existe que sur un widget matérialisé.
+
+FEN_TableColonneBooleenneCadrage est une Fenêtre
+	PROPRIETES
+		Titre       = "Colonne booléenne — cadrage de la case"
+		Disposition = dispLibre
+		Largeur     = 520
+		Hauteur     = 220
+	FIN
+
+	TAB_Cases est un Champ Table
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 500
+			Hauteur = 180
+		FIN
+
+		COL_Nom est une Colonne
+			PROPRIETES
+				Libellé = "Nom"
+				Largeur = 110
+			FIN
+		FIN
+
+		COL_Gauche est une Colonne
+			PROPRIETES
+				Libellé = "Gauche"
+				Type    = colTypeBooleen
+				Largeur = 90
+			FIN
+		FIN
+
+		COL_Centre est une Colonne
+			PROPRIETES
+				Libellé           = "Centre"
+				Type              = colTypeBooleen
+				Largeur           = 90
+				CadrageHorizontal = chCentre
+			FIN
+		FIN
+
+		COL_Droite est une Colonne
+			PROPRIETES
+				Libellé           = "Droite"
+				Type              = colTypeBooleen
+				Largeur           = 90
+				CadrageHorizontal = chDroite
+			FIN
+		FIN
+
+		COL_TexteCentre est une Colonne
+			PROPRIETES
+				Libellé           = "TexteC"
+				Largeur           = 90
+				CadrageHorizontal = chCentre
+			FIN
+		FIN
+	FIN
+
+	// Même layout mais Table STYLÉE : un bloc Style.. déclenche setStyleSheet,
+	// qui enveloppe le proxy de cadrage de case dans un QStyleSheetStyle. Comme
+	// le cadrage de colonne est appliqué au build AVANT le style (ordre
+	// cadrage-puis-style), c'est l'ordre « piège » : il faut vérifier que la
+	// case suit toujours réellement le cadrage de colonne à travers la couche de
+	// feuille de style (retour utilisateur réel = tables stylées). Co-localisée
+	// dans la même fenêtre pour comparer A/B sans divergence d'environnement Qt.
+	TAB_CasesStyle est un Champ Table
+		PROPRIETES
+			X                                  = 10
+			Y                                  = 10
+			Largeur                            = 500
+			Hauteur                            = 180
+			Style..CadreExtérieur..CouleurFond = RVB(245, 245, 245)
+			Style..TitreColonne..CouleurFond   = RVB(0, 90, 160)
+			Style..TitreColonne..Couleur       = RVB(255, 255, 255)
+		FIN
+
+		COLS_Nom est une Colonne
+			PROPRIETES
+				Libellé = "Nom"
+				Largeur = 110
+			FIN
+		FIN
+
+		COLS_Gauche est une Colonne
+			PROPRIETES
+				Libellé = "Gauche"
+				Type    = colTypeBooleen
+				Largeur = 90
+			FIN
+		FIN
+
+		COLS_Centre est une Colonne
+			PROPRIETES
+				Libellé           = "Centre"
+				Type              = colTypeBooleen
+				Largeur           = 90
+				CadrageHorizontal = chCentre
+			FIN
+		FIN
+
+		COLS_Droite est une Colonne
+			PROPRIETES
+				Libellé           = "Droite"
+				Type              = colTypeBooleen
+				Largeur           = 90
+				CadrageHorizontal = chDroite
+			FIN
+		FIN
+
+		COLS_TexteCentre est une Colonne
+			PROPRIETES
+				Libellé           = "TexteC"
+				Largeur           = 90
+				CadrageHorizontal = chCentre
+			FIN
+		FIN
+	FIN
+
+	PROCEDURE FinInitialisation()
+		TableAjouteLigne(TAB_Cases, "Alpha", Vrai, Vrai, Vrai, "x1")
+		TableAjouteLigne(TAB_Cases, "Bravo", Faux, Faux, Faux, "x2")
+
+		TableAjouteLigne(TAB_CasesStyle, "Alpha", Vrai, Vrai, Vrai, "x1")
+		TableAjouteLigne(TAB_CasesStyle, "Bravo", Faux, Faux, Faux, "x2")
+	FIN
+FIN

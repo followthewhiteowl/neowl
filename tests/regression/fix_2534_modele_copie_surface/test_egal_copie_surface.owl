@@ -1,0 +1,39 @@
+// Verrou  — '=' devient copie de SURFACE sur tout composite
+// (structure / tableau ; le cas classe est teste a cote dans
+// classe/test_egal_copie_surface_classe.owl -- un fichier classe ne peut
+// pas melanger code runtime top-level, convention OWL), au lieu du
+// partage total actuel.
+//
+// Decision dev (cf. ticket ) : apres "dest = src" sur un composite,
+// un champ scalaire de 1er niveau devient independant, mais un membre
+// imbrique (ex. un tableau dans une structure) reste partage. C'est ce
+// COUPLE d'assertions qui distingue la surface du partage total (etat
+// actuel) ET de la copie profonde (operateur '<=').
+
+Boite2534 est une Structure
+	n     est un entier
+	items est un tableau d'entiers
+FIN
+
+// --- STRUCTURE ---
+a2534 est un Boite2534
+a2534.n = 1
+Ajoute(a2534.items, 10)
+
+b2534 est un Boite2534 = a2534
+b2534.n = 99
+dbgVérifieEgalité(a2534.n, 1, "structure '=' : champ scalaire 1er niveau independant apres copie")
+
+b2534.items.Ajoute(20)
+dbgVérifieEgalité(a2534.items..Occurrence, 2, "structure '=' : membre tableau imbrique reste partage")
+
+// --- TABLEAU NU (pas de membre imbrique : seul le niveau "surface" existe) ---
+ta2534 est un tableau d'entiers
+Ajoute(ta2534, 1)
+Ajoute(ta2534, 2)
+
+tb2534 est un tableau d'entiers = ta2534
+tb2534.Ajoute(3)
+dbgVérifieEgalité(ta2534..Occurrence, 2, "tableau nu '=' : la copie de surface n'affecte pas l'original")
+
+dbgBilanTest()

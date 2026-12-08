@@ -670,6 +670,31 @@ static void check_rule5c_widget_kinds_table(Reporter* r) {
             }
         }
     }
+
+    /* Sub-rule : la table DSL_EXTRA_KINDS (cli_doc.c) — kinds à props qui ne
+     * sont pas des widgets runtime (CelluleTable, sous-blocs d'État, DSL de
+     * service REST) — est elle aussi user-facing (owl explain, F1, LSP,
+     * --vscode-data). L'invariant bilingue FR⇄EN s'y applique : tout kind doit
+     * porter un nameEN non vide. Seul ServiceREST est dispensé (sigle commun
+     * FR=EN, nameEN=NULL assumé). Sans ce garde, un futur kind EXTRA sans EN
+     * échapperait à tout contrôle (le loop ci-dessus n'itère que
+     * CONTROL_KINDS). */
+    for (const OwlControlKindInfo* k = owl_dsl_extra_kinds_table();
+         k->nameFR; k++) {
+        if (strcmp(k->nameFR, "ServiceREST") == 0) continue;  /* FR=EN assumé */
+        if (!k->nameEN || !*k->nameEN) {
+            char detail[320];
+            snprintf(detail, sizeof(detail),
+                "Kind DSL '%s' (DSL_EXTRA_KINDS, cli_doc.c) n'a pas de nameEN. "
+                "Ces kinds sont user-facing (owl explain, F1, LSP, "
+                "--vscode-data) : l'invariant bilingue FR⇄EN impose une forme "
+                "EN canon. Suivre la convention des sous-blocs frères de "
+                "CONTROL_KINDS (qualifieur d'abord, nom-tête depuis le "
+                "registry) ; si la forme EN est genuinement ambiguë, remonter "
+                "au dev plutot que d'inventer.", k->nameFR);
+            rep_violation(r, "dsl_extra_kind_missing_en", k->nameFR, detail);
+        }
+    }
 }
 
 /* ============================================================
@@ -929,6 +954,7 @@ static void check_rule52_dsl_prop_default(Reporter* r) {
                 ok = (k == OWL_PROP_DEFAULT_UNSET || k == OWL_PROP_DEFAULT_NULL);
                 break;
             case OWL_PROP_TYPE_VARIANT:
+            case OWL_PROP_TYPE_DATE:     /* date ≈ variant : polymorphe au build */
             case OWL_PROP_TYPE_POSITION:
             default:
                 ok = true;  /* polymorphe : tout defaut accepte */

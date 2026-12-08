@@ -18,6 +18,8 @@
 #include "value.h"
 #include "common.h"
 #include "testing.h"
+#include "sentinels.h"
+#include "owl_process.h"
 
 #ifdef OWL_HAS_GUI
 #  include "owl_ui.h"
@@ -356,6 +358,218 @@ static Value fn_ouvre_url(int argCount, Value* args) {
 }
 
 /* ============================================================
+ * ExecuteCommande — lancement synchrone d'un process externe.
+ * ============================================================ */
+
+/* Lecture d'un champ scalaire d'une instance CommandeOptions (par nom de
+ * stockage ASCII). GC-safe : pas d'allocation, l'instance est racine (arg VM). */
+static int opt_int(ObjInstance* inst, const char* champ, int def) {
+    if (!inst) return def;
+    Value v;
+    ObjString* k = obj_copy_string(champ, (int)strlen(champ));
+    vm_push(OBJ_VAL(k));
+    bool ok = table_get(&inst->fields, k, &v);
+    vm_pop();
+    if (ok && IS_INTEGER(v)) return (int)AS_INTEGER(v);
+    return def;
+}
+
+static const char* opt_str(ObjInstance* inst, const char* champ) {
+    if (!inst) return "";
+    Value v;
+    ObjString* k = obj_copy_string(champ, (int)strlen(champ));
+    vm_push(OBJ_VAL(k));
+    bool ok = table_get(&inst->fields, k, &v);
+    vm_pop();
+    if (ok && IS_STRING(v)) return AS_CSTRING(v);
+    return "";
+}
+
+static ObjAssocArray* opt_assoc(ObjInstance* inst, const char* champ) {
+    if (!inst) return NULL;
+    Value v;
+    ObjString* k = obj_copy_string(champ, (int)strlen(champ));
+    vm_push(OBJ_VAL(k));
+    bool ok = table_get(&inst->fields, k, &v);
+    vm_pop();
+    if (ok && IS_ASSOC_ARRAY(v)) return AS_ASSOC_ARRAY(v);
+    return NULL;
+}
+
+static OwlProcStreamMode map_stream_mode(int sentinel, int isStderr) {
+    switch (sentinel) {
+        case OWL_CMD_CAPTURE:  return OWL_PROC_STREAM_CAPTURE;
+        case OWL_CMD_CONSOLE:  return OWL_PROC_STREAM_CONSOLE;
+        case OWL_CMD_IGNORE:   return OWL_PROC_STREAM_IGNORE;
+        case OWL_CMD_FUSIONNE: return isStderr ? OWL_PROC_STREAM_MERGE
+                                               : OWL_PROC_STREAM_CAPTURE;
+        default:               return OWL_PROC_STREAM_CAPTURE;
+    }
+}
+
+/* ExécuteCommande(programme [, arguments] [, options]) -> CommandeRésultat.
+ * Bloquante : spawn direct (aucun shell), attend la fin ou le Timeout, et
+ * rend un objet structuré. */
+static Value fn_execute_commande(int argCount, Value* args) {
+    if (argCount < 1 || !IS_STRING(args[0])) {
+        owl_emit_native_error(E_NATIVE_ARG_TYPE_MISMATCH, "Ex\xc3\xa9" "cuteCommande",
+                              "native", "Ex\xc3\xa9" "cuteCommande",
+                              "arg", "programme",
+                              "expected", "chaine",
+                              "actual", "autre",
+                              NULL);
+        return NIL_VAL;
+    }
+
+    const char* program = AS_CSTRING(args[0]);
+
+    /* Résolution positionnelle : arguments (tableau) avant options (instance). */
+    ObjArray*    argsArr = NULL;
+    ObjInstance* opt     = NULL;
+    if (argCount >= 2) {
+        if (IS_ARRAY(args[1]))         argsArr = AS_ARRAY(args[1]);
+        else if (IS_INSTANCE(args[1])) opt     = AS_INSTANCE(args[1]);
+    }
+    if (argCount >= 3 && IS_INSTANCE(args[2])) opt = AS_INSTANCE(args[2]);
+
+    /* argv : un élément de liste = un argv, verbatim (aucun re-découpage). Les
+     * éléments non-chaîne sont ignorés par sécurité (le type déclaré est
+     * tableau de chaînes). */
+    int argc = 0;
+    const char** argv = NULL;
+    if (argsArr != NULL && argsArr->elements.count > 0) {
+        argv = (const char**)malloc((size_t)argsArr->elements.count * sizeof(char*));
+        if (argv == NULL) {
+            owl_emit_native_error(E_NATIVE_ARG_INVALID, "Ex\xc3\xa9" "cuteCommande",
+                                  "native", "Ex\xc3\xa9" "cuteCommande", NULL);
+            return NIL_VAL;
+        }
+        for (int i = 0; i < argsArr->elements.count; i++) {
+            Value e = argsArr->elements.values[i];
+            argv[argc++] = IS_STRING(e) ? AS_CSTRING(e) : "";
+        }
+    }
+
+    /* Options. */
+    int modeSortie = opt_int(opt, "ModeSortie", OWL_CMD_CAPTURE);
+    int modeErreur = opt_int(opt, "ModeErreur", OWL_CMD_CAPTURE);
+    const char* cwd = opt_str(opt, "RepertoireTravail");
+    int timeout     = opt_int(opt, "Timeout", 0);
+    const char* stdinData = opt_str(opt, "EntreeStandard");
+
+    if (modeSortie == OWL_CMD_FUSIONNE) {
+        /* cmdFusionne illégal sur ModeSortie : signalé, rabattu sur cmdCapture. */
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "Ex\xc3\xa9" "cuteCommande",
+                              "native", "Ex\xc3\xa9" "cuteCommande", NULL);
+        modeSortie = OWL_CMD_CAPTURE;
+    }
+
+    /* Overlay d'environnement depuis le tableau associatif. */
+    const char** envKeys = NULL;
+    const char** envVals = NULL;
+    int envCount = 0;
+    ObjAssocArray* envAssoc = opt_assoc(opt, "Environnement");
+    if (envAssoc != NULL && envAssoc->count > 0) {
+        envKeys = (const char**)malloc((size_t)envAssoc->count * sizeof(char*));
+        envVals = (const char**)malloc((size_t)envAssoc->count * sizeof(char*));
+        if (envKeys && envVals) {
+            for (int i = 0; i < envAssoc->count; i++) {
+                if (envAssoc->keys[i] == NULL) continue;
+                Value vv = envAssoc->values[i];
+                envKeys[envCount] = envAssoc->keys[i]->chars;
+                envVals[envCount] = IS_STRING(vv) ? AS_CSTRING(vv) : "";
+                envCount++;
+            }
+        }
+    }
+
+    OwlProcSpec spec;
+    memset(&spec, 0, sizeof(spec));
+    spec.program    = program;
+    spec.argv       = argv;
+    spec.argc       = argc;
+    spec.cwd        = (cwd != NULL && cwd[0] != '\0') ? cwd : NULL;
+    spec.stdoutMode = map_stream_mode(modeSortie, 0);
+    spec.stderrMode = map_stream_mode(modeErreur, 1);
+    spec.timeoutMs  = (long)timeout;
+    spec.stdinData  = (stdinData != NULL && stdinData[0] != '\0') ? stdinData : NULL;
+    spec.stdinLen   = spec.stdinData ? strlen(spec.stdinData) : 0;
+    spec.envKeys    = envKeys;
+    spec.envVals    = envVals;
+    spec.envCount   = envCount;
+
+    OwlProcResult pr;
+    int rc = owl_process_run(&spec, &pr);
+
+    free(argv);
+    free(envKeys);
+    free(envVals);
+
+    int launched = (rc == 0 && pr.launched);
+    int exitCode = launched ? pr.exitCode : -1;
+    int timedOut = launched ? pr.timedOut : 0;
+    long pid     = launched ? pr.pid : 0;
+    bool succes  = launched && exitCode == 0 && !timedOut;
+
+    /* Construction de l'instance CommandeRésultat (discipline GC : racine avant
+     * les inst_field_set_* qui allouent). */
+    ObjString* tname = obj_copy_string("CommandeResultat", 16);
+    vm_push(OBJ_VAL(tname));
+    ObjInstance* result = obj_new_instance(tname);
+    vm_pop();
+    vm_push(OBJ_VAL(result));
+
+    inst_field_set_bool(result, "Succes",     succes);
+    inst_field_set_int (result, "CodeRetour", (int64_t)exitCode);
+    /* Les buffers capturés ne sont pas NUL-terminés : copie explicite par longueur. */
+    {
+        ObjString* so = obj_copy_string(pr.out ? pr.out : "", (int)pr.outLen);
+        vm_push(OBJ_VAL(so));
+        inst_field_set_value(result, "Sortie", OBJ_VAL(so));
+        vm_pop();
+        ObjString* se = obj_copy_string(pr.err ? pr.err : "", (int)pr.errLen);
+        vm_push(OBJ_VAL(se));
+        inst_field_set_value(result, "SortieErreur", OBJ_VAL(se));
+        vm_pop();
+    }
+    inst_field_set_int (result, "PID",    (int64_t)pid);
+    inst_field_set_bool(result, "Expire", timedOut != 0);
+
+    owl_process_result_free(&pr);
+
+    vm_pop();  /* result (retourné ci-dessous, vivant via la valeur de retour) */
+    return OBJ_VAL(result);
+}
+
+/* ----- Enum cmd* (destination d'un flux) ----- */
+static const char* const E_cmdFlux_values[] = {
+    "cmdCapture", "cmdConsole", "cmdIgnore", "cmdFusionne", NULL
+};
+const OwlEnum E_cmdFlux = {
+    .name="cmdFlux", .nameEN="cmdStream", .category="Syst\xc3\xa8me",
+    .descFR="Destination d'un flux (sortie standard ou sortie d'erreur) d'un programme lancé par ExécuteCommande.",
+    .descEN="Destination for a stream (standard output or error output) of a program launched by RunCommand.",
+    .values=E_cmdFlux_values, .combinable=false
+};
+
+static const OwlEnum* const RUNTIME_ENUMS[] = { &E_cmdFlux };
+
+static const OwlConstDef RUNTIME_CONSTS[] = {
+    {"cmdCapture",  "Syst\xc3\xa8me", INTEGER_VAL(OWL_CMD_CAPTURE),
+     "Le flux est gardé et devient lisible dans ..Sortie / ..SortieErreur (défaut).",
+     "The stream is kept and becomes readable in ..Output / ..ErrorOutput (default).", "cmdCapture"},
+    {"cmdConsole",  "Syst\xc3\xa8me", INTEGER_VAL(OWL_CMD_CONSOLE),
+     "Le flux est renvoyé directement sur le terminal courant (hérité), sans être gardé.",
+     "The stream is passed straight to the current terminal (inherited), not kept.", "cmdConsole"},
+    {"cmdIgnore",   "Syst\xc3\xa8me", INTEGER_VAL(OWL_CMD_IGNORE),
+     "Le flux est jeté (aucune trace conservée).",
+     "The stream is discarded (nothing is kept).", "cmdIgnore"},
+    {"cmdFusionne", "Syst\xc3\xa8me", INTEGER_VAL(OWL_CMD_FUSIONNE),
+     "Réservé à ModeErreur : la sortie d'erreur est versée dans la sortie standard ; tout arrive dans ..Sortie.",
+     "For ErrorMode only: error output is merged into standard output; everything lands in ..Output.", "cmdMerge"},
+};
+
+/* ============================================================
  * Registry
  * ============================================================ */
 
@@ -398,6 +612,23 @@ static const OwlSignature sig_temporise[] = {
     {0}
 };
 
+/* ExécuteCommande(programme [, arguments] [, options]) */
+static const OwlParam p_execute_commande[] = {
+    {"programme", "cha\xc3\xaene",
+     "chemin ou nom de l'ex\xc3\xa9" "cutable, lanc\xc3\xa9 directement (sans shell)"},
+    {"arguments", "tableau de cha\xc3\xaenes",
+     "arguments pass\xc3\xa9s tels quels (un \xc3\xa9l\xc3\xa9ment = un argument, aucun d\xc3\xa9" "coupage)"},
+    {"options",   "CommandeOptions",
+     "options de lancement (modes de flux, r\xc3\xa9pertoire, timeout, entr\xc3\xa9" "e, environnement)"},
+    {0}
+};
+static const OwlSignature sig_execute_commande[] = {
+    {1, p_execute_commande, "CommandeR\xc3\xa9sultat", "r\xc3\xa9sultat du programme lanc\xc3\xa9"},
+    {2, p_execute_commande, "CommandeR\xc3\xa9sultat", "r\xc3\xa9sultat du programme lanc\xc3\xa9"},
+    {3, p_execute_commande, "CommandeR\xc3\xa9sultat", "r\xc3\xa9sultat du programme lanc\xc3\xa9"},
+    {0}
+};
+
 static const OwlNativeDef DEFS[] = {
     { .canonical="OwlInfoLibrairies",  .nameEN="OwlLibraryInfo",
       .category="Runtime",
@@ -417,6 +648,11 @@ static const OwlNativeDef DEFS[] = {
       .descFR="Ouvre une URL dans le gestionnaire par defaut du systeme : le navigateur pour http et https, l'application associee pour les autres schemas (mailto, tel, ...). Renvoie Vrai si le lancement a reussi, Faux sinon.",
       .descEN="Opens a URL in the operating-system default handler: the browser for http and https, the associated application for other schemes (mailto, tel, ...). Returns True if the launch succeeded, False otherwise.",
       .signatures=sig_ouvre_url, .impl=fn_ouvre_url },
+    { .canonical="Ex\xc3\xa9" "cuteCommande", .canonicalAscii="ExecuteCommande",
+      .nameEN="RunCommand", .category="Syst\xc3\xa8me",
+      .descFR="Lance un programme externe directement (sans passer par un shell : aucun re-decoupage des arguments), attend sa fin ou son Timeout, puis renvoie un CommandeResultat decrivant l'execution : succes, code de retour, sortie standard, sortie d'erreur, PID, depassement de delai. Les arguments se passent en tableau de chaines (un element = un argument). Un CommandeOptions optionnel pilote la capture des flux, le repertoire de travail, le delai maximal, l'entree standard et un overlay de variables d'environnement. Si le programme est introuvable, l'echec est propre (..Succes = Faux).",
+      .descEN="Launches an external program directly (no shell involved: arguments are never re-split), waits for it to finish or time out, then returns a CommandResult describing the run: success, exit code, standard output, error output, PID, timeout. Arguments are passed as an array of strings (one element = one argument). An optional CommandOptions drives stream capture, working directory, timeout, standard input and an environment-variable overlay. If the program cannot be found, the failure is clean (..Success = False).",
+      .signatures=sig_execute_commande, .impl=fn_execute_commande },
     { .canonical="EnModeWindows", .nameEN="InWindowsMode", .category="Runtime",
       .descFR="Renvoie Vrai si le code s'execute sur Windows.",
       .descEN="Returns True if the code is running on Windows.",
@@ -445,4 +681,8 @@ static const OwlNativeDef DEFS[] = {
 
 void stdlib_runtime_init(void) {
     owl_registry_register_module(DEFS, (int)(sizeof(DEFS)/sizeof(DEFS[0])));
+    owl_registry_register_enums(RUNTIME_ENUMS,
+        (int)(sizeof(RUNTIME_ENUMS)/sizeof(RUNTIME_ENUMS[0])));
+    owl_registry_register_consts(RUNTIME_CONSTS,
+        (int)(sizeof(RUNTIME_CONSTS)/sizeof(RUNTIME_CONSTS[0])));
 }

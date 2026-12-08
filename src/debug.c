@@ -203,6 +203,7 @@ int debug_disassemble_instruction(Chunk* chunk, int offset) {
         case OP_BIT_SHL:       return simple_instruction("OP_BIT_SHL", offset);
         case OP_BIT_SHR:       return simple_instruction("OP_BIT_SHR", offset);
         case OP_DEEP_COPY:     return simple_instruction("OP_DEEP_COPY", offset);
+        case OP_SHALLOW_COPY:  return simple_instruction("OP_SHALLOW_COPY", offset);
         case OP_ITER_KEY:      return simple_instruction("OP_ITER_KEY", offset);
         case OP_RERAISE:       return simple_instruction("OP_RERAISE", offset);
         case OP_STRING_CHAR_AT: return simple_instruction("OP_STRING_CHAR_AT", offset);

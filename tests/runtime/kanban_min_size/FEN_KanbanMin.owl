@@ -1,0 +1,31 @@
+// Fenetre voisine du test « plancher du Champ Kanban ».
+//
+// Board en disposition libre, 3 colonnes au plancher de largeur par defaut
+// (240 px). La largeur incompressible du board (3x240 + 2x espacement + marges)
+// depasse la Largeur declaree du champ (600) : le minimum de la fenetre doit
+// buter sur le CONTENU du board, pas sur la seule Largeur declaree, sinon la
+// fenetre descend sous le board et la derniere colonne se fait rogner.
+
+FEN_KanbanMin est une Fenêtre
+	PROPRIETES
+		Titre       = "Kanban — plancher sur contenu board"
+		Disposition = dispLibre
+		Largeur     = 620
+		Hauteur     = 440
+	FIN
+
+	KAN_Min est un Champ Kanban
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 600
+			Hauteur = 420
+		FIN
+	FIN
+
+	PROCEDURE FinInitialisation()
+		KanbanAjouteListe(KAN_Min, "A")
+		KanbanAjouteListe(KAN_Min, "B")
+		KanbanAjouteListe(KAN_Min, "C")
+	FIN
+FIN

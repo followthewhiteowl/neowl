@@ -34,6 +34,9 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 OWL_ROOT="$(cd "$ROOT/../../.." && pwd)"
 
+# shellcheck source=tests/cli/serve/_lib.sh
+. "$ROOT/../serve/_lib.sh"
+
 OWL="${OWL_BIN:-$OWL_ROOT/build/owl.exe}"
 if [ ! -f "$OWL" ]; then
     echo "owl.exe introuvable: $OWL — lance 'make' d'abord"
@@ -49,19 +52,12 @@ OUT="$(mktemp)"
 (cd "$FIXT_DIR" && "$OWL" serve "$FICHIER" --port "$PORT") > "$OUT" 2>&1 &
 PID=$!
 
-DEADLINE=$((SECONDS + 5))
-STATE="timeout"
-while [ $SECONDS -lt $DEADLINE ]; do
-    if grep -qE "en écoute|en ecoute" "$OUT" 2>/dev/null; then
-        STATE="monte"
-        break
-    fi
-    if ! kill -0 "$PID" 2>/dev/null; then
-        STATE="sorti"
-        break
-    fi
-    sleep 0.2
-done
+serve_wait_mount "$OUT" "" "$PID"
+case $? in
+    0) STATE="monte"   ;;
+    1) STATE="sorti"   ;;
+    *) STATE="timeout" ;;
+esac
 
 RC=1
 CODE=""
@@ -83,10 +79,7 @@ fi
 CONTENU="$(cat "$OUT")"
 rm -f "$OUT"
 
-if kill -0 "$PID" 2>/dev/null; then
-    kill "$PID" 2>/dev/null
-    wait "$PID" 2>/dev/null
-fi
+serve_teardown "$PID"
 
 case "$STATE" in
     monte)
@@ -116,7 +109,7 @@ case "$STATE" in
         RC=1
         ;;
     timeout)
-        echo "cli_serve_requete_corps_brut: RESULT: RED (timeout -- ni erreur de compilation ni montage détectés sous 5s)"
+        echo "cli_serve_requete_corps_brut: RESULT: RED (timeout -- ni erreur de compilation ni montage détectés dans le budget)"
         RC=1
         ;;
 esac

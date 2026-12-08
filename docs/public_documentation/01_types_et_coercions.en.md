@@ -39,6 +39,13 @@ carried by an `integer`. To store a sequence of raw bytes, use a
 and the natives described in
 [section 6](#6-working-at-the-byte-level).
 
+**Value or reference on assignment.** A scalar (`integer`, `real`,
+`string`…) is copied by value. A composite (structure, class, array,
+`JSON`…) follows a three-operator model: `=` is a **shallow** copy
+(independent top level, shared nested), `<=` a **deep** copy (full
+independence), `<-` a **reference** (same shared instance). The details
+and examples are in [`05_operateurs.md`](05_operateurs.md) § 5.
+
 ---
 
 ## 2. Implicit conversions

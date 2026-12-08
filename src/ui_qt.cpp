@@ -169,6 +169,7 @@ Q_GUI_EXPORT void qt_set_sequence_auto_mnemonic(bool enable);
 #include <QColor>
 #include <QIcon>
 #include <QPixmap>
+#include <QImage>
 #include <QCalendarWidget>
 #include <QTextCharFormat>
 #include <QTextDocument>
@@ -5051,6 +5052,60 @@ static void owl_table_apply_stored_col_align(QTableView* view,
     if (vv.isValid()) owl_table_item_set_v_align(item, vv.toInt());
 }
 
+/*  — proxy style repositionnant HORIZONTALEMENT l'indicateur de case à
+ * cocher d'une colonne booléenne selon le CadrageHorizontal persisté sur le view
+ * (col_halign_<col0>). Nécessaire parce que QCommonStyle place cet indicateur en
+ * LEADING (marge gauche) quel que soit TextAlignmentRole : une cellule booléenne
+ * a son texte vidé, donc l'alignement de contenu passe par la CASE. Agir au
+ * niveau subElementRect(SE_ItemViewItemCheckIndicator) est l'unique levier qui
+ * déplace RÉELLEMENT la case ET, par ricochet, sa zone de clic (le hit-test de
+ * QStyledItemDelegate::editorEvent lit le même rect) ET la mesure test-only. Posé
+ * en style OUTERMOST du view (après setStyleSheet) pour primer sur toute couche
+ * de style de feuille. */
+class OwlTableCheckAlignStyle : public QProxyStyle {
+public:
+    using QProxyStyle::QProxyStyle;
+    QRect subElementRect(SubElement se, const QStyleOption* opt,
+                         const QWidget* widget) const override {
+        QRect r = QProxyStyle::subElementRect(se, opt, widget);
+        if (se != QStyle::SE_ItemViewItemCheckIndicator || !widget) return r;
+        if (!r.isValid() || r.width() <= 0) return r;   /* cellule sans case */
+        const QStyleOptionViewItem* v =
+            qstyleoption_cast<const QStyleOptionViewItem*>(opt);
+        if (!v || !v->index.isValid()) return r;
+        QVariant hv = widget->property(
+            owl_table_halign_prop(v->index.column()).constData());
+        if (!hv.isValid()) return r;                    /* colonne sans cadrage */
+        int h = hv.toInt();
+        if (h == OWL_CH_GAUCHE) return r;               /* leading = défaut */
+        const QRect cell = v->rect;
+        if (cell.width() <= 0) return r;
+        int leftMargin = r.left() - cell.left();        /* marge leading du style */
+        if (leftMargin < 0) leftMargin = 0;
+        int x = (h == OWL_CH_CENTRE)
+                    ? cell.left() + (cell.width() - r.width()) / 2
+                    : cell.right() - leftMargin - r.width() + 1;   /* chDroite */
+        r.moveLeft(x);
+        return r;
+    }
+};
+
+/* Pose le proxy de cadrage de case comme style du view, UNE SEULE FOIS (marqueur
+ * dynamique). Install-once délibéré : un setStyleSheet ultérieur enveloppe notre
+ * proxy dans un QStyleSheetStyle (le proxy reste consulté par forwarding du
+ * subElementRect non surchargé par la feuille), mais re-wrapper par-dessus
+ * repositionnerait un rect DÉJÀ déplacé (double centrage -> chDroite faux). Le
+ * marqueur garantit un unique niveau de proxy, quel que soit l'ordre
+ * set_style / set_column_h_align. */
+static void owl_table_install_check_align_style(QTableView* view) {
+    if (view->property("owl_check_align_proxy").toBool()) return;
+    OwlTableCheckAlignStyle* st = new OwlTableCheckAlignStyle();
+    st->setBaseStyle(view->style());
+    st->setParent(view);               /* lifetime lié au view (setStyle ne possède pas) */
+    view->setStyle(st);
+    view->setProperty("owl_check_align_proxy", true);
+}
+
 /* Fragment police + couleurs d'une brique texte -> corps QSS. */
 static QString owl_table_text_body(const OwlTextBrick& b) {
     QString body;
@@ -5350,6 +5405,9 @@ extern "C" void owl_ui_table_set_column_h_align(OwlControl* table,
         if (!item) { item = new QStandardItem(); model->setItem(r, c, item); }
         owl_table_item_set_h_align(item, h);
     }
+    /*  — une colonne booléenne porte sa valeur par la case : TextAlignment
+     * ne la déplace pas. Le proxy style recadre l'indicateur selon ce halign. */
+    owl_table_install_check_align_style(view);
     view->viewport()->update();
 }
 
@@ -5420,6 +5478,10 @@ extern "C" void owl_ui_table_set_style(OwlControl* table,
     view->setItemDelegate(d);
 
     owl_table_install_hover_tracking(view);
+    /*  — réaffirme le proxy de cadrage de case EN DERNIER : setStyleSheet
+     * ci-dessus a pu réinstaller un style de feuille par-dessus le proxy. Il doit
+     * rester outermost pour que l'indicateur de case suive le cadrage de colonne. */
+    owl_table_install_check_align_style(view);
 }
 
 /*  — edit-triggers coherents avec l'EtatInitial d'une Table.
@@ -5615,6 +5677,61 @@ extern "C" int owl_ui_table_cell_align(OwlControl* table, int row_1based,
     if (!item) return -1;
     Qt::Alignment a = Qt::Alignment(item->textAlignment());
     return vertical ? qt_v_to_owl(a) : qt_h_to_owl(a);
+}
+
+/*  — mesure test-only (hook __DebugTableCelluleCaseCadrage) : position
+ * HORIZONTALE RÉELLE de l'indicateur de case à cocher d'une cellule booléenne
+ * (ligne/colonne 1-based). Une cellule booléenne a son texte vidé : l'alignement
+ * du contenu passe par le placement de la CASE, pas par TextAlignmentRole. On lit
+ * donc le rect réel de l'indicateur via QStyle::subElementRect(
+ * SE_ItemViewItemCheckIndicator) — le même rect qu'emploient le peintre
+ * (CE_ItemViewItem) et le hit-test du clic (editorEvent), donc fidèle au rendu y
+ * compris après repositionnement par le proxy style.
+ *   quoi = 0 : verdict sentinel OWL (chGauche / chCentre / chDroite) ;
+ *   quoi = 1 : centre X de l'indicateur, relatif au bord gauche de la cellule ;
+ *   quoi = 2 : largeur de la cellule ;
+ *   quoi = 3 : largeur de l'indicateur.
+ * -1 si widget non-Table, modèle absent, indices hors bornes, ou cellule sans
+ * case (CheckStateRole absent). Non observable en headless (widget non matérialisé). */
+extern "C" int owl_ui_table_cell_case_cadrage(OwlControl* table, int row_1based,
+                                              int col_1based, int quoi) {
+    if (!table || row_1based <= 0 || col_1based <= 0) return -1;
+    QTableView* view = qobject_cast<QTableView*>(reinterpret_cast<QWidget*>(table));
+    if (!view) return -1;
+    QStandardItemModel* model = qobject_cast<QStandardItemModel*>(view->model());
+    if (!model) return -1;
+    int r = row_1based - 1, c = col_1based - 1;
+    if (r >= model->rowCount() || c >= model->columnCount()) return -1;
+    QStandardItem* item = model->item(r, c);
+    if (!item) return -1;
+    QVariant cs = item->data(Qt::CheckStateRole);
+    if (!cs.isValid()) return -1;                 /* pas de case à cocher */
+    QModelIndex idx = model->index(r, c);
+    QRect cell = view->visualRect(idx);
+    if (!cell.isValid() || cell.width() <= 0) return -1;
+    /* Option alignée sur le flux de peinture (index + feature case + état) : le
+     * proxy style y lit la colonne et renvoie le rect réellement dessiné. */
+    QStyleOptionViewItem opt;
+    opt.initFrom(view);
+    opt.rect = cell;
+    opt.index = idx;
+    opt.features |= QStyleOptionViewItem::HasCheckIndicator;
+    opt.checkState = (cs.toInt() == Qt::Checked) ? Qt::Checked : Qt::Unchecked;
+    QRect ind = view->style()->subElementRect(
+        QStyle::SE_ItemViewItemCheckIndicator, &opt, view);
+    if (!ind.isValid() || ind.width() <= 0) return -1;
+    switch (quoi) {
+        case 1: return ind.center().x() - cell.left();
+        case 2: return cell.width();
+        case 3: return ind.width();
+        default: break;
+    }
+    /* Verdict : marges leading / trailing de l'indicateur dans la cellule. */
+    int leftGap  = ind.left() - cell.left();
+    int rightGap = cell.right() - ind.right();
+    const int tol = 3;                            /* arrondi de centrage entier */
+    if (qAbs(leftGap - rightGap) <= tol) return OWL_CH_CENTRE;
+    return (leftGap < rightGap) ? OWL_CH_GAUCHE : OWL_CH_DROITE;
 }
 
 extern "C" void owl_ui_table_set_row_height(OwlControl* table, int height_px) {
@@ -12902,6 +13019,12 @@ static bool g_kanban_sel_guard = false;
  * de itemSelectionChanged pendant le clear croise. `board` = QWidget interne. */
 static void kanban_clear_all_selections(QWidget* board);
 
+/*  — en mode mono (une colonne pleine largeur), re-dimensionne chaque
+ * colonne du board a la largeur du viewport. Declaree ici pour l'appel depuis
+ * resizeEvent ; definie apres les helpers de layout du board. */
+class OwlKanbanScroll;
+static void kanban_apply_mono_width(OwlKanbanScroll* scroll);
+
 /*  — QScrollArea du board qui s'ancre a son parent en disposition
  * libre. En dispLibre le parent n'a pas de QLayout : un champ place en X/Y
  * absolu reste fige en haut-gauche quand la fenetre grandit. Ce filtre d'event
@@ -12923,11 +13046,30 @@ public:
     void setFloor(int w, int h) { m_floorW = w; m_floorH = h; }
     int floorW() const { return m_floorW; }
     int floorH() const { return m_floorH; }
+    /*  — taille DECLAREE (Largeur/Hauteur) memorisee a part du plancher
+     * effectif : ce dernier peut croitre jusqu'a la largeur-contenu du board. */
+    void setDeclaredFloor(int w, int h) { m_declW = w; m_declH = h; }
+    int  declaredFloorW() const { return m_declW; }
+    int  declaredFloorH() const { return m_declH; }
+    /*  — marges de position (X/Y) servant a rederiver le minimum fenetre
+     * (symetriques en dispLibre : needW = 2*mx + plancher). */
+    void setPosMargins(int mx, int my) { m_mx = mx; m_my = my; }
+    int  posMarginX() const { return m_mx; }
+    int  posMarginY() const { return m_my; }
     /*  — spec de style du Kanban, posee par owl_ui_kanban_set_style et
      * lue par add_column + delegates/listes. nullptr tant qu'aucun style posé. */
     void setKanbanStyle(const OwlKanbanStyleSpec& s) { m_style = s; m_hasStyle = true; }
     const OwlKanbanStyleSpec* kanbanStyle() const { return m_hasStyle ? &m_style : nullptr; }
+    /*  — mode mono : une colonne remplit toute la largeur du viewport. */
+    void setMono(bool m) { m_mono = m; }
+    bool mono() const { return m_mono; }
 protected:
+    void resizeEvent(QResizeEvent* e) override {
+        QScrollArea::resizeEvent(e);
+        /* La largeur cible des colonnes mono depend du viewport : re-applique a
+         * chaque changement de taille (le board est reconstruit en mono-largeur). */
+        if (m_mono) kanban_apply_mono_width(this);
+    }
     bool eventFilter(QObject* obj, QEvent* ev) override {
         if (obj == parentWidget() && ev->type() == QEvent::Resize)
             anchorToParent();
@@ -12960,8 +13102,11 @@ private:
     bool m_captured = false;
     int  m_gapR = 0, m_gapB = 0;
     int  m_floorW = 0, m_floorH = 0;
+    int  m_declW = 0, m_declH = 0;
+    int  m_mx = 0, m_my = 0;
     OwlKanbanStyleSpec m_style = {};
     bool m_hasStyle = false;
+    bool m_mono = false;
 };
 
 /* Remonte la chaine de parents de `w` jusqu'au QScrollArea du board : c'est
@@ -13025,6 +13170,12 @@ public:
     /*  — spec de style (appartient au scroll). nullptr = defauts. */
     void setSpec(const OwlKanbanStyleSpec* s) { m_spec = s; }
 
+    /*  — colonne pleine (NbCarteMax atteint) : un drop venu d'une AUTRE
+     * colonne est refuse par le modele, donc pas de ligne d'insertion (refus
+     * visible). Le reordonnancement interne (source == cette liste) reste
+     * indique normalement : le compte ne change pas. */
+    void setFull(bool full) { m_full = full; }
+
 protected:
     /* Clic sur la zone vide d'une colonne (sous les cartes) : deselection
      * board-wide, comme un clic sur le fond du board. Un clic sur une carte
@@ -13083,6 +13234,13 @@ protected:
 
     void dragMoveEvent(QDragMoveEvent* ev) override {
         QListWidget::dragMoveEvent(ev);
+        /*  — colonne pleine + drag venu d'une AUTRE liste : le modele
+         * refusera le depot, donc aucune ligne d'insertion (refus visible). Le
+         * reorder interne (meme liste) garde sa ligne : le compte ne change pas. */
+        if (m_full && ev->source() != this) {
+            if (m_dropLineY != -1) { m_dropLineY = -1; viewport()->update(); }
+            return;
+        }
         /* Ligne d'insertion maison : le delegate custom + fond transparent
          * rendent l'indicateur de drop natif invisible. On calcule le Y de la
          * fente visee et on le peint dans paintEvent (viewport). */
@@ -13156,6 +13314,7 @@ protected:
 private:
     int m_dropLineY = -1;  /* Y de la ligne d'insertion pendant un drag, -1 sinon */
     const OwlKanbanStyleSpec* m_spec = nullptr;  /*  */
+    bool m_full = false;   /*  — colonne pleine (NbCarteMax atteint) */
 
     void clearSiblingSelections() {
         if (g_kanban_sel_guard) return;
@@ -13192,6 +13351,623 @@ static QHBoxLayout* kanban_layout_of(OwlControl* k) {
     return board ? qobject_cast<QHBoxLayout*>(board->layout()) : nullptr;
 }
 
+/*  — largeur cible d'une colonne en mode mono : largeur du viewport du
+ * scroll moins les marges horizontales du board, de sorte qu'UNE colonne occupe
+ * toute la largeur visible (les suivantes passent en defilement horizontal). */
+static int kanban_mono_column_width(OwlKanbanScroll* scroll) {
+    QWidget* board = scroll->widget();
+    QHBoxLayout* lay = board ? qobject_cast<QHBoxLayout*>(board->layout()) : nullptr;
+    QMargins m = lay ? lay->contentsMargins() : QMargins(8, 8, 8, 8);
+    int target = scroll->viewport()->width() - m.left() - m.right();
+    /* Plancher de securite : le viewport peut etre encore a 0 avant le 1er
+     * layout (champ monte offscreen non encore dimensionne). */
+    return target > 60 ? target : 60;
+}
+
+/*  — fige chaque colonne du board a la largeur mono (min == max). */
+static void kanban_apply_mono_width(OwlKanbanScroll* scroll) {
+    if (!scroll) return;
+    QWidget* board = scroll->widget();
+    QHBoxLayout* lay = board ? qobject_cast<QHBoxLayout*>(board->layout()) : nullptr;
+    if (!lay) return;
+    int target = kanban_mono_column_width(scroll);
+    for (int i = 0; i < lay->count(); i++) {
+        QWidget* col = lay->itemAt(i)->widget();
+        if (!col) continue;
+        col->setMinimumWidth(target);
+        col->setMaximumWidth(target);
+    }
+}
+
+/*  — plancher effectif du board = max(taille declaree, largeur-contenu
+ * des colonnes). La taille declaree seule ignorait la largeur incompressible du
+ * board (N colonnes a leur minimum + espacement + marges) : la fenetre butait
+ * SOUS le board, qui se faisait alors rogner (scrollbar horizontale, derniere
+ * colonne coupee). On recalcule a chaque (re)peuplement du board, car le nombre
+ * de colonnes — et donc la largeur-contenu — change a l'ajout/retrait.
+ *
+ * En mode mono une seule colonne occupe le viewport (les autres defilent) : le
+ * plancher reste la taille declaree, sans sommer les colonnes.
+ *
+ * Le minimum fenetre ne fait que CROITRE (high-water, comme les autres familles
+ * en dispLibre : il couvre toujours le contenu, jamais de rognage). En auto le
+ * minimum du scroll est pose exactement et le layout re-derive (grandit ET
+ * retrecit). En dispLibre le minimum pose sur la fenetre reste a sa valeur haute
+ * sur retrait de colonne : conservateur (jamais de crop), coherent avec le
+ * minimum partage du central widget qu'on ne peut abaisser sans risquer un autre
+ * champ. */
+static void kanban_recompute_floor(OwlKanbanScroll* scroll) {
+    if (!scroll) return;
+    int floorW = scroll->declaredFloorW();
+    int floorH = scroll->declaredFloorH();
+    if (!scroll->mono()) {
+        QWidget* board = scroll->widget();
+        QHBoxLayout* lay =
+            board ? qobject_cast<QHBoxLayout*>(board->layout()) : nullptr;
+        if (lay) {
+            QMargins m = lay->contentsMargins();
+            int n = 0, sum = 0;
+            for (int i = 0; i < lay->count(); i++) {
+                QWidget* col = lay->itemAt(i)->widget();
+                if (!col) continue;
+                sum += col->minimumWidth();
+                n++;
+            }
+            if (n > 0) {
+                int content = sum + (n - 1) * lay->spacing()
+                              + m.left() + m.right();
+                if (content > floorW) floorW = content;
+            }
+        }
+    }
+    scroll->setFloor(floorW, floorH);
+    scroll->setMinimumSize(floorW, floorH);
+
+    int needW = 2 * scroll->posMarginX() + floorW;
+    int needH = 2 * scroll->posMarginY() + floorH;
+    if (QWidget* host = scroll->parentWidget())
+        if (!host->layout())
+            host->setMinimumSize(qMax(host->minimumWidth(),  needW),
+                                 qMax(host->minimumHeight(), needH));
+    if (QWidget* win = scroll->window())
+        win->setMinimumSize(qMax(win->minimumWidth(),  needW),
+                            qMax(win->minimumHeight(), needH));
+}
+
+extern "C" void owl_ui_kanban_recompute_floor(OwlControl* k) {
+    kanban_recompute_floor(reinterpret_cast<OwlKanbanScroll*>(k));
+}
+
+/* ============================================================
+ * Champ Calendrier — backend QCalendarWidget (vue mois permanente).
+ *
+ * Le modele headless (Lot 1) reste la source de verite cote OWL ; ce backend
+ * en est le miroir visuel. calendrier_sync_widget (stdlib_ui.c) pousse le
+ * modele vers le widget ; les getters ci-dessous relisent l'etat REEL du
+ * widget (crochets de mesure/test). Mapping du 1er jour : l'enum jourSemaine
+ * numerote 0=dimanche..6=samedi, Qt veut Qt::Monday=1..Qt::Sunday=7.
+ * ============================================================ */
+static QCalendarWidget* as_calendrier(OwlControl* c) {
+    return qobject_cast<QCalendarWidget*>(reinterpret_cast<QObject*>(c));
+}
+
+/* enum jourSemaine (0=dim..6=sam) -> Qt::DayOfWeek. */
+static Qt::DayOfWeek owl_weekday_to_qt(int owlDay) {
+    static const Qt::DayOfWeek map[7] = {
+        Qt::Sunday, Qt::Monday, Qt::Tuesday, Qt::Wednesday,
+        Qt::Thursday, Qt::Friday, Qt::Saturday
+    };
+    if (owlDay < 0 || owlDay > 6) return Qt::Sunday;
+    return map[owlDay];
+}
+/* Qt::DayOfWeek -> enum jourSemaine. Qt::Sunday(7) retombe sur 0 ; lundi..samedi
+ * (1..6) coincident deja avec la numerotation jourSemaine. */
+static int owl_weekday_from_qt(Qt::DayOfWeek qd) {
+    return (qd == Qt::Sunday) ? 0 : (int)qd;
+}
+
+extern "C" const char* compiler_projet_boot_langue(void);
+
+/*  — la locale du QCalendarWidget pilote la langue des jours et des mois
+ * affiches. La langue de boot du projet est un tag BCP 47 (ex. "fr-FR") capture au
+ * compile du bloc Langues ; QLocale le parse directement. Sans projet (script) le
+ * tag est NULL : on laisse la locale Qt par defaut. */
+static void owl_calendrier_apply_project_locale(QCalendarWidget* cal) {
+    const char* tag = compiler_projet_boot_langue();
+    if (tag && *tag) cal->setLocale(QLocale(QString::fromUtf8(tag)));
+}
+
+/*  — en positionnement libre (parent sans QLayout) un enfant place en
+ * X/Y absolu ne suit pas le redimensionnement de la fenetre. Ce filtre, pose sur
+ * le parent, etire sa cible en lui conservant ses marges droite/bas au resize,
+ * sans jamais descendre sous le plancher declare. Meme mecanique que le Kanban
+ * (OwlKanbanScroll::anchorToParent), extraite ici pour un widget Qt dont on ne
+ * controle pas la classe. Parente a sa cible : detruit avec elle. */
+class OwlChildFillOnParentResize : public QObject {
+public:
+    OwlChildFillOnParentResize(QWidget* target, int floorW, int floorH)
+        : QObject(target), m_target(target), m_floorW(floorW), m_floorH(floorH) {}
+protected:
+    bool eventFilter(QObject* obj, QEvent* ev) override {
+        if (m_target && obj == m_target->parentWidget()
+            && ev->type() == QEvent::Resize)
+            anchorToParent();
+        return QObject::eventFilter(obj, ev);
+    }
+private:
+    void anchorToParent() {
+        QWidget* p = m_target->parentWidget();
+        if (!p || p->layout()) return;   /* layout auto : rien a faire */
+        int gapR, gapB;
+        if (m_captured) { gapR = m_gapR; gapB = m_gapB; }
+        else {
+            gapR = p->width()  - (m_target->x() + m_target->width());
+            gapB = p->height() - (m_target->y() + m_target->height());
+            if (gapR >= 0 && gapB >= 0) {
+                m_gapR = gapR; m_gapB = gapB; m_captured = true;
+            } else {                     /* parent pas encore dimensionne : marge symetrique */
+                gapR = m_target->x() > 0 ? m_target->x() : 0;
+                gapB = m_target->y() > 0 ? m_target->y() : 0;
+            }
+        }
+        m_target->resize(qMax(p->width()  - m_target->x() - gapR, m_floorW),
+                         qMax(p->height() - m_target->y() - gapB, m_floorH));
+    }
+    QWidget* m_target;
+    bool m_captured = false;
+    int  m_gapR = 0, m_gapB = 0;
+    int  m_floorW = 0, m_floorH = 0;
+};
+
+/*  — rendu par peinture custom du Champ Calendrier.
+ *
+ * QCalendarWidget ne repeint PAS les fonds d'un QTextCharFormat par-dessus sa
+ * palette : l'approche « demander a Qt de colorer » (Lot B) ne rendait que le
+ * texte. On sous-classe donc et on override paintCell pour peindre fond + texte
+ * nous-memes, en lisant les styles poses sur la sous-classe. Les zones hors
+ * cellule (en-tete, n° de semaine, barre de nav, fond du panneau) restent
+ * stylees par QSS + headerTextFormat (rebuildChrome).
+ *
+ * Indices de zone (alignes sur l'ordre pousse par stdlib depuis le descripteur
+ * styleCalendrier) : 0=Jour, 1=WeekEnd, 2=HorsMois, 3=Aujourdhui, 4=Selection,
+ * 5=Entete, 6=NumSemaine, 7=Navigation, 8=Fond. Les cinq premieres sont
+ * resolues en paintCell ; les quatre dernieres par rebuildChrome. */
+enum {
+    OWLCAL_Z_JOUR = 0, OWLCAL_Z_WEEKEND, OWLCAL_Z_HORSMOIS, OWLCAL_Z_AUJOURDHUI,
+    OWLCAL_Z_SELECTION, OWLCAL_Z_ENTETE, OWLCAL_Z_NUMSEM, OWLCAL_Z_NAV,
+    OWLCAL_Z_FOND, OWLCAL_Z_COUNT
+};
+
+struct OwlCalCellStyle {
+    bool hasBg = false; QColor bg;
+    bool hasFg = false; QColor fg;
+    bool hasBold = false; bool bold = false;
+    bool hasSize = false; int size = 0;
+    void overlay(const OwlCalCellStyle& o) {
+        if (o.hasBg)   { hasBg = true;   bg = o.bg; }
+        if (o.hasFg)   { hasFg = true;   fg = o.fg; }
+        if (o.hasBold) { hasBold = true; bold = o.bold; }
+        if (o.hasSize) { hasSize = true; size = o.size; }
+    }
+};
+
+class OwlCalendarWidget : public QCalendarWidget {
+public:
+    explicit OwlCalendarWidget(QWidget* parent) : QCalendarWidget(parent) {}
+
+    void setZoneStyle(int zone, const OwlCalCellStyle& s) {
+        if (zone < 0 || zone >= OWLCAL_Z_COUNT) return;
+        m_zone[zone] = s;
+        if (zone >= OWLCAL_Z_ENTETE) rebuildChrome();
+        update();
+    }
+    void setDayStyle(const QDate& d, const OwlCalCellStyle& s) {
+        if (!d.isValid()) return;
+        m_day.insert(d.toJulianDay(), s);
+        update();
+    }
+
+    /* Mesure : couleur de fond REELLE peinte pour une date, echantillonnee sur un
+     * grab offscreen du viewport de la vue interne. Rend -1 si la date n'est pas
+     * sur la page affichee (donc jamais peinte) ou si la vue est introuvable. */
+    int sampleDayBg(const QDate& d) const {
+        if (!d.isValid()) return -1;
+        QAbstractItemView* view = findChild<QAbstractItemView*>();
+        if (!view || !view->viewport()) return -1;
+        /* Le grab repeint via paintCell -> remplit m_rect avec les rects courants
+         * (coordonnees viewport, alignees sur l'image grabbee). */
+        QImage img = view->viewport()->grab().toImage();
+        auto it = m_rect.constFind(d.toJulianDay());
+        if (it == m_rect.constEnd()) return -1;
+        QRect r = it.value();
+        if (r.isEmpty()) return -1;
+        /* Coin interieur inset de 3px : hors ligne de grille (1px au bord) et hors
+         * du chiffre centre -> pixel de fond pur. */
+        QPoint p(r.left() + 3, r.top() + 3);
+        if (!img.rect().contains(p)) p = r.center();
+        if (!img.rect().contains(p)) return -1;
+        QColor c = QColor(img.pixel(p));
+        return (c.red() & 0xFF) | ((c.green() & 0xFF) << 8) | ((c.blue() & 0xFF) << 16);
+    }
+
+protected:
+    void paintCell(QPainter* painter, const QRect& rect, QDate date) const override {
+        m_rect.insert(date.toJulianDay(), rect);
+        OwlCalCellStyle s = resolve(date);
+        QColor bg = s.hasBg ? s.bg : palette().color(QPalette::Base);
+        painter->fillRect(rect, bg);
+
+        QColor fg = s.hasFg ? s.fg : palette().color(QPalette::Text);
+        QFont f = font();
+        if (s.hasBold) f.setBold(s.bold);
+        if (s.hasSize && s.size > 0) f.setPointSize(s.size);
+        painter->save();
+        painter->setFont(f);
+        painter->setPen(fg);
+        painter->drawText(rect, Qt::AlignCenter, QString::number(date.day()));
+        painter->restore();
+    }
+
+private:
+    /* Resolution de categorie : per-day > Selection > Aujourdhui > WeekEnd >
+     * HorsMois > Jour normal. La categorie de base est choisie par priorite, puis
+     * le per-day est superpose canal par canal (il l'emporte sur tout). */
+    OwlCalCellStyle resolve(const QDate& date) const {
+        bool isSel   = (date == selectedDate());
+        bool isToday = (date == QDate::currentDate());
+        Qt::DayOfWeek dow = (Qt::DayOfWeek)date.dayOfWeek();
+        bool isWE = (dow == Qt::Saturday || dow == Qt::Sunday);
+        bool isHM = (date.month() != monthShown() || date.year() != yearShown());
+
+        OwlCalCellStyle s;
+        if      (isSel)   s = m_zone[OWLCAL_Z_SELECTION];
+        else if (isToday) s = m_zone[OWLCAL_Z_AUJOURDHUI];
+        else if (isWE)    s = m_zone[OWLCAL_Z_WEEKEND];
+        else if (isHM)    s = m_zone[OWLCAL_Z_HORSMOIS];
+        else              s = m_zone[OWLCAL_Z_JOUR];
+
+        /* Selection non stylee -> surbrillance par defaut pour rester visible. */
+        if (isSel && !s.hasBg) {
+            s.hasBg = true; s.bg = palette().color(QPalette::Highlight);
+            if (!s.hasFg) { s.hasFg = true; s.fg = palette().color(QPalette::HighlightedText); }
+        }
+
+        auto it = m_day.constFind(date.toJulianDay());
+        if (it != m_day.constEnd()) s.overlay(it.value());
+        return s;
+    }
+
+    /* Zones hors cellule : barre de navigation + fond via QSS, texte d'en-tete via
+     * headerTextFormat (le QSS ne colore pas proprement le texte des cellules
+     * d'en-tete de QCalendarWidget). NumSemaine partage le canal texte d'en-tete
+     * (une seule API Qt). */
+    void rebuildChrome() {
+        QString ss;
+        const OwlCalCellStyle& nav = m_zone[OWLCAL_Z_NAV];
+        if (nav.hasBg || nav.hasFg) {
+            QColor nbg = nav.hasBg ? nav.bg : QColor(0xf5, 0xf5, 0xf5);
+            QColor nfg = nav.hasFg ? nav.fg : QColor(0x33, 0x33, 0x33);
+            ss += QStringLiteral(
+                "#qt_calendar_navigationbar { background-color: %1; }"
+                "#qt_calendar_navigationbar QToolButton {"
+                " color: %2; background-color: transparent; border: none;"
+                " padding: 2px 8px; margin: 1px; }"
+                "#qt_calendar_navigationbar QSpinBox {"
+                " color: %2; background-color: %1; }")
+                .arg(nbg.name(), nfg.name());
+        }
+        const OwlCalCellStyle& fond = m_zone[OWLCAL_Z_FOND];
+        if (fond.hasBg) {
+            ss += QStringLiteral("#qt_calendar_calendarview { background-color: %1; }")
+                      .arg(fond.bg.name());
+            if (QAbstractItemView* view = findChild<QAbstractItemView*>()) {
+                QPalette pal = view->palette();
+                pal.setColor(QPalette::Base, fond.bg);
+                view->setPalette(pal);
+            }
+        }
+        setStyleSheet(ss);
+
+        /* Texte des cellules d'en-tete (noms de jours + colonne n° semaine). */
+        const OwlCalCellStyle& ent = m_zone[OWLCAL_Z_ENTETE];
+        const OwlCalCellStyle& num = m_zone[OWLCAL_Z_NUMSEM];
+        QTextCharFormat hf;
+        if (ent.hasFg)        hf.setForeground(QBrush(ent.fg));
+        else if (num.hasFg)   hf.setForeground(QBrush(num.fg));
+        if (ent.hasBold)      hf.setFontWeight(ent.bold ? QFont::Bold : QFont::Normal);
+        if (ent.hasBg)        hf.setBackground(QBrush(ent.bg));
+        setHeaderTextFormat(hf);
+    }
+
+    OwlCalCellStyle m_zone[OWLCAL_Z_COUNT];
+    QHash<qint64, OwlCalCellStyle> m_day;
+    mutable QHash<qint64, QRect>   m_rect;   /* rects viewport-local des dernieres peintures */
+};
+
+/* Tout Champ Calendrier monte est un OwlCalendarWidget (owl_ui_calendrier_create) :
+ * qobject_cast valide le type de base (QCalendarWidget porte Q_OBJECT), static_cast
+ * descend vers la sous-classe — meme convention que la famille Onglet (pas de moc
+ * sur la sous-classe). Les QCalendarWidget du selecteur/popup ne transitent jamais
+ * par ces fonctions. */
+static OwlCalendarWidget* as_owl_calendrier(OwlControl* c) {
+    QCalendarWidget* cal = qobject_cast<QCalendarWidget*>(reinterpret_cast<QObject*>(c));
+    return static_cast<OwlCalendarWidget*>(cal);
+}
+
+extern "C" OwlControl* owl_ui_calendrier_create(OwlWindow* parent,
+                                                int x, int y, int w, int h) {
+    if (!parent) return nullptr;
+    OwlCalendarWidget* cal = new OwlCalendarWidget(central_of(parent));
+    cal->setGridVisible(true);
+    /* N° de semaine ISO affiche dans l'en-tete vertical (cf. cadrage Lot 2). */
+    cal->setVerticalHeaderFormat(QCalendarWidget::ISOWeekNumbers);
+    /* Langue des jours/mois = langue du projet. */
+    owl_calendrier_apply_project_locale(cal);
+    /* Remplit sa cellule sous Étire (disposition auto) comme un champ étirable. */
+    cal->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    if (x >= 0 && y >= 0) cal->setGeometry(x, y, w, h);
+    else                  cal->resize(w > 0 ? w : 360, h > 0 ? h : 360);
+
+    /* Plancher irreductible du champ = sa taille declaree (fallback replie si non
+     * place), calque du Kanban : la fenetre ne descend pas sous le footprint du
+     * champ, et le calendrier ne retrecit pas sous cette taille a l'etirement. */
+    int floorW = w > 0 ? w : 360;
+    int floorH = h > 0 ? h : 360;
+    cal->setMinimumSize(floorW, floorH);
+
+    /* Plancher de taille de la fenetre (cf. owl_ui_kanban_create pour le detail du
+     * mecanisme) : pose sur le central widget (host) en positionnement libre — le
+     * QMainWindowLayout en derive le minimum enforcable, re-evalue a chaque
+     * activation du layout. En disposition auto, host porte un QLayout qui propage
+     * deja le min du champ. On ajoute un floor immediat sur la fenetre elle-meme
+     * (avant la 1re activation du layout). */
+    QWidget* host = central_of(parent);
+    int mx = x > 0 ? x : 0, my = y > 0 ? y : 0;
+    int needW = 2 * mx + floorW;
+    int needH = 2 * my + floorH;
+    if (host && !host->layout()) {
+        host->setMinimumSize(qMax(host->minimumWidth(),  needW),
+                             qMax(host->minimumHeight(), needH));
+        /* dispLibre : ancre le calendrier au parent pour qu'il s'etire avec la
+         * fenetre (un parent sans layout ne redimensionne pas ses enfants). */
+        host->installEventFilter(new OwlChildFillOnParentResize(cal, floorW, floorH));
+    }
+    if (QWidget* win = cal->window())
+        win->setMinimumSize(qMax(win->minimumWidth(),  needW),
+                            qMax(win->minimumHeight(), needH));
+
+    /*  — branche les deux events utilisateur du Champ Calendrier.
+     * clicked(QDate)            -> surSelectionJour(jour) : clic sur un jour.
+     * currentPageChanged(an,mo) -> surAffichageMois(mois) : navigation de mois.
+     * Receveur = cal : la connexion se defait automatiquement a la destruction du
+     * widget, donc le lambda ne tire jamais sur un widget mort. Les setters
+     * programmatiques (sync modele->widget) bloquent ces signaux (QSignalBlocker),
+     * si bien que ces handlers ne tirent que sur un VRAI geste utilisateur. */
+    QObject::connect(cal, &QCalendarWidget::clicked, cal,
+                     [cal](const QDate& d) {
+        owl_calendrier_on_day_selected(reinterpret_cast<OwlControl*>(cal),
+                                       d.year(), d.month(), d.day());
+    });
+    QObject::connect(cal, &QCalendarWidget::currentPageChanged, cal,
+                     [cal](int yy, int mm) {
+        owl_calendrier_on_month_shown(reinterpret_cast<OwlControl*>(cal), yy, mm);
+    });
+
+    cal->show();
+    return reinterpret_cast<OwlControl*>(cal);
+}
+
+/*  — crochets de mesure du rendu reel (tests). Lisent le QCalendarWidget
+ * monte, pas le store. "" en headless / console (widget NULL). */
+extern "C" void owl_ui_calendrier_debug_locale(OwlControl* c, char* buf, int n) {
+    if (!buf || n <= 0) return;
+    buf[0] = '\0';
+    QCalendarWidget* cal = as_calendrier(c);
+    if (!cal) return;
+    QByteArray name = cal->locale().name().toUtf8();
+    snprintf(buf, (size_t)n, "%s", name.constData());
+}
+extern "C" void owl_ui_calendrier_debug_size(OwlControl* c, char* buf, int n) {
+    if (!buf || n <= 0) return;
+    buf[0] = '\0';
+    QCalendarWidget* cal = as_calendrier(c);
+    if (!cal) return;
+    snprintf(buf, (size_t)n, "%d|%d", cal->width(), cal->height());
+}
+extern "C" void owl_ui_window_debug_min_size(OwlWindow* w, char* buf, int n) {
+    if (!buf || n <= 0) return;
+    buf[0] = '\0';
+    QMainWindow* mw = reinterpret_cast<QMainWindow*>(w);
+    if (!mw) return;
+    snprintf(buf, (size_t)n, "%d|%d", mw->minimumWidth(), mw->minimumHeight());
+}
+
+extern "C" void owl_ui_calendrier_set_selected_date(OwlControl* c,
+                                                    int y, int m, int d) {
+    QCalendarWidget* cal = as_calendrier(c);
+    if (!cal) return;
+    QDate dt(y, m, d);
+    if (!dt.isValid()) return;
+    /* Sync modele->widget : geste programmatique, pas utilisateur. On bloque les
+     * signaux pour ne PAS emettre surSelectionJour / surAffichageMois ( ;
+     * setCurrentPage declencherait sinon currentPageChanged). */
+    const QSignalBlocker blocker(cal);
+    cal->setSelectedDate(dt);
+    /* Repositionne le mois affiche sur celui de la date selectionnee (V1). */
+    cal->setCurrentPage(y, m);
+}
+
+extern "C" void owl_ui_calendrier_set_range(OwlControl* c,
+                                            int hasMin, int miny, int minm, int mind,
+                                            int hasMax, int maxy, int maxm, int maxd) {
+    QCalendarWidget* cal = as_calendrier(c);
+    if (!cal) return;
+    /* Poser une borne peut recadrer la selection / le mois affiche et emettre
+     * currentPageChanged : on bloque (sync programmatique, pas un geste). */
+    const QSignalBlocker blocker(cal);
+    if (hasMin) { QDate dn(miny, minm, mind); if (dn.isValid()) cal->setMinimumDate(dn); }
+    if (hasMax) { QDate dx(maxy, maxm, maxd); if (dx.isValid()) cal->setMaximumDate(dx); }
+}
+
+extern "C" void owl_ui_calendrier_set_first_day(OwlControl* c, int owlDay) {
+    QCalendarWidget* cal = as_calendrier(c);
+    if (!cal) return;
+    const QSignalBlocker blocker(cal);
+    cal->setFirstDayOfWeek(owl_weekday_to_qt(owlDay));
+}
+
+/*  — stylage par jour : stocke le style complet du jour (y,m,d) sur la
+ * sous-classe OwlCalendarWidget, lu par paintCell (per-day > categorie). Le
+ * casier est reconstruit a chaque appel (la VM relit tout le casier du jour). La
+ * bulle (tooltip) reste posee via un dateTextFormat dedie — canal independant du
+ * rendu, que paintCell ne touche pas. hasXxx == 0 laisse le canal au theme. */
+extern "C" void owl_ui_calendrier_set_day_format(OwlControl* c,
+                                                 int y, int m, int d,
+                                                 int hasBg, int bgBgr,
+                                                 int hasFg, int fgBgr,
+                                                 int hasBold, int bold,
+                                                 int hasSize, int size,
+                                                 const char* tooltip) {
+    OwlCalendarWidget* cal = as_owl_calendrier(c);
+    if (!cal) return;
+    QDate dt(y, m, d);
+    if (!dt.isValid()) return;
+    OwlCalCellStyle s;
+    if (hasBg && bgBgr >= 0) { s.hasBg = true;   s.bg = owl_table_bgr_to_qcolor(bgBgr); }
+    if (hasFg && fgBgr >= 0) { s.hasFg = true;   s.fg = owl_table_bgr_to_qcolor(fgBgr); }
+    if (hasBold)             { s.hasBold = true; s.bold = bold ? true : false; }
+    if (hasSize && size > 0) { s.hasSize = true; s.size = size; }
+    cal->setDayStyle(dt, s);
+    if (tooltip && tooltip[0] != '\0') {
+        QTextCharFormat fmt;
+        fmt.setToolTip(QString::fromUtf8(tooltip));
+        cal->setDateTextFormat(dt, fmt);   /* bulle uniquement, hors rendu peint */
+    }
+}
+
+/*  — stylage par ZONE (styleCalendrier). Pousse le style d'une des neuf
+ * zones vers la sous-classe, qui peint les cellules (zones 0..4 : Jour, WeekEnd,
+ * HorsMois, Aujourdhui, Selection) ou reconstruit sa QSS/entete (zones 5..8 :
+ * Entete, NumSemaine, Navigation, Fond). hasXxx == 0 laisse le canal au theme.
+ * Indices : cf. enum OWLCAL_Z_*. */
+extern "C" void owl_ui_calendrier_set_zone_style(OwlControl* c, int zone,
+                                                 int hasBg, int bgBgr,
+                                                 int hasFg, int fgBgr,
+                                                 int hasBold, int bold,
+                                                 int hasSize, int size) {
+    OwlCalendarWidget* cal = as_owl_calendrier(c);
+    if (!cal) return;
+    OwlCalCellStyle s;
+    if (hasBg && bgBgr >= 0) { s.hasBg = true;   s.bg = owl_table_bgr_to_qcolor(bgBgr); }
+    if (hasFg && fgBgr >= 0) { s.hasFg = true;   s.fg = owl_table_bgr_to_qcolor(fgBgr); }
+    if (hasBold)             { s.hasBold = true; s.bold = bold ? true : false; }
+    if (hasSize && size > 0) { s.hasSize = true; s.size = size; }
+    cal->setZoneStyle(zone, s);
+}
+
+/*  — mesure du RENDU : couleur de fond REELLE peinte pour un jour precis,
+ * echantillonnee sur un grab offscreen du viewport (pas le store). Rend l'entier
+ * couleur OWL ou -1 si la date n'est pas sur la page affichee / vue absente. */
+extern "C" int owl_ui_calendrier_debug_day_pixel(OwlControl* c, int y, int m, int d) {
+    OwlCalendarWidget* cal = as_owl_calendrier(c);
+    if (!cal) return -1;
+    return cal->sampleDayBg(QDate(y, m, d));
+}
+
+/* Getters — lecture de l'etat REEL du widget (mesure/test). */
+extern "C" int owl_ui_calendrier_get_selected_date(OwlControl* c,
+                                                   int* y, int* m, int* d) {
+    QCalendarWidget* cal = as_calendrier(c);
+    if (!cal) return 0;
+    QDate dt = cal->selectedDate();
+    if (!dt.isValid()) return 0;
+    if (y) *y = dt.year();
+    if (m) *m = dt.month();
+    if (d) *d = dt.day();
+    return 1;
+}
+
+extern "C" int owl_ui_calendrier_get_shown(OwlControl* c, int* y, int* m) {
+    QCalendarWidget* cal = as_calendrier(c);
+    if (!cal) return 0;
+    if (y) *y = cal->yearShown();
+    if (m) *m = cal->monthShown();
+    return 1;
+}
+
+extern "C" int owl_ui_calendrier_get_range(OwlControl* c,
+                                           int* miny, int* minm, int* mind,
+                                           int* maxy, int* maxm, int* maxd) {
+    QCalendarWidget* cal = as_calendrier(c);
+    if (!cal) return 0;
+    QDate dn = cal->minimumDate(), dx = cal->maximumDate();
+    if (miny) *miny = dn.year();  if (minm) *minm = dn.month();  if (mind) *mind = dn.day();
+    if (maxy) *maxy = dx.year();  if (maxm) *maxm = dx.month();  if (maxd) *maxd = dx.day();
+    return 1;
+}
+
+extern "C" int owl_ui_calendrier_get_first_day(OwlControl* c) {
+    QCalendarWidget* cal = as_calendrier(c);
+    if (!cal) return -1;
+    return owl_weekday_from_qt(cal->firstDayOfWeek());
+}
+
+/*  — crochets de test : activent le signal REEL du widget pour exercer
+ * la connexion signal -> handler OWL de bout en bout (mesure d'emission
+ * offscreen). QMetaObject::invokeMethod sur un signal l'emet comme le ferait le
+ * geste utilisateur, sans dependre d'evenements souris synthetiques fragiles. */
+extern "C" void owl_ui_calendrier_emit_clicked(OwlControl* c, int y, int m, int d) {
+    QCalendarWidget* cal = as_calendrier(c);
+    if (!cal) return;
+    QDate dt(y, m, d);
+    if (!dt.isValid()) return;
+    QMetaObject::invokeMethod(cal, "clicked", Qt::DirectConnection,
+                              Q_ARG(QDate, dt));
+}
+
+extern "C" void owl_ui_calendrier_emit_page_changed(OwlControl* c, int y, int m) {
+    QCalendarWidget* cal = as_calendrier(c);
+    if (!cal) return;
+    QMetaObject::invokeMethod(cal, "currentPageChanged", Qt::DirectConnection,
+                              Q_ARG(int, y), Q_ARG(int, m));
+}
+
+/*  — CalendrierSelecteur : fenetre modale autonome de choix de date.
+ * QDialog MODAL (QCalendarWidget + boutons OK/Annuler), calque sur les boites de
+ * saisie (owl_ui_input_*). La preselection pose la date ouverte ; le double-clic
+ * sur un jour valide directement (ergonomie date-picker). Rend 1 + la date choisie
+ * dans oy, om, od a la validation, 0 si annule / ferme (Null cote OWL). */
+extern "C" int owl_ui_calendar_picker(int hasInit, int iy, int im, int id,
+                                      const char* title_utf8,
+                                      int* oy, int* om, int* od) {
+    owl_ui_init();
+    QDialog dlg(nullptr);
+    dlg.setWindowTitle(QString::fromUtf8(
+        title_utf8 && *title_utf8 ? title_utf8 : "S\xc3\xa9lection d'une date"));
+    QVBoxLayout* layout = new QVBoxLayout(&dlg);
+    QCalendarWidget* cal = new QCalendarWidget(&dlg);
+    cal->setGridVisible(true);
+    if (hasInit) {
+        QDate dt(iy, im, id);
+        if (dt.isValid()) cal->setSelectedDate(dt);
+    }
+    layout->addWidget(cal);
+    QDialogButtonBox* buttons = new QDialogButtonBox(
+        QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    layout->addWidget(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    QObject::connect(cal, &QCalendarWidget::activated, &dlg, &QDialog::accept);
+    bool ok = (dlg.exec() == QDialog::Accepted);
+    if (!ok) return 0;
+    QDate sel = cal->selectedDate();
+    if (!sel.isValid()) return 0;
+    if (oy) *oy = sel.year();
+    if (om) *om = sel.month();
+    if (od) *od = sel.day();
+    return 1;
+}
+
 extern "C" OwlControl* owl_ui_kanban_create(OwlWindow* parent,
                                             int x, int y, int w, int h) {
     if (!parent) return nullptr;
@@ -13210,6 +13986,7 @@ extern "C" OwlControl* owl_ui_kanban_create(OwlWindow* parent,
      * (x/y absents), par coherence avec le resize ci-dessous. */
     int floorW = w > 0 ? w : 460;
     int floorH = h > 0 ? h : 340;
+    scroll->setDeclaredFloor(floorW, floorH);
     scroll->setFloor(floorW, floorH);
     scroll->setMinimumSize(floorW, floorH);
 
@@ -13239,6 +14016,7 @@ extern "C" OwlControl* owl_ui_kanban_create(OwlWindow* parent,
      * activation du layout (donc stable). En disposition auto, host porte deja un
      * QLayout qui propage le min du scroll tout seul. */
     int mx = x > 0 ? x : 0, my = y > 0 ? y : 0;
+    scroll->setPosMargins(mx, my);
     int needW = 2 * mx + floorW;
     int needH = 2 * my + floorH;
     if (host && !host->layout())
@@ -13281,6 +14059,8 @@ static void kanban_style_column(QWidget* col, int bgColor,
     if (!col) return;
     QLabel*      header = col->findChild<QLabel*>("owl_kanban_header");
     QListWidget* list   = col->findChild<QListWidget*>("owl_kanban_list");
+    /*  — colonne pleine (NbCarteMax atteint) : indice visuel sobre. */
+    bool full = col->property("owl_kanban_full").toBool();
 
     /* Largeur plancher (lisibilite) mais extensible ; override par Colonne..Largeur. */
     int minW = (s && s->col_width >= 0) ? s->col_width : 240;
@@ -13307,6 +14087,10 @@ static void kanban_style_column(QWidget* col, int bgColor,
         QString hfg = (s && s->header_fg >= 0)
                           ? owl_table_rgb_css_a(s->header_fg, s->header_fg_alpha)
                           : QString("#2A2A2A");
+        /*  — colonne pleine : en-tete grisee (fond neutre desature +
+         * texte attenue) pour signaler sobrement qu'aucune carte de plus n'est
+         * acceptee. Prime sur les couleurs d'en-tete du style tant que pleine. */
+        if (full) { hbg = QString("#C4C7CE"); hfg = QString("#7A7F88"); }
         header->setStyleSheet(QString("#owl_kanban_header{background:%1;border-radius:4px;"
                                       "padding:7px 8px;color:%2;}").arg(hbg).arg(hfg));
     }
@@ -13324,11 +14108,14 @@ static void kanban_style_column(QWidget* col, int bgColor,
                 static_cast<OwlKanbanCardDelegate*>(list->itemDelegate()))
             d->setSpec(s);
         static_cast<OwlKanbanList*>(list)->setSpec(s);
+        /*  — propage l'etat « pleine » : la liste masque sa ligne
+         * d'insertion lorsqu'un drag venu d'une autre colonne la survole. */
+        static_cast<OwlKanbanList*>(list)->setFull(full);
     }
 }
 
 extern "C" int owl_ui_kanban_add_column(OwlControl* k, const char* title,
-                                        int bgColor) {
+                                        int bgColor, int full) {
     QWidget* board = kanban_board_of(k);
     QHBoxLayout* lay = board ? qobject_cast<QHBoxLayout*>(board->layout()) : nullptr;
     if (!lay) return -1;
@@ -13342,6 +14129,9 @@ extern "C" int owl_ui_kanban_add_column(OwlControl* k, const char* title,
     col->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     /* Memorise la couleur par-colonne pour le re-style ulterieur (set_style). */
     col->setProperty("owl_kanban_col_bg", bgColor);
+    /*  — etat « pleine » (NbCarteMax atteint) relu par kanban_style_column
+     * (en-tete grisee) et propage a la liste (refus visible du drop). */
+    col->setProperty("owl_kanban_full", full != 0);
     QVBoxLayout* cl = new QVBoxLayout(col);
     cl->setContentsMargins(0, 0, 0, 0);
     cl->setSpacing(6);
@@ -13364,11 +14154,50 @@ extern "C" int owl_ui_kanban_add_column(OwlControl* k, const char* title,
 
     /* Style de la colonne : defauts cables tant qu'aucun styleKanban n'est posé,
      * sinon la spec memorisee sur le board. */
-    kanban_style_column(col, bgColor,
-                        reinterpret_cast<OwlKanbanScroll*>(k)->kanbanStyle());
+    OwlKanbanScroll* scroll = reinterpret_cast<OwlKanbanScroll*>(k);
+    kanban_style_column(col, bgColor, scroll->kanbanStyle());
+
+    /*  — en mode mono, la largeur de style (col_width / plancher 240) ne
+     * s'applique pas : la colonne est figee a la largeur du viewport (une visible
+     * a la fois). Surcharge donc le dimensionnement pose par kanban_style_column. */
+    if (scroll->mono()) {
+        int target = kanban_mono_column_width(scroll);
+        col->setMinimumWidth(target);
+        col->setMaximumWidth(target);
+    }
 
     lay->addWidget(col, 1);   /* stretch 1 : colonnes etirees a parts egales */
     return ordinal;
+}
+
+/*  — pose le mode d'affichage du board (mono / multi) et re-dimensionne
+ * les colonnes existantes. En pratique un changement de mode au runtime passe par
+ * une reconstruction complete (kanban_sync_widget : set mode -> clear -> add), mais
+ * l'appel reste idempotent sur un board deja peuple. */
+extern "C" void owl_ui_kanban_set_display_mode(OwlControl* k, int mono) {
+    if (!k) return;
+    /* Comme tout le backend Kanban : k EST le QScrollArea (pas de qobject_cast,
+     * OwlKanbanScroll n'a pas de Q_OBJECT). */
+    OwlKanbanScroll* scroll = reinterpret_cast<OwlKanbanScroll*>(k);
+    bool wasMono = scroll->mono();
+    scroll->setMono(mono != 0);
+    if (mono) {
+        kanban_apply_mono_width(scroll);
+    } else if (wasMono) {
+        /* Retour en multi sur un board deja peuple : relache le figeage mono et
+         * re-applique le dimensionnement de style a chaque colonne. */
+        QHBoxLayout* lay = kanban_layout_of(k);
+        if (lay) {
+            for (int i = 0; i < lay->count(); i++) {
+                QWidget* col = lay->itemAt(i)->widget();
+                if (!col) continue;
+                col->setMaximumWidth(QWIDGETSIZE_MAX);
+                QVariant bgp = col->property("owl_kanban_col_bg");
+                int bgColor = bgp.isValid() ? bgp.toInt() : -1;
+                kanban_style_column(col, bgColor, scroll->kanbanStyle());
+            }
+        }
+    }
 }
 
 extern "C" void owl_ui_kanban_add_card(OwlControl* k, int col,

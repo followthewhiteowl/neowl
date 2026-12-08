@@ -9,6 +9,11 @@ CadreOnglet
 Chrono
 CodeBarres
 Coin
+CommandOptions
+CommandResult
+CommandeOptions
+CommandeResultat
+CommandeRésultat
 Continent
 Couleur
 Country
@@ -93,6 +98,12 @@ styleCadreExterieurEtats
 styleCadreExterieurOnglet
 styleCadreExtérieur
 styleCadreExtérieurOnglet
+styleCalendar
+styleCalendarBackground
+styleCalendarCell
+styleCalendrier
+styleCalendrierCellule
+styleCalendrierFond
 styleCheckMark
 styleCoche
 styleCodeBarre

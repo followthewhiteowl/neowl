@@ -1,0 +1,80 @@
+// @sujet : docDocument, DocOuvre, DocVersTexte, DocFerme
+// @résumé : Lecture d'un document Traitement de texte (.docx) : ouverture d'un fichier réel,
+// extraction du texte (paragraphes et runs concaténés, diacritiques préservées), fermeture.
+// Fixtures committées dans fixtures/ : lecture.docx (valide), corrompu.docx (zip invalide),
+// sans_document_xml.docx (zip valide mais sans la part word/document.xml).
+
+
+// Deux paragraphes : le premier en ASCII simple, le second composé de deux runs <w:t>
+// dont un avec diacritiques. DocVersTexte doit concaténer les runs d'un même paragraphe
+// et séparer les paragraphes par un saut de ligne, sans perdre l'UTF-8.
+PROCEDURE PUBLIQUE scenario_lecture_paragraphes_et_diacritiques()
+	doc     est un docDocument = DocOuvre("./tests/scenarios/types/fixtures/lecture.docx")
+	bErreur est un booléen     = ErreurDétectée
+	dbgVérifieFaux(bErreur, "l'ouverture d'un .docx réel n'échoue pas")
+
+	texte est une chaîne = DocVersTexte(doc)
+	dbgVérifieEgalité(texte, "Bonjour le monde." + LF + "Été à Zürich", "les deux paragraphes sont séparés par un saut de ligne, les runs du second paragraphe sont concaténés, les diacritiques préservées")
+
+	DocFerme(doc)
+FIN
+
+
+// DocFerme peut être appelée une deuxième fois sur le même document sans provoquer d'erreur.
+PROCEDURE PUBLIQUE scenario_double_fermeture_non_fatale()
+	doc est un docDocument = DocOuvre("./tests/scenarios/types/fixtures/lecture.docx")
+	DocFerme(doc)
+	DocFerme(doc)
+	bErreur est un booléen = ErreurDétectée
+	dbgVérifieFaux(bErreur, "une double fermeture du même document n'est pas fatale")
+FIN
+
+
+// Les formes anglaises DocOpen / DocToText / DocClose doivent résoudre vers le même
+// comportement que leurs équivalents français.
+PROCEDURE PUBLIQUE scenario_formes_bilingues()
+	doc     est un docDocument = DocOpen("./tests/scenarios/types/fixtures/lecture.docx")
+	bErreur est un booléen     = ErreurDétectée
+	dbgVérifieFaux(bErreur, "DocOpen (forme anglaise) ouvre le document sans erreur")
+
+	texte est une chaîne = DocToText(doc)
+	dbgVérifieEgalité(texte, "Bonjour le monde." + LF + "Été à Zürich", "DocToText (forme anglaise) extrait le même texte que DocVersTexte")
+
+	DocClose(doc)
+FIN
+
+
+// Cas limite : ouvrir un fichier qui n'existe pas doit signaler une erreur propre,
+// sans crash, et DocVersTexte sur ce document renvoie une chaîne vide.
+PROCEDURE PRIVÉE scenario_edge_fichier_absent()
+	doc     est un docDocument = DocOuvre("./tests/scenarios/types/fixtures/introuvable_0001.docx")
+	bErreur est un booléen     = ErreurDétectée
+	dbgVérifieVrai(bErreur, "ouvrir un fichier absent signale une erreur")
+
+	texte est une chaîne = DocVersTexte(doc)
+	dbgVérifieEgalité(texte, "", "DocVersTexte sur un document non ouvert renvoie une chaîne vide")
+FIN
+
+
+// Cas limite : un fichier dont le zip est corrompu (pas un zip valide du tout) doit
+// signaler une erreur propre, sans crash.
+PROCEDURE PRIVÉE scenario_edge_zip_corrompu()
+	doc     est un docDocument = DocOuvre("./tests/scenarios/types/fixtures/corrompu.docx")
+	bErreur est un booléen     = ErreurDétectée
+	dbgVérifieVrai(bErreur, "un zip corrompu signale une erreur à l'ouverture")
+
+	texte est une chaîne = DocVersTexte(doc)
+	dbgVérifieEgalité(texte, "", "DocVersTexte sur un document illisible renvoie une chaîne vide")
+FIN
+
+
+// Cas limite : un zip valide mais sans la part word/document.xml (structure OOXML
+// incomplète) doit signaler une erreur propre, sans crash.
+PROCEDURE PRIVÉE scenario_edge_sans_document_xml()
+	doc     est un docDocument = DocOuvre("./tests/scenarios/types/fixtures/sans_document_xml.docx")
+	bErreur est un booléen     = ErreurDétectée
+	dbgVérifieVrai(bErreur, "un .docx sans word/document.xml signale une erreur à l'ouverture")
+
+	texte est une chaîne = DocVersTexte(doc)
+	dbgVérifieEgalité(texte, "", "DocVersTexte sur un document sans part document.xml renvoie une chaîne vide")
+FIN

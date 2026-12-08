@@ -1,0 +1,40 @@
+// Runtime GUI (widgets montés, offscreen) : rendu Qt du Champ Calendrier sur les
+// trois axes du correctif —
+//   1. langue : le QCalendarWidget hérite de la langue projet (langueFrançais
+//      → locale fr_FR : jours/mois en français) ;
+//   2. plancher min de fenêtre : le champ branche le footprint minimal de la
+//      fenêtre (patron Kanban/Arbre), la fenêtre ne descend pas dessous ;
+//   3. étirement : en positionnement libre, le calendrier suit le
+//      redimensionnement de la fenêtre (ancrage).
+//
+// Mesures lues sur le WIDGET RÉEL, pas sur le store :
+//   __DebugCalendrierLocale(CAL) -> nom de locale, ex "fr_FR"
+//   __DebugCalendrierTaille(CAL) -> "largeur|hauteur" du QCalendarWidget
+//   __DebugFenetreMinTaille()    -> "largeur|hauteur" minimale de la fenêtre top
+
+TestModeHeadless(Faux)
+
+OuvreSoeur(FEN_CalLocale)
+Temporise(50)
+
+// --- 1. Locale : langue projet (langueFrançais) -> locale fr_FR sur le widget.
+dbgVérifieEgalité(__DebugCalendrierLocale(CAL), "fr_FR",
+"Le QCalendarWidget hérite de la langue projet (français)")
+
+// --- 2. Plancher min fenêtre : CAL 380x380 posé en (10,10) => la fenêtre ne
+// descend pas sous 2*10+380 = 400 sur chaque axe (patron Kanban/Arbre).
+dbgVérifieEgalité(__DebugFenetreMinTaille(), "400|400",
+"La fenêtre bute sur le footprint du Champ Calendrier (400x400)")
+
+// --- 3. Étirement : on agrandit la fenêtre, le calendrier suit (ancrage
+// dispLibre). Marge droite/bas capturée à l'ouverture = 420-(10+380) = 30.
+// Fenêtre portée à 600 => calendrier = 600-10-30 = 560 sur chaque axe.
+FEN_CalLocale..Largeur = 600
+FEN_CalLocale..Hauteur = 600
+Temporise(30)
+
+dbgVérifieEgalité(__DebugCalendrierTaille(CAL), "560|560",
+"Le Champ Calendrier s'étire avec la fenêtre (ancrage respecté)")
+
+Ferme(FEN_CalLocale)
+dbgBilanTest()

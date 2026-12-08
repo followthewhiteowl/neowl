@@ -666,48 +666,49 @@ static void test_simple_no_recycle(void) {
 }
 
 /* ================================================================
- *  — Fixture : boucle POUR avec variable declaree homonyme
+ *  — Fixture : panneau Variables au 1er tour d'une boucle POUR
  *
- * Remontee utilisateur : au 1er tour de `POUR I = 1 A 5` (avec un
- * `I est un entier` declare avant), le panneau Variables du debogueur
- * montrait trois defauts :
+ * Remontee utilisateur : au 1er tour de `POUR I = 1 A 5`, le panneau
+ * Variables du debogueur montrait des defauts sur le compteur :
  *   1. entrees parasites "slot N" (endSlot/stepSlot temporaires du POUR) ;
- *   2. valeur du compteur decalee (I=2 au panneau vs 1 a l'execution) ;
- *   3. double "I" (le I declare = 0 ET le I de boucle).
+ *   2. valeur du compteur decalee (I=2 au panneau vs 1 a l'execution).
+ *
+ * Un 3e defaut historique — "double I" quand un `I est un entier` etait
+ * declare AVANT la boucle — ne peut plus survenir : masquer une locale
+ * deja declaree par un compteur POUR est desormais une erreur de
+ * compilation (, esprit  + block-scoping ). Le
+ * scenario est verrouille en amont, inutile de le tester ici.
  *
  * Verite terrain : a l'iteration 1, le corps voit I == 1 (ce que Trace
  * afficherait). Le panneau doit refleter CET etat :
- *   - une seule entree "I" (la variable valide au point de pause,
- *     c.-a-d. le compteur de boucle qui masque le I declare) ;
+ *   - une seule entree "I" (le compteur de boucle) ;
  *   - valeur "1" ;
  *   - aucune entree "slot N".
  *
  * Lignes numerotees :
- *   1  // fixture  pour double I
+ *   1  // fixture  : panneau d'une boucle POUR
  *   2  (vide)
  *   3  PROCEDURE BoucleFor()
- *   4    I est un entier
- *   5    POUR I = 1 A 5
- *   6      Trace("tour")       <- BREAKPOINT_FOR (ligne 6)
- *   7    FIN
- *   8  FIN
- *   9  (vide)
- *  10  BoucleFor()
+ *   4    POUR I = 1 A 5
+ *   5      Trace("tour")       <- BREAKPOINT_FOR (ligne 5)
+ *   6    FIN
+ *   7  FIN
+ *   8  (vide)
+ *   9  BoucleFor()
  * ================================================================ */
 
-#define FIXTURE_FOR_BREAKPOINT 6
+#define FIXTURE_FOR_BREAKPOINT 5
 
 static const char* g_fixture_for_source =
-    "// fixture fix/2530 pour double I\n"               /* ligne 1  */
+    "// fixture fix/2530 : panneau d'une boucle POUR\n" /* ligne 1  */
     "\n"                                                /* ligne 2  */
     "PROCEDURE BoucleFor()\n"                           /* ligne 3  */
-    "  I est un entier\n"                               /* ligne 4  */
-    "  POUR I = 1 A 5\n"                                /* ligne 5  */
-    "    Trace(\"tour\")\n"                             /* ligne 6  <- BREAKPOINT_FOR */
-    "  FIN\n"                                           /* ligne 7  */
-    "FIN\n"                                             /* ligne 8  */
-    "\n"                                                /* ligne 9  */
-    "BoucleFor()\n";                                    /* ligne 10 */
+    "  POUR I = 1 A 5\n"                                /* ligne 4  */
+    "    Trace(\"tour\")\n"                             /* ligne 5  <- BREAKPOINT_FOR */
+    "  FIN\n"                                           /* ligne 6  */
+    "FIN\n"                                             /* ligne 7  */
+    "\n"                                                /* ligne 8  */
+    "BoucleFor()\n";                                    /* ligne 9  */
 
 static CapturedLocal g_for_locals[MAX_LOCALS_CAPTURED];
 static int           g_for_locals_count;
@@ -781,8 +782,8 @@ static void test_for_loop_panel(void) {
     CHECK(g_for_callback_called, "for_panel_callback_called");
 
     /* MESURE : dump de l'etat capture (verite terrain pour diagnostic). */
-    fprintf(stderr, "  [MESURE fix/2530] get_locals au 1er tour POUR I=1 A 5 "
-                    "(I declare avant), count=%d :\n", g_for_locals_count);
+    fprintf(stderr, "  [MESURE fix/2530] get_locals au 1er tour POUR I=1 A 5, "
+                    "count=%d :\n", g_for_locals_count);
     for (int i = 0; i < g_for_locals_count; i++) {
         fprintf(stderr, "    - name=\"%s\" value=\"%s\"\n",
                 g_for_locals[i].name, g_for_locals[i].value);
@@ -812,6 +813,76 @@ static void test_for_loop_panel(void) {
             CHECK_STR_EQ(valOfI, "1", "for_panel_I_value_1_matches_trace");
         }
     }
+}
+
+/* ================================================================
+ *  — path_match : matching de chemin breakpoint tolerant
+ *
+ * Contexte : en debogage web F5, le breakpoint ne declenchait pas. La VM
+ * enregistre le fichier source en absolu forward-slash
+ * ("C:/work/temp/.../service.owl"), mais le path VSCode arrive avec des
+ * backslashes (drive minuscule), parfois JSON-echappe sans dé-échappement
+ * en amont -> backslash DOUBLE ("c:\\work\\..."). L'ancien path_match
+ * normalisait \ -> / et la casse, mais un run de separateurs consecutifs
+ * ("\\", "//") cassait le match : le breakpoint ne hit jamais.
+ *
+ * Les harnais d'integration (owl-dap-test, cli-serve-debug-dap) posaient le
+ * breakpoint en WILDCARD (file=NULL), donc n'exercaient JAMAIS le matching
+ * de chemin reel. Ce self-test verrouille path_match en direct via le hook
+ * owl_debug_path_match_for_test (debug_api.c).
+ *
+ * Statut attendu :
+ *   ROUGE avant  (cas double backslash / double slash : PAS de match)
+ *   VERT  apres  (collapse des separateurs consecutifs)
+ * ================================================================ */
+
+/* Hook non-public expose par debug_api.c : forward direct vers path_match. */
+extern bool owl_debug_path_match_for_test(const char* a, const char* b);
+
+static void test_path_match(void) {
+    /* Reference VM : absolu, forward-slash, drive majuscule (forme stockee). */
+    const char* vm = "C:/work/temp/debug_web_demo/service.owl";
+
+    /* Cas 1 : identite stricte -> match (non-regression). */
+    CHECK(owl_debug_path_match_for_test(vm, "C:/work/temp/debug_web_demo/service.owl"),
+          "path_match_identite");
+
+    /* Cas 2 : backslash SIMPLE + drive minuscule (forme Windows native).
+     * Deja gere avant le fix. */
+    CHECK(owl_debug_path_match_for_test(vm, "c:\\work\\temp\\debug_web_demo\\service.owl"),
+          "path_match_backslash_simple");
+
+    /* Cas 3 : backslash DOUBLE (JSON-echappe non dé-échappé -> le coeur du bug
+     * ). ROUGE avant fix, VERT apres. */
+    CHECK(owl_debug_path_match_for_test(vm, "c:\\\\work\\\\temp\\\\debug_web_demo\\\\service.owl"),
+          "path_match_backslash_double");
+
+    /* Cas 4 : forward slash DOUBLE -> meme famille (run de separateurs). */
+    CHECK(owl_debug_path_match_for_test(vm, "C://work//temp//debug_web_demo//service.owl"),
+          "path_match_forward_double");
+
+    /* Cas 5 : melange simple/double et sens -> doit matcher (robustesse). */
+    CHECK(owl_debug_path_match_for_test(vm, "c:\\work/temp\\\\debug_web_demo//service.owl"),
+          "path_match_mixte_separateurs");
+
+    /* Cas 6 : casse seule (drive + chemin) -> match (non-regression). */
+    CHECK(owl_debug_path_match_for_test(vm, "C:/WORK/TEMP/DEBUG_WEB_DEMO/SERVICE.OWL"),
+          "path_match_casse_seule");
+
+    /* Cas 7 (NON-MATCH legitime) : fichier different -> PAS de match.
+     * Verrouille qu'on ne sur-normalise pas au point de tout matcher. */
+    CHECK(!owl_debug_path_match_for_test(vm, "c:\\work\\temp\\debug_web_demo\\autre.owl"),
+          "path_match_fichier_different_ne_matche_pas");
+
+    /* Cas 8 (NON-MATCH legitime) : separateur manquant (composants colles).
+     * "c:\\worktemp\\..." ne doit PAS matcher "C:/work/temp/...". */
+    CHECK(!owl_debug_path_match_for_test(vm, "c:\\worktemp\\debug_web_demo\\service.owl"),
+          "path_match_separateur_manquant_ne_matche_pas");
+
+    /* Cas 9 : contrat wildcard inchange (NULL cote bp). bp_match s'en sert :
+     * path_match(NULL, NULL) == true, path_match(NULL, x) == false. */
+    CHECK(owl_debug_path_match_for_test(NULL, NULL), "path_match_null_null_true");
+    CHECK(!owl_debug_path_match_for_test(NULL, vm), "path_match_null_vs_path_false");
 }
 
 /* ================================================================
@@ -850,6 +921,13 @@ int debug_locals_test_main(void) {
 
     /* Tests 12-14 (ROUGE avant ) : panneau boucle POUR. */
     test_for_loop_panel();
+
+    fprintf(stderr, "\n-- fix/2639 : path_match breakpoint (double backslash) --\n");
+    fprintf(stderr, "Cas double-separateur ROUGE avant fix/2639, VERT apres\n\n");
+
+    /*  : matching de chemin breakpoint tolerant aux runs de separateurs.
+     * Pur string, pas d'interpret necessaire. */
+    test_path_match();
 
     fprintf(stderr, "\n==== RESULTS: %d cas, %d passed, %d failed ====\n\n",
             g_pass + g_fail, g_pass, g_fail);

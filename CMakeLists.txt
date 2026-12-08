@@ -57,6 +57,24 @@ if(MINGW)
 endif()
 
 # ------------------------------------------------------------------
+# Retry-on-lock au link (Windows uniquement)
+# ------------------------------------------------------------------
+# lld-link ecrit le .exe directement : sous Windows, impossible d'ecraser un
+# binaire tenu ouvert (antivirus scannant le binaire frais ~124 Mo, zombie
+# `owl serve`/`owl dev`, build concurrent) -> "failed to write output ... :
+# Permission denied" et build casse d'un coup. RULE_LAUNCH_LINK prefixe CHAQUE
+# commande de link par scripts/retry_link.sh, qui reessaie (backoff, 5x) tant
+# que la sortie trahit un verrou transitoire, et echoue immediatement sur une
+# vraie erreur de link. Le chemin ne doit pas contenir d'espace (RULE_LAUNCH_*
+# est decoupe sur les espaces par CMake) — le repo OWL n'en a pas. Hors Windows
+# le verrou exclusif n'existe pas (ecrasement via unlink+create), on ne branche
+# donc rien.
+if(WIN32)
+    set_property(GLOBAL PROPERTY RULE_LAUNCH_LINK
+        "bash ${CMAKE_SOURCE_DIR}/scripts/retry_link.sh")
+endif()
+
+# ------------------------------------------------------------------
 # Vendor libs (toutes compilées en static, tagguées comme une seule lib
 # interne pour simplifier le link)
 # ------------------------------------------------------------------
@@ -1352,6 +1370,11 @@ set(OWL_CORE_SRCS
     # API OS (CreateThread / pthread), aucune dependance nouvelle, aucun Obj*
     # ne franchit la frontiere de thread (isolation VM/GC).
     src/owl_parallel.c
+    # Lancement synchrone d'un process externe (ExecuteCommande, ) :
+    # CreateProcess / fork+execvp + pipes + timeout. API OS uniquement, aucune
+    # dependance nouvelle, aucun Obj* ne franchit la frontiere (glue dans
+    # stdlib_runtime.c). Inclut <windows.h> sans collision scanner (header isole).
+    src/owl_process.c
     src/stdlib_iamodele.c
     # Arbre de decision CART : premier modele ML classique, socle du
     # patron d'estimateur tabulaire (types distincts + verbes .Entraîne/.Prédit).
@@ -1376,7 +1399,9 @@ set(OWL_CORE_SRCS
     # pipeline de detection au-dessus du Tenseur/IAModele.
     src/stdlib_detection.c
     src/stdlib_pays.c
+    src/stdlib_calendrier.c
     src/stdlib_xls.c
+    src/stdlib_docx.c
     src/stdlib_llm.c
     # serve-llm : API LLM locale compatible OpenAI (POST
     # /v1/chat/completions SSE + GET /v1/models). Compose le socle streaming

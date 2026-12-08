@@ -1,0 +1,49 @@
+// @sujet : CalendrierSelectPlus, CalendarSelectPlus
+// @résumé : pose la date sélectionnée d'un champ Calendrier ; la valeur du
+// champ (..Valeur) est relue identique, en tant que date forte (pas une
+// chaîne).
+//
+// Ressource DSL : FEN_Calendrier.owl (voisin).
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_calendrierSelectPlus_pose_la_valeur_du_champ()
+	Ouvre(FEN_Calendrier)
+
+	uneDate est une date = ChaîneVersDate("20260615")
+	CalendrierSelectPlus(CAL, uneDate)
+
+	dbgVérifieEgalité(CAL..Valeur, uneDate, "CalendrierSelectPlus pose ..Valeur à la date passée")
+
+	Ferme(FEN_Calendrier)
+FIN
+
+
+// Un second appel remplace la sélection précédente (sélection simple).
+PROCEDURE PUBLIQUE scenario_calendrierSelectPlus_remplace_la_selection_precedente()
+	Ouvre(FEN_Calendrier)
+
+	premiere est une date = ChaîneVersDate("20260101")
+	seconde  est une date = ChaîneVersDate("20261225")
+
+	CalendrierSelectPlus(CAL, premiere)
+	CalendrierSelectPlus(CAL, seconde)
+
+	dbgVérifieEgalité(CAL..Valeur, seconde, "le 2e CalendrierSelectPlus remplace la sélection précédente")
+
+	Ferme(FEN_Calendrier)
+FIN
+
+
+// Forme anglaise.
+PROCEDURE PUBLIQUE scenario_calendarSelectPlus_bilingue()
+	Ouvre(FEN_Calendrier)
+
+	uneDate est une date = ChaîneVersDate("20260704")
+	CalendarSelectPlus(CAL, uneDate)
+
+	dbgCheckEqual(CAL..Valeur, uneDate, "CalendarSelectPlus mirrors CalendrierSelectPlus")
+
+	Ferme(FEN_Calendrier)
+FIN

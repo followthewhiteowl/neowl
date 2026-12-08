@@ -169,6 +169,9 @@ void gc_mark_object(Obj* object) {
             /* Zip archives own a C-land backend pointer (mz_zip_archive /
              * LZMA state / FILE*), no OWL Value refs to trace. Leaf. */
             return;
+        case OBJ_DOC_DOCUMENT:
+            /* /2653 — liste de paragraphes en C-heap pur, aucune ref OWL sortante. Leaf. */
+            return;
         case OBJ_XLS_DOCUMENT:
             /*  — feuilles/cellules/fusions en C-heap pur.  :
              * chaque cellule peut porter un Police/Cadre materialise (Value OWL),
@@ -708,6 +711,10 @@ static void trace_references(Obj* object) {
         case OBJ_MLKMEANS:
             /*  — leaf (centroïdes C-heap pur, early-return dans
              * gc_mark_object). Branche presente pour la couverture -Wswitch. */
+            break;
+        case OBJ_DOC_DOCUMENT:
+            /* /2653 — leaf (liste de paragraphes C-heap pur, early-return
+             * dans gc_mark_object). Branche presente pour la couverture -Wswitch. */
             break;
         case OBJ_MATRIX_ROW: {
             /*  — la vue de ligne reference sa matrice source : la

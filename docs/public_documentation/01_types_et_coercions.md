@@ -41,6 +41,14 @@ un `buffer` ; pour lire ou écrire un octet précis, l'opérateur
 `buffer[[i]]` et les natives décrites en
 [section 6](#6-travailler-au-niveau-de-loctet).
 
+**Valeur ou référence à l'affectation.** Un scalaire (`entier`, `réel`,
+`chaîne`…) se copie par valeur. Un composite (structure, classe,
+tableau, `JSON`…) suit un modèle à trois opérateurs : `=` copie de
+**surface** (1er niveau indépendant, imbriqué partagé), `<=` copie
+**profonde** (indépendance totale), `<-` **référence** (même instance
+partagée). Le détail et les exemples sont dans
+[`05_operateurs.md`](05_operateurs.md) § 5.
+
 ---
 
 ## 2. Conversions implicites

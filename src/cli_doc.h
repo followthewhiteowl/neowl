@@ -16,10 +16,18 @@
 #define OWL_CLI_DOC_H
 
 #include "embedded_docs.h"   /* OwlEmbeddedDoc (owl_template_emitted_body) */
+#include "ui_decl.h"         /* OwlControlKindInfo */
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* Constructions DSL hors CONTROL_KINDS qui portent une table de propriétés
+ * mais ne sont pas des widgets posables (ServiceREST, OpérationHTTP,
+ * CelluleTable, sous-blocs d'État). Table terminée par une entrée {nameFR
+ * NULL}. Source unique pour la résolution `owl explain` et l'index F1
+ * (dump_doc_html / collect_doc_fiches). */
+const OwlControlKindInfo* owl_dsl_extra_kinds_table(void);
 
 /* owl help [<commande>] — synopsis général ou détail d'une sous-commande. */
 int cli_doc_help(int argc, char** argv);

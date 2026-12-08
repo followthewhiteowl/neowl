@@ -1,0 +1,62 @@
+// Runtime GUI (widgets montés, offscreen) : le rendu du Champ Calendrier se
+// branche sur le modèle headless du Lot 1. Un vrai QCalendarWidget est monté ;
+// la sélection, le mois affiché, les bornes et le 1er jour de la semaine posés
+// sur le modèle se retrouvent SUR LE WIDGET RÉEL (lu via __DebugCalendrierEtat,
+// qui interroge le QCalendarWidget, pas le store).
+//
+// __DebugCalendrierEtat(CAL) renvoie un descripteur lu sur le widget :
+//   "sel=AAAAMMJJ|mois=AAAAMM|min=AAAAMMJJ|max=AAAAMMJJ|premierjour=N"
+// avec premierjour exprimé dans l'enum jourSemaine (0=dimanche..6=samedi).
+
+TestModeHeadless(Faux)
+
+
+OuvreSoeur(FEN_CalendrierRendu)
+Temporise(50)
+
+// --- 1. Pose complète du modèle, le widget réel doit la refléter.
+CAL..BorneMin              = ChaîneVersDate("20260101")
+CAL..BorneMax              = ChaîneVersDate("20261231")
+CAL..Num1erJourDeLaSemaine = jourLundi
+CalendrierSelectPlus(CAL, ChaîneVersDate("20260615"))
+Temporise(20)
+
+dbgVérifieEgalité(__DebugCalendrierEtat(CAL),
+"sel=20260615|mois=202606|min=20260101|max=20261231|premierjour=1",
+"Le QCalendarWidget réel reflète sélection + mois + bornes + 1er jour (lundi)")
+
+// Les natives côté modèle restent cohérentes avec le widget.
+dbgVérifieEgalité(CalendrierSelect(CAL), ChaîneVersDate("20260615"),
+"CalendrierSelect relit la date posée")
+dbgVérifieEgalité(CalendrierPosition(CAL), ChaîneVersDate("20260601"),
+"CalendrierPosition = 1er du mois affiché")
+
+// Lecture des propriétés en mode GUI (widget monté) : le modèle reste lisible.
+dbgVérifieEgalité(CAL..Valeur, ChaîneVersDate("20260615"),
+"CAL..Valeur relu en mode GUI")
+dbgVérifieEgalité(CAL..BorneMin, ChaîneVersDate("20260101"),
+"CAL..BorneMin relu en mode GUI")
+dbgVérifieEgalité(CAL..BorneMax, ChaîneVersDate("20261231"),
+"CAL..BorneMax relu en mode GUI")
+dbgVérifieEgalité(CAL..Num1erJourDeLaSemaine, 1,
+"CAL..Num1erJourDeLaSemaine relu en mode GUI (lundi = 1)")
+dbgVérifieEgalité(CAL..FormatMémorisé, "AAAAMMJJ",
+"CAL..FormatMémorisé défaut relu en mode GUI")
+
+
+// --- 2. Re-sélection (sélection simple V1) : le widget suit, repositionne le
+// mois, sans crash. Le 1er jour bascule sur dimanche (mapping 0).
+CAL..Num1erJourDeLaSemaine = jourDimanche
+CalendrierSelectPlus(CAL, ChaîneVersDate("20260903"))
+Temporise(20)
+
+dbgVérifieEgalité(__DebugCalendrierEtat(CAL),
+"sel=20260903|mois=202609|min=20260101|max=20261231|premierjour=0",
+"Re-sélection : le widget repositionne le mois et bascule 1er jour = dimanche")
+
+dbgVérifieEgalité(CalendrierSelect(CAL), ChaîneVersDate("20260903"),
+"CalendrierSelect relit la nouvelle date")
+
+
+Ferme(FEN_CalendrierRendu)
+dbgBilanTest()

@@ -1,0 +1,21 @@
+// Fenêtre voisine — ressource pour test_calendrier_locale.owl. Un Champ
+// Calendrier posé en positionnement libre (X/Y/Largeur/Hauteur), de quoi
+// vérifier le plancher min de fenêtre et l'étirement au redimensionnement.
+
+FEN_CalLocale est une Fenêtre
+	PROPRIETES
+		Titre       = "Calendrier (locale + étire)"
+		Disposition = dispLibre
+		Largeur     = 420
+		Hauteur     = 420
+	FIN
+
+	CAL est un Champ Calendrier
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 380
+			Hauteur = 380
+		FIN
+	FIN
+FIN

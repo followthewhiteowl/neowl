@@ -1,0 +1,22 @@
+// Verrou  — temoin de contraste : '<=' reste le SEUL operateur de
+// copie PROFONDE (dev non negociable). Doit etre VERT avant ET apres
+// l'impl : chaque niveau est isole, y compris le membre imbrique. C'est ce
+// qui distingue '<=' de '=' (surface) une fois les deux fichiers compares.
+
+Boite2534b est une Structure
+	n     est un entier
+	items est un tableau d'entiers
+FIN
+
+a2534b est un Boite2534b
+a2534b.n = 1
+Ajoute(a2534b.items, 10)
+
+b2534b est un Boite2534b <= a2534b
+b2534b.n = 99
+dbgVérifieEgalité(a2534b.n, 1, "structure '<=' : champ scalaire isole (deja le cas aujourd'hui)")
+
+b2534b.items.Ajoute(20)
+dbgVérifieEgalité(a2534b.items..Occurrence, 1, "structure '<=' : membre tableau imbrique AUSSI isole (copie profonde)")
+
+dbgBilanTest()

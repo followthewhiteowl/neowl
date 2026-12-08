@@ -47,6 +47,9 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 OWL_ROOT="$(cd "$ROOT/../../.." && pwd)"
 
+# shellcheck source=tests/cli/serve/_lib.sh
+. "$ROOT/../serve/_lib.sh"
+
 OWL="${OWL_BIN:-$OWL_ROOT/build/owl.exe}"
 if [ ! -f "$OWL" ]; then
     echo "owl.exe introuvable: $OWL -- lance 'make' d'abord"
@@ -90,19 +93,12 @@ trap teardown EXIT
 (cd "$WORKDIR" && OWL_VM_THREADS=4 "$OWL" dev "$FICHIER" --port "$PORT") > "$OUT" 2>&1 &
 SERVEUR_PID=$!
 
-DEADLINE=$((SECONDS + 5))
-STATE="timeout"
-while [ $SECONDS -lt $DEADLINE ]; do
-    if grep -qE "en écoute|en ecoute" "$OUT" 2>/dev/null; then
-        STATE="monte"
-        break
-    fi
-    if ! kill -0 "$SERVEUR_PID" 2>/dev/null; then
-        STATE="sorti"
-        break
-    fi
-    sleep 0.2
-done
+serve_wait_mount "$OUT" "" "$SERVEUR_PID"
+case $? in
+    0) STATE="monte"   ;;
+    1) STATE="sorti"   ;;
+    *) STATE="timeout" ;;
+esac
 
 if [ "$STATE" != "monte" ]; then
     CONTENU="$(cat "$OUT")"

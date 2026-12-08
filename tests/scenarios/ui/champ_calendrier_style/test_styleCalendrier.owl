@@ -1,0 +1,123 @@
+// @sujet : styleCalendrier, Calendar..Style
+// @résumé : le descripteur styleCalendrier personnalise le rendu d'un champ
+// Calendrier par catégorie (jour normal, week-end, hors mois, aujourd'hui,
+// sélection, en-tête, n° de semaine, navigation, fond) posé par affectation
+// à Calendrier..Style. Ce stylage par catégorie coexiste avec le stylage
+// par jour précis (Calendrier[uneDate]..propriété) : les deux se lisent
+// indépendamment l'un de l'autre.
+//
+// Ressource DSL : FEN_Calendrier.owl (voisin).
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_styleCalendrier_sous_elements_se_declarent_et_se_relisent()
+	STY est un styleCalendrier
+
+	STY..Fond..CouleurFond = GrisClair
+	STY..Fond..Marge       = 8
+
+	STY..Jour..CouleurFond = Blanc
+	STY..Jour..Couleur     = Noir
+
+	STY..WeekEnd..CouleurFond    = GrisClair
+	STY..WeekEnd..Couleur        = Rouge
+	STY..WeekEnd..Police..Gras   = Vrai
+	STY..WeekEnd..Police..Taille = 12
+
+	dbgVérifieEgalité(STY..Fond..CouleurFond, GrisClair, "styleCalendrier : Fond..CouleurFond posée")
+	dbgVérifieEgalité(STY..Fond..Marge, 8, "styleCalendrier : Fond..Marge posée")
+
+	dbgVérifieEgalité(STY..Jour..CouleurFond, Blanc, "styleCalendrier : Jour..CouleurFond posée")
+	dbgVérifieEgalité(STY..Jour..Couleur, Noir, "styleCalendrier : Jour..Couleur posée")
+
+	dbgVérifieEgalité(STY..WeekEnd..CouleurFond, GrisClair, "styleCalendrier : WeekEnd..CouleurFond posée")
+	dbgVérifieEgalité(STY..WeekEnd..Couleur, Rouge, "styleCalendrier : WeekEnd..Couleur posée")
+	dbgVérifieVrai(STY..WeekEnd..Police..Gras, "styleCalendrier : WeekEnd..Police..Gras posée à Vrai")
+	dbgVérifieEgalité(STY..WeekEnd..Police..Taille, 12, "styleCalendrier : WeekEnd..Police..Taille posée")
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_styleCalendrier_applique_au_champ_et_round_trip()
+	STY est un styleCalendrier
+	STY..Jour..CouleurFond = Blanc
+
+	Ouvre(FEN_Calendrier)
+	CAL..Style = STY
+	dbgVérifieVrai(Vrai, "styleCalendrier appliqué à Calendrier..Style sans crash")
+
+	CAL..Style..Jour..CouleurFond = GrisClair
+	dbgVérifieEgalité(CAL..Style..Jour..CouleurFond, GrisClair, "Calendrier..Style..Jour..CouleurFond round-trip")
+
+	CAL..Style..WeekEnd..Police..Gras = Vrai
+	dbgVérifieVrai(CAL..Style..WeekEnd..Police..Gras, "Calendrier..Style..WeekEnd..Police..Gras round-trip")
+
+	Ferme(FEN_Calendrier)
+FIN
+
+
+// Formes EN : styleCalendar (type identique FR/EN, comme styleKanban), ses
+// sous-éléments et quelques propriétés mirrorent leur alias anglais.
+PROCEDURE PUBLIQUE scenario_styleCalendar_bilingue()
+	styC est un styleCalendar
+	styC..Day..BackgroundColor = LightGray
+
+	dbgCheckEqual(styC..Day..BackgroundColor, LightGray, "styleCalendar EN : Day..BackgroundColor posée")
+FIN
+
+
+// Le format posé sur un jour précis (Calendrier[date]..propriété, préexistant)
+// et le format posé par catégorie sur Calendrier..Style vivent dans deux
+// casiers distincts : poser l'un ne doit ni écraser ni se faire écraser par
+// l'autre, dans les deux ordres de pose. La résolution EFFECTIVE (quelle
+// couleur un jour précis affiche réellement à l'écran quand les deux sont
+// posés) reste hors de portée d'un test headless — ce point se verrouille
+// au rendu, pas ici.
+PROCEDURE PUBLIQUE scenario_styleCalendrier_categorie_et_jour_precis_coexistent()
+	Ouvre(FEN_Calendrier)
+
+	STY est un styleCalendrier
+	STY..Jour..CouleurFond = Rouge
+	CAL..Style             = STY
+
+	dJourStyle est une date = ChaîneVersDate("20261015")
+	CAL[dJourStyle]..CouleurFond = Vert
+
+	dbgVérifieEgalité(CAL..Style..Jour..CouleurFond, Rouge, "la catégorie Jour garde sa couleur de fond propre après la pose d'un format par jour précis")
+	dbgVérifieEgalité(CAL[dJourStyle]..CouleurFond, Vert, "le format posé sur le jour précis reste lisible indépendamment de la catégorie")
+
+	dJourAvant est une date = ChaîneVersDate("20261101")
+	CAL[dJourAvant]..CouleurFond = Bleu
+
+	STY2 est un styleCalendrier
+	STY2..Jour..CouleurFond = Noir
+	CAL..Style              = STY2
+
+	dbgVérifieEgalité(CAL[dJourAvant]..CouleurFond, Bleu, "un format déjà posé sur un jour précis n'est pas écrasé par une nouvelle catégorie appliquée ensuite au champ")
+
+	Ferme(FEN_Calendrier)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Une instance fraîche, sans aucune propriété posée, ne doit pas crasher à la
+// lecture : chacune des 9 catégories reste accessible avec ses défauts.
+PROCEDURE PRIVÉE scenario_edge_style_calendrier_instance_neuve_lecture_sans_crash()
+	STY_Neuf est un styleCalendrier
+
+	Trace(STY_Neuf..Fond..CouleurFond)
+	Trace(STY_Neuf..Fond..Marge)
+	Trace(STY_Neuf..Jour..CouleurFond)
+	Trace(STY_Neuf..WeekEnd..CouleurFond)
+	Trace(STY_Neuf..HorsMois..CouleurFond)
+	Trace(STY_Neuf..Aujourdhui..CouleurFond)
+	Trace(STY_Neuf..Sélection..CouleurFond)
+	Trace(STY_Neuf..Entête..CouleurFond)
+	Trace(STY_Neuf..NumSemaine..CouleurFond)
+	Trace(STY_Neuf..Navigation..CouleurFond)
+	dbgVérifieVrai(Vrai, "styleCalendrier neuf : les 9 catégories sont lues sans crash")
+FIN

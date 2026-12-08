@@ -1,0 +1,17 @@
+// Verrou  — '=' devient copie de SURFACE pour une classe aussi
+// (meme couple d'assertions que structure/tableau, cf. voisin
+// ../test_egal_copie_surface.owl) : champ scalaire 1er niveau independant,
+// membre tableau imbrique partage.
+
+oa2534 est un cBoite2534()
+oa2534.n = 1
+oa2534.items.Ajoute(10)
+
+ob2534 est un cBoite2534 = oa2534
+ob2534.n = 99
+dbgVérifieEgalité(oa2534.n, 1, "classe '=' : champ scalaire 1er niveau independant apres copie")
+
+ob2534.items.Ajoute(20)
+dbgVérifieEgalité(oa2534.items..Occurrence, 2, "classe '=' : membre tableau imbrique reste partage")
+
+dbgBilanTest()

@@ -25,7 +25,6 @@ FIN
 // Cas limite — élément absent retourne -1
 PROCEDURE PUBLIQUE scenario_element_absent()
 	nombres est un tableau d'entiers
-	i est un entier
 	POUR i = 1 _A_ 5
 		nombres.Ajoute(i)
 	FIN
@@ -55,7 +54,6 @@ FIN
 // Cas limite — élément unique dans un grand tableau
 PROCEDURE PUBLIQUE scenario_recherche_dans_grand_tableau()
 	grand est un tableau d'entiers
-	i est un entier
 	POUR i = 1 _A_ 100
 		grand.Ajoute(i * 2)
 	FIN

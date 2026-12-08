@@ -1,0 +1,7 @@
+// Frontière projet du test : fixe la langue de boot à langueFrançais, de sorte
+// que le QCalendarWidget monté hérite de la locale fr_FR (jours/mois en français).
+AppCalLocale est un Projet
+	PROPRIETES
+		Langues = [langueFrançais]
+	FIN
+FIN

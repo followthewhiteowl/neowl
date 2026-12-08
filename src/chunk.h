@@ -231,6 +231,9 @@ typedef enum {
     /* --- Deep copy (<= operator) --- */
     OP_DEEP_COPY,       /* Replace top-of-stack with a deep clone */
 
+    /* --- Shallow copy (= operator, LOCAL params) --- */
+    OP_SHALLOW_COPY,    /* Replace top-of-stack with a surface clone (1 level) */
+
     /* --- <indétectable> attribute conversion --- */
     OP_TO_UNDETECTABLE, /* Replace top-of-stack with an undetectable variant.
                          * No-op for non-string values or already-undetectable

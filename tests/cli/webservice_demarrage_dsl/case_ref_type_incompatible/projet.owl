@@ -1,0 +1,9 @@
+// WebserviceDémarrage attend une référence vers un bloc 'est un
+// ServiceREST' : assigner l'instance d'un autre type doit être rejeté
+//.
+AppRefIncompatible est un Projet
+	PROPRIETES
+		Langues             = [langueFrançais]
+		WebserviceDémarrage = StyleIncompatible
+	FIN
+FIN

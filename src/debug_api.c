@@ -151,10 +151,15 @@ void owl_debug_detach(void) {
  * Breakpoints
  * ================================================================ */
 
-/* Compare deux paths en tolerant : backslash <-> slash, case-insensitive.
+/* Compare deux paths en tolerant : separateurs \ <-> /, case-insensitive,
+ * ET un run de separateurs consecutifs = un seul separateur.
  * VSCode envoie "c:\...\file.owl" (backslash, minuscule) et la VM stocke
  * le path tel qu'il a ete passe par argv ("C:/.../file.owl" en general).
- * Sans normalisation, le strcmp echouerait et le breakpoint ne hit jamais.
+ * Le collapse des separateurs est indispensable : quand le path arrive
+ * JSON-echappe sans dé-échappement en amont ("c:\\...\\file.owl"), chaque
+ * separateur devient un DOUBLE backslash. Sans collapse, le breakpoint ne
+ * hit jamais ; avec, "c:\\work", "c:\work", "c://work" et "c:/work" matchent
+ * tous "C:/work".
  * Approche tolerante : on travaille sur Windows-friendly aussi sur POSIX
  * en debug (acceptable). Pour identite stricte, le frontend doit deja
  * resolver les paths absolus via realpath / GetFullPathName. */
@@ -162,16 +167,36 @@ static bool path_match(const char* a, const char* b) {
     if (a == NULL && b == NULL) return true;
     if (a == NULL || b == NULL) return false;
     while (*a && *b) {
+        bool sepA = (*a == '\\' || *a == '/');
+        bool sepB = (*b == '\\' || *b == '/');
+        if (sepA && sepB) {
+            /* Un run de separateurs (quel que soit le nombre / le sens)
+             * compte pour UN seul separateur de chaque cote. */
+            while (*a == '\\' || *a == '/') a++;
+            while (*b == '\\' || *b == '/') b++;
+            continue;
+        }
+        if (sepA || sepB) return false;  /* separateur face a un non-separateur */
         unsigned char ca = (unsigned char)*a;
         unsigned char cb = (unsigned char)*b;
-        if (ca == '\\') ca = '/';
-        if (cb == '\\') cb = '/';
         if (ca >= 'A' && ca <= 'Z') ca = (unsigned char)(ca + ('a' - 'A'));
         if (cb >= 'A' && cb <= 'Z') cb = (unsigned char)(cb + ('a' - 'A'));
         if (ca != cb) return false;
         a++; b++;
     }
+    /* Tolere un run de separateurs terminal residuel d'un cote. */
+    while (*a == '\\' || *a == '/') a++;
+    while (*b == '\\' || *b == '/') b++;
     return *a == '\0' && *b == '\0';
+}
+
+/* Hook de test : expose path_match (static) au harnais --self-test-debug-locals.
+ * Strictement consomme par src/internal_tests/debug_locals_test.c ; pas de
+ * surface publique (pas de declaration dans debug_api.h). Verrouille le
+ * matching de chemin reel que le mode wildcard (file=NULL) des harnais
+ * d'integration ne pouvait pas exercer. */
+bool owl_debug_path_match_for_test(const char* a, const char* b) {
+    return path_match(a, b);
 }
 
 /* Compare deux specs file:line. file=NULL cote bp = wildcard "n'importe

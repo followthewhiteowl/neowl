@@ -1,0 +1,4 @@
+target: EnumCode.owl
+exit_code: 0
+output_present: ENUM_CODE:1
+output_absent: ne peut pas être

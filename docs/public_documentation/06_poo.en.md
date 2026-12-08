@@ -394,6 +394,15 @@ the default mode. `GLOBAL` declares **members shared** by all instances
 after a `GLOBAL` block reverts to instance members without changing the
 current visibility, exactly as `GLOBAL` does not alter visibility.
 
+**Copying and sharing an instance.** A class instance follows the copy
+model common to all composites: `=` makes a **shallow copy** (new
+top-level object, nested members shared), `<=` a **deep copy**, and `<-`
+shares the **same instance** (an explicit alias). Not to be confused
+with `GLOBAL` members: those are shared across *all* instances by nature
+(they live at the class level), regardless of the assignment operator
+used on an instance. The full model is in
+[`05_operateurs.md`](05_operateurs.md) § 5.
+
 ---
 
 ## 5. Inheritance

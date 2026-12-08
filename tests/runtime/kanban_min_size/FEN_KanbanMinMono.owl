@@ -1,0 +1,30 @@
+// Fenetre voisine du test « plancher du Champ Kanban » — variante mode mono.
+//
+// En mode mono une seule colonne occupe toute la largeur du viewport (les
+// autres defilent horizontalement) : le plancher NE DOIT PAS enfler avec le
+// nombre de colonnes, il reste la Largeur declaree du champ.
+
+FEN_KanbanMinMono est une Fenêtre
+	PROPRIETES
+		Titre       = "Kanban — plancher en mode mono"
+		Disposition = dispLibre
+		Largeur     = 620
+		Hauteur     = 440
+	FIN
+
+	KAN_Mono est un Champ Kanban
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 600
+			Hauteur = 420
+		FIN
+	FIN
+
+	PROCEDURE FinInitialisation()
+		KAN_Mono..ModeAffichage = modeAffichageKanbanMonoListe
+		KanbanAjouteListe(KAN_Mono, "A")
+		KanbanAjouteListe(KAN_Mono, "B")
+		KanbanAjouteListe(KAN_Mono, "C")
+	FIN
+FIN

@@ -1388,6 +1388,55 @@ int go_local_self_test_run(void) {
         "FEN_EnumBloc",
         "temoin non-regression Enumeration/Structure imbriquees (blocs) [fix/1434]");
 
+    /* ===  : variable locale de type widget `Champ` dans le corps.
+     * `col est un Champ = KanbanAjouteListe(KAN, "x")` est une VARIABLE (copule
+     * + prefixe widget + assignation `=` sur la meme ligne), pas un sous-champ.
+     * Le prefixe `Champ` faisait depth++ inconditionnel (branche champ_prefix) :
+     * aucun FIN ne rebalance ce cran -> le FIN final de la Fenetre ne ramene pas
+     * depth a 0 -> detection ratee -> exit 65 anti-silence sur un fichier valide
+     * (--check clean). Le signal decisif : un `=` sur la ligne de declaration
+     * (un vrai sous-champ a un corps PROPRIETES + FIN, jamais un initialiseur).
+     * ROUGE attendu avant impl. */
+
+    /* 77.  cas A — repro minimale : variable `col est un Champ = <expr>`
+     * dans FinInitialisation (colonne renvoyee par KanbanAjouteListe). */
+    expect_positive(
+        "FEN_Kan est une Fenetre\n"
+        "\tPROPRIETES\n"
+        "\t\tTitre = \"K\"\n"
+        "\tFIN\n"
+        "\tKAN est un Champ Kanban\n"
+        "\t\tPROPRIETES\n"
+        "\t\t\tLargeur = 400\n"
+        "\t\tFIN\n"
+        "\tFIN\n"
+        "\tPROCEDURE FinInitialisation()\n"
+        "\t\tcol est un Champ = KanbanAjouteListe(KAN, \"x\")\n"
+        "\tFIN\n"
+        "FIN\n",
+        "FEN_Kan",
+        "positif fenetre + variable locale `col est un Champ = <expr>` [fix/2646]");
+
+    /* 78.  cas B — temoin non-regression : un VRAI sous-champ
+     * `BTN est un Champ Bouton` (corps PROPRIETES + FIN, sans `=`) ouvre
+     * toujours un bloc, meme en coexistence avec une variable `Champ =`. */
+    expect_positive(
+        "FEN_Mixte est une Fenetre\n"
+        "\tPROPRIETES\n"
+        "\t\tTitre = \"M\"\n"
+        "\tFIN\n"
+        "\tBTN_Ok est un Champ Bouton\n"
+        "\t\tPROPRIETES\n"
+        "\t\t\tLibelle = \"OK\"\n"
+        "\t\tFIN\n"
+        "\tFIN\n"
+        "\tPROCEDURE FinInitialisation()\n"
+        "\t\tcol est un Champ = KanbanAjouteListe(KAN, \"x\")\n"
+        "\tFIN\n"
+        "FIN\n",
+        "FEN_Mixte",
+        "temoin non-regression sous-champ Bouton + variable Champ= coexistent [fix/2646]");
+
     /* Garde ensemble vide : "go_local: 0 PASS" est un vert vide. */
     if (g_pass + g_fail == 0) {
         fprintf(stderr, "go_local: CORPUS VIDE — 0 cas execute. Un controle "

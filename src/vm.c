@@ -1186,6 +1186,119 @@ static ObjInstance* vm_table_cell_descriptor(Value repVal, const char* colKey) {
     return cell;
 }
 
+/* ============================================================
+ *   — stylage par jour du Champ Calendrier : CAL[date]..prop.
+ *
+ *  Modele (source de verite headless, relisable sans widget) : chaque jour
+ *  style est une ObjInstance persistante rangee dans le headless_store de
+ *  l'uici Calendrier sous la cle "$calfmt.AAAAMMJJ". Ses champs portent
+ *  directement les proprietes posees (CouleurFond, Couleur, Bulle) + une
+ *  sous-instance Police materialisee a la demande (CAL[date]..Police..Gras).
+ *
+ *  CAL[date] (OP_ARRAY_GET / OP_TABLE_CELL_DESC) resout vers CETTE instance
+ *  persistante : deux acces au meme jour rendent le meme casier (ecrasement
+ *  et pas empilement), deux jours distincts rendent des casiers independants,
+ *  un jour jamais style rend Null a la lecture d'une couleur (champ absent).
+ *
+ *  Le descripteur est tague "$caldaysrc" (back-ref uici) + "$caldaydate"
+ *  (ObjDate) ; la sous-instance Police est taguee "$calpolsrc"/"$calpoldate".
+ *  Toute ecriture sur l'un ou l'autre repousse le format vers le
+ *  QCalendarWidget (setDateTextFormat) via owl_calendrier_day_gui_sync,
+ *  no-op en headless / console.
+ * ============================================================ */
+
+#define OWL_CAL_DAY_SRC_KEY   "$caldaysrc"
+#define OWL_CAL_DAY_DATE_KEY  "$caldaydate"
+#define OWL_CAL_POL_SRC_KEY   "$calpolsrc"
+#define OWL_CAL_POL_DATE_KEY  "$calpoldate"
+#define OWL_CAL_POL_FIELD     "police"
+
+static void vm_calendrier_day_store_key(char* out, size_t cap, ObjDate* d) {
+    snprintf(out, cap, "$calfmt.%04d%02d%02d", d->year, d->month, d->day);
+}
+
+/* Get-or-create l'instance de format persistante du jour `d` dans le store de
+ * l'uici Calendrier, taguee pour la relecture/ecriture indexee. */
+static ObjInstance* vm_calendrier_day_instance(ObjUiControlInstance* uici,
+                                               ObjDate* d) {
+    char key[48];
+    vm_calendrier_day_store_key(key, sizeof(key), d);
+    Value existing;
+    if (obj_ui_control_instance_headless_get(uici, key, &existing)
+        && IS_INSTANCE(existing))
+        return AS_INSTANCE(existing);
+    ObjInstance* day = obj_new_instance(NULL);
+    vm_push(OBJ_VAL(day));   /* root pendant les set (table grow -> GC) */
+    inst_field_set_value(day, OWL_CAL_DAY_SRC_KEY, OBJ_VAL(uici));
+    inst_field_set_value(day, OWL_CAL_DAY_DATE_KEY, OBJ_VAL(d));
+    obj_ui_control_instance_headless_set(uici, key, OBJ_VAL(day));
+    vm_pop();
+    return day;
+}
+
+/* Rend l'uici si `inst` est un descripteur de jour Calendrier (+ l'ObjDate). */
+static ObjUiControlInstance* vm_calendrier_day_src(ObjInstance* inst,
+                                                   ObjDate** outDate) {
+    if (inst == NULL) return NULL;
+    ObjString* k = table_find_key_case_insensitive(&inst->fields,
+                                                   OWL_CAL_DAY_SRC_KEY);
+    Value v;
+    if (k == NULL || !table_get(&inst->fields, k, &v)
+        || !IS_UI_CONTROL_INSTANCE(v))
+        return NULL;
+    if (outDate != NULL) {
+        ObjString* dk = table_find_key_case_insensitive(&inst->fields,
+                                                        OWL_CAL_DAY_DATE_KEY);
+        Value dv;
+        *outDate = (dk != NULL && table_get(&inst->fields, dk, &dv)
+                    && IS_DATE(dv)) ? AS_DATE(dv) : NULL;
+    }
+    return AS_UI_CONTROL_INSTANCE(v);
+}
+
+/* Idem pour la sous-instance Police d'un jour (CAL[date]..Police..SousChamp). */
+static ObjUiControlInstance* vm_calendrier_pol_src(ObjInstance* inst,
+                                                   ObjDate** outDate) {
+    if (inst == NULL) return NULL;
+    ObjString* k = table_find_key_case_insensitive(&inst->fields,
+                                                   OWL_CAL_POL_SRC_KEY);
+    Value v;
+    if (k == NULL || !table_get(&inst->fields, k, &v)
+        || !IS_UI_CONTROL_INSTANCE(v))
+        return NULL;
+    if (outDate != NULL) {
+        ObjString* dk = table_find_key_case_insensitive(&inst->fields,
+                                                        OWL_CAL_POL_DATE_KEY);
+        Value dv;
+        *outDate = (dk != NULL && table_get(&inst->fields, dk, &dv)
+                    && IS_DATE(dv)) ? AS_DATE(dv) : NULL;
+    }
+    return AS_UI_CONTROL_INSTANCE(v);
+}
+
+/* Materialise (ou recupere) la sous-instance Police persistante du jour.
+ * `dayInst` doit etre joignable par le GC (operande rootee par l'appelant :
+ * owl_clone_global_template peut declencher un collect). */
+static ObjInstance* vm_calendrier_day_police(ObjInstance* dayInst,
+                                             ObjUiControlInstance* uici,
+                                             ObjDate* d) {
+    ObjString* pk = table_find_key_case_insensitive(&dayInst->fields,
+                                                    OWL_CAL_POL_FIELD);
+    Value existing;
+    if (pk != NULL && table_get(&dayInst->fields, pk, &existing)
+        && IS_INSTANCE(existing))
+        return AS_INSTANCE(existing);
+    Value pol = owl_clone_global_template("Police");
+    if (!IS_INSTANCE(pol)) return NULL;
+    vm_push(pol);   /* root pendant les set (table grow -> GC) */
+    inst_field_set_value(AS_INSTANCE(pol), OWL_CAL_POL_SRC_KEY, OBJ_VAL(uici));
+    if (d != NULL)
+        inst_field_set_value(AS_INSTANCE(pol), OWL_CAL_POL_DATE_KEY, OBJ_VAL(d));
+    inst_field_set_value(dayInst, OWL_CAL_POL_FIELD, pol);
+    vm_pop();
+    return AS_INSTANCE(pol);
+}
+
 static bool vm_table_fmt_set(ObjInstance* inst, const char* field, Value v) {
     ObjInstance* rep = NULL;
     char key[192];
@@ -3326,6 +3439,136 @@ Value owl_value_deep_clone(Value v) {
     return value_deep_clone(v);
 }
 
+/*  — copie de SURFACE d'un JSON (cf. ) : nouveau noeud de
+ * 1er niveau, membres imbriques PARTAGES (memes ObjJson*). Zero recursion :
+ * insensible aux cycles. Les scalaires sont recopies en noeud frais (le
+ * remplacement du 1er niveau reste independant de la source). */
+static ObjJson* json_shallow_clone(ObjJson* src) {
+    if (src == NULL) return NULL;
+    switch (src->jtype) {
+        case JSON_T_NULL:     return obj_new_json(JSON_T_NULL);
+        case JSON_T_BOOL:     return obj_new_json_bool(src->as.boolVal);
+        case JSON_T_INT:      return obj_new_json_int(src->as.intVal);
+        case JSON_T_REAL:     return obj_new_json_real(src->as.realVal);
+        case JSON_T_CURRENCY: return obj_new_json_currency(src->as.currencyVal);
+        case JSON_T_NUMERIC:  return obj_new_json_numeric(OBJ_VAL(src->as.numericVal));
+        case JSON_T_STRING:   return obj_new_json_string(src->as.strVal);
+        case JSON_T_ARRAY: {
+            vm_push(OBJ_VAL(src)); /* root src pendant les allocs */
+            ObjJson* dst = obj_new_json(JSON_T_ARRAY);
+            vm_push(OBJ_VAL(dst));
+            for (int i = 0; i < src->as.arrayVal.count; i++) {
+                obj_json_array_push(dst, src->as.arrayVal.items[i]);
+            }
+            vm_pop();
+            vm_pop();
+            return dst;
+        }
+        case JSON_T_OBJECT: {
+            vm_push(OBJ_VAL(src));
+            ObjJson* dst = obj_new_json(JSON_T_OBJECT);
+            vm_push(OBJ_VAL(dst));
+            for (int i = 0; i < src->as.objectVal.count; i++) {
+                obj_json_object_set(dst, src->as.objectVal.keys[i],
+                                    src->as.objectVal.values[i]);
+            }
+            vm_pop();
+            vm_pop();
+            return dst;
+        }
+    }
+    return src;
+}
+
+/*  — copie de SURFACE : nouveau conteneur de 1er niveau,
+ * references imbriquees PARTAGEES. C'est le defaut de `=` et de `LOCAL`.
+ * Zero recursion → insensible aux cycles (contrairement a value_deep_clone,
+ * seul porteur de la garantie anti-cycle via `<=`).
+ *
+ * Partagent (no-op, la reference EST la semantique) : poignees SQL, widgets
+ * UI, fichier, zip, mock, plus les objets-valeur remplaces a l'ecriture
+ * (date, heure, numerique, icone...). Tout atterrit dans le `default`. */
+static Value value_shallow_clone(Value v) {
+    if (!IS_OBJ(v)) return v;
+    Obj* o = AS_OBJ(v);
+    switch (o->type) {
+        case OBJ_STRING:
+            return v; /* immuable, interne */
+        case OBJ_BUFFER: {
+            ObjBuffer* src = (ObjBuffer*)o;
+            return OBJ_VAL(obj_new_buffer(src->bytes, src->length));
+        }
+        case OBJ_ARRAY: {
+            vm_push(v); /* root src */
+            ObjArray* src = (ObjArray*)o;
+            ObjArray* dst = obj_new_array();
+            vm_push(OBJ_VAL(dst));
+            for (int i = 0; i < src->elements.count; i++) {
+                /* surface : element partage tel quel, pas de clone recursif */
+                value_array_write(&dst->elements, src->elements.values[i]);
+            }
+            vm_pop();
+            vm_pop();
+            return OBJ_VAL(dst);
+        }
+        case OBJ_ASSOC_ARRAY: {
+            vm_push(v);
+            ObjAssocArray* src = (ObjAssocArray*)o;
+            ObjAssocArray* dst = obj_new_assoc(src->keyType, src->options, src->valueKind);
+            dst->valueTypeName = src->valueTypeName;
+            vm_push(OBJ_VAL(dst));
+            for (int i = 0; i < src->count; i++) {
+                obj_assoc_set(dst, src->keys[i], src->values[i]);
+            }
+            vm_pop();
+            vm_pop();
+            return OBJ_VAL(dst);
+        }
+        case OBJ_COLLECTION: {
+            vm_push(v);
+            ObjCollection* src = (ObjCollection*)o;
+            ObjCollection* dst = obj_new_collection(src->collType);
+            vm_push(OBJ_VAL(dst));
+            for (int i = 0; i < src->elements.count; i++) {
+                value_array_write(&dst->elements, src->elements.values[i]);
+            }
+            vm_pop();
+            vm_pop();
+            return OBJ_VAL(dst);
+        }
+        case OBJ_INSTANCE: {
+            vm_push(v);
+            ObjInstance* src = (ObjInstance*)o;
+            ObjInstance* dst = obj_new_instance(src->structName);
+            vm_push(OBJ_VAL(dst));
+            dst->klass = src->klass;
+            dst->fieldOrder = src->fieldOrder;
+            for (int i = 0; i < src->fields.capacity; i++) {
+                Entry* e = &src->fields.entries[i];
+                if (e->key == NULL) continue;
+                table_set(&dst->fields, e->key, e->value);
+            }
+            vm_pop();
+            vm_pop();
+            return OBJ_VAL(dst);
+        }
+        case OBJ_MULTILINGUE: {
+            vm_push(v);
+            ObjMultilingue* src = (ObjMultilingue*)o;
+            ObjMultilingue* dst = obj_new_multilingue();
+            vm_push(OBJ_VAL(dst));
+            dst->storage = obj_assoc_clone(src->storage);
+            vm_pop();
+            vm_pop();
+            return OBJ_VAL(dst);
+        }
+        case OBJ_JSON:
+            return OBJ_VAL(json_shallow_clone((ObjJson*)o));
+        default:
+            return v;
+    }
+}
+
 /*  — seul un Vecteur natif est un operande "vecteur-like". Un tableau
  * est refuse en amont par vm_vector_arith (distinguer tableau/Vecteur releverait
  * de l'inference de type, bannie) : ces helpers ne voient donc jamais d'array. */
@@ -4291,6 +4534,7 @@ static InterpretResult run(void) {
         [OP_CONSTANT] = &&L_OP_CONSTANT,
         [OP_DECREMENT] = &&L_OP_DECREMENT,
         [OP_DEEP_COPY] = &&L_OP_DEEP_COPY,
+        [OP_SHALLOW_COPY] = &&L_OP_SHALLOW_COPY,
         [OP_DEFINE_GLOBAL] = &&L_OP_DEFINE_GLOBAL,
         [OP_DIVIDE] = &&L_OP_DIVIDE,
         [OP_DUP] = &&L_OP_DUP,
@@ -5282,6 +5526,17 @@ static InterpretResult run(void) {
                     }
                     return INTERPRET_RUNTIME_ERROR;
                 }
+                vm_pop();
+                vm_push(cloned);
+                DISPATCH();
+            }
+
+            VM_CASE(OP_SHALLOW_COPY): {
+                /*  — copie de surface (defaut de `=` et LOCAL). Peek
+                 * pour garder v rooted pendant value_shallow_clone qui alloue.
+                 * Pas de garde cyclique : la copie ne descend pas. */
+                Value v = vm_peek(0);
+                Value cloned = value_shallow_clone(v);
                 vm_pop();
                 vm_push(cloned);
                 DISPATCH();
@@ -6430,6 +6685,27 @@ static InterpretResult run(void) {
                     }
                     /* uici NULL (pas de fenetre / champ absent) : resolve_ui_ref
                      * a deja emis l'erreur. On laisse tomber au reject final. */
+                }
+
+                /*  — stylage par jour : CAL[uneDate] resout vers le
+                 * descripteur de jour (ObjInstance persistante du store). La
+                 * propriete qui suit (..CouleurFond, ..Couleur, ..Police..,
+                 * ..Bulle) lit/ecrit ce casier. Accepte une reference globale
+                 * (cas DSL : `CAL` resout vers l'uici de la fenetre courante)
+                 * comme une instance de controle directe. */
+                if (IS_DATE(indexVal)) {
+                    ObjUiControlInstance* calUici = NULL;
+                    if (IS_UI_CONTROL_REF(arrVal))
+                        calUici = resolve_ui_ref(AS_UI_CONTROL_REF(arrVal));
+                    else if (IS_UI_CONTROL_INSTANCE(arrVal))
+                        calUici = AS_UI_CONTROL_INSTANCE(arrVal);
+                    if (calUici != NULL && calUici->decl != NULL
+                        && calUici->decl->kind == OWL_CONTROL_CALENDRIER) {
+                        ObjInstance* day = vm_calendrier_day_instance(
+                            calUici, AS_DATE(indexVal));
+                        IDX_RESULT(OBJ_VAL(day));
+                        DISPATCH();
+                    }
                 }
 
                 /*  — col-first `TBL.COL_Nom[ligne]` : arrVal est le
@@ -9574,6 +9850,33 @@ static InterpretResult run(void) {
                     return INTERPRET_RUNTIME_ERROR;
                 }
                 ObjInstance* instance = AS_INSTANCE(instVal);
+                /*  — lecture d'un descripteur de jour Calendrier
+                 * (CAL[date]..prop). Police/Font -> sous-instance materialisee
+                 * (chaine ..Police..Gras/..Taille) ; toute autre propriete ->
+                 * champ du casier, Null si jamais pose (un jour non style n'a
+                 * pas de couleur de fond propre). */
+                {
+                    ObjDate* dayDate = NULL;
+                    ObjUiControlInstance* calUici =
+                        vm_calendrier_day_src(instance, &dayDate);
+                    if (calUici != NULL) {
+                        if (strcasecmp(fieldName->chars, "Police") == 0
+                            || strcasecmp(fieldName->chars, "Font") == 0) {
+                            vm_push(instVal); /* root pendant le clone (alloc) */
+                            ObjInstance* pol = vm_calendrier_day_police(
+                                instance, calUici, dayDate);
+                            vm_pop();
+                            vm_push(pol != NULL ? OBJ_VAL(pol) : NIL_VAL);
+                            DISPATCH();
+                        }
+                        Value dv = NIL_VAL;
+                        ObjString* fk = table_find_key_case_insensitive(
+                            &instance->fields, fieldName->chars);
+                        if (fk != NULL) table_get(&instance->fields, fk, &dv);
+                        vm_push(dv);
+                        DISPATCH();
+                    }
+                }
                 /*  — sentinelle de miss `theme.<nom>` : null-object
                  * navigable. Tout sous-acces se replie sur une sentinelle (au
                  * lieu du NIL de fin de fallback), donc `theme.miss..X..Y`
@@ -10843,6 +11146,37 @@ static InterpretResult run(void) {
                     return INTERPRET_RUNTIME_ERROR;
                 }
                 ObjInstance* instance = AS_INSTANCE(instVal);
+
+                /*  — ecriture sur un descripteur de jour Calendrier
+                 * (CAL[date]..CouleurFond/..Couleur/..Bulle) ou sa sous-instance
+                 * Police (CAL[date]..Police..Gras/..Taille). Range la valeur
+                 * dans le casier persistant puis repousse le format vers le
+                 * QCalendarWidget (no-op headless). instVal/val deja depiles :
+                 * re-root pendant le storage (table grow -> GC, ). */
+                {
+                    ObjDate* dayDate = NULL;
+                    ObjUiControlInstance* calUici =
+                        vm_calendrier_day_src(instance, &dayDate);
+                    if (calUici == NULL)
+                        calUici = vm_calendrier_pol_src(instance, &dayDate);
+                    if (calUici != NULL) {
+                        vm_push(instVal);
+                        bool calValIsObj = IS_OBJ(val);
+                        if (calValIsObj) vm_push(val);
+                        ObjString* slot = table_find_key_case_insensitive(
+                            &instance->fields, fieldName->chars);
+                        table_set(&instance->fields,
+                                  slot != NULL ? slot : fieldName, val);
+                        if (calValIsObj) vm_pop();
+                        vm_pop();
+                        if (owl_calendrier_day_gui_sync != NULL && dayDate != NULL)
+                            owl_calendrier_day_gui_sync(calUici, dayDate->year,
+                                                        dayDate->month,
+                                                        dayDate->day);
+                        vm_push(val);
+                        DISPATCH();
+                    }
+                }
 
                 /*  — cascade imperative sur un sous-champ composite
                  * d'un controle d'Etat (`LIB..Cadre..Couleur =`) : l'ecriture

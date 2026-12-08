@@ -1,0 +1,29 @@
+// Compile-time error : le Champ Calendrier expose surAffichageMois et
+// surSélectionJour (émis au changement de mois affiché et à la sélection d'un
+// jour), mais PAS d'événement "surAffichageSemaine". Un bloc PROCEDURE pour un
+// événement hors catalogue doit être refusé, au lieu d'être accepté puis jamais
+// déclenché. Les deux handlers canon restent valides.
+FEN_CalendrierEventHorsCatalogue est une Fenêtre
+	PROPRIETES
+		Titre       = "Calendrier event hors catalogue"
+		Disposition = dispLibre
+	FIN
+
+	CAL est un Champ Calendrier
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 360
+			Hauteur = 360
+		FIN
+
+		PROCEDURE surAffichageMois(mois est une date)
+		FIN
+
+		PROCEDURE surAffichageSemaine(semaine est un entier)
+		FIN
+
+		PROCEDURE surSélectionJour(jour est une date)
+		FIN
+	FIN
+FIN

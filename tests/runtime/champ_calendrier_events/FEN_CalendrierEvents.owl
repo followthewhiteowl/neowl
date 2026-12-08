@@ -1,0 +1,33 @@
+// Fenêtre voisine — ressource pour test_calendrier_events.owl. Un Champ
+// Calendrier monté (widgets Qt réels, offscreen) avec ses deux événements
+// branchés. Les handlers comptent leurs déclenchements et mémorisent leur
+// paramètre (globals déclarés dans le fichier de test) : le test mesure ainsi
+// l'émission réelle (signal Qt -> handler OWL).
+
+FEN_CalendrierEvents est une Fenêtre
+	PROPRIETES
+		Titre       = "Calendrier (événements)"
+		Disposition = dispLibre
+		Largeur     = 420
+		Hauteur     = 420
+	FIN
+
+	CAL est un Champ Calendrier
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 380
+			Hauteur = 380
+		FIN
+
+		PROCEDURE surAffichageMois(mois est une date)
+			gNbAffichageMois_evt++
+			gDernierMois_evt = mois
+		FIN
+
+		PROCEDURE surSélectionJour(jour est une date)
+			gNbSelectionJour_evt++
+			gDernierJour_evt = jour
+		FIN
+	FIN
+FIN

@@ -125,7 +125,6 @@ PROCEDURE PRIVÉE scenario_edge_enfilage_massif()
 	// Montée en charge : 1000 enfilages successifs
 	f est une file de entiers
 
-	i est un entier
 	POUR i = 1 À 1000
 		Enfile(f, i)
 	FIN

@@ -1,0 +1,157 @@
+// @sujet : État sur fond image pré-imprimé (ImageFond / ImageFondImprimée)
+// @résumé : Les propriétés ImageFond (chemin image) et ImageFondImprimée
+// (booléen, défaut Faux) pilotent l'émission d'un fond plein-page dans le
+// PDF produit par l'État — sans jamais toucher au rendu des états qui ne
+// les déclarent pas.
+//
+// Ressources voisines : ETAT_FondImprime.owl, ETAT_FondNonImprime.owl,
+// ETAT_FondVide.owl, ETAT_FondAbsent.owl, ETAT_FondIntrouvable.owl,
+// ETAT_FondFormatInvalide.owl.
+
+TestModeHeadless(Vrai)
+
+// ════════════════════════════════════════════════════════════════════════════════════
+// SECTION PUBLIQUE — scénarios documentaires (usage typique, valeur pédagogique)
+// ════════════════════════════════════════════════════════════════════════════════════
+
+PROCEDURE PUBLIQUE scenario_fond_imprime_est_embarque_dans_le_pdf()
+	img     est une Image
+	sPNG    est une chaîne
+	sChemin est une chaîne
+	bufPdf  est un buffer
+	sPdf    est une chaîne
+	tRect   est un tableau de réels
+
+	// Fixture déterministe : image de formulaire générée en mémoire, pas
+	// de binaire committé.
+	img  = dCréeImage(300, 400, RVB(210, 225, 245))
+	sPNG = fRepTemp() + "\owl_test_fond_imprime.png"
+	dSauveImagePNG(img, sPNG)
+
+	sChemin = fRepTemp() + "\owl_test_etat_fond_imprime.pdf"
+	iDestination(iPDFGénérique, sChemin)
+	iImprimeEtat(ETAT_FondImprime)
+	iFinImprime()
+
+	bufPdf = fChargeBuffer(sChemin)
+	sPdf   = bufPdf
+
+	dbgVérifieVrai(sPdf.Contient("/Subtype /Image"),
+	"ImageFondImprimée = Vrai : le fond est embarqué dans le PDF produit")
+
+	// Calage géométrique : le fond composité couvre toute la page A4
+	// portrait (210 x 297 mm), origine coin haut-gauche.
+	tRect = iÉtatFondRect(ETAT_FondImprime)
+	dbgVérifieEgalité(Taille(tRect), 4,
+	"iÉtatFondRect renvoie un rectangle à 4 composantes [X, Y, Largeur, Hauteur]")
+	dbgVérifieEgalité(tRect[1], 0, "Fond plein-page : X = 0")
+	dbgVérifieEgalité(tRect[2], 0, "Fond plein-page : Y = 0")
+	dbgVérifieEgalité(tRect[3], 210, "Fond plein-page : Largeur = 210 mm (A4 portrait)")
+	dbgVérifieEgalité(tRect[4], 297, "Fond plein-page : Hauteur = 297 mm (A4 portrait)")
+FIN
+
+PROCEDURE PUBLIQUE scenario_fond_non_imprime_absent_du_pdf()
+	img     est une Image
+	sPNG    est une chaîne
+	sChemin est une chaîne
+	bufPdf  est un buffer
+	sPdf    est une chaîne
+
+	// Le fichier existe bel et bien : seule l'absence de ImageFondImprimée
+	// (défaut Faux) doit empêcher son émission.
+	img  = dCréeImage(300, 400, RVB(210, 225, 245))
+	sPNG = fRepTemp() + "\owl_test_fond_non_imprime.png"
+	dSauveImagePNG(img, sPNG)
+
+	sChemin = fRepTemp() + "\owl_test_etat_fond_non_imprime.pdf"
+	iDestination(iPDFGénérique, sChemin)
+	iImprimeEtat(ETAT_FondNonImprime)
+	iFinImprime()
+
+	bufPdf = fChargeBuffer(sChemin)
+	sPdf   = bufPdf
+
+	dbgVérifieFaux(sPdf.Contient("/Subtype /Image"),
+	"ImageFondImprimée absente (défaut Faux) : aucun fond dans le PDF produit")
+
+	dbgVérifieEgalité(Taille(iÉtatFondRect(ETAT_FondNonImprime)), 0,
+	"ImageFondImprimée = Faux : aucun fond composité, rectangle vide")
+FIN
+
+PROCEDURE PUBLIQUE scenario_fond_vide_comportement_inchange()
+	sChemin est une chaîne
+	bufPdf  est un buffer
+	sPdf    est une chaîne
+
+	sChemin = fRepTemp() + "\owl_test_etat_fond_vide.pdf"
+	iDestination(iPDFGénérique, sChemin)
+	iImprimeEtat(ETAT_FondVide)
+	iFinImprime()
+
+	bufPdf = fChargeBuffer(sChemin)
+	sPdf   = bufPdf
+
+	dbgVérifieFaux(sPdf.Contient("/Subtype /Image"),
+	"ImageFond vide : aucun fond émis, comportement inchangé même si ImageFondImprimée = Vrai")
+
+	dbgVérifieEgalité(Taille(iÉtatFondRect(ETAT_FondVide)), 0,
+	"ImageFond vide : aucun fond composité, rectangle vide")
+FIN
+
+PROCEDURE PUBLIQUE scenario_fond_introuvable_erreur_propre()
+	sChemin est une chaîne
+	bErreur est un booléen
+
+	sChemin = fRepTemp() + "\owl_test_etat_fond_introuvable.pdf"
+	iDestination(iPDFGénérique, sChemin)
+	iImprimeEtat(ETAT_FondIntrouvable)
+	bErreur = ErreurDétectée
+
+	dbgVérifieVrai(bErreur,
+	"ImageFond pointant vers un fichier introuvable lève une erreur propre, pas de crash")
+FIN
+
+// ════════════════════════════════════════════════════════════════════════════════════
+// SECTION PRIVEE — edge cases techniques (invisible dans owl examples)
+// ════════════════════════════════════════════════════════════════════════════════════
+
+PROCEDURE PRIVÉE scenario_edge_fond_absent_comportement_inchange()
+	sChemin est une chaîne
+	bufPdf  est un buffer
+	sPdf    est une chaîne
+
+	// Un état qui ne déclare ni ImageFond ni ImageFondImprimée doit
+	// continuer à s'imprimer exactement comme avant la feature.
+	sChemin = fRepTemp() + "\owl_test_etat_fond_absent.pdf"
+	iDestination(iPDFGénérique, sChemin)
+	iImprimeEtat(ETAT_FondAbsent)
+	iFinImprime()
+
+	bufPdf = fChargeBuffer(sChemin)
+	sPdf   = bufPdf
+
+	dbgVérifieVrai(sPdf.Contient("595.000000 842.000000"),
+	"Un état sans ImageFond/ImageFondImprimée reste en A4 portrait standard")
+	dbgVérifieFaux(sPdf.Contient("/Subtype /Image"),
+	"Un état sans ImageFond/ImageFondImprimée n'embarque aucune image de fond")
+FIN
+
+PROCEDURE PRIVÉE scenario_edge_fond_format_invalide_erreur_propre()
+	sPasImage est un buffer
+	sChemin   est une chaîne
+	bErreur   est un booléen
+
+	// Le fichier existe, mais ce n'est pas un format image reconnu.
+	sPasImage = ChaîneVersBuffer("ceci n'est pas une image")
+	fSauveBuffer(sPasImage, fRepTemp() + "\owl_test_fond_pas_une_image.txt")
+
+	sChemin = fRepTemp() + "\owl_test_etat_fond_format_invalide.pdf"
+	iDestination(iPDFGénérique, sChemin)
+	iImprimeEtat(ETAT_FondFormatInvalide)
+	bErreur = ErreurDétectée
+
+	dbgVérifieVrai(bErreur,
+	"ImageFond pointant vers un fichier non-image lève une erreur propre, pas de crash")
+FIN
+
+dbgBilanTest()

@@ -41,7 +41,8 @@ doubt, parenthesize.
 | `>=` | Greater than or equal |
 
 `!=` is **not** recognized — use `<>`. The result of a comparison is a
-boolean (`True`/`False`).
+boolean (`True`/`False`). `<=` has a second role in assignment position
+(deep copy of a composite) — see section 5.
 
 ```owl
 IF age >= 18 THEN …
@@ -141,11 +142,94 @@ via the regex module.
 
 ---
 
-## 5. Assignment and compounds
+## 5. Assignment, copy and reference
 
 `=` serves both as assignment and comparison; the syntactic context
 decides. As a statement, it is an assignment; in a condition
 expression, it is a comparison.
+
+### Three assignment operators
+
+On a composite (structure, class, array, associative array, collection,
+`buffer`, multilingual string, `JSON` document), three assignment
+operators differ by **what they copy**:
+
+| Operator | Semantics |
+|---|---|
+| `=` | **Shallow copy** — creates a new top-level container. Scalar values are copied; nested composites stay **shared** with the source. |
+| `<=` | **Deep copy** — duplicates the whole graph recursively. The target is fully independent of the source. |
+| `<-` | **Reference** — no copy: both names denote the same instance. Modifying one shows on the other. |
+
+On a scalar (`integer`, `real`, `boolean`, `string`), `=` simply copies
+the value; the shallow / deep distinction only concerns composites.
+
+**Shared resource handles.** A database connection, an interface
+control, an open file, an archive or a mock is never copied: even when
+assigned with `=`, the handle stays **shared**. A structure holding a
+connection therefore keeps the same connection after a copy — the
+container is duplicated, not the underlying resource.
+
+### What "shallow" means
+
+A shallow copy is independent **at the top level** only. Nested members
+stay shared with the source:
+
+```owl
+Team is a Structure
+    name is a string
+    members is an array of strings
+END
+
+src is a Team
+src.name = "Alpha"
+Add(src.members, "Ana")
+
+cpSurf is a Team
+cpSurf = src                      // shallow copy
+
+cpSurf.name = "Beta"              // the top level is independent
+Trace(src.name)                   // "Alpha"  (src untouched)
+
+Add(cpSurf.members, "Bob")        // the nested array is SHARED
+Trace(src.members..Count)         // 2  (src sees the addition)
+```
+
+For full independence, use the deep copy; for an assumed full sharing,
+the reference:
+
+```owl
+cpDeep is a Team
+cpDeep <= src                     // deep copy: everything is duplicated
+Add(cpDeep.members, "Cia")
+Trace(src.members..Count)         // 2  (src unchanged)
+
+ref is a Team
+ref <- src                        // reference: same instance
+ref.name = "Delta"
+Add(ref.members, "Dan")
+Trace(src.name)                   // "Delta"  (src follows ref)
+Trace(src.members..Count)         // 3
+```
+
+`<-` is the only way to deliberately build a shared graph (an explicit
+alias). On entry to a procedure or method, a parameter declared `LOCAL`
+receives a **shallow copy** of the argument, following the same rule as
+`=`.
+
+### `<=`: two roles depending on context
+
+`<=` carries two meanings that the syntactic context is enough to tell
+apart:
+
+- **in assignment position** (`target <= source`), it is the **deep
+  copy** above;
+- **in expression position** (`IF x <= 10 THEN …`), it is the **less
+  than or equal** comparison from section 2.
+
+To the left of an assignment, it is a copy; in a condition, a
+comparison.
+
+### Compound operators
 
 Compound operators:
 
@@ -221,7 +305,7 @@ is evaluated first.
 
 | Level | Operators | Associativity |
 |---|---|---|
-| Assignment | `=`, `+=`, `-=`, `*=`, `/=`, `%=` | Right |
+| Assignment | `=`, `<=` (deep copy), `<-` (reference), `+=`, `-=`, `*=`, `/=`, `%=` | Right |
 | Logical OR | `OR`, `_OR_` | Left |
 | Logical AND | `AND`, `_AND_` | Left |
 | Bitwise OR | `\|` | Left |

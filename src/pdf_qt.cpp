@@ -511,6 +511,14 @@ extern "C" double owl_pdf_remaining_height_mm(OwlPdfDoc* doc) {
     if (!doc) return 0;
     return owl_pdf_page_height_mm(doc) - doc->cursorY;
 }
+extern "C" double owl_pdf_paper_width_mm(OwlPdfDoc* doc) {
+    if (!doc) return 0;
+    return doc->pageWidthMm;
+}
+extern "C" double owl_pdf_paper_height_mm(OwlPdfDoc* doc) {
+    if (!doc) return 0;
+    return doc->pageHeightMm;
+}
 
 /* --- Texte --- */
 
@@ -872,6 +880,21 @@ extern "C" void owl_pdf_image_part(OwlPdfDoc* doc, const char* image_path_utf8,
     QImage cropped = img.copy(source.toRect());
     QRectF fitted = fit_to_mode(target, cropped, mode);
     doc->painter->drawImage(fitted, cropped);
+}
+
+extern "C" int owl_pdf_image_fullpage(OwlPdfDoc* doc, const char* image_path_utf8,
+                                       double page_w_mm, double page_h_mm) {
+    if (!doc || !doc->painter || !image_path_utf8) return 0;
+    ensure_painter_begun(doc);
+    QImage rawImg(QString::fromUtf8(image_path_utf8));
+    if (rawImg.isNull()) return 0;
+    QImage img = apply_magenta_transparency(rawImg);
+    /* Plein-page a l'origine physique [0,0] : le fond ignore les marges (elles
+     * ne cadrent que les champs). Etirement sur toute la page. */
+    QRectF target(mm_to_units(doc, 0), mm_to_units(doc, 0),
+                  mm_to_units(doc, page_w_mm), mm_to_units(doc, page_h_mm));
+    doc->painter->drawImage(target, img);
+    return 1;
 }
 
 /* --- Polices --- */

@@ -56,6 +56,7 @@ typedef enum {
     OBJ_DATASET,            /*  : type Dataset de ImageÉtiquetée (+ ImageAnnotée ) — collection d'exemples (lots, melange), generique sur le type d'exemple */
     OBJ_XLS_DOCUMENT,       /*  : type xlsDocument — classeur Excel (.xlsx) en memoire (feuilles + cellules + fusions), C-heap pur, feuille GC */
     OBJ_XLS_REF,            /*  : reference indexee de style (cellule/ligne/colonne) dans un xlsDocument — enveloppe GC (doc + kind + coords) */
+    OBJ_DOC_DOCUMENT,       /*  : type docDocument — document Word (.docx) lu en memoire, texte extrait (C-heap pur), feuille GC */
     OBJ_DETECTION,          /*  : type Détection/Detection — une detection d'objet (boite + classe + score), sortie de IAModèle.Détecte */
     OBJ_MLARBRE,            /*  : type MLArbreDécision/MLDecisionTree — arbre de décision CART (arbre interne C-heap pur, feuille GC) */
     OBJ_MLFORET,            /*  : type MLForêtAléatoire/MLRandomForest — ensemble d'arbres CART (bagging + variables aléatoires), tableau d'arbres C-heap purs, feuille GC */
@@ -828,6 +829,31 @@ typedef struct ObjXlsRef {
     bool             bound;   /* true apres le subscript */
 } ObjXlsRef;
 
+/* /2653 — docDocument : document Word (.docx). Modele writable : une
+ * liste de paragraphes de texte. DocOuvre peuple la liste (un paragraphe par
+ * `<w:p>`), DocAjoute l'etend, DocVersTexte la joint par LF, DocSauve la
+ * serialise en OOXML. `paras` est un tableau C-heap de chaines UTF-8 C-heap
+ * possedees par l'objet (NULL/vide si document frais), libere au finalizer GC
+ * et a DocFerme. Pur C-heap, aucune Value OWL sortante -> feuille GC.
+ *
+ *  — remplissage de gabarit : un document OUVERT depuis un fichier
+ * retient sa structure source pour preserver la mise en forme au remplacement.
+ * `archiveBytes` = l'archive .docx d'origine complete (toutes les parts), et
+ * `sourceXml` = le `word/document.xml` courant (modifie en place par
+ * DocRemplace). DocSauve repackage alors l'archive d'origine en substituant la
+ * seule part `word/document.xml`. Un document construit de zero garde ces deux
+ * champs a NULL et retombe sur la serialisation a plat. C-heap pur -> feuille GC. */
+typedef struct ObjDocDocument {
+    Obj    obj;
+    char** paras;   /* paragraphes UTF-8 C-heap possedes */
+    int    count;
+    int    cap;
+    char*  archiveBytes;  /* archive .docx d'origine en memoire (NULL si from-scratch) */
+    size_t archiveLen;
+    char*  sourceXml;     /* word/document.xml courant (NULL si from-scratch) */
+    size_t sourceXmlLen;
+} ObjDocDocument;
+
 /* ================================================================
  * LLM
  *
@@ -1528,6 +1554,7 @@ typedef struct ObjThemeNamespace {
 #define IS_DATASET(value)             (IS_OBJ(value) && OBJ_TYPE(value) == OBJ_DATASET)
 #define IS_XLS_DOCUMENT(value)        (IS_OBJ(value) && OBJ_TYPE(value) == OBJ_XLS_DOCUMENT)
 #define IS_XLS_REF(value)             (IS_OBJ(value) && OBJ_TYPE(value) == OBJ_XLS_REF)
+#define IS_DOC_DOCUMENT(value)        (IS_OBJ(value) && OBJ_TYPE(value) == OBJ_DOC_DOCUMENT)
 #define IS_CALLABLE(value)   (IS_FUNCTION(value) || IS_NATIVE(value) || IS_PROC_CHAIN(value))
 
 /* --- Extract object pointers --- */
@@ -1580,6 +1607,7 @@ typedef struct ObjThemeNamespace {
 #define AS_DATASET(value)             ((ObjDataset*)AS_OBJ(value))
 #define AS_XLS_DOCUMENT(value)        ((ObjXlsDocument*)AS_OBJ(value))
 #define AS_XLS_REF(value)             ((ObjXlsRef*)AS_OBJ(value))
+#define AS_DOC_DOCUMENT(value)        ((ObjDocDocument*)AS_OBJ(value))
 
 /* ================================================================
  * OBJECT FUNCTIONS
@@ -1714,6 +1742,33 @@ void obj_ui_control_instance_mark_override(ObjUiControlInstance* c,
 bool obj_ui_control_instance_is_override(ObjUiControlInstance* c,
                                          const char* prop);
 
+/*  — pont GUI optionnel du Champ Calendrier. Le backend Qt
+ * (stdlib_ui.c, present uniquement dans owl.exe) y branche la synchro
+ * modele->QCalendarWidget au demarrage. NULL en console / owl-cli : les
+ * natives Calendrier degradent proprement sur le seul modele headless.
+ * Appele par les natives (stdlib_calendrier.c, owl_core) apres une mutation
+ * du store, pour repousser l'etat vers le widget reel. Definition : owl_core
+ * (stdlib_calendrier.c) ; assignation : stdlib_ui.c (GUI). */
+extern void (*owl_calendrier_gui_sync)(ObjUiControlInstance*);
+
+/*  — pont GUI du stylage par jour (CAL[date]..CouleurFond/..Police..).
+ * Appele par la VM apres une mutation du casier d'un jour : repousse le format
+ * complet de ce jour (fond/texte/police/bulle, relu depuis le store) vers le
+ * QCalendarWidget via setDateTextFormat. NULL en console / owl-cli / headless.
+ * Definition : stdlib_calendrier.c ; assignation : stdlib_ui.c (GUI). */
+extern void (*owl_calendrier_day_gui_sync)(ObjUiControlInstance*,
+                                           int y, int m, int d);
+
+/*  — pont GUI du selecteur de date modal autonome (CalendrierSelecteur).
+ * Ouvre une modale Qt (QCalendarWidget + OK/Annuler) et rend 1 + la date choisie
+ * dans oy, om, od si l'utilisateur valide, 0 s'il annule. hasInit != 0 => (iy,im,id) preselectionnee ;
+ * title_utf8 NULL => titre par defaut. NULL en console / owl-cli / headless : la
+ * native degrade alors sur un retour direct de la date initiale (pas de modal).
+ * Definition : stdlib_calendrier.c ; assignation : stdlib_ui.c (GUI). */
+extern int (*owl_calendrier_picker_gui)(int hasInit, int iy, int im, int id,
+                                        const char* title_utf8,
+                                        int* oy, int* om, int* od);
+
 /*  lot B — pendants ObjWindowInstance. Cle canonisee via
  * owl_window_catalog_find (fallback lowercase ASCII si prop hors-catalog). */
 bool obj_window_instance_headless_get(ObjWindowInstance* w,
@@ -1771,6 +1826,10 @@ ObjArray* obj_new_array(void);
  * (aucune Value OWL) libere par le finalizer GC. */
 ObjXlsDocument* obj_new_xls_document(void);
 ObjXlsRef*      obj_new_xls_ref(ObjXlsDocument* doc, XlsRefKind kind);
+
+/*  — docDocument creation. Alloue l'enveloppe GC ; `text` est NULL
+ * (document non ouvert). DocOuvre y pose la chaine extraite. */
+ObjDocDocument* obj_new_doc_document(void);
 
 /*  — Vecteur creation. Alloue l'enveloppe GC + un double[] de
  * `count` elements (malloc, zero-initialise). count <= 0 -> vecteur vide

@@ -1,0 +1,136 @@
+// @sujet : Champ Calendrier, stylage par jour indexé par date
+// @résumé : CAL[uneDate]..CouleurFond / ..Couleur / ..Police..Gras /
+// ..Police..Taille / ..Bulle posés et relus (round-trip modèle, headless).
+// Une date hors du mois affiché accepte aussi la pose.
+//
+// Ressource DSL : FEN_CalendrierStylage.owl, voisine.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_calendrier_stylage_jour_couleur_fond_round_trip()
+	Ouvre(FEN_CalendrierStylage)
+
+	dJour est une date = ChaîneVersDate("20260615")
+	CAL[dJour]..CouleurFond = RVB(200, 30, 30)
+
+	dbgVérifieEgalité(CAL[dJour]..CouleurFond, RVB(200, 30, 30),
+	"CouleurFond posée sur un jour indexé par date relue telle qu'écrite")
+
+	Ferme(FEN_CalendrierStylage)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_calendrier_stylage_jour_couleur_texte_round_trip()
+	Ouvre(FEN_CalendrierStylage)
+
+	dJour est une date = ChaîneVersDate("20260714")
+	CAL[dJour]..Couleur = RVB(255, 255, 255)
+
+	dbgVérifieEgalité(CAL[dJour]..Couleur, RVB(255, 255, 255),
+	"Couleur de texte posée sur un jour indexé par date relue telle qu'écrite")
+
+	Ferme(FEN_CalendrierStylage)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_calendrier_stylage_jour_police_round_trip()
+	Ouvre(FEN_CalendrierStylage)
+
+	dJour est une date = ChaîneVersDate("20260801")
+	CAL[dJour]..Police..Gras   = Vrai
+	CAL[dJour]..Police..Taille = 14
+
+	dbgVérifieVrai(CAL[dJour]..Police..Gras,
+	"Police..Gras posée sur un jour indexé par date relue à Vrai")
+	dbgVérifieEgalité(CAL[dJour]..Police..Taille, 14,
+	"Police..Taille posée sur un jour indexé par date relue telle qu'écrite")
+
+	Ferme(FEN_CalendrierStylage)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_calendrier_stylage_jour_bulle_round_trip()
+	Ouvre(FEN_CalendrierStylage)
+
+	dJour est une date = ChaîneVersDate("20260901")
+	CAL[dJour]..Bulle = "Clôture trimestrielle"
+
+	dbgVérifieEgalité(CAL[dJour]..Bulle, "Clôture trimestrielle",
+	"Bulle posée sur un jour indexé par date relue telle qu'écrite")
+
+	Ferme(FEN_CalendrierStylage)
+FIN
+
+
+// Le mois affiché par défaut à l'ouverture n'est pas nécessairement celui du
+// jour stylé : la pose doit rester acceptée (le format s'applique seulement
+// quand le mois devient visible, mais le modèle le retient dès maintenant).
+PROCEDURE PUBLIQUE scenario_calendrier_stylage_jour_hors_mois_affiche_accepte()
+	Ouvre(FEN_CalendrierStylage)
+
+	dJourLointain est une date = ChaîneVersDate("20280301")
+	CAL[dJourLointain]..CouleurFond = RVB(0, 110, 60)
+
+	dbgVérifieVrai(ErreurDétectée = Faux,
+	"pose d'un format sur un jour hors du mois affiché : acceptée sans erreur")
+	dbgVérifieEgalité(CAL[dJourLointain]..CouleurFond, RVB(0, 110, 60),
+	"format sur jour hors mois affiché relu tel qu'écrit")
+
+	Ferme(FEN_CalendrierStylage)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Re-poser un format sur le même jour écrase le précédent (pas d'empilement).
+PROCEDURE PRIVÉE scenario_edge_calendrier_stylage_jour_reecriture()
+	Ouvre(FEN_CalendrierStylage)
+
+	dJour est une date = ChaîneVersDate("20261024")
+	CAL[dJour]..CouleurFond = RVB(200, 30, 30)
+	CAL[dJour]..CouleurFond = RVB(0, 110, 60)
+
+	dbgVérifieEgalité(CAL[dJour]..CouleurFond, RVB(0, 110, 60),
+	"la seconde pose remplace la première sur le même jour")
+
+	Ferme(FEN_CalendrierStylage)
+FIN
+
+
+// Deux jours distincts stylés différemment restent indépendants.
+PROCEDURE PRIVÉE scenario_edge_calendrier_stylage_jours_distincts_independants()
+	Ouvre(FEN_CalendrierStylage)
+
+	dJourA est une date = ChaîneVersDate("20260101")
+	dJourB est une date = ChaîneVersDate("20261231")
+
+	CAL[dJourA]..CouleurFond = RVB(200, 30, 30)
+	CAL[dJourB]..CouleurFond = RVB(0, 110, 60)
+
+	dbgVérifieEgalité(CAL[dJourA]..CouleurFond, RVB(200, 30, 30),
+	"premier jour relu indépendamment du second")
+	dbgVérifieEgalité(CAL[dJourB]..CouleurFond, RVB(0, 110, 60),
+	"second jour relu indépendamment du premier")
+
+	Ferme(FEN_CalendrierStylage)
+FIN
+
+
+// Un jour jamais stylé ne renvoie aucune couleur de fond propre.
+PROCEDURE PRIVÉE scenario_edge_calendrier_stylage_jour_non_touche()
+	Ouvre(FEN_CalendrierStylage)
+
+	dJourNonTouche est une date = ChaîneVersDate("20260215")
+
+	dbgVérifieVrai(CAL[dJourNonTouche]..CouleurFond = Null,
+	"jour non visé par un style : aucune couleur de fond posée")
+
+	Ferme(FEN_CalendrierStylage)
+FIN
+
+
+dbgBilanTest()

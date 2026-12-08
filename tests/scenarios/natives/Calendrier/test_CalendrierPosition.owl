@@ -1,0 +1,47 @@
+// @sujet : CalendrierPosition, CalendarPosition
+// @résumé : renvoie le 1er jour du mois affiché par un champ Calendrier.
+// CalendrierSelectPlus repositionne le mois affiché sur celui de la date
+// posée, donc CalendrierPosition(CAL) renvoie le 1er du mois de cette date.
+//
+// Ressource DSL : FEN_Calendrier.owl (voisin).
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_calendrierPosition_1er_du_mois_de_la_date_posee()
+	Ouvre(FEN_Calendrier)
+
+	CalendrierSelectPlus(CAL, ChaîneVersDate("20260615"))
+
+	dPosition est une date = CalendrierPosition(CAL)
+	dbgVérifieEgalité(dPosition, ChaîneVersDate("20260601"), "CalendrierPosition renvoie le 1er du mois affiché")
+
+	Ferme(FEN_Calendrier)
+FIN
+
+
+// Changer la date sélectionnée change le mois affiché, donc la position.
+PROCEDURE PUBLIQUE scenario_calendrierPosition_suit_le_changement_de_mois()
+	Ouvre(FEN_Calendrier)
+
+	CalendrierSelectPlus(CAL, ChaîneVersDate("20260615"))
+	CalendrierSelectPlus(CAL, ChaîneVersDate("20261203"))
+
+	dPosition est une date = CalendrierPosition(CAL)
+	dbgVérifieEgalité(dPosition, ChaîneVersDate("20261201"), "CalendrierPosition suit le mois de la dernière sélection")
+
+	Ferme(FEN_Calendrier)
+FIN
+
+
+// Forme anglaise.
+PROCEDURE PUBLIQUE scenario_calendarPosition_bilingue()
+	Ouvre(FEN_Calendrier)
+
+	CalendarSelectPlus(CAL, ChaîneVersDate("20260704"))
+
+	dPosition est une date = CalendarPosition(CAL)
+	dbgCheckEqual(dPosition, ChaîneVersDate("20260701"), "CalendarPosition mirrors CalendrierPosition")
+
+	Ferme(FEN_Calendrier)
+FIN

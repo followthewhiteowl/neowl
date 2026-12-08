@@ -229,13 +229,13 @@ static bool resolve_owl_exe(char* out, int outSize) {
 }
 #endif
 
-bool dap_child_spawn(const char* scriptPath, DapChildLineHandler handler) {
+/* Coeur du spawn, factorise entre le mode fichier (--debug-stdio) et le mode
+ * serve (serve --debug <dir>). `extraArgs` est un tableau NULL-termine des
+ * arguments APRES argv[0] (owl.exe) ; seule la ligne de commande varie, tout
+ * le cablage pipes/threads/cleanup est commun. */
+static bool spawn_child_process(const char* const* extraArgs, DapChildLineHandler handler) {
     if (g_child.running) {
         dap_log("child already running, refusing to spawn another");
-        return false;
-    }
-    if (!scriptPath) {
-        dap_log("dap_child_spawn: scriptPath is NULL");
         return false;
     }
 
@@ -276,10 +276,12 @@ bool dap_child_spawn(const char* scriptPath, DapChildLineHandler handler) {
     SetHandleInformation(hStdoutR, HANDLE_FLAG_INHERIT, 0);
     SetHandleInformation(hStderrR, HANDLE_FLAG_INHERIT, 0);
 
-    /* Build command line : "owl.exe --debug-stdio script.owl" */
+    /* Build command line : "owl.exe <extraArgs...>" (chaque token quote). */
     char cmdline[4096];
-    snprintf(cmdline, sizeof(cmdline), "\"%s\" --debug-stdio \"%s\"",
-             owlExe, scriptPath);
+    int cmdOff = snprintf(cmdline, sizeof(cmdline), "\"%s\"", owlExe);
+    for (int i = 0; extraArgs[i] && cmdOff < (int)sizeof(cmdline); i++) {
+        cmdOff += snprintf(cmdline + cmdOff, sizeof(cmdline) - cmdOff, " \"%s\"", extraArgs[i]);
+    }
 
     STARTUPINFOA si = {0};
     si.cb = sizeof(si);
@@ -352,8 +354,13 @@ bool dap_child_spawn(const char* scriptPath, DapChildLineHandler handler) {
         dup2(pOut[1], 1);
         dup2(pErr[1], 2);
         close(pIn[0]); close(pIn[1]); close(pOut[0]); close(pOut[1]); close(pErr[0]); close(pErr[1]);
-        execlp(owlExe, owlExe, "--debug-stdio", scriptPath, (char*)NULL);
-        _exit(127);  /* execlp a echoue */
+        const char* argv[16];
+        int ac = 0;
+        argv[ac++] = owlExe;
+        for (int i = 0; extraArgs[i] && ac < 15; i++) argv[ac++] = extraArgs[i];
+        argv[ac] = NULL;
+        execvp(owlExe, (char* const*)argv);
+        _exit(127);  /* execvp a echoue */
     }
     /* Parent : close les ends qui appartiennent au child. */
     close(pIn[0]);
@@ -382,8 +389,39 @@ bool dap_child_spawn(const char* scriptPath, DapChildLineHandler handler) {
     }
 #endif
 
-    dap_log("spawned: %s --debug-stdio %s", owlExe, scriptPath);
+    dap_log("spawned: %s %s%s", owlExe,
+            extraArgs[0] ? extraArgs[0] : "",
+            (extraArgs[0] && extraArgs[1]) ? " ..." : "");
     return true;
+}
+
+bool dap_child_spawn(const char* scriptPath, DapChildLineHandler handler) {
+    if (!scriptPath) {
+        dap_log("dap_child_spawn: scriptPath is NULL");
+        return false;
+    }
+    const char* extra[] = { "--debug-stdio", scriptPath, NULL };
+    return spawn_child_process(extra, handler);
+}
+
+/* Mode serve : le debuggee est un serveur long-vivant
+ * `owl serve --debug <dir> [--port N]` qui parle le MEME protocole ligne
+ * que --debug-stdio (hello/set_breakpoint/run/continue/stopped). Il ne finit
+ * pas de lui-meme ; les pauses arrivent par requete HTTP, et dap_child_kill()
+ * (disconnect/terminate) le termine. */
+bool dap_child_spawn_serve(const char* projectDir, int port, DapChildLineHandler handler) {
+    if (!projectDir || !projectDir[0]) {
+        dap_log("dap_child_spawn_serve: projectDir is empty");
+        return false;
+    }
+    char portStr[32];
+    if (port > 0) {
+        snprintf(portStr, sizeof(portStr), "%d", port);
+        const char* extra[] = { "serve", "--debug", projectDir, "--port", portStr, NULL };
+        return spawn_child_process(extra, handler);
+    }
+    const char* extra[] = { "serve", "--debug", projectDir, NULL };
+    return spawn_child_process(extra, handler);
 }
 
 /* ================================================================

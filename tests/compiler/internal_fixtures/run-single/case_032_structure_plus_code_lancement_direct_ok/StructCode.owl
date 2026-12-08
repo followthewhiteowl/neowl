@@ -1,0 +1,11 @@
+//  — une Structure suivie de code top-level : le fichier compile et
+// tourne valablement. Le lancement direct exécute le code top-level, exit 0.
+Point est une Structure
+	x est un entier
+	y est un entier
+FIN
+
+p est un Point
+p.x = 3
+p.y = 4
+Trace("STRUCT_CODE:" + (p.x + p.y))

@@ -2512,6 +2512,11 @@ static void scan_one_source_for_user_symbols(const char* source, int docIndex,
                      * nom) -> KAN colore variable (vert clair) a la decl comme a
                      * l'usage, y compris en argument de native. */
                     bool isKanbanKind       = tokenIsWidget && tokenKind == OWL_CONTROL_KANBAN;
+                    /*  — Champ Calendrier : widget non ambigu (Calendrier
+                     * n'est pas aussi un type variable). Meme traitement que
+                     * Kanban / Canevas : `CAL est un Champ Calendrier` enregistre
+                     * le nom en property (vert fonce) a la decl comme a l'usage. */
+                    bool isCalendrierKind   = tokenIsWidget && tokenKind == OWL_CONTROL_CALENDRIER;
                     /*  — Champ CodeBarres : widget MAIS nom ambigu (cf.
                      * isCodeBarreType). Gate comme Image : seul le prefixe `Champ`
                      * ou un bloc PROPRIETES en fait un widget. */
@@ -2616,6 +2621,7 @@ static void scan_one_source_for_user_symbols(const char* source, int docIndex,
                              || isArbreKind
                              || isCanevasKind
                              || isKanbanKind
+                             || isCalendrierKind
                              || isCodeBarreKind)
                                && userControlCount < 1024) {
                         int n = tok.length < 127 ? tok.length : 127;
@@ -2626,7 +2632,7 @@ static void scan_one_source_for_user_symbols(const char* source, int docIndex,
                             : typeToken.type == TOKEN_BOUTON    ? 'B'
                             : typeToken.type == TOKEN_SAISIE    ? 'S'
                             : typeToken.type == TOKEN_TABLE     ? 'T'
-                            : typeToken.type == TOKEN_CONTENEUR ? 'C'
+                            : typeToken.type == TOKEN_CONTENEUR ? 'O'
                             : isImageKind                       ? 'I'
                             : isListeKind                       ? 'Z'
                             : isComboKind                       ? 'K'
@@ -2638,6 +2644,7 @@ static void scan_one_source_for_user_symbols(const char* source, int docIndex,
                             : isArbreKind                       ? 'A'
                             : isCanevasKind                     ? 'W'
                             : isKanbanKind                      ? 'H'
+                            : isCalendrierKind                  ? 'c'
                             : isCodeBarreKind                   ? 'D'
                             : '?';
                         userControlCount++;
@@ -3994,6 +4001,7 @@ static const DslKindCharMap DSL_KIND_CHARS[] = {
     {'A', OWL_CONTROL_ARBRE},        /* A = Arbre */
     {'W', OWL_CONTROL_CANEVAS},      /* W = caneWas (C pris par colonne) */
     {'H', OWL_CONTROL_KANBAN},       /* H = kanbaH (K pris par Combo) */
+    {'c', OWL_CONTROL_CALENDRIER},   /* c = Calendrier (C majuscule pris par Colonne) */
     {'U', OWL_CONTROL_KANBAN_COLONNE}, /* U = colonne de kanban (ListeKanban,
                                         * receveur runtime non declarable : jamais
                                         * pousse par detect_dsl_context_ex, mais le

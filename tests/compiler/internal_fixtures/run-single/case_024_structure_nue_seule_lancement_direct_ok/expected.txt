@@ -1,0 +1,3 @@
+target: StructSeule.owl
+exit_code: 0
+output_absent: ne peut pas être

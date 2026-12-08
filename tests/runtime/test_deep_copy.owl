@@ -1,21 +1,26 @@
 // ============================================
-// TEST: Deep copy <= et parametre LOCAL
+// TEST: Copie de surface =, reference <-, deep copy <= et parametre LOCAL
 // ============================================
+// AJUSTEMENT  : le modele semantique figé par le dev change `=` de
+// partage a copie de surface. `<-` devient la seule soupape de reference
+// explicite. `<=` reste inchange (seul a faire du deep).
 Trace("=== DEEP COPY ===")
 
-// --- Array : = partage la ref, <= clone profond ---
+// --- Array : = copie de surface, <- reference, <= clone profond ---
 src est un tableau de entiers
 Ajoute(src, 1)
 Ajoute(src, 2)
 Ajoute(src, 3)
 
-refCopy est un tableau de entiers = src
-deepCopy est un tableau de entiers <= src
+refCopy      est un tableau de entiers        = src
+refReference est un tableau de entiers <- src
+deepCopy     est un tableau de entiers <= src
 
 src[1] = 99
 
 dbgVérifieEgalité(src[1], 99, "Mutation visible dans source")
-dbgVérifieEgalité(refCopy[1], 99, "Reference voit mutation")
+dbgVérifieEgalité(refCopy[1], 1, "= copie : ne voit pas la mutation")
+dbgVérifieEgalité(refReference[1], 99, "<- reference : voit la mutation")
 dbgVérifieEgalité(deepCopy[1], 1, "Copie profonde isolee")
 
 // --- Affectation <= apres declaration ---
@@ -40,19 +45,19 @@ dbgVérifieEgalité(mapCopy["a"], "alpha", "Assoc deep copy isole")
 // --- Struct deep copy ---
 Box est une Structure
 	etiquette est une chaîne
-	score est un entier
+	score     est un entier
 FIN
 
 b1 est un Box
 
 b1.etiquette = "original"
-b1.score = 7
+b1.score     = 7
 
 b2 est un Box
 
 b2 <= b1
 b1.etiquette = "mutated"
-b1.score = 99
+b1.score     = 99
 
 dbgVérifieEgalité(b2.etiquette, "original", "Struct deep copy : etiquette isole")
 dbgVérifieEgalité(b2.score, 7, "Struct deep copy : score isole")

@@ -42,7 +42,6 @@ PROCEDURE PUBLIQUE scenario_lignes_duckdb_sous_pression_gc()
     // Chaque ligne doit rendre son empreinte intacte (32 hex). Une ligne
     // collectée rendrait "" -> Taille 0. Balaye TOUTES les lignes : sans le fix,
     // seules les dernières survivent, les premières cassent.
-    i est un entier
     POUR i = 1 A 59
         dbgVérifieEgalité(Taille(rep..Lignes[i]["h"]), 32, "ligne intacte (empreinte 32 hex)")
     FIN

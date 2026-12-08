@@ -446,6 +446,43 @@ static const OwlEventDef KANBAN_SPECIFIC_EVENTS[] = {
       .paramCount = 3, .params = P_kanban_release },
 };
 
+/* Champ Calendrier — events de navigation.
+ * surAffichageMois(mois) : tire quand l'utilisateur change le mois affiche
+ *   (fleches de navigation du widget). `mois` est le PREMIER JOUR du mois
+ *   affiche, meme representation que la native CalendrierPosition (date du 1er).
+ * surSelectionJour(jour) : tire quand l'utilisateur selectionne un jour (clic).
+ *   `jour` est la date cliquee. Les deux ne tirent PAS sur une mutation
+ *   programmatique du modele (sync widget), seulement sur un geste utilisateur. */
+static const OwlEventParam P_calendrier_mois[] = {
+    { "mois", "date",
+      "Premier jour du mois desormais affiche. Meme representation que "
+      "CalendrierPosition (le mois affiche designe par son 1er jour).",
+      "First day of the month now displayed. Same representation as "
+      "CalendarPosition (the shown month designated by its 1st day)." },
+};
+static const OwlEventParam P_calendrier_jour[] = {
+    { "jour", "date",
+      "Jour selectionne par l'utilisateur.",
+      "Day selected by the user." },
+};
+
+static const OwlEventDef CALENDRIER_SPECIFIC_EVENTS[] = {
+    { .canonical = "surAffichageMois", .nameEN = "onMonthShown",
+      .descFR = "Declenche quand l'utilisateur affiche un nouveau mois "
+                "(navigation du calendrier). Recoit le premier jour du mois "
+                "affiche (meme representation que CalendrierPosition).",
+      .descEN = "Fires when the user shows a new month (calendar navigation). "
+                "Receives the first day of the shown month (same representation "
+                "as CalendarPosition).",
+      .paramCount = 1, .params = P_calendrier_mois },
+    { .canonical = "surS\xc3\xa9lectionJour", .nameEN = "onDaySelected",
+      .descFR = "Declenche quand l'utilisateur selectionne un jour dans le "
+                "calendrier (clic). Recoit la date selectionnee.",
+      .descEN = "Fires when the user selects a day in the calendar (click). "
+                "Receives the selected date.",
+      .paramCount = 1, .params = P_calendrier_jour },
+};
+
 /* Champ Canevas — event de rendu par frame. surRendu(dt) est appele une fois
  * par image : c'est la l'endroit canon pour peindre la surface (dDebutDessin /
  * primitives / dFinDessin). dt = secondes depuis la frame precedente. */
@@ -956,6 +993,9 @@ void event_catalog_widgets_init(void) {
 
     /* --- Champ Kanban : events du deplacement de carte (drag&drop). --- */
     REG_FAM(OWL_CONTROL_KANBAN, KANBAN_SPECIFIC_EVENTS);
+
+    /* --- Champ Calendrier : navigation mois + selection jour. --- */
+    REG_FAM(OWL_CONTROL_CALENDRIER, CALENDRIER_SPECIFIC_EVENTS);
 
     /* OWL_CONTROL_CONTAINER : pas d'event en V1. */
     /* OWL_CONTROL_JAUGE : champ output-only, aucun event utilisateur. */

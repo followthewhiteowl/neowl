@@ -1,0 +1,9 @@
+// Frontière projet web pour le harnais serve-sous-débogueur ( Lot 1).
+// Même squelette que webservice_demarrage_run : seul le nom du
+// service change pour isoler ce harnais des autres fixtures serve.
+AppWebDebug est un Projet
+	PROPRIETES
+		Langues             = [langueFrançais]
+		WebserviceDémarrage = ServiceDebugDemo
+	FIN
+FIN

@@ -4474,6 +4474,7 @@ static const struct { const char* cle; const char* canon; } PROPS_CANON[] = {
     { "Canevas",        "Canevas"        },
     { "Kanban",         "Kanban"         },
     { "ListeKanban",    "ListeKanban"    },
+    { "Calendrier",     "Calendrier"     },
 };
 #define PROPS_CANON_COUNT \
     ((int)(sizeof(PROPS_CANON) / sizeof(PROPS_CANON[0])))

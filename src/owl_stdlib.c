@@ -89,8 +89,10 @@ void stdlib_init(void) {
     stdlib_detection_init();    /*  : IoU + SuppressionNonMax/NonMaxSuppression */
     stdlib_pays_init();         /*  : types Pays/Continent + enum continentXxx + PaysListe */
     stdlib_xls_init();          /*  : type xlsDocument + ecriture/lecture .xlsx (OOXML) */
+    stdlib_docx_init();         /*  : type docDocument + lecture .docx -> texte (OOXML) */
     stdlib_icones_init();       /* Type Icone + enum Forme (catalogue SVG embarque) */
     stdlib_codebarres_init();   /*  : type CodeBarres + generation (zint) */
+    stdlib_calendrier_init();   /*  : natives Champ Calendrier (headless Lot 1) */
     stdlib_html_init();         /*  : atelier HTML (type HtmlNœud + enum baliseHTML + rendu) */
     stdlib_log_init();          /*  : sous-systeme de log (type Logger + natives Logger*) */
     stdlib_oauth_init();        /*  : OAuth 2.0 headless (types + AuthIdentifie/AuthRenouvelleToken + hook pré-envoi) */

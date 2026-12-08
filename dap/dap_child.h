@@ -67,6 +67,15 @@ typedef void (*DapChildLineHandler)(const char* line, int channel);
  */
 bool dap_child_spawn(const char* scriptPath, DapChildLineHandler handler);
 
+/* Variante mode serve : lance `owl serve --debug <projectDir>
+ * [--port N]` au lieu de `owl --debug-stdio <file>`. Le child est un serveur
+ * LONG-VIVANT (il ne termine pas quand "le programme" finirait — il attend des
+ * requetes) et parle le meme protocole ligne (hello/set_breakpoint/run/
+ * continue/stopped). Les pauses arrivent par requete ; dap_child_kill() le
+ * termine sur disconnect/terminate. port <= 0 => laisse owl choisir le defaut.
+ * Meme contrainte mono-instance que dap_child_spawn. */
+bool dap_child_spawn_serve(const char* projectDir, int port, DapChildLineHandler handler);
+
 /* Ecrit une ligne JSON sur stdin du child. Le \n est ajoute automatiquement.
  * Thread-safe (serialise par mutex interne) — peut etre appele depuis le
  * thread principal DAP qui dispatche les requests, sans collision avec

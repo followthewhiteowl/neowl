@@ -1,0 +1,29 @@
+// Verrou  — '=' sur un JSON devient copie de SURFACE, au lieu du
+// partage total actuel.
+//
+// Decision dev (cf. ticket ) : apres "jb = ja", un membre scalaire
+// de 1er niveau devient independant, mais un membre imbrique (sous-objet /
+// tableau) reste partage. Meme couple d'assertions que pour structure/classe
+// (cf. test_egal_copie_surface.owl) applique au type JSON — qui partage
+// aujourd'hui integralement, y compris le 1er niveau (divergence a corriger).
+
+ja2534 est un JSON
+ja2534.x      = 1
+ja2534.arr[1] = 10
+
+jb2534 est un JSON = ja2534
+jb2534.x = 99
+dbgVérifieEgalité(ja2534.x, 1, "JSON '=' : membre scalaire 1er niveau independant apres copie")
+
+jb2534.arr.Ajoute(20)
+dbgVérifieEgalité(ja2534.arr..Occurrence, 2, "JSON '=' : membre imbrique (tableau) reste partage")
+
+// --- référence explicite '<-' : tout partagé, y compris le 1er niveau ---
+// Rouge attendu avant impl (cf. test_fleche_reference.owl) : '<-' est
+// aujourd'hui REJETE a la compilation (E_SEM_REASSIGN_REFERENCE_OP).
+jc2534 est un JSON
+jc2534 <- ja2534
+jc2534.x = 777
+dbgVérifieEgalité(ja2534.x, 777, "JSON '<-' : reference explicite, le 1er niveau est aussi partage")
+
+dbgBilanTest()

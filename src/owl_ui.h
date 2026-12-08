@@ -633,6 +633,14 @@ void owl_ui_table_set_column_v_align(OwlControl* table, int col_1based, int v);
 int  owl_ui_table_cell_align(OwlControl* table, int row_1based, int col_1based,
                              int vertical);
 
+/*  — relit (test-only) la position HORIZONTALE réelle de l'indicateur de
+ * case à cocher d'une cellule booléenne (rect QStyle réel, pas TextAlignmentRole,
+ * puisque la valeur booléenne vide le texte). quoi : 0 verdict sentinel OWL
+ * (chGauche/chCentre/chDroite), 1 centre X relatif à la cellule, 2 largeur de la
+ * cellule, 3 largeur de l'indicateur ; -1 si cellule introuvable ou sans case. */
+int  owl_ui_table_cell_case_cadrage(OwlControl* table, int row_1based,
+                                    int col_1based, int quoi);
+
 /*  — masque de saisie par COLONNE : stocke la forme canon sur le view et
  * installe le delegate d'edition masquant (createEditor pose le masque via la
  * conversion Saisie reutilisee). owl_ui_table_cell_editor_mask relit (test-only)
@@ -1924,6 +1932,62 @@ int  owl_ui_tree_node_icon_width(OwlControl* t, const char* path);
 int  owl_ui_tree_effective_text_color_bgr(OwlControl* t);
 
 /* ============================================================
+ * Champ Calendrier — backend QCalendarWidget (vue mois permanente). Le
+ * modele headless (Lot 1) est la source de verite ; calendrier_sync_widget
+ * (stdlib_ui.c) le pousse vers le widget. Les getters relisent l'etat REEL
+ * du widget (crochets de mesure/test). Le 1er jour est exprime dans l'enum
+ * jourSemaine (0=dimanche..6=samedi) ; le backend fait la bascule vers
+ * Qt::DayOfWeek. `has*` != 0 => borne posee.
+ * ============================================================ */
+OwlControl* owl_ui_calendrier_create(OwlWindow* parent, int x, int y, int w, int h);
+void owl_ui_calendrier_set_selected_date(OwlControl* c, int y, int m, int d);
+void owl_ui_calendrier_set_range(OwlControl* c,
+                                 int hasMin, int miny, int minm, int mind,
+                                 int hasMax, int maxy, int maxm, int maxd);
+void owl_ui_calendrier_set_first_day(OwlControl* c, int owlDay);
+/*  — stylage par jour : pose le format (fond/texte/police/bulle) du
+ * jour (y,m,d) via setDateTextFormat. hasXxx == 0 laisse le canal au theme. */
+void owl_ui_calendrier_set_day_format(OwlControl* c, int y, int m, int d,
+                                      int hasBg, int bgBgr,
+                                      int hasFg, int fgBgr,
+                                      int hasBold, int bold,
+                                      int hasSize, int size,
+                                      const char* tooltip);
+int  owl_ui_calendrier_get_selected_date(OwlControl* c, int* y, int* m, int* d);
+int  owl_ui_calendrier_get_shown(OwlControl* c, int* y, int* m);
+int  owl_ui_calendrier_get_range(OwlControl* c,
+                                 int* miny, int* minm, int* mind,
+                                 int* maxy, int* maxm, int* maxd);
+int  owl_ui_calendrier_get_first_day(OwlControl* c);
+/*  — stylage par ZONE (styleCalendrier), rendu par peinture custom. zone
+ * aligne sur l'ordre du descripteur : 0=Jour, 1=WeekEnd, 2=HorsMois, 3=Aujourdhui,
+ * 4=Selection (peintes en paintCell), 5=Entete, 6=NumSemaine, 7=Navigation,
+ * 8=Fond (QSS/headerTextFormat). hasXxx == 0 laisse le canal au theme.
+ * debug_day_pixel echantillonne le FOND REELLEMENT PEINT d'un jour sur un grab
+ * offscreen (entier couleur OWL, -1 si hors page affichee / vue absente). */
+void owl_ui_calendrier_set_zone_style(OwlControl* c, int zone,
+                                      int hasBg, int bgBgr,
+                                      int hasFg, int fgBgr,
+                                      int hasBold, int bold,
+                                      int hasSize, int size);
+int  owl_ui_calendrier_debug_day_pixel(OwlControl* c, int y, int m, int d);
+/*  — crochets de mesure du rendu reel (tests). Remplissent buf ("" si le
+ * widget est NULL / headless). locale : nom de la QLocale (ex "fr_FR") ; size :
+ * "largeur|hauteur" du calendrier ; window_min : "largeur|hauteur" minimale de la
+ * fenetre top. */
+void owl_ui_calendrier_debug_locale(OwlControl* c, char* buf, int n);
+void owl_ui_calendrier_debug_size(OwlControl* c, char* buf, int n);
+void owl_ui_window_debug_min_size(OwlWindow* w, char* buf, int n);
+
+/*  — selecteur de date modal autonome (CalendrierSelecteur). Ouvre un
+ * QDialog MODAL (QCalendarWidget + OK/Annuler). hasInit != 0 => (iy,im,id)
+ * preselectionnee ; title_utf8 NULL => titre par defaut. Rend 1 + la date choisie
+ * dans oy, om, od si valide, 0 si annule / ferme. */
+int  owl_ui_calendar_picker(int hasInit, int iy, int im, int id,
+                            const char* title_utf8,
+                            int* oy, int* om, int* od);
+
+/* ============================================================
  * Champ Kanban — board de colonnes (QScrollArea horizontal). Le modele
  * OWL (colonnes + cartes) est la source de verite ; kanban_sync_widget
  * reconstruit le board Qt depuis ce modele a chaque mutation. Increment
@@ -1932,11 +1996,26 @@ int  owl_ui_tree_effective_text_color_bgr(OwlControl* t);
 OwlControl* owl_ui_kanban_create(OwlWindow* parent, int x, int y, int w, int h);
 /* Retire toutes les colonnes (prelude a une reconstruction complete). */
 void owl_ui_kanban_clear(OwlControl* k);
+/*  — mode d'affichage du board : mono != 0 => une colonne occupe toute
+ * la largeur du viewport (une visible a la fois, defilement horizontal pour
+ * pager) ; mono == 0 => colonnes cote a cote (largeur de colonne / plancher).
+ * A poser AVANT owl_ui_kanban_add_column : chaque colonne ajoutee est
+ * dimensionnee selon le mode courant. Re-applique aux colonnes existantes. */
+void owl_ui_kanban_set_display_mode(OwlControl* k, int mono);
+/*  — recalcule le plancher de taille du board (= max(taille declaree,
+ * largeur-contenu des colonnes)) et re-derive le minimum fenetre. A appeler
+ * apres chaque (re)peuplement du board : le nombre de colonnes — donc la largeur
+ * incompressible — change a l'ajout/retrait. Sinon la fenetre bute sous le board
+ * et la derniere colonne se fait rogner. */
+void owl_ui_kanban_recompute_floor(OwlControl* k);
 /* Ajoute une colonne (en-tete = titre) a droite des existantes et renvoie son
  * ordinal 0-based, a passer tel quel a owl_ui_kanban_add_card. -1 si non monte.
  * `bgColor` = CouleurFond de la colonne en entier RVB (R octet de poids faible) ;
- * -1 = pas de couleur posee -> fond par defaut (palette). */
-int  owl_ui_kanban_add_column(OwlControl* k, const char* title, int bgColor);
+ * -1 = pas de couleur posee -> fond par defaut (palette).
+ * `full` != 0 : la colonne a atteint son NbCarteMax -> indice visuel sobre
+ * (en-tete grisee) + refus visible du drop (pas de ligne d'insertion). */
+int  owl_ui_kanban_add_column(OwlControl* k, const char* title, int bgColor,
+                              int full);
 /* Ajoute une carte en fin de la colonne `col` (ordinal rendu par add_column).
  * `texte` est rendu en Markdown (gras/italique/listes) ; les 3 autres champs
  * sont du texte brut. */
@@ -1956,6 +2035,23 @@ void owl_kanban_on_drop(void* boardWidget, int srcOrd, int srcRow,
  * carte est l'instance a (srcOrd,srcRow) dans le MODELE OWL (indices 0-based Qt).
  * Appel synchrone avant la boucle modale de drag ; no-op si rien ne resout. */
 void owl_kanban_on_drag_start(void* boardWidget, int srcOrd, int srcRow);
+
+/*  — appelees par le backend Qt du Champ Calendrier sur geste
+ * utilisateur (branchees aux signaux QCalendarWidget dans owl_ui_calendrier_create).
+ *  - on_month_shown : nouveau mois affiche -> surAffichageMois(mois), ou `mois`
+ *    est le 1er jour du mois (annee/mois passes par le signal currentPageChanged).
+ *  - on_day_selected : jour selectionne (clic) -> surSelectionJour(jour).
+ * `calWidget` = l'OwlControl rendu par owl_ui_calendrier_create. Emission
+ * synchrone bornee : resolution fraiche de l'instance, aucun deref apres l'appel
+ * du handler. No-op si le champ / l'event ne resolvent pas. */
+void owl_calendrier_on_month_shown(void* calWidget, int year, int month);
+void owl_calendrier_on_day_selected(void* calWidget, int year, int month, int day);
+
+/*  — crochets de test (mesure d'emission offscreen) : activent le
+ * signal reel du widget (clicked / currentPageChanged) via QMetaObject, pour
+ * exercer la connexion signal -> handler OWL de bout en bout. */
+void owl_ui_calendrier_emit_clicked(OwlControl* c, int y, int m, int d);
+void owl_ui_calendrier_emit_page_changed(OwlControl* c, int y, int m);
 
 /* Plage [min, max]. La Valeur courante est re-clampee par Qt. */
 void owl_ui_jauge_set_range(OwlControl* g, int min_val, int max_val);

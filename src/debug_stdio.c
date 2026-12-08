@@ -34,7 +34,29 @@ static struct {
      * bloque dans debug_stdio_wait_for_run() jusque-la. EOF (parent disparu)
      * debloque aussi pour ne pas figer le process. */
     volatile bool runRequested;
+
+    /*  — mode SERVEUR : la VM nait sur le thread executeur du serve,
+     * pas sur ce thread. L'attache est differee (attachDone passe a true dans
+     * debug_stdio_attach_now, sur le thread VM) et les breakpoints recus avant
+     * sont memorises hors owl_debug_state (le vm_init executeur le remet a
+     * zero) pour etre rejoues a l'attache. */
+    volatile bool serveMode;
+    volatile bool attachDone;
 } g_stdio;
+
+/*  — liste pending de breakpoints (mode serveur uniquement). Protegee
+ * par g_bp_mutex : ecrite par le thread lecteur (set/clear_breakpoint) et lue
+ * par le thread executeur (debug_stdio_attach_now). Avant l'attache, c'est la
+ * SEULE source de verite ; apres, chaque mutation est aussi appliquee en direct
+ * a owl_debug_state. */
+#define STDIO_PENDING_BP_MAX 256
+typedef struct {
+    char file[512];
+    bool hasFile;
+    int  line;
+} StdioPendingBp;
+static StdioPendingBp g_pending_bps[STDIO_PENDING_BP_MAX];
+static int            g_pending_bp_count = 0;
 
 #ifdef _WIN32
 static void stdio_sleep_ms(int ms) { Sleep((DWORD)ms); }
@@ -55,11 +77,20 @@ static CRITICAL_SECTION g_out_mutex;
 #define out_lock()   EnterCriticalSection(&g_out_mutex)
 #define out_unlock() LeaveCriticalSection(&g_out_mutex)
 #define out_init()   InitializeCriticalSection(&g_out_mutex)
+/*  — verrou dedie a la liste pending de breakpoints (mode serveur). */
+static CRITICAL_SECTION g_bp_mutex;
+#define bp_lock()   EnterCriticalSection(&g_bp_mutex)
+#define bp_unlock() LeaveCriticalSection(&g_bp_mutex)
+#define bp_init()   InitializeCriticalSection(&g_bp_mutex)
 #else
 static pthread_mutex_t g_out_mutex = PTHREAD_MUTEX_INITIALIZER;
 #define out_lock()   pthread_mutex_lock(&g_out_mutex)
 #define out_unlock() pthread_mutex_unlock(&g_out_mutex)
 #define out_init()   ((void)0)
+static pthread_mutex_t g_bp_mutex = PTHREAD_MUTEX_INITIALIZER;
+#define bp_lock()   pthread_mutex_lock(&g_bp_mutex)
+#define bp_unlock() pthread_mutex_unlock(&g_bp_mutex)
+#define bp_init()   ((void)0)
 #endif
 
 /* ================================================================
@@ -122,6 +153,59 @@ static JsonValue* variable_to_json(const OwlDebugVariable* v) {
 }
 
 /* ================================================================
+ * Breakpoints en mode SERVEUR
+ *
+ * La VM nait sur le thread executeur APRES ce start ; son vm_init remet
+ * owl_debug_state a zero. On memorise donc les breakpoints ici, hors de
+ * owl_debug_state, et on les rejoue a l'attache (debug_stdio_attach_now).
+ * Une fois attache, toute mutation est AUSSI appliquee en direct (un
+ * set_breakpoint en pleine session doit prendre effet immediatement).
+ * ================================================================ */
+
+static int pending_bp_find(const char* file, int line) {
+    bool hasFile = (file != NULL && file[0] != '\0');
+    for (int i = 0; i < g_pending_bp_count; i++) {
+        if (g_pending_bps[i].line != line) continue;
+        if (g_pending_bps[i].hasFile != hasFile) continue;
+        if (!hasFile) return i;
+        if (strcmp(g_pending_bps[i].file, file) == 0) return i;
+    }
+    return -1;
+}
+
+static void serve_bp_add(const char* file, int line) {
+    bp_lock();
+    if (pending_bp_find(file, line) < 0 && g_pending_bp_count < STDIO_PENDING_BP_MAX) {
+        StdioPendingBp* b = &g_pending_bps[g_pending_bp_count++];
+        if (file && file[0]) {
+            snprintf(b->file, sizeof(b->file), "%s", file);
+            b->hasFile = true;
+        } else {
+            b->file[0] = '\0';
+            b->hasFile = false;
+        }
+        b->line = line;
+    }
+    if (g_stdio.attachDone) owl_debug_set_breakpoint(file, line);
+    bp_unlock();
+}
+
+static void serve_bp_clear(const char* file, int line) {
+    bp_lock();
+    int idx = pending_bp_find(file, line);
+    if (idx >= 0) g_pending_bps[idx] = g_pending_bps[--g_pending_bp_count];
+    if (g_stdio.attachDone) owl_debug_clear_breakpoint(file, line);
+    bp_unlock();
+}
+
+static void serve_bp_clear_all(void) {
+    bp_lock();
+    g_pending_bp_count = 0;
+    if (g_stdio.attachDone) owl_debug_clear_all_breakpoints();
+    bp_unlock();
+}
+
+/* ================================================================
  * Dispatch commandes (identique a celui du listener TCP supprime —
  * meme protocole, transport different)
  * ================================================================ */
@@ -134,19 +218,22 @@ static void dispatch_cmd(int64_t id, const char* cmd, JsonValue* args) {
         const char* file = args ? json_get_string(args, "file") : NULL;
         int line = args ? (int)json_get_int(args, "line", 0) : 0;
         if (line <= 0) { send_response_err(id, "invalid line"); return; }
-        owl_debug_set_breakpoint(file, line);
+        if (g_stdio.serveMode) serve_bp_add(file, line);
+        else                   owl_debug_set_breakpoint(file, line);
         send_response_ok(id, NULL);
         return;
     }
     if (strcmp(cmd, "clear_breakpoint") == 0) {
         const char* file = args ? json_get_string(args, "file") : NULL;
         int line = args ? (int)json_get_int(args, "line", 0) : 0;
-        owl_debug_clear_breakpoint(file, line);
+        if (g_stdio.serveMode) serve_bp_clear(file, line);
+        else                   owl_debug_clear_breakpoint(file, line);
         send_response_ok(id, NULL);
         return;
     }
     if (strcmp(cmd, "clear_all_breakpoints") == 0) {
-        owl_debug_clear_all_breakpoints();
+        if (g_stdio.serveMode) serve_bp_clear_all();
+        else                   owl_debug_clear_all_breakpoints();
         send_response_ok(id, NULL);
         return;
     }
@@ -362,4 +449,74 @@ void debug_stdio_wait_for_run(void) {
     while (!g_stdio.runRequested) {
         stdio_sleep_ms(2);
     }
+}
+
+/* ================================================================
+ * Variante SERVEUR — meme thread lecteur + meme protocole, mais
+ * l'attache (owl_debug_attach, qui snapshote vm.globals) est DIFFEREE : la VM
+ * ne vit pas sur ce thread, elle naitra sur le thread executeur du serve
+ *. On arme juste le front (reader + pause callback + liste pending) ;
+ * l'executeur appelle debug_stdio_attach_now() une fois sa VM prete.
+ * ================================================================ */
+
+bool debug_stdio_start_serve(void) {
+    if (g_stdio.started) return true;
+
+#ifdef _WIN32
+    /* Stdin/stdout en binary : le protocole est ligne-a-ligne, le parent ecrit
+     * du \n qu'on doit voir tel quel (pas de traduction CRLF). */
+    _setmode(_fileno(stdin),  _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
+
+    out_init();
+    bp_init();
+    g_stdio.running    = true;
+    g_stdio.started    = true;
+    g_stdio.serveMode  = true;
+    g_stdio.attachDone = false;
+    owl_debug_set_pause_callback(on_pause);
+
+    /* PAS d'owl_debug_attach() ici : la VM n'existe pas encore sur ce thread.
+     * Les breakpoints recus avant l'attache sont memorises dans la liste
+     * pending (serve_bp_*) et rejoues par debug_stdio_attach_now(). */
+
+#ifdef _WIN32
+    g_stdio.thread = CreateThread(NULL, 0, stdio_thread, NULL, 0, NULL);
+    if (g_stdio.thread == NULL) {
+        fprintf(stderr, "[owl-debug-stdio] CreateThread failed\n");
+        return false;
+    }
+#else
+    if (pthread_create(&g_stdio.thread, NULL, stdio_thread, NULL) != 0) {
+        fprintf(stderr, "[owl-debug-stdio] pthread_create failed\n");
+        return false;
+    }
+#endif
+    return true;
+}
+
+void debug_stdio_attach_now(void) {
+    if (!g_stdio.started || !g_stdio.serveMode) return;
+
+    /* Gate anti-course : attendre que le debugger ait flushe ses breakpoints
+     * initiaux et envoye `run` avant d'attacher et de laisser servir. EOF
+     * (parent disparu) debloque aussi. */
+    debug_stdio_wait_for_run();
+
+    /* Attache sur le thread PROPRIETAIRE de la VM : owl_debug_attach snapshote
+     * vm.globals, qui n'est peuplee que sur ce thread. */
+    owl_debug_attach();
+
+    /* Rejoue les pending et bascule attachDone, atomique vis-a-vis du thread
+     * lecteur : une mutation concurrente est soit deja dans la liste (rejouee
+     * ici), soit appliquee en direct ensuite (attachDone lu true sous le meme
+     * verrou dans serve_bp_add/clear). */
+    bp_lock();
+    for (int i = 0; i < g_pending_bp_count; i++) {
+        const char* f = g_pending_bps[i].hasFile ? g_pending_bps[i].file : NULL;
+        owl_debug_set_breakpoint(f, g_pending_bps[i].line);
+    }
+    g_stdio.attachDone = true;
+    bp_unlock();
 }

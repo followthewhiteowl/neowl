@@ -1,0 +1,10 @@
+// FenêtreDémarrage ET WebserviceDémarrage renseignés ensemble : un projet
+// est lourd OU web, pas les deux -- doit être rejeté à la compilation
+//.
+AppConflit est un Projet
+	PROPRIETES
+		Langues             = [langueFrançais]
+		FenêtreDémarrage    = FEN_Accueil
+		WebserviceDémarrage = ServiceDemo
+	FIN
+FIN

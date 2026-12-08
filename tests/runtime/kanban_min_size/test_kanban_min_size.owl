@@ -1,0 +1,59 @@
+// Runtime GUI (widgets montes, offscreen) : le plancher de taille d'un Champ
+// Kanban doit buter sur la largeur-CONTENU du board (N colonnes a leur minimum
+// + espacement + marges), pas sur la seule Largeur declaree. Sinon la fenetre
+// descend sous le board et la derniere colonne se fait rogner (scrollbar).
+//
+// On mesure le minimum ENFORCE de la fenetre : on la retaille a 1 px de large,
+// Qt la clampe a son minimum, et on relit ..Largeur. La valeur relue EST le
+// minimum effectif.
+//
+//   - 3 colonnes au plancher 240 : contenu = 3x240 + 2x10(espacement) +
+//     2x8(marges) = 756 ; min fenetre = 2x10(X) + 756 = 776. L'ancienne butee
+//     (Largeur declaree 600 -> min 620) rognait le board.
+//   - Ajout d'une 4e colonne : contenu = 4x240 + 3x10 + 16 = 1006 ; min = 1026
+//     (le plancher est RECALCULE a la mutation de colonnes).
+//   - Agrandissement : la fenetre suit au-dela du minimum (non-regression).
+//   - Mode mono : une colonne pleine largeur, les autres defilent ; le plancher
+//     NE gonfle PAS avec le nombre de colonnes, il reste la Largeur declaree
+//     (min = 2x10 + 600 = 620).
+
+TestModeHeadless(Faux)
+
+// --- 1. Multi, 3 colonnes : la fenetre bute sur le contenu du board (776),
+// pas sur la Largeur declaree (620). C'est le coeur du correctif.
+OuvreSoeur(FEN_KanbanMin)
+Temporise(80)
+
+FEN_KanbanMin..Largeur = 1
+Temporise(40)
+dbgVérifieEgalité(FEN_KanbanMin..Largeur, 776,
+"3 colonnes : le minimum fenetre bute sur le contenu du board (756 + 2x10)")
+
+// --- 2. Ajout d'une 4e colonne : le plancher est recalcule, le minimum grandit.
+KanbanAjouteListe(KAN_Min, "D")
+Temporise(60)
+FEN_KanbanMin..Largeur = 1
+Temporise(40)
+dbgVérifieEgalité(FEN_KanbanMin..Largeur, 1026,
+"4 colonnes : plancher recalcule a l'ajout (1006 + 2x10)")
+
+// --- 3. Agrandissement : la fenetre suit au-dela du minimum (non-regression).
+FEN_KanbanMin..Largeur = 1200
+Temporise(40)
+dbgVérifieEgalité(FEN_KanbanMin..Largeur, 1200,
+"Agrandissement : la fenetre suit librement au-dessus du minimum")
+
+Ferme(FEN_KanbanMin)
+
+// --- 4. Mode mono : le plancher ne gonfle pas avec les colonnes (une seule
+// visible, les autres defilent) ; min = Largeur declaree (620).
+OuvreSoeur(FEN_KanbanMinMono)
+Temporise(80)
+
+FEN_KanbanMinMono..Largeur = 1
+Temporise(40)
+dbgVérifieEgalité(FEN_KanbanMinMono..Largeur, 620,
+"Mono : le plancher reste la Largeur declaree (pas de somme des colonnes)")
+
+Ferme(FEN_KanbanMinMono)
+dbgBilanTest()

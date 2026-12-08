@@ -21,6 +21,9 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 OWL_ROOT="$(cd "$ROOT/../../.." && pwd)"
 
+# shellcheck source=tests/cli/serve/_lib.sh
+. "$ROOT/../serve/_lib.sh"
+
 OWL="${OWL_BIN:-$OWL_ROOT/build/owl.exe}"
 if [ ! -f "$OWL" ]; then
     echo "owl.exe introuvable: $OWL — lance 'make' d'abord"
@@ -42,13 +45,12 @@ PID_DEV=$!
 
 attend_etat() {
     local outfile="$1" pid="$2"
-    local deadline=$((SECONDS + 6))
-    while [ $SECONDS -lt $deadline ]; do
-        if grep -qE "en écoute|en ecoute" "$outfile" 2>/dev/null; then echo "monte"; return; fi
-        if ! kill -0 "$pid" 2>/dev/null; then echo "sorti"; return; fi
-        sleep 0.2
-    done
-    echo "timeout"
+    serve_wait_mount "$outfile" "" "$pid"
+    case $? in
+        0) echo "monte"   ;;
+        1) echo "sorti"   ;;
+        *) echo "timeout" ;;
+    esac
 }
 STATE_SERVE="$(attend_etat "$OUT_SERVE" "$PID_SERVE")"
 STATE_DEV="$(attend_etat "$OUT_DEV" "$PID_DEV")"
@@ -83,9 +85,8 @@ else
     fi
 fi
 
-kill "$PID_SERVE" "$PID_DEV" 2>/dev/null
-wait "$PID_SERVE" 2>/dev/null
-wait "$PID_DEV" 2>/dev/null
+serve_teardown "$PID_SERVE"
+serve_teardown "$PID_DEV"
 for P in "$PORT_SERVE" "$PORT_DEV"; do
     PID=$(netstat -ano 2>/dev/null | grep ":$P " | grep -i LISTENING | awk '{print $NF}' | head -1)
     [ -n "$PID" ] && taskkill //F //PID "$PID" >/dev/null 2>&1

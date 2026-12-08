@@ -1,0 +1,56 @@
+// Fenetre voisine du test ModeAffichage du Champ Kanban.
+//
+// Le board porte 3 colonnes, chacune teintee d'une CouleurFond DISTINCTE :
+// rouge / vert / bleu. Ces teintes sont la sonde du test : selon le mode
+// d'affichage, un meme point du viewport tombe sur une colonne differente.
+//
+//   - MultiListe (defaut) : les 3 colonnes sont cote a cote. A gauche on voit
+//     la colonne rouge, a droite la colonne bleue (la 3e).
+//   - MonoListe : une seule colonne occupe toute la largeur du viewport. A
+//     gauche ET a droite on voit la MEME colonne (la rouge, 1re).
+//
+// Le board fait 660 de large : en multi les colonnes au plancher 240 debordent
+// (scroll horizontal), la 3e (bleue) reste visible a droite.
+
+FEN_KanbanMode est une Fenêtre
+	PROPRIETES
+		Titre       = "Kanban — ModeAffichage mono / multi"
+		Disposition = dispLibre
+		Largeur     = 700
+		Hauteur     = 480
+	FIN
+
+	KAN_Mode est un Champ Kanban
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 660
+			Hauteur = 440
+		FIN
+	FIN
+
+	PROCEDURE FinInitialisation()
+		colA est un Champ = KanbanAjouteListe(KAN_Mode, "A")
+		colB est un Champ = KanbanAjouteListe(KAN_Mode, "B")
+		colC est un Champ = KanbanAjouteListe(KAN_Mode, "C")
+
+		// Teintes distinctes : sonde pixel du test.
+		colA..CouleurFond = RVB(255, 80, 80)
+		colB..CouleurFond = RVB(80, 200, 80)
+		colC..CouleurFond = RVB(80, 120, 255)
+
+		// Une carte courte par colonne (en haut) : l'aire du bas de chaque liste
+		// reste vide, la teinte de colonne y affleure (liste transparente).
+		cA est un kanbanCarte
+		cA..Titre = "a"
+		KanbanAjouteCarte(KAN_Mode, colA, cA)
+
+		cB est un kanbanCarte
+		cB..Titre = "b"
+		KanbanAjouteCarte(KAN_Mode, colB, cB)
+
+		cC est un kanbanCarte
+		cC..Titre = "c"
+		KanbanAjouteCarte(KAN_Mode, colC, cC)
+	FIN
+FIN

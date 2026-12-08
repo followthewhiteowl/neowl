@@ -1,0 +1,37 @@
+// @sujet : CalendrierSélecteur, CalendarPicker
+// @résumé : sélecteur de date modal autonome (n'exige ni champ Calendrier ni
+// champ Date). En mode headless la modale ne s'ouvre pas : la native retourne
+// directement la date initiale, ou Null si aucune date n'est fournie. C'est ce
+// garde-fou qui la rend testable sans interface graphique.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_selecteur_headless_retourne_date_initiale()
+	dInit est une date = ChaîneVersDate("20260514")
+
+	dChoisie est une date = CalendrierSélecteur(dInit)
+	dbgVérifieEgalité(dChoisie, dInit, "Headless : CalendrierSélecteur(date) retourne la date initiale sans bloquer")
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_selecteur_headless_titre_sans_effet_sur_retour()
+	dInit est une date = ChaîneVersDate("20261225")
+
+	dChoisie est une date = CalendrierSélecteur(dInit, "Choisir une date de livraison")
+	dbgVérifieEgalité(dChoisie, dInit, "Headless : le titre n'altère pas le retour (toujours la date initiale)")
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_selecteur_headless_sans_argument_est_null()
+	dChoisie est une date = CalendrierSélecteur()
+	dbgVérifieNull(dChoisie, "Headless : sans date initiale, CalendrierSélecteur() retourne Null")
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_selecteur_bilingue_calendarpicker()
+	dInit est une date = ChaîneVersDate("20270101")
+
+	dChoisie est une date = CalendarPicker(dInit)
+	dbgCheckEqual(dChoisie, dInit, "Headless : CalendarPicker(date) returns the initial date")
+FIN

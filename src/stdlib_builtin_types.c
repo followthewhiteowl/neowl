@@ -278,6 +278,7 @@ static ObjInstance* build_Projet_template(void) {
     inst_field_set_str(tpl, "Licence",          "");
     inst_field_set_str(tpl, "Theme",            "");
     inst_field_set_str(tpl, "FenetreDemarrage", "");
+    inst_field_set_str(tpl, "WebserviceDemarrage", "");
     inst_field_set_str(tpl, "FormatDate",       "");
     inst_field_set_str(tpl, "FormatHeure",      "");
     inst_field_set_str(tpl, "FormatDuree",      "");
@@ -1550,6 +1551,74 @@ static ObjInstance* build_styleKanban_template(void) {
     return tpl;
 }
 
+/* styleCalendrierCellule — brique texte d'une categorie de cellule
+ * du Calendrier (jour, week-end, en-tete, ...). Feuilles plates CouleurFond /
+ * Couleur + sous-objet Police (surcharge). Sentinelles -1 = « non pose ». */
+static ObjInstance* build_styleCalendrierCellule_template(void) {
+    ObjString* name = obj_copy_string("styleCalendrierCellule", 22);
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    inst_field_set_int(tpl, "CouleurFond", -1);
+    inst_field_set_int(tpl, "Couleur",     -1);
+    {
+        ObjInstance* poli = build_Police_surcharge_template();
+        vm_push(OBJ_VAL(poli));
+        set_field_instance(tpl, "Police", poli);
+        vm_pop();
+    }
+    vm_pop();
+    return tpl;
+}
+
+/* styleCalendrierFond — fond du champ Calendrier derriere la grille.
+ * Feuilles plates CouleurFond / Marge. Sentinelles -1 = « non pose ». */
+static ObjInstance* build_styleCalendrierFond_template(void) {
+    ObjString* name = obj_copy_string("styleCalendrierFond", 19);
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    inst_field_set_int(tpl, "CouleurFond", -1);
+    inst_field_set_int(tpl, "Marge",       -1);
+    vm_pop();
+    return tpl;
+}
+
+/* styleCalendrier — modele de style typé du Champ Calendrier. Neuf
+ * sous-elements : Fond (le panneau derriere la grille) et huit cellules texte
+ * par categorie (Jour, WeekEnd, HorsMois, Aujourdhui, Sélection, Entête,
+ * NumSemaine, Navigation). Coexiste avec le stylage par jour precis
+ * (Calendrier[date]..propriété) : deux casiers distincts. */
+static ObjInstance* build_styleCalendrier_template(void) {
+    ObjString* name = obj_copy_string("styleCalendrier", 15);
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    {
+        ObjInstance* f = build_styleCalendrierFond_template();
+        vm_push(OBJ_VAL(f));
+        set_field_instance(tpl, "Fond", f);
+        vm_pop();
+    }
+    {
+        static const char* const cats[] = {
+            "Jour", "WeekEnd", "HorsMois", "Aujourdhui", "Selection",
+            "Entete", "NumSemaine", "Navigation", NULL
+        };
+        for (int i = 0; cats[i] != NULL; i++) {
+            ObjInstance* c = build_styleCalendrierCellule_template();
+            vm_push(OBJ_VAL(c));
+            set_field_instance(tpl, cats[i], c);
+            vm_pop();
+        }
+    }
+    vm_pop();
+    return tpl;
+}
+
 /*  (ticket C) — styleMenuPrincipal : brique texte des surfaces
  * stateful du menu (Barre + OptionMenu). Palette MINIMALE, pertinente pour un
  * menu : Couleur (texte), CouleurFond, Police. Pas de Retraits ni de Cadre
@@ -1939,6 +2008,38 @@ static ObjInstance* build_httpReponse_template(void) {
     return tpl;
 }
 
+static ObjInstance* build_CommandeResultat_template(void) {
+    ObjString* name = obj_copy_string("CommandeResultat", 16);
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+
+    inst_field_set_bool(tpl, "Succes",       false);
+    inst_field_set_int (tpl, "CodeRetour",   0);
+    inst_field_set_str (tpl, "Sortie",       "");
+    inst_field_set_str (tpl, "SortieErreur", "");
+    inst_field_set_int (tpl, "PID",          0);
+    inst_field_set_bool(tpl, "Expire",       false);
+
+    return tpl;
+}
+
+static ObjInstance* build_CommandeOptions_template(void) {
+    ObjString* name = obj_copy_string("CommandeOptions", 15);
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+
+    inst_field_set_int(tpl, "ModeSortie", OWL_CMD_CAPTURE);
+    inst_field_set_int(tpl, "ModeErreur", OWL_CMD_CAPTURE);
+    inst_field_set_str(tpl, "RepertoireTravail", "");
+    inst_field_set_int(tpl, "Timeout", 0);
+    inst_field_set_str(tpl, "EntreeStandard", "");
+    set_field_assoc_chaines(tpl, "Environnement");
+
+    return tpl;
+}
+
 /* AWSSession — identifiants AWS statiques passés en 1er argument d'AWSRequête.
  * Tous les champs sont des chaînes, vides par défaut : la validation (région /
  * clés obligatoires) se fait à l'appel, pas à la construction. */
@@ -2188,6 +2289,34 @@ static const OwlField FIELDS_httpReponse[] = {
     {"Entete",               "Entête",  "tableau associatif de chaînes", "",  "entêtes de réponse", "response headers", .nameEN="Headers"},
     {"EnteteBrut",           "EntêteBrut","chaîne",                      "\"\"", "entêtes bruts", "raw headers", .nameEN="RawHeaders"},
     {"URL",                  NULL,      "chaîne",                      "\"\"", "URL finale après redirects", "final URL after redirects", .nameEN="URL"},
+    {0},
+};
+
+/* Enum cmd* défini dans stdlib_runtime.c (proximité de la native qui le
+ * consomme). Importé ici pour contraindre les champs ModeSortie / ModeErreur. */
+extern const OwlEnum E_cmdFlux;
+
+/* CommandeRésultat — résultat (lecture seule) d'ExécuteCommande. */
+static const OwlField FIELDS_CommandeResultat[] = {
+    {"Succes",       "Succès",  "booléen", "Faux", "Vrai si le programme s'est terminé normalement avec le code de retour 0 et sans expiration", "True if the program ended normally with exit code 0 and did not time out", .nameEN="Success"},
+    {"CodeRetour",   NULL,      "entier",  "0",    "code de sortie du programme", "program exit code", .nameEN="ExitCode"},
+    {"Sortie",       NULL,      "chaîne",  "\"\"", "sortie standard capturée (vide si ModeSortie n'est pas cmdCapture)", "captured standard output (empty if OutputMode is not cmdCapture)", .nameEN="Output"},
+    {"SortieErreur", NULL,      "chaîne",  "\"\"", "sortie d'erreur capturée (vide si ModeErreur n'est pas cmdCapture ; contient aussi la sortie standard en cas de fusion)", "captured error output (empty if ErrorMode is not cmdCapture; also holds standard output when merged)", .nameEN="ErrorOutput"},
+    {"PID",          NULL,      "entier",  "0",    "identifiant du process lancé", "launched process identifier", .nameEN="PID"},
+    {"Expire",       "Expiré",  "booléen", "Faux", "Vrai si le process a été tué pour dépassement du Timeout", "True if the process was killed for exceeding Timeout", .nameEN="TimedOut"},
+    {0},
+};
+
+/* CommandeOptions — options de lancement d'ExécuteCommande. */
+static const OwlField FIELDS_CommandeOptions[] = {
+    {"ModeSortie",        NULL,                "entier", "cmdCapture", "destination de la sortie standard", "standard output destination",
+     .allowedBase=&E_cmdFlux, .nameEN="OutputMode"},
+    {"ModeErreur",        NULL,                "entier", "cmdCapture", "destination de la sortie d'erreur (seul champ acceptant cmdFusionne)", "error output destination (only field that accepts cmdMerge)",
+     .allowedBase=&E_cmdFlux, .nameEN="ErrorMode"},
+    {"RepertoireTravail", "RépertoireTravail", "chaîne", "\"\"", "dossier de travail du process (défaut : dossier courant)", "working directory of the process (default: current directory)", .nameEN="WorkingDirectory"},
+    {"Timeout",           NULL,                "entier", "0", "délai maximal en millisecondes avant de tuer le process (0 = illimité)", "maximum delay in milliseconds before killing the process (0 = unlimited)", .nameEN="Timeout"},
+    {"EntreeStandard",    "EntréeStandard",    "chaîne", "\"\"", "texte écrit sur l'entrée standard du process, puis l'entrée est fermée", "text written to the process standard input, then the input is closed", .nameEN="StandardInput"},
+    {"Environnement",     NULL,                "tableau associatif de chaînes", "", "variables d'environnement ajoutées ou écrasées en plus de l'environnement hérité (overlay)", "environment variables added to or overriding the inherited environment (overlay)", .nameEN="Environment"},
     {0},
 };
 
@@ -2556,6 +2685,8 @@ static const OwlField FIELDS_FormatMonetaire[] = {
 
 static const char* const ALIAS_httpRequete[] = { "httpRequete", "httpRequest", NULL };
 static const char* const ALIAS_httpReponse[] = { "httpReponse", "httpResponse", NULL };
+static const char* const ALIAS_CommandeResultat[] = { "CommandeResultat", "CommandResult", NULL };
+static const char* const ALIAS_CommandeOptions[]  = { "CommandeOptions",  "CommandOptions", NULL };
 static const char* const ALIAS_pdfParametre[] = { "pdfParametre", "pdfParameter", NULL };
 static const char* const ALIAS_FichierDisque[] = { "DiskFile", NULL };
 static const char* const ALIAS_FichierTeleverse[] = { "UploadedFile", NULL };
@@ -2599,6 +2730,12 @@ static const char* const ALIAS_styleKanbanColonne[]          = { "styleKanbanCol
 static const char* const ALIAS_styleKanbanCarte[]            = { "styleKanbanCard", NULL };
 static const char* const ALIAS_styleKanbanCarteEtat[]        = { "styleKanbanCardState", NULL };
 static const char* const ALIAS_styleKanbanCarteEnDeplacement[] = { "styleKanbanDraggedCard", NULL };
+
+/*  — styleCalendrier : type racine avec forme EN distincte
+ * ("Calendar"), sous-types avec formes EN parent-prefixees. */
+static const char* const ALIAS_styleCalendrier[]        = { "styleCalendar", NULL };
+static const char* const ALIAS_styleCalendrierCellule[] = { "styleCalendarCell", NULL };
+static const char* const ALIAS_styleCalendrierFond[]    = { "styleCalendarBackground", NULL };
 static const char* const ALIAS_styleImageBouton[]     = { "styleButtonImage", NULL };
 static const char* const ALIAS_styleImageBoutonBase[]  = { "styleButtonImageBase", NULL };
 static const char* const ALIAS_styleImageBoutonEtats[] = { "styleButtonImageStates", NULL };
@@ -3481,6 +3618,80 @@ static const OwlField FIELDS_styleKanban[] = {
     {0},
 };
 
+/* styleCalendrierCellule — brique texte d'une categorie de cellule
+ * du Calendrier. CouleurFond + Couleur + sous-objet Police. */
+static const OwlField FIELDS_styleCalendrierCellule[] = {
+    {"CouleurFond", NULL, "entier", "-1",
+     "Couleur de fond de la cellule (RVB packé BGR ; -1 = pas de fond).",
+     "Cell background color (RGB packed BGR ; -1 = no fill).",
+     .allowedBase=&E_Couleur, .nameEN="BackgroundColor"},
+    {"Couleur", NULL, "entier", "-1",
+     "Couleur du texte de la cellule (RVB packé BGR ; -1 = defaut).",
+     "Cell text color (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="Color"},
+    {"Police", NULL, "Police", "Police par defaut",
+     "Descripteur de police imbrique (Nom/Taille/Gras/Italique/...).",
+     "Embedded font descriptor (Name/Size/Bold/Italic/...).",
+     .nameEN="Font"},
+    {0},
+};
+
+/* styleCalendrierFond — fond du champ Calendrier derriere la grille.
+ * CouleurFond + Marge. */
+static const OwlField FIELDS_styleCalendrierFond[] = {
+    {"CouleurFond", NULL, "entier", "-1",
+     "Couleur de fond du champ derriere la grille (RVB packé BGR ; -1 = pas de fond).",
+     "Field background color behind the grid (RGB packed BGR ; -1 = no fill).",
+     .allowedBase=&E_Couleur, .nameEN="BackgroundColor"},
+    {"Marge", NULL, "entier", "-1",
+     "Marge interieure autour de la grille en pixels (-1 = defaut).",
+     "Inner margin around the grid in pixels (-1 = default).",
+     .nameEN="Margin"},
+    {0},
+};
+
+/* styleCalendrier — modele de style typé du Champ Calendrier. Fond
+ * (le panneau) + huit cellules texte par categorie. */
+static const OwlField FIELDS_styleCalendrier[] = {
+    {"Fond", NULL, "styleCalendrierFond", "{}",
+     "Sous-element fond du champ (CouleurFond, Marge).",
+     "Field background sub-element (BackgroundColor, Margin).",
+     .nameEN="Background"},
+    {"Jour", NULL, "styleCalendrierCellule", "{}",
+     "Sous-element cellule d'un jour normal du mois (CouleurFond, Couleur, Police).",
+     "Normal month day cell sub-element (BackgroundColor, Color, Font).",
+     .nameEN="Day"},
+    {"WeekEnd", NULL, "styleCalendrierCellule", "{}",
+     "Sous-element cellule des jours de week-end (CouleurFond, Couleur, Police).",
+     "Weekend day cell sub-element (BackgroundColor, Color, Font).",
+     .nameEN="Weekend"},
+    {"HorsMois", NULL, "styleCalendrierCellule", "{}",
+     "Sous-element cellule des jours des mois adjacents (CouleurFond, Couleur, Police).",
+     "Adjacent-month day cell sub-element (BackgroundColor, Color, Font).",
+     .nameEN="OutOfMonth"},
+    {"Aujourdhui", NULL, "styleCalendrierCellule", "{}",
+     "Sous-element cellule du jour courant (CouleurFond, Couleur, Police).",
+     "Current day cell sub-element (BackgroundColor, Color, Font).",
+     .nameEN="Today"},
+    {"Selection", "S\xc3\xa9lection", "styleCalendrierCellule", "{}",
+     "Sous-element cellule du jour selectionne (CouleurFond, Couleur, Police).",
+     "Selected day cell sub-element (BackgroundColor, Color, Font).",
+     .nameEN="Selected"},
+    {"Entete", "Ent\xc3\xaate", "styleCalendrierCellule", "{}",
+     "Sous-element cellule d'en-tete des noms de jours (CouleurFond, Couleur, Police).",
+     "Day-name header cell sub-element (BackgroundColor, Color, Font).",
+     .nameEN="Header"},
+    {"NumSemaine", NULL, "styleCalendrierCellule", "{}",
+     "Sous-element cellule de la colonne des numeros de semaine (CouleurFond, Couleur, Police).",
+     "Week-number column cell sub-element (BackgroundColor, Color, Font).",
+     .nameEN="WeekNumber"},
+    {"Navigation", NULL, "styleCalendrierCellule", "{}",
+     "Sous-element cellule de la barre de navigation mois/annee (CouleurFond, Couleur, Police).",
+     "Month/year navigation bar cell sub-element (BackgroundColor, Color, Font).",
+     .nameEN="Navigation"},
+    {0},
+};
+
 /* styleZoneBoutonBase — type PLAT de la surcharge par etat du bouton
  *. La brique seule : PAS de membre Etats (fin de chaine). */
 static const OwlField FIELDS_styleZoneBoutonBase[] = {
@@ -3985,6 +4196,21 @@ static const OwlField FIELDS_Projet[] = {
      "instance declared as a Window in a companion file. Unset = no automatic "
      "opening (headless project).",
      .nameEN="StartupWindow"},
+    {"WebserviceDemarrage", "WebserviceD\xc3\xa9marrage", "ServiceREST",
+     "\"\"",
+     "Service web d\xc3\xa9marr\xc3\xa9 au lancement du projet : r\xc3\xa9"
+     "f\xc3\xa9" "rence (sans guillemets) vers une instance d\xc3\xa9"
+     "clar\xc3\xa9" "e `est un ServiceREST` dans un compagnon. Renseign\xc3\xa9"
+     ", le lancement du projet sert ce service (127.0.0.1:8080 par d\xc3\xa9"
+     "faut) au lieu d'ex\xc3\xa9" "cuter puis sortir. Exclusif avec "
+     "Fen\xc3\xaatreD\xc3\xa9marrage : un projet est soit une interface, soit "
+     "un service web.",
+     "Web service started when the project launches: reference (no quotes) to "
+     "an instance declared as a ServiceREST in a companion file. When set, "
+     "launching the project serves this service (127.0.0.1:8080 by default) "
+     "instead of running then exiting. Exclusive with StartupWindow: a project "
+     "is either an interface or a web service.",
+     .nameEN="StartupWebservice"},
     {"FormatDate",  NULL, "cha\xc3\xaene", "\"\"",
      "Format de date par d\xc3\xa9" "faut du projet : gabarit de jetons "
      "(JJ, MM, AAAA...) appliqu\xc3\xa9 aux champs Date qui ne portent pas "
@@ -4187,6 +4413,24 @@ static const OwlTypeDef TYPES[] = {
       .fields         = FIELDS_httpReponse,
       .nameEN         = "httpResponse",
       .genre          = OWL_GENRE_F },   /* la réponse */
+    { .canonical      = "CommandeR\xc3\xa9sultat",  /* CommandeRésultat */
+      .canonicalAscii = "CommandeResultat",
+      .aliases        = ALIAS_CommandeResultat,
+      .category       = "Syst\xc3\xa8me",
+      .descFR         = "Résultat d'ExécuteCommande (lecture seule) : Succès, CodeRetour, Sortie, SortieErreur, PID, Expiré.",
+      .descEN         = "Result of RunCommand (read-only): Success, ExitCode, Output, ErrorOutput, PID, TimedOut.",
+      .fields         = FIELDS_CommandeResultat,
+      .nameEN         = "CommandResult",
+      .genre          = OWL_GENRE_F },   /* la ... (aligné sur l'article du fixture) */
+    { .canonical      = "CommandeOptions",
+      .canonicalAscii = "CommandeOptions",
+      .aliases        = ALIAS_CommandeOptions,
+      .category       = "Syst\xc3\xa8me",
+      .descFR         = "Options de lancement passées à ExécuteCommande : ModeSortie, ModeErreur, RépertoireTravail, Timeout, EntréeStandard, Environnement.",
+      .descEN         = "Launch options passed to RunCommand: OutputMode, ErrorMode, WorkingDirectory, Timeout, StandardInput, Environment.",
+      .fields         = FIELDS_CommandeOptions,
+      .nameEN         = "CommandOptions",
+      .genre          = OWL_GENRE_F },   /* les options */
     { .canonical      = "AWSSession",
       .canonicalAscii = "AWSSession",
       .aliases        = NULL,
@@ -4500,6 +4744,33 @@ static const OwlTypeDef TYPES[] = {
       .fields         = FIELDS_styleKanbanCarteEnDeplacement,
       .nameEN         = "styleKanbanDraggedCard",
       .genre          = OWL_GENRE_F },   /* la carte en déplacement */
+    { .canonical      = "styleCalendrier",
+      .canonicalAscii = "styleCalendrier",
+      .aliases        = ALIAS_styleCalendrier,
+      .category       = "Affichage",
+      .descFR         = "Descripteur de style typé du Champ Calendrier. Struct de sous-éléments : Fond (le panneau derrière la grille : CouleurFond, Marge) et huit cellules texte par catégorie, chacune avec CouleurFond, Couleur et Police : Jour (jour normal), WeekEnd (samedi et dimanche), HorsMois (jours des mois adjacents), Aujourdhui (jour courant), Sélection (jour sélectionné), Entête (noms des jours), NumSemaine (colonne des numéros de semaine) et Navigation (barre mois/année). Appliqué via 'CAL_X..Style = STY_Y'. Coexiste avec le stylage par jour précis via 'Calendrier[uneDate]..propriété'.",
+      .descEN         = "Typed style descriptor for the Calendar field. Struct of sub-elements: Background (the panel behind the grid: BackgroundColor, Margin) and eight per-category text cells, each with BackgroundColor, Color and Font: Day (normal day), Weekend (Saturday and Sunday), OutOfMonth (adjacent-month days), Today (current day), Selected (selected day), Header (day names), WeekNumber (week-number column) and Navigation (month/year bar). Applied via 'CAL_X..Style = STY_Y'. Coexists with per-day styling via 'Calendar[aDate]..property'.",
+      .fields         = FIELDS_styleCalendrier,
+      .nameEN         = "styleCalendar",
+      .genre          = OWL_GENRE_M },   /* le style de Calendrier */
+    { .canonical      = "styleCalendrierCellule",
+      .canonicalAscii = "styleCalendrierCellule",
+      .aliases        = ALIAS_styleCalendrierCellule,
+      .category       = "Affichage",
+      .descFR         = "Sous-élément cellule d'un styleCalendrier, partagé par chaque catégorie de jour ou de bandeau. Feuilles : CouleurFond, Couleur (le texte) et le sous-objet Police (Nom, Taille, Gras, Italique). Statique.",
+      .descEN         = "Cell sub-element of a styleCalendar, shared by every day or band category. Leaves: BackgroundColor, Color (the text) and the Font sub-object (Name, Size, Bold, Italic). Static.",
+      .fields         = FIELDS_styleCalendrierCellule,
+      .nameEN         = "styleCalendarCell",
+      .genre          = OWL_GENRE_F },   /* la cellule */
+    { .canonical      = "styleCalendrierFond",
+      .canonicalAscii = "styleCalendrierFond",
+      .aliases        = ALIAS_styleCalendrierFond,
+      .category       = "Affichage",
+      .descFR         = "Sous-élément fond d'un styleCalendrier (le panneau derrière la grille). Feuilles : CouleurFond et Marge (marge intérieure autour de la grille). Statique.",
+      .descEN         = "Background sub-element of a styleCalendar (the panel behind the grid). Leaves: BackgroundColor and Margin (inner margin around the grid). Static.",
+      .fields         = FIELDS_styleCalendrierFond,
+      .nameEN         = "styleCalendarBackground",
+      .genre          = OWL_GENRE_M },   /* le fond */
     { .canonical      = "styleCadreExt\xc3\xa9rieur",   /* styleCadreExtérieur */
       .canonicalAscii = "styleCadreExterieur",
       .aliases        = ALIAS_styleCadreExterieur,
@@ -5099,6 +5370,18 @@ void register_builtin_types(void) {
     register_global_instance("httpR\xc3\xa9ponse", httpRep);   /* httpRéponse */
     vm_pop(); vm_pop();
 
+    /* ExécuteCommande — résultat + options. */
+    ObjInstance* cmdRes = build_CommandeResultat_template();
+    vm_push(OBJ_VAL(cmdRes));
+    ObjInstance* cmdOpt = build_CommandeOptions_template();
+    vm_push(OBJ_VAL(cmdOpt));
+    register_global_instance("CommandeResultat", cmdRes);
+    register_global_instance("CommandeR\xc3\xa9sultat", cmdRes);  /* CommandeRésultat */
+    register_global_instance("CommandResult",    cmdRes);        /* alias EN */
+    register_global_instance("CommandeOptions",  cmdOpt);
+    register_global_instance("CommandOptions",   cmdOpt);        /* alias EN */
+    vm_pop(); vm_pop();
+
     /* AWSSession — identifiants AWS statiques. */
     ObjInstance* awsSess = build_AWSSession_template();
     vm_push(OBJ_VAL(awsSess));
@@ -5378,6 +5661,24 @@ void register_builtin_types(void) {
         ObjInstance* styleKanbanTpl = build_styleKanban_template();
         vm_push(OBJ_VAL(styleKanbanTpl));
         register_global_instance("styleKanban", styleKanbanTpl);  /* "Kanban" identique FR/EN, pas d'alias distinct */
+
+        /* styleCalendrier — modele widget du Champ Calendrier.
+         * 9 sous-elements (Fond + 8 cellules par categorie). Forme EN distincte
+         * "styleCalendar" ; sous-types avec alias EN parent-prefixes. */
+        ObjInstance* styleCalCelluleTpl = build_styleCalendrierCellule_template();
+        vm_push(OBJ_VAL(styleCalCelluleTpl));
+        register_global_instance("styleCalendrierCellule", styleCalCelluleTpl);
+        register_global_instance("styleCalendarCell",      styleCalCelluleTpl);  /* alias EN */
+
+        ObjInstance* styleCalFondTpl = build_styleCalendrierFond_template();
+        vm_push(OBJ_VAL(styleCalFondTpl));
+        register_global_instance("styleCalendrierFond",    styleCalFondTpl);
+        register_global_instance("styleCalendarBackground", styleCalFondTpl);  /* alias EN */
+
+        ObjInstance* styleCalendrierTpl = build_styleCalendrier_template();
+        vm_push(OBJ_VAL(styleCalendrierTpl));
+        register_global_instance("styleCalendrier", styleCalendrierTpl);
+        register_global_instance("styleCalendar",   styleCalendrierTpl);  /* alias EN */
 
         /* styleBouton — modele widget du Champ Bouton. Sous-element
          * Bouton stateful (palette survol/appuyé/focus/grisé) + CadreExtérieur

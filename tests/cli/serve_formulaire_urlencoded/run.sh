@@ -34,6 +34,9 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 OWL_ROOT="$(cd "$ROOT/../../.." && pwd)"
 
+# shellcheck source=tests/cli/serve/_lib.sh
+. "$ROOT/../serve/_lib.sh"
+
 OWL="${OWL_BIN:-$OWL_ROOT/build/owl.exe}"
 if [ ! -f "$OWL" ]; then
     echo "owl.exe introuvable: $OWL — lance 'make' d'abord"
@@ -49,19 +52,12 @@ OUT="$(mktemp)"
 (cd "$FIXT_DIR" && "$OWL" serve "$FICHIER" --port "$PORT") > "$OUT" 2>&1 &
 PID=$!
 
-DEADLINE=$((SECONDS + 5))
-STATE="timeout"
-while [ $SECONDS -lt $DEADLINE ]; do
-    if grep -qE "en écoute|en ecoute" "$OUT" 2>/dev/null; then
-        STATE="monte"
-        break
-    fi
-    if ! kill -0 "$PID" 2>/dev/null; then
-        STATE="sorti"
-        break
-    fi
-    sleep 0.2
-done
+serve_wait_mount "$OUT" "" "$PID"
+case $? in
+    0) STATE="monte"   ;;
+    1) STATE="sorti"   ;;
+    *) STATE="timeout" ;;
+esac
 
 RC=1
 if [ "$STATE" = "monte" ]; then
@@ -84,10 +80,7 @@ if [ "$STATE" = "monte" ]; then
     CONTENU="$(cat "$OUT")"
     rm -f "$OUT"
 
-    if kill -0 "$PID" 2>/dev/null; then
-        kill "$PID" 2>/dev/null
-        wait "$PID" 2>/dev/null
-    fi
+    serve_teardown "$PID"
 
     OK_NOM=1
     if [ "$CODE_NOM" != "200" ] || [ "$CORPS_NOM" != "jean|a@b.c|31" ]; then OK_NOM=0; fi
@@ -118,15 +111,12 @@ if [ "$STATE" = "monte" ]; then
 elif [ "$STATE" = "sorti" ]; then
     CONTENU="$(cat "$OUT")"
     rm -f "$OUT"
-    if kill -0 "$PID" 2>/dev/null; then
-        kill "$PID" 2>/dev/null
-        wait "$PID" 2>/dev/null
-    fi
+    serve_teardown "$PID"
     if echo "$CONTENU" | grep -q "Formulaire" \
         && echo "$CONTENU" | grep -qi "OpérationHTTP"; then
         echo "cli_serve_formulaire_urlencoded: RESULT: RED (bonne raison -- 'Formulaire' inconnue pour OpérationHTTP, propriété pas encore implémentée)"
     else
-        echo "cli_serve_formulaire_urlencoded: RESULT: RED (MAUVAISE raison -- sortie inattendue, cf ci-dessous)"
+        echo "cli_serve_formulaire_urlencoded: RESULT: RED (MAUVAISE raison -- process sorti avant montage, sortie inattendue cf ci-dessous)"
         echo "--- sortie 'owl serve' ---"
         echo "$CONTENU"
     fi
@@ -134,11 +124,8 @@ elif [ "$STATE" = "sorti" ]; then
 else
     CONTENU="$(cat "$OUT")"
     rm -f "$OUT"
-    if kill -0 "$PID" 2>/dev/null; then
-        kill "$PID" 2>/dev/null
-        wait "$PID" 2>/dev/null
-    fi
-    echo "cli_serve_formulaire_urlencoded: RESULT: RED (timeout -- ni erreur de compilation ni montage détectés sous 5s)"
+    serve_teardown "$PID"
+    echo "cli_serve_formulaire_urlencoded: RESULT: RED (timeout -- ni erreur de compilation ni montage détectés dans le budget)"
     echo "--- sortie 'owl serve' ---"
     echo "$CONTENU"
     RC=1

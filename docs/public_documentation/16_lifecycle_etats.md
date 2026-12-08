@@ -357,6 +357,8 @@ correspondantes **au début de la séquence** (étape 1), avant
 | `Format` | enum | `formatA4` (défaut), `formatA3`, `formatA5`, `formatLetter`, `formatLegal` |
 | `Orientation` | enum | `orientPortrait` (défaut), `orientPaysage` |
 | `MargeHaut`, `MargeBas`, `MargeGauche`, `MargeDroite` | entier (mm) | — |
+| `ImageFond` | chaîne (chemin) | Image de fond du formulaire, rendue plein-page sous les champs. Vide (défaut) = aucun fond. |
+| `ImageFondImprimée` | booléen | `Faux` (défaut) = le fond n'est pas émis (cas d'une impression sur papier déjà pré-imprimé) ; `Vrai` = fond inclus dans la sortie. |
 
 ### Au niveau de chaque sous-bloc
 

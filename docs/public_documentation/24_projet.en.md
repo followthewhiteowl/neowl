@@ -134,11 +134,19 @@ reference, not a string):
 
 | Field           | Role                                                        |
 |-----------------|-------------------------------------------------------------|
-| `Theme`         | Style theme applied to the project (instance `is a Theme`). |
-| `StartupWindow` | Window opened at launch (instance `is a Window`).           |
+| `Theme`              | Style theme applied to the project (instance `is a Theme`). |
+| `StartupWindow`      | Window opened at launch (instance `is a Window`).           |
+| `StartupWebservice`  | Web service started at launch (instance `is a ServiceREST`). |
 
 Left unset, these fields mean "none": no theme, and a project without a
 startup window opens no interface automatically.
+
+`StartupWindow` and `StartupWebservice` are **mutually exclusive**: a project
+is either an interface or a web service. Setting both is a compile error. When
+`StartupWebservice` is set, launching the project (`owl .` or `owl <dir>`)
+**starts the service** and keeps listening (`127.0.0.1:8080` by default,
+overridable with `--port` / `--bind`), instead of running the program and
+returning.
 
 ### 3.3 Default display formats
 

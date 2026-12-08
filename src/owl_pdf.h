@@ -114,6 +114,12 @@ double owl_pdf_page_width_mm(OwlPdfDoc* doc);
 double owl_pdf_page_height_mm(OwlPdfDoc* doc);
 double owl_pdf_remaining_height_mm(OwlPdfDoc* doc);
 
+/* Dimensions PHYSIQUES de la page en mm (marges NON deduites) : taille reelle
+ * du support, utilisee pour le fond plein-page d'un Etat (le fond couvre toute
+ * la feuille, les marges ne cadrent que les champs). */
+double owl_pdf_paper_width_mm(OwlPdfDoc* doc);
+double owl_pdf_paper_height_mm(OwlPdfDoc* doc);
+
 /* ------- Texte ------- */
 
 /* Imprime sans saut de ligne (continue sur la meme baseline). */
@@ -206,6 +212,14 @@ void owl_pdf_image_part(OwlPdfDoc* doc, const char* image_path_utf8,
                          double x1, double y1, double x2, double y2,
                          double sx1, double sy1, double sx2, double sy2,
                          int mode);
+
+/* Fond d'Etat pre-imprime : dessine l'image etiree sur toute la page physique
+ * (origine [0,0], hors marges, dimensions page_w_mm x page_h_mm). A appeler
+ * AVANT le rendu du corps pour empiler le fond dessous. Retourne 1 si l'image
+ * a ete chargee et composee, 0 si le fichier est introuvable ou n'est pas une
+ * image reconnue (le caller leve alors une erreur propre). */
+int owl_pdf_image_fullpage(OwlPdfDoc* doc, const char* image_path_utf8,
+                            double page_w_mm, double page_h_mm);
 
 /* Active/désactive le traitement transparent du magenta pur (#FF00FF)
  * dans toutes les impressions d'image suivantes (canon iMagentaTransparent).

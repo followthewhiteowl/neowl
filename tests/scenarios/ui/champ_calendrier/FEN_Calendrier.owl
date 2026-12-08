@@ -1,0 +1,21 @@
+// Fenêtre voisine — ressource pour test_champ_calendrier.owl. Un champ
+// Calendrier sans sélection ni borne à l'ouverture : tout se pose par
+// programmation dans les scénarios.
+
+FEN_Calendrier est une Fenêtre
+	PROPRIETES
+		Titre       = "Calendrier"
+		Disposition = dispLibre
+		Largeur     = 400
+		Hauteur     = 400
+	FIN
+
+	CAL est un Champ Calendrier
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 360
+			Hauteur = 360
+		FIN
+	FIN
+FIN

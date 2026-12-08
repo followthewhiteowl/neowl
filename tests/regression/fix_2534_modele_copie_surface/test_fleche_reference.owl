@@ -1,0 +1,21 @@
+// Verrou  — '<-' doit devenir l'operateur de REFERENCE explicite
+// (la seule soupape du partage total, decision dev). Aujourd'hui, '<-' est
+// REJETE a la compilation (E_SEM_REASSIGN_REFERENCE_OP : "l'operateur '<-'
+// n'est pas necessaire en OWL, utilisez '=' ou '<='"). C'est un rouge
+// attendu documente par le ticket lui-meme, pas une erreur de syntaxe
+// parasite : ce fichier NE COMPILE PAS avant l'impl. Apres reactivation de
+// '<-', il doit compiler et les deux assertions doivent passer au vert.
+
+Boite2534c est une Structure
+	n est un entier
+FIN
+
+a2534c est un Boite2534c
+a2534c.n = 1
+
+b2534c est un Boite2534c
+b2534c <- a2534c
+b2534c.n = 99
+dbgVérifieEgalité(a2534c.n, 99, "structure '<-' : reference explicite, la mutation via b remonte vers a")
+
+dbgBilanTest()

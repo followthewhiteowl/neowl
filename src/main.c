@@ -142,6 +142,129 @@ static char* extract_filename(const char* path) {
     return safe_strdup(lastSep + 1);
 }
 
+/*  — options de lancement-serveur : quand `owl .` / `owl <dir>` sert un
+ * projet web (WebserviceDemarrage renseigne), le bind/port par defaut sont ceux
+ * d'`owl serve` (127.0.0.1:8080), surchargeable par `--port N` / `--bind adr`
+ * (meme parsing que `owl serve`). Poses par le dispatch CLI avant le lancement. */
+static const char* g_run_serve_bind = "127.0.0.1";
+static int         g_run_serve_port = 8080;
+
+/*  — parse les options de lancement-serveur passees APRES le dossier
+ * (`owl <dir> --port N --bind adr`), meme grammaire qu'`owl serve`. Pose les
+ * globales g_run_serve_*. Retourne 0 si OK, 2 sur argument invalide (message
+ * imprime). Hors contexte web elles restent inertes (lancement projet normal). */
+static int run_serve_opts_parse(int argc, char** argv, int from) {
+    for (int i = from; i < argc; i++) {
+        if (strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
+            g_run_serve_port = atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--bind") == 0 && i + 1 < argc) {
+            g_run_serve_bind = argv[++i];
+        } else {
+            fprintf(stderr, "owl: argument inconnu '%s'\n", argv[i]);
+            return 2;
+        }
+    }
+    if (g_run_serve_port <= 0 || g_run_serve_port > 65535) {
+        fprintf(stderr, "owl: port invalide (%d)\n", g_run_serve_port);
+        return 2;
+    }
+    return 0;
+}
+
+/*  — le source de projet.owl declare-t-il un champ WebserviceDemarrage /
+ * StartupWebservice ? Detection textuelle via le Scanner (commentaires et chaines
+ * geres nativement) pour router le lancement projet vers le service web. La
+ * validation (reference existante, type ServiceREST, exclusion avec
+ * FenetreDemarrage) reste au compilateur : ici on decide seulement run-vs-sert. */
+static bool projet_source_designates_webservice(const char* source) {
+    if (source == NULL) return false;
+    Scanner sc;
+    scanner_init(&sc, source);
+    bool prevWasField = false;
+    for (;;) {
+        Token t = scanner_scan_token(&sc);
+        if (t.type == TOKEN_EOF) break;
+        /* Le champ suivi de son `=` : evite un faux positif sur une lecture
+         * d'introspection (`MonApp..WebserviceDemarrage`) sans affectation. */
+        if (prevWasField && t.type == TOKEN_EQUAL) return true;
+        prevWasField = false;
+        if (t.type == TOKEN_IDENTIFIER) {
+            char probe[32];
+            int n = scanner_strip_accents(t.start, t.length, probe, sizeof(probe));
+            if ((n == 19 && strncasecmp(probe, "WebserviceDemarrage", 19) == 0) ||
+                (n == 17 && strncasecmp(probe, "StartupWebservice", 17) == 0)) {
+                prevWasField = true;
+            }
+        }
+    }
+    return false;
+}
+
+/*  — sert un projet DEJA DECOUVERT (meme montage qu'`owl serve`, calque
+ * de handle_serve_command : tableaux paralleles -> OwlServeMontage -> boucle
+ * jusqu'a Ctrl-C). Appele par run_project_scoped quand WebserviceDemarrage route
+ * le lancement vers le service web. `project` reste propriete de l'appelant. */
+static int run_project_serve(Project* project, bool projectMode) {
+    int total = project->fileCount;
+    const char** noms    = (const char**)malloc((size_t)(total > 0 ? total : 1) * sizeof(char*));
+    const char** chemins = (const char**)malloc((size_t)(total > 0 ? total : 1) * sizeof(char*));
+    const char** sources = (const char**)malloc((size_t)(total > 0 ? total : 1) * sizeof(char*));
+    if (!noms || !chemins || !sources) {
+        free(noms); free(chemins); free(sources);
+        fprintf(stderr, "owl: allocation impossible\n");
+        return 1;
+    }
+    int n = 0, entryFiltered = -1;
+    for (int i = 0; i < total; i++) {
+        if (project->files[i].isTest) continue;
+        if (i == project->entryIndex) entryFiltered = n;
+        noms[n]    = project->files[i].name;
+        chemins[n] = project->files[i].path;
+        sources[n] = project->files[i].source;
+        n++;
+    }
+    if (entryFiltered < 0) {
+        free(noms); free(chemins); free(sources);
+        fprintf(stderr, "owl: fichier d'entree invalide (test ?)\n");
+        return 65;
+    }
+
+    OwlServeProjet projet;
+    projet.noms        = noms;
+    projet.chemins     = chemins;
+    projet.sources     = sources;
+    projet.nb          = n;
+    projet.entree      = entryFiltered;
+    projet.mode_projet = projectMode ? 1 : 0;
+
+    OwlServeOptions opts;
+    opts.bind_adr = g_run_serve_bind;
+    opts.port     = g_run_serve_port;
+
+    char err[256] = {0};
+    OwlServeMontage* m = owl_serve_prepare_projet(&projet, &opts, err, sizeof(err));
+    free(noms); free(chemins); free(sources);
+    if (m == NULL) {
+        fprintf(stderr, "%s\n", err[0] ? err : "owl: montage du service impossible");
+        return 1;
+    }
+
+    extern void owl_tcp_server_installe_arret(void);
+    owl_tcp_server_installe_arret();
+
+    if (!owl_serve_demarre(m, 0, stdout)) {   /* 0 = jusqu'a Ctrl-C */
+        fprintf(stderr, "owl: demarrage du service impossible\n");
+        owl_serve_libere(m);
+        return 1;
+    }
+    fprintf(stdout, "  (Ctrl+C pour arreter)\n");
+    fflush(stdout);
+
+    owl_serve_attend(m);
+    owl_serve_libere(m);
+    return 0;
+}
+
 /*  — lance un projet/script scope.
  *  - entryFile != NULL : entree = ce fichier (nomme explicitement).
  *  - entryFile == NULL : entree = projet.owl (lancement projet) ; erreur si
@@ -198,6 +321,25 @@ static int run_project_scoped(const char* dir, const char* entryFile,
                     "(owl <fichier>.owl) ou cree un projet.owl\n");
             project_free(&project);
             return 65;
+        }
+    }
+
+    /*  — projet web : si projet.owl designe un WebserviceDemarrage, le
+     * lancement SERT le service (bloquant, meme montage qu'`owl serve`) au lieu
+     * d'executer le top-level puis sortir. Analogue de la fenetre de demarrage,
+     * mais pris EN AMONT de project_run : le service a son propre cycle de vie
+     * (FinInitialisation au montage, Fermeture a l'arret) et sa propre VM, donc
+     * project_run (qui jouerait le teardown Fermeture une 1re fois) est court-
+     * circuite. La validation de la reference reste au compilateur du montage. */
+    if (projectMode) {
+        for (int i = 0; i < project.fileCount; i++) {
+            if (!is_projet_marker_name(project.files[i].name)) continue;
+            if (projet_source_designates_webservice(project.files[i].source)) {
+                int code = run_project_serve(&project, projectMode);
+                project_free(&project);
+                return code;
+            }
+            break;
         }
     }
 
@@ -431,6 +573,23 @@ static bool go_local_opens_block_peek(const Scanner* sc, Token t) {
     return prescan_depth_delta(t, &peek) > 0;
 }
 
+/*  — la ligne de declaration courante porte-t-elle une assignation
+ * `= <expr>` avant son NEWLINE ? Signe une VARIABLE de type widget
+ * (`col est un Champ = KanbanAjouteListe(...)`, colonne renvoyee par la
+ * native) par opposition a un sous-champ widget, dont le corps est
+ * `PROPRIETES ... FIN` et qui n'a jamais d'initialiseur `=` sur sa ligne
+ * d'entete. Le pre-pass compiler accepte deja cette forme en declaration de
+ * variable (--check clean) : le detecteur s'aligne. `sc` copie : le scan reel
+ * n'avance pas. */
+static bool go_local_decl_has_assign(const Scanner* sc) {
+    Scanner peek = *sc;
+    for (;;) {
+        Token t = scanner_scan_token(&peek);
+        if (t.type == TOKEN_NEWLINE || t.type == TOKEN_EOF) return false;
+        if (t.type == TOKEN_EQUAL) return true;
+    }
+}
+
 bool go_local_detect_fenetre(const char* source, char* outName,
                              int outCapacity) {
     if (source == NULL || outName == NULL || outCapacity <= 0) return false;
@@ -548,11 +707,17 @@ bool go_local_detect_fenetre(const char* source, char* outName,
             } else if (go_local_token_is_champ_prefix(t)) {
                 /* `<NOM> est un Champ <Type>` : le prefixe Champ garantit un
                  * corps + FIN, quel que soit <Type> (Libelle/Saisie/Combo/
-                 * Conteneur...). depth++ inconditionnel sans peek.
-                 * Le <Type> suivant ne re-compte pas : prev devient IDENT(champ)
-                 * != EST, et les widget keywords ne sont pas dans
-                 * go_local_token_opens_block. */
-                depth++;
+                 * Conteneur...). depth++ sans peek. Le <Type> suivant
+                 * ne re-compte pas : prev devient IDENT(champ) != EST, et les
+                 * widget keywords ne sont pas dans go_local_token_opens_block.
+                 *
+                 *  — EXCEPTION : `<NOM> est un Champ = <expr>` (assignation
+                 * sur la meme ligne) est une VARIABLE locale de type Champ (ex.
+                 * colonne renvoyee par KanbanAjouteListe), pas un sous-champ : pas
+                 * de corps, pas de FIN -> aucun depth++ (sinon le cran parasite
+                 * n'est jamais rebalance et le FIN de la Fenetre ne ramene pas
+                 * depth a 0 -> auto-open ratee, exit 65 anti-silence). */
+                if (!go_local_decl_has_assign(&sc)) depth++;
             } else if (go_local_token_is_menu_keyword(t)) {
                 /* `<NOM> est un <MenuPrincipal|SousMenu|OptionMenu|
                  * MenuSeparateur>` : chaque noeud de menu ouvre un corps + FIN.
@@ -820,14 +985,23 @@ static int run_owl_file(const char* path) {
     /*  — refus AVANT toute execution (donc avant la resolution/execution
      * d'un projet.owl en contexte F9) : un fichier dont le top-level est un bloc
      * DSL non lancable (ni Projet, ni Fenetre) sort non-zero avec un message
-     * clair, au lieu d'un exit 0 muet. Le check porte sur le fichier d'ENTREE. */
+     * clair, au lieu d'un exit 0 muet. Le check porte sur le fichier d'ENTREE.
+     *
+     *  — Enum et Structure sont des types de donnee purs, sans attente
+     * d'affichage : le garde anti-silence n'a pas de sens pour eux. On les laisse
+     * lancables (chemin d'execution normal) — leur code top-level s'execute, ou
+     * no-op exit 0 s'ils ne contiennent que la declaration. Les autres kinds
+     * ressource/UI (Etat, Classe, Collection, Theme, Interface...) gardent le
+     * refus. */
     char entryName[128];
     PrescanEntryKind entryKind =
         prescan_source_entry_block_kind(src, entryName, (int)sizeof(entryName));
     free(src);
     if (entryKind != PRESCAN_ENTRY_NONE &&
         entryKind != PRESCAN_ENTRY_PROJET &&
-        entryKind != PRESCAN_ENTRY_FENETRE) {
+        entryKind != PRESCAN_ENTRY_FENETRE &&
+        entryKind != PRESCAN_ENTRY_ENUM &&
+        entryKind != PRESCAN_ENTRY_STRUCTURE) {
         fprintf(stderr, "%s\n",
                 go_local_render(E_RT_ENTRY_NOT_LAUNCHABLE,
                                 "name", entryName,
@@ -1368,6 +1542,7 @@ static const char* prop_type_json(OwlPropType t) {
         case OWL_PROP_TYPE_STRING:   return "string";
         case OWL_PROP_TYPE_BOOL:     return "bool";
         case OWL_PROP_TYPE_VARIANT:  return "tout";
+        case OWL_PROP_TYPE_DATE:     return "date";
         case OWL_PROP_TYPE_POSITION: return "position";
         case OWL_PROP_TYPE_COLOR:    return "color";
         case OWL_PROP_TYPE_ENUM:     return "enum";
@@ -2815,6 +2990,7 @@ static const char* doc_prop_type_label(const OwlControlPropDef* p) {
         case OWL_PROP_TYPE_STRING:      return "chaîne";
         case OWL_PROP_TYPE_BOOL:        return "booléen";
         case OWL_PROP_TYPE_VARIANT:     return "tout";
+        case OWL_PROP_TYPE_DATE:        return "date";
         case OWL_PROP_TYPE_POSITION:    return "position";
         case OWL_PROP_TYPE_COLOR:       return "couleur";
         case OWL_PROP_TYPE_MULTILINGUE: return "chaîneMultilingue";
@@ -2953,6 +3129,11 @@ static int collect_doc_fiches(OwlDocFicheId** out) {
     }
     for (const OwlControlKindInfo* k = owl_control_kinds_table(); k->nameFR; k++) {
         FICHE_PUSH("widget", k->nameFR);
+    }
+    /* Constructions DSL hors CONTROL_KINDS (ServiceREST, sous-blocs d'État…) :
+     * mêmes fiches "widget" que le DATA de dump_doc_html, clé ASCII comme nom. */
+    for (const OwlControlKindInfo* k = owl_dsl_extra_kinds_table(); k->nameFR; k++) {
+        FICHE_PUSH("widget", k->nameAscii ? k->nameAscii : k->nameFR);
     }
     for (const OwlEmbeddedDoc* g = EMBEDDED_PUBLIC_DOCS; g->name; g++) {
         FICHE_PUSH("reference", g->name);
@@ -3470,6 +3651,25 @@ static void dump_doc_html(const char* tplPath) {
         doc_emit_member_xref(k->nameFR);
         doc_emit_widget_seealso(k->nameFR);
         doc_emit_widget_decl_example(k->nameFR);
+        printf("}");
+    }
+
+    /* ---- constructions DSL hors CONTROL_KINDS (ServiceREST, OpérationHTTP,
+     *      CelluleTable, sous-blocs d'État) : fiches ancrées F1, miroir des
+     *      widgets ci-dessus. Le `name` porte la clé ASCII (celle de
+     *      register_dsl_props_table, donc du champ `w` de DSLPROPS) : le viewer
+     *      agrège les propriétés par `name == w`. Source : owl_dsl_extra_kinds_table. ---- */
+    for (const OwlControlKindInfo* k = owl_dsl_extra_kinds_table(); k->nameFR; k++) {
+        const char* key = k->nameAscii ? k->nameAscii : k->nameFR;
+        if (!firstObj) printf(",\n");
+        firstObj = false;
+        printf("{\"kind\":\"widget\",\"name\":"); json_escape(stdout, key);
+        printf(",\"ascii\":"); json_escape(stdout, key);
+        if (k->nameEN) { printf(",\"en\":"); json_escape(stdout, k->nameEN); }
+        printf(",\"cat\":\"Interface\",\"widgetkind\":\"bloc\"");
+        doc_emit_cat_en("Interface");
+        doc_emit_desc(k->descFR, k->descEN);
+        doc_emit_member_xref(k->nameFR);
         printf("}");
     }
 
@@ -7898,19 +8098,28 @@ static int handle_serve_command(int argc, char** argv) {
     const char* cible = NULL;   /* fichier OU dossier ; NULL = frontiere CWD */
     const char* bind_adr = "127.0.0.1";
     int         port     = 8080;
+    bool        debug    = false;   /*  : --debug -> serve sous debogueur stdio */
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
             port = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--bind") == 0 && i + 1 < argc) {
             bind_adr = argv[++i];
+        } else if (strcmp(argv[i], "--debug") == 0) {
+            /*  — sert le projet SOUS le debogueur (owl-debug-stdio sur
+             * stdin/stdout). Un breakpoint pose dans un handler surRequête met la
+             * VM en pause a l'arrivee d'une requete (F5 cote editeur). Sous ce
+             * mode, stdout est reserve au protocole JSON ; les logs humains
+             * ("en ecoute", Ctrl+C) partent sur stderr. */
+            debug = true;
         } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             fprintf(stderr,
-                "Usage : owl serve [<fichier.owl>|<dossier>] [--port N] [--bind adr]\n"
+                "Usage : owl serve [<fichier.owl>|<dossier>] [--port N] [--bind adr] [--debug]\n"
                 "  Compile la frontiere projet declarant un ServiceREST et la sert.\n"
                 "  Sans argument : projet du dossier courant. Un fichier voisin\n"
                 "  (ETAT_X, procedures) est resolu comme avec `owl .`.\n"
-                "  Defaut : 127.0.0.1:8080. --bind 0.0.0.0 pour exposer au reseau.\n");
+                "  Defaut : 127.0.0.1:8080. --bind 0.0.0.0 pour exposer au reseau.\n"
+                "  --debug : sert sous le debogueur (protocole owl-debug-stdio).\n");
             return 0;
         } else if (argv[i][0] == '-') {
             fprintf(stderr, "owl serve : argument inconnu '%s'\n", argv[i]);
@@ -7927,6 +8136,23 @@ static int handle_serve_command(int argc, char** argv) {
     if (port <= 0 || port > 65535) {
         fprintf(stderr, "owl serve : port invalide (%d)\n", port);
         return 2;
+    }
+
+    /*  — sous --debug, arme le front owl-debug-stdio AU PLUS TOT, AVANT
+     * la resolution de frontiere et la compilation (qui peuvent etre lentes :
+     * gros projet, taxe antivirus au 1er lancement). Le thread lecteur greete
+     * (hello) immediatement et collecte les breakpoints dans la liste pending
+     * PENDANT que la VM se compile ; le thread executeur appellera
+     * debug_stdio_attach_now() une fois sa VM prete (apres FinInitialisation,
+     * avant la 1re requete) et rejouera ces pending. stdout devient le canal du
+     * protocole JSON pur -> les logs humains basculent sur stderr. */
+    FILE* log_out = stdout;
+    if (debug) {
+        if (!debug_stdio_start_serve()) {
+            fprintf(stderr, "owl serve : --debug failed to start\n");
+            return 1;
+        }
+        log_out = stderr;
     }
 
     /* Resout la frontiere + decouvre le projet (compagnons + entree). */
@@ -8015,13 +8241,13 @@ static int handle_serve_command(int argc, char** argv) {
     extern void owl_tcp_server_installe_arret(void);
     owl_tcp_server_installe_arret();
 
-    if (!owl_serve_demarre(m, 0, stdout)) {   /* 0 = jusqu'a Ctrl-C */
+    if (!owl_serve_demarre(m, 0, log_out)) {   /* 0 = jusqu'a Ctrl-C */
         fprintf(stderr, "owl serve : demarrage impossible\n");
         owl_serve_libere(m);
         return 1;
     }
-    fprintf(stdout, "  (Ctrl+C pour arreter)\n");
-    fflush(stdout);
+    fprintf(log_out, "  (Ctrl+C pour arreter)\n");
+    fflush(log_out);
 
     owl_serve_attend(m);
     owl_serve_libere(m);
@@ -9269,6 +9495,17 @@ int main(int argc, char* argv[]) {
          * single-source au build, plugin VSCode statique au runtime. */
         extern int cli_gen_icon_assets(const char* out_dir);
         return cli_gen_icon_assets(argv[2]);
+    } else if (argc >= 3 && is_directory(argv[1])) {
+        /*  — `owl <dir> [--port N] [--bind adr]` : lancement projet
+         * avec options de service web. Les flags ne mordent que si le projet
+         * designe un WebserviceDemarrage (run_project_scoped route vers le
+         * serveur) ; sur un projet lourd ils restent inertes. */
+        int opt = run_serve_opts_parse(argc, argv, 2);
+        if (opt != 0) {
+            exitCode = opt;
+        } else {
+            exitCode = run_directory(argv[1]);
+        }
     }
     else {
         exitCode = call_help();

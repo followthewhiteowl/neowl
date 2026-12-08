@@ -9,7 +9,6 @@ TestModeHeadless(Faux)
 PROCEDURE PUBLIQUE scenario_cascade_pays_villes()
 	OuvreSoeur(FEN_ComboCascade)
 
-	nLigne est un entier
 	POUR nLigne = 1 À TableOccurrence(TABLE_Commandes)
 		sPays est une chaîne = TABLE_Commandes[nLigne].COL_Pays
 		SI sPays = "France" ALORS

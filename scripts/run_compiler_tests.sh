@@ -141,6 +141,11 @@ for cmdf in "$ROOT/catalog"/*.cmd; do
         miss "catalog/$(basename "${cmdf%.cmd}")" \
              "commande sans snapshot .expected.txt — jamais jouee, ne teste rien"
 done
+# `owl --vscode-data` est un dump DETERMINISTE, identique a chaque appel. On le
+# calcule UNE fois et on l'applique a tous les .cmd, au lieu de relancer owl.exe
+# par cas. Sous un antivirus qui taxe chaque spawn (cf ), un lancement
+# coute plusieurs secondes : N cas = N spawns du MEME dump. Sortie inchangee.
+vscode_data_cache=$("$OWL_EXE" --vscode-data 2>/dev/null)
 for expect in "$ROOT/catalog"/*.expected.txt; do
     [[ -e "$expect" ]] || continue
     name="$(basename "${expect%.expected.txt}")"
@@ -150,7 +155,7 @@ for expect in "$ROOT/catalog"/*.expected.txt; do
         continue
     fi
     # .cmd file contains a grep/jq pipeline applied to --vscode-data output
-    actual=$("$OWL_EXE" --vscode-data 2>/dev/null | bash "$cmd_file" 2>/dev/null)
+    actual=$(printf '%s' "$vscode_data_cache" | bash "$cmd_file" 2>/dev/null)
     expected_content=$(cat "$expect")
     if [[ "$actual" == "$expected_content" ]]; then
         pass=$((pass + 1))
@@ -170,6 +175,7 @@ sect_end
 # ---------------------------------------------------------------------------
 if [[ -x "$OWL_GUI_EXE" ]]; then
     sect_begin "catalog-gui"
+    gui_vscode_data_cache=$("$OWL_GUI_EXE" --vscode-data 2>/dev/null)   # dump deterministe, 1 spawn (cf )
     for expect in "$ROOT/catalog-gui"/*.expected.txt; do
         [[ -e "$expect" ]] || continue
         name="$(basename "${expect%.expected.txt}")"
@@ -178,7 +184,7 @@ if [[ -x "$OWL_GUI_EXE" ]]; then
             miss "catalog-gui/$name" "aucun .cmd — snapshot orphelin, rien a executer"
             continue
         fi
-        actual=$("$OWL_GUI_EXE" --vscode-data 2>/dev/null | bash "$cmd_file" 2>/dev/null)
+        actual=$(printf '%s' "$gui_vscode_data_cache" | bash "$cmd_file" 2>/dev/null)
         expected_content=$(cat "$expect")
         if [[ "$actual" == "$expected_content" ]]; then
             pass=$((pass + 1))

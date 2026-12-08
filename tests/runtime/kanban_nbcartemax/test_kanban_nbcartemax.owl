@@ -1,0 +1,31 @@
+// Runtime GUI (widgets montes, offscreen) : indice visuel « colonne pleine ».
+//
+// Une colonne dont le NbCarteMax est atteint grise son en-tete (fond desature
+// #C4C7CE, mesure a l'ecran). Une colonne non pleine garde le fond d'en-tete
+// par defaut (#D7DAE0). La sonde pixel (dCopieImageChamp + dPixelCouleur) sur
+// la bande d'en-tete prouve la distinction ; le refus de depot cote modele est
+// couvert par tests/scenarios/natives/Kanban/test_KanbanDeplaceCarte.owl.
+
+TestModeHeadless(Faux)
+
+greyPlein est un entier = 13551556   // #C4C7CE — en-tete d'une colonne pleine
+bgDefaut  est un entier = 14736087   // #D7DAE0 — fond d'en-tete par defaut
+
+// Abscisses de sonde : xP tombe sur l'en-tete de la 1re colonne (Pleine), xL
+// sur la 2e (Libre). yH = bande d'en-tete (haut du board).
+xP est un entier = 40
+xL est un entier = 450
+yH est un entier = 14
+
+OuvreSoeur(FEN_KanbanPlein)
+Temporise(80)
+
+im est une Image = dCopieImageChamp(KAN_Plein)
+
+dbgVérifieEgalité(dPixelCouleur(im, xP, yH), greyPlein,
+"Colonne pleine : en-tete grisee (indice visuel NbCarteMax atteint)")
+dbgVérifieEgalité(dPixelCouleur(im, xL, yH), bgDefaut,
+"Colonne libre : en-tete au fond par defaut (pas d'indice)")
+
+Ferme(FEN_KanbanPlein)
+dbgBilanTest()

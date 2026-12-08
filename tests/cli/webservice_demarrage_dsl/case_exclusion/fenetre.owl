@@ -1,0 +1,12 @@
+// Fenêtre de démarrage voisine, désignée EN MÊME TEMPS que le service
+// web dans projet.owl : les deux champs sont mutuellement exclusifs
+// (un projet est lourd OU web, pas les deux -- ).
+FEN_Accueil est une Fenêtre
+	PROPRIETES
+		Titre = "accueil"
+	FIN
+
+	PROCEDURE FinInitialisation()
+		Ferme()
+	FIN
+FIN

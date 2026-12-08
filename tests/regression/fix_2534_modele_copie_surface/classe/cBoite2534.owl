@@ -1,0 +1,8 @@
+// Ressource pure (convention OWL : un fichier classe ne contient que la
+// Classe, pas de code runtime top-level). Voir test_egal_copie_surface_classe.owl
+// pour le scenario qui l'exerce.
+cBoite2534 est une Classe
+PUBLIC
+	n     est un entier
+	items est un tableau d'entiers
+FIN

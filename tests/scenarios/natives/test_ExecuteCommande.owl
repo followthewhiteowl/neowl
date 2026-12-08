@@ -1,0 +1,232 @@
+// @sujet : ExécuteCommande
+// @résumé : Lance un programme externe, attend sa fin (ou son Timeout), et
+// rapporte un résultat structuré : code de sortie, sortie standard, sortie
+// d'erreur, PID, dépassement de délai. Les arguments se passent en liste
+// (un élément = un argv, aucun découpage sur les espaces), sans shell
+// intermédiaire.
+//
+// Le programme-cible utilisé par ces scénarios est l'exécutable owl
+// lui-même, piloté par un petit compagnon
+// (fixtures/cmd_worker.owl) qui écrit des marqueurs connus sur stdout et
+// stderr, relit son entrée standard, rapporte son dossier de travail et ses
+// variables d'environnement, et peut patienter pour simuler un programme
+// trop lent. Cette approche est déterministe et identique sur chaque
+// plateforme.
+
+// ============================================================================
+// Helpers (chemins vers l'exécutable et le compagnon)
+// ============================================================================
+
+PROCEDURE PRIVÉE cheminInterprète()
+	chemin est une chaîne = fRepExe() + fSep() + "owl"
+	SI fSep() = "\" ALORS
+		chemin += ".exe"
+	FIN
+	RENVOYER chemin
+FIN
+
+PROCEDURE PRIVÉE cheminCompagnon()
+	racine est une chaîne = fRepParent(fRepExe())
+	RENVOYER racine + fSep() + "tests" + fSep() + "scenarios" + fSep() + "natives" + fSep() + "fixtures" + fSep() + "cmd_worker.owl"
+FIN
+
+// ============================================================================
+// PROCEDURES PUBLIQUES
+// ============================================================================
+
+// Un argument contenant un espace reste UN SEUL argv côté process enfant :
+// ExécuteCommande ne redécoupe jamais la liste d'arguments.
+PROCEDURE PUBLIQUE scenario_arguments_en_liste_sans_decoupage()
+	args est un tableau de chaînes = [cheminCompagnon(), "args", "a b", "c"]
+	res  est une CommandeRésultat  = ExécuteCommande(cheminInterprète(), args)
+
+	dbgVérifieEgalité(res..Sortie, "arg2=a b|arg3=c", "l'argument 'a b' arrive intact côté enfant, non découpé")
+	dbgVérifieVrai(res..Succès, "le programme enfant s'est terminé avec succès")
+FIN
+
+// ExécuteCommande est bloquante : le code retour 0 du programme enfant est
+// fidèlement rapporté, et traduit en succès.
+PROCEDURE PUBLIQUE scenario_code_retour_succes()
+	args est un tableau de chaînes = [cheminCompagnon(), "flux", "0"]
+	res  est une CommandeRésultat  = ExécuteCommande(cheminInterprète(), args)
+
+	dbgVérifieEgalité(res..CodeRetour, 0, "code retour 0 fidèlement rapporté")
+	dbgVérifieVrai(res..Succès, "code retour 0 = succès")
+FIN
+
+// Un code retour non-nul est tout aussi fidèlement rapporté, et ne compte
+// jamais comme un succès.
+PROCEDURE PUBLIQUE scenario_code_retour_echec()
+	args est un tableau de chaînes = [cheminCompagnon(), "flux", "7"]
+	res  est une CommandeRésultat  = ExécuteCommande(cheminInterprète(), args)
+
+	dbgVérifieEgalité(res..CodeRetour, 7, "code retour non-nul fidèlement rapporté")
+	dbgVérifieFaux(res..Succès, "code retour non-nul <> succès")
+FIN
+
+// Par défaut (ModeSortie/ModeErreur = cmdCapture), stdout et stderr du
+// programme enfant sont capturés séparément.
+PROCEDURE PUBLIQUE scenario_capture_sortie_standard_et_erreur()
+	args est un tableau de chaînes = [cheminCompagnon(), "flux", "0"]
+	res  est une CommandeRésultat  = ExécuteCommande(cheminInterprète(), args)
+
+	dbgVérifieEgalité(res..Sortie, "sortie-standard", "stdout capturé dans ..Sortie")
+	dbgVérifieEgalité(res..SortieErreur, "sortie-erreur", "stderr capturé dans ..SortieErreur")
+FIN
+
+// ModeErreur = cmdFusionne verse stderr dans ..Sortie (avec ce que stdout a
+// produit), et laisse ..SortieErreur vide.
+PROCEDURE PUBLIQUE scenario_mode_erreur_fusionne()
+	opt est une CommandeOptions
+	opt..ModeErreur = cmdFusionne
+
+	args est un tableau de chaînes = [cheminCompagnon(), "erreur-seule"]
+	res  est une CommandeRésultat  = ExécuteCommande(cheminInterprète(), args, opt)
+
+	dbgVérifieEgalité(res..Sortie, "seulement-erreur", "cmdFusionne verse stderr dans ..Sortie")
+	dbgVérifieEgalité(res..SortieErreur, "", "cmdFusionne laisse ..SortieErreur vide")
+FIN
+
+// ModeSortie = cmdIgnore jette le flux stdout : ..Sortie reste vide, même si
+// le programme y a bien écrit quelque chose.
+PROCEDURE PUBLIQUE scenario_mode_sortie_ignore()
+	opt est une CommandeOptions
+	opt..ModeSortie = cmdIgnore
+
+	args est un tableau de chaînes = [cheminCompagnon(), "flux", "0"]
+	res  est une CommandeRésultat  = ExécuteCommande(cheminInterprète(), args, opt)
+
+	dbgVérifieEgalité(res..Sortie, "", "cmdIgnore laisse ..Sortie vide")
+	dbgVérifieEgalité(res..SortieErreur, "sortie-erreur", "..SortieErreur reste capturé (ModeErreur par défaut)")
+FIN
+
+// ModeErreur = cmdIgnore jette le flux stderr : ..SortieErreur reste vide.
+PROCEDURE PUBLIQUE scenario_mode_erreur_ignore()
+	opt est une CommandeOptions
+	opt..ModeErreur = cmdIgnore
+
+	args est un tableau de chaînes = [cheminCompagnon(), "flux", "0"]
+	res  est une CommandeRésultat  = ExécuteCommande(cheminInterprète(), args, opt)
+
+	dbgVérifieEgalité(res..SortieErreur, "", "cmdIgnore laisse ..SortieErreur vide")
+	dbgVérifieEgalité(res..Sortie, "sortie-standard", "..Sortie reste capturé (ModeSortie par défaut)")
+FIN
+
+// ModeSortie = cmdConsole renvoie le flux direct au terminal hérité : rien
+// n'est gardé côté ..Sortie, et le programme se termine normalement.
+PROCEDURE PUBLIQUE scenario_mode_sortie_console()
+	opt est une CommandeOptions
+	opt..ModeSortie = cmdConsole
+
+	args est un tableau de chaînes = [cheminCompagnon(), "flux", "0"]
+	res  est une CommandeRésultat  = ExécuteCommande(cheminInterprète(), args, opt)
+
+	dbgVérifieEgalité(res..Sortie, "", "cmdConsole laisse ..Sortie vide (flux non gardé)")
+	dbgVérifieVrai(res..Succès, "le programme se termine normalement malgré le flux non capturé")
+FIN
+
+// Un programme qui dépasse le Timeout fourni est tué : ..Expiré passe à
+// Vrai, et ce n'est jamais un succès.
+PROCEDURE PUBLIQUE scenario_timeout_expire()
+	opt est une CommandeOptions
+	opt..Timeout = 200
+
+	args est un tableau de chaînes = [cheminCompagnon(), "attend", "2s"]
+	res  est une CommandeRésultat  = ExécuteCommande(cheminInterprète(), args, opt)
+
+	dbgVérifieVrai(res..Expiré, "le process est tué après dépassement du Timeout")
+	dbgVérifieFaux(res..Succès, "un process expiré n'est jamais un succès")
+FIN
+
+// EntréeStandard fournit le texte que le programme enfant lit sur son
+// entrée standard.
+PROCEDURE PUBLIQUE scenario_entree_standard()
+	opt est une CommandeOptions
+	opt..EntréeStandard = "message-depuis-le-parent"
+
+	args est un tableau de chaînes = [cheminCompagnon(), "stdin"]
+	res  est une CommandeRésultat  = ExécuteCommande(cheminInterprète(), args, opt)
+
+	dbgVérifieEgalité(res..Sortie, "lu:message-depuis-le-parent", "le texte fourni est lu par l'enfant sur son entrée standard")
+FIN
+
+// Environnement est un OVERLAY : le process enfant hérite de TEMP (entre
+// autres) du parent, ET voit en plus les clés injectées.
+PROCEDURE PUBLIQUE scenario_environnement_overlay()
+	tempParent est une chaîne = SysVariableEnvironnement("TEMP", "")
+	dbgVérifieVrai(Taille(tempParent) > 0, "TEMP est renseigné côté parent (prérequis du scénario)")
+
+	opt est une CommandeOptions
+	opt..Environnement["OWL_TEST_CLE_INJECTEE"] = "valeur-injectee"
+
+	args est un tableau de chaînes = [cheminCompagnon(), "env"]
+	res  est une CommandeRésultat  = ExécuteCommande(cheminInterprète(), args, opt)
+
+	attendu est une chaîne = "TEMP=" + tempParent + "|CLE=valeur-injectee"
+	dbgVérifieEgalité(res..Sortie, attendu, "TEMP hérité reste visible EN PLUS de la clé injectée (overlay)")
+FIN
+
+// Une valeur d'environnement dépassant 1023 octets est transmise au process
+// enfant ET relue INTÉGRALEMENT par SysVariableEnvironnement, sans troncature
+// silencieuse (le round-trip préserve la totalité des octets).
+PROCEDURE PUBLIQUE scenario_environnement_valeur_longue()
+	valeurLongue est une chaîne = Répète("A", 2000)
+	dbgVérifieEgalité(Taille(valeurLongue), 2000, "prérequis : la valeur injectée fait bien 2000 octets")
+
+	opt est une CommandeOptions
+	opt..Environnement["OWL_TEST_ENV_LONGUE"] = valeurLongue
+
+	args est un tableau de chaînes = [cheminCompagnon(), "envlong"]
+	res  est une CommandeRésultat  = ExécuteCommande(cheminInterprète(), args, opt)
+
+	dbgVérifieEgalité(res..Sortie, valeurLongue, "une valeur d'environnement > 1023 octets revient intégrale (pas de troncature)")
+FIN
+
+// RépertoireTravail pilote le dossier de travail du process enfant.
+PROCEDURE PUBLIQUE scenario_repertoire_travail()
+	dossier est une chaîne = fRepTemp() + fSep() + "owl_execcommande_test_wd"
+	fRepCree(dossier)
+
+	opt est une CommandeOptions
+	opt..RépertoireTravail = dossier
+
+	args est un tableau de chaînes = [cheminCompagnon(), "cwd"]
+	res  est une CommandeRésultat  = ExécuteCommande(cheminInterprète(), args, opt)
+
+	dbgVérifieEgalité(res..Sortie, "CWD=" + dossier, "le process enfant s'exécute dans le RépertoireTravail demandé")
+
+	fRepSupprime(dossier)
+FIN
+
+// Programme introuvable : échec propre, sans crash de la VM.
+PROCEDURE PUBLIQUE scenario_programme_introuvable()
+	res est une CommandeRésultat = ExécuteCommande("chemin/vers/binaire_owl_test_zzz_inexistant")
+
+	dbgVérifieFaux(res..Succès, "programme introuvable : pas de succès, pas de crash")
+FIN
+
+// ============================================================================
+// Cas pedagogiques internes (edge cases hors matrice, non exercés par
+// `owl examples`)
+// ============================================================================
+
+// Un argument vide dans la liste reste un argv distinct et vide — ni
+// supprimé, ni fusionné avec son voisin.
+PROCEDURE PRIVÉE scenario_edge_argument_vide_preserve()
+	args est un tableau de chaînes = [cheminCompagnon(), "args", "", "c"]
+	res  est une CommandeRésultat  = ExécuteCommande(cheminInterprète(), args)
+
+	dbgVérifieEgalité(res..Sortie, "arg2=|arg3=c", "un argument vide reste un argv distinct, non supprimé")
+FIN
+
+// Une clé d'Environnement qui coïncide avec une variable déjà héritée du
+// parent (TEMP) est ÉCRASÉE par la valeur fournie, pas seulement ajoutée.
+PROCEDURE PRIVÉE scenario_edge_environnement_ecrase_variable_heritee()
+	opt est une CommandeOptions
+	opt..Environnement["TEMP"] = "valeur-ecrasee-par-le-test"
+
+	args est un tableau de chaînes = [cheminCompagnon(), "env"]
+	res  est une CommandeRésultat  = ExécuteCommande(cheminInterprète(), args, opt)
+
+	dbgVérifieEgalité(res..Sortie, "TEMP=valeur-ecrasee-par-le-test|CLE=", "une clé d'Environnement déjà héritée est écrasée par la valeur fournie")
+FIN

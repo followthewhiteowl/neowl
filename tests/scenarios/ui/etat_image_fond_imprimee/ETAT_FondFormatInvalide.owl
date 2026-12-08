@@ -1,0 +1,27 @@
+// Ressource État : ImageFond pointe vers un fichier existant mais qui
+// n'est pas une image (format invalide) — doit lever une erreur propre,
+// jamais planter la VM. Voisine de test_etat_image_fond_imprimee.owl.
+
+ETAT_FondFormatInvalide est un État
+	PROPRIETES
+		Format            = formatA4
+		Orientation       = orientPortrait
+		ImageFond         = fRepTemp() + "\owl_test_fond_pas_une_image.txt"
+		ImageFondImprimée = Vrai
+	FIN
+
+	Corps est un Corps
+		PROPRIETES
+			Hauteur = 10
+		FIN
+		RUB_Client est un Champ Libellé
+			PROPRIETES
+				X       = 42
+				Y       = 65
+				Largeur = 80
+				Hauteur = 6
+				Libellé = "Dupont"
+			FIN
+		FIN
+	FIN
+FIN

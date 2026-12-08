@@ -51,6 +51,7 @@
 #include <string.h>
 #include <strings.h>
 #include <ctype.h>
+#include <time.h>   /*  : date du jour (guard composition per-day > categorie Aujourdhui) */
 #include <sys/stat.h>
 
 /* ====================================================================
@@ -1272,6 +1273,12 @@ static void input_num_reformat_display(OwlControl* w, const char* name, bool raw
  * in-memory (colonnes + cartes). Definie pres des natives Kanban ; declaree ici
  * pour le sync initial dans build_control. No-op si le board n'a pas de widget. */
 static void kanban_sync_widget(ObjUiControlInstance* board);
+
+/*  — pousse le modele headless d'un Champ Calendrier (selection,
+ * bornes, 1er jour de la semaine) vers son QCalendarWidget reel. Declaree ici
+ * pour le sync initial dans build_control + le re-sync sur ecriture de prop.
+ * No-op si le controle n'a pas de widget (headless / console). */
+static void calendrier_sync_widget(ObjUiControlInstance* uici);
 
 /*  lot 3 — retrouve l'ObjUiControlInstance de la fenetre courante
  * correspondant a un OwlControlDecl (ou a un nom). Le store de cette instance
@@ -2697,6 +2704,14 @@ static OwlControl* build_control(OwlWindow* parent, const OwlControlDecl* ctrl,
             bind_image_field_events(widget, ctrl);
             break;
         }
+        case OWL_CONTROL_CALENDRIER:
+            /*  — Champ Calendrier : vue mois QCalendarWidget (n° de
+             * semaine ISO, navigation native). Le modele headless (Lot 1) reste
+             * la source de verite ; calendrier_sync_widget (sync initial plus
+             * bas) le pousse vers le widget a l'ouverture, puis a chaque
+             * ecriture de prop / selection via les natives. */
+            widget = owl_ui_calendrier_create(parent, x, y, w, h);
+            break;
         case OWL_CONTROL_WINDOW:
             /* Virtuel — un controle de kind WINDOW ne devrait pas atterrir
              * dans build_control. Silencieux pour eviter warning -Wswitch. */
@@ -2729,6 +2744,10 @@ static OwlControl* build_control(OwlWindow* parent, const OwlControlDecl* ctrl,
              * le sync des natives mutatrices). */
             if (ctrl->kind == OWL_CONTROL_KANBAN)
                 kanban_sync_widget(uici);
+            /*  — Calendrier : pousse le modele (selection/bornes/1er
+             * jour deja seede depuis le declaratif) vers le QCalendarWidget. */
+            if (ctrl->kind == OWL_CONTROL_CALENDRIER)
+                calendrier_sync_widget(uici);
         }
 
         bool visible = prop_bool(ctrl->properties, ctrl->property_count,
@@ -4251,6 +4270,28 @@ static Value real_ui_get_prop(ObjUiControl* c, const char* prop) {
         (kind == OWL_CONTROL_SELECTEUR || kind == OWL_CONTROL_LISTE ||
          kind == OWL_CONTROL_COMBO    || kind == OWL_CONTROL_INTERRUPTEUR ||
          kind == OWL_CONTROL_JAUGE    || kind == OWL_CONTROL_ONGLET);
+
+    /*  — Champ Calendrier : le modele headless (selection, bornes,
+     * 1er jour, format) est la source de verite, tenue en phase avec le
+     * QCalendarWidget par calendrier_sync_widget. On relit donc le store
+     * d'instance AVANT le bloc generique get_text ci-dessous (un QCalendarWidget
+     * n'a pas de texte -> ..Valeur y tomberait a ""). Defauts du catalogue quand
+     * la prop n'a jamais ete posee : FormatMémorisé -> "AAAAMMJJ",
+     * Num1erJourDeLaSemaine -> 0 (dimanche). */
+    if (kind == OWL_CONTROL_CALENDRIER) {
+        ObjUiControlInstance* uici = current_window_uici_by_name(c->name);
+        Value out;
+        if (uici && obj_ui_control_instance_headless_get(uici, prop, &out))
+            return out;
+        if (strcasecmp(prop, "FormatM\xc3\xa9moris\xc3\xa9") == 0 ||
+            strcasecmp(prop, "FormatMemorise") == 0 ||
+            strcasecmp(prop, "MemoryFormat") == 0)
+            return OBJ_VAL(obj_copy_string("AAAAMMJJ", 8));
+        if (strcasecmp(prop, "Num1erJourDeLaSemaine") == 0 ||
+            strcasecmp(prop, "Num1stDayOfTheWeek") == 0)
+            return INTEGER_VAL(0);
+        return NIL_VAL;
+    }
 
     if ((wantsLib || wantsDef) && !defIsSelection) {
         /*  — Saisie num/monetaire : ..Valeur renvoie la valeur typee
@@ -7381,6 +7422,17 @@ static bool real_ui_set_prop(ObjUiControl* c, const char* prop, Value v) {
             return true;
         }
     }
+    /* Kanban setter — ..ModeAffichage (mono / multi). La valeur (sentinel enum)
+     * est deja ecrite dans le store en amont (vm.c) ; la reconstruction du board
+     * au nouveau mode est faite par le funnel control_logic_after_set_impl
+     * (headless ET GUI). Ici on reconnait la prop pour ne pas tomber dans le
+     * fallback "non supportee". */
+    if (kind == OWL_CONTROL_KANBAN) {
+        if (strcasecmp(prop, "ModeAffichage") == 0 ||
+            strcasecmp(prop, "DisplayMode") == 0) {
+            return true;
+        }
+    }
 
     if (strcasecmp(prop, "Visible") == 0) {
         bool b = IS_BOOL(v) ? AS_BOOL(v) : !IS_NIL(v);
@@ -8018,6 +8070,16 @@ static bool real_ui_set_prop(ObjUiControl* c, const char* prop, Value v) {
         }
     }
 
+    /*  — Champ Calendrier : les props pilotant le rendu (Valeur,
+     * bornes, 1er jour, format) n'ont pas de setter Qt direct ici. Le store
+     * (source de verite) est deja ecrit en amont ; le QCalendarWidget est
+     * resynchronise par control_logic_after_set_impl (hook post-set). No-op
+     * silencieux, succes — sans quoi toute ecriture tomberait dans le fallback
+     * "non supportee". */
+    if (kind == OWL_CONTROL_CALENDRIER) {
+        return true;
+    }
+
     fprintf(stderr,
         "[ui] Ecriture runtime '%s..%s = ...' non supportee.\n",
         c->name ? c->name : "?", prop);
@@ -8211,6 +8273,26 @@ static void control_logic_after_set_impl(ObjUiControlInstance* uici,
                 inst_field_set_int(opt, "__int_coche", bit);
             }
         }
+        return;
+    }
+
+    /*  — Champ Kanban ..ModeAffichage : reconstruit le board au nouveau
+     * mode (mono = une colonne pleine largeur / multi = colonnes cote a cote).
+     * kanban_sync_widget relit ModeAffichage dans le store et re-pose le mode sur
+     * le widget avant de repeupler. No-op en headless pur (widget NULL). */
+    if (kind == OWL_CONTROL_KANBAN
+        && (strcasecmp(prop, "ModeAffichage") == 0 ||
+            strcasecmp(prop, "DisplayMode") == 0)) {
+        kanban_sync_widget(uici);
+        return;
+    }
+
+    /*  — Champ Calendrier : toute ecriture d'une prop pilotant le
+     * rendu (Valeur / bornes / 1er jour de la semaine) repousse le modele vers
+     * le QCalendarWidget. Le store porte deja la nouvelle valeur (hook post-set).
+     * No-op headless (widget NULL). */
+    if (kind == OWL_CONTROL_CALENDRIER) {
+        calendrier_sync_widget(uici);
         return;
     }
 
@@ -11796,6 +11878,126 @@ static Value fn_debug_bouton_calendrier_choisir(int argCount, Value* args) {
                                            (int)AS_INTEGER(args[2]),
                                            (int)AS_INTEGER(args[3]));
     return BOOL_VAL(ok != 0);
+}
+
+/*  — __DebugCalendrierEtat(champ) : descripteur de l'etat REEL du
+ * QCalendarWidget d'un Champ Calendrier monte (crochet de mesure/test, masque
+ * LSP via OWL_NAT_INTERNAL). Format :
+ *   "sel=AAAAMMJJ|mois=AAAAMM|min=AAAAMMJJ|max=AAAAMMJJ|premierjour=N"
+ * ou premierjour est exprime dans l'enum jourSemaine (0=dimanche..6=samedi).
+ * "" si le champ est introuvable ou non monte. Lit le widget, PAS le store. */
+static Value fn_debug_calendrier_etat(int argCount, Value* args) {
+    if (argCount < 1) return OBJ_VAL(obj_copy_string("", 0));
+    ObjWindowInstance* inst = vm_window_stack_top();
+    if (inst == NULL) return OBJ_VAL(obj_copy_string("", 0));
+    const char* ctrlName = resolve_ui_control_name_arg(args[0]);
+    if (!ctrlName && IS_STRING(args[0])) ctrlName = AS_CSTRING(args[0]);
+    if (!ctrlName) return OBJ_VAL(obj_copy_string("", 0));
+    int idx = ui_find_control_index(inst, ctrlName);
+    if (idx < 0 || idx >= inst->control_count) return OBJ_VAL(obj_copy_string("", 0));
+    ObjUiControlInstance* uici = inst->controls[idx];
+    if (!uici || !uici->widget) return OBJ_VAL(obj_copy_string("", 0));
+    OwlControl* w = (OwlControl*)uici->widget;
+
+    int sy = 0, sm = 0, sd = 0;            owl_ui_calendrier_get_selected_date(w, &sy, &sm, &sd);
+    int my = 0, mm = 0;                    owl_ui_calendrier_get_shown(w, &my, &mm);
+    int niy = 0, nim = 0, nid = 0,
+        axy = 0, axm = 0, axd = 0;         owl_ui_calendrier_get_range(w, &niy, &nim, &nid, &axy, &axm, &axd);
+    int fd = owl_ui_calendrier_get_first_day(w);
+
+    char desc[160];
+    snprintf(desc, sizeof(desc),
+             "sel=%04d%02d%02d|mois=%04d%02d|min=%04d%02d%02d|max=%04d%02d%02d|premierjour=%d",
+             sy, sm, sd, my, mm, niy, nim, nid, axy, axm, axd, fd);
+    return OBJ_VAL(obj_copy_string(desc, (int)strlen(desc)));
+}
+
+/*  — resout le widget calendrier monte depuis le 1er argument (nom ou
+ * reference de champ). NULL si introuvable / non monte. Mutualise par les deux
+ * crochets de simulation ci-dessous. */
+static OwlControl* debug_calendrier_widget_arg(Value arg) {
+    ObjWindowInstance* inst = vm_window_stack_top();
+    if (inst == NULL) return NULL;
+    const char* ctrlName = resolve_ui_control_name_arg(arg);
+    if (!ctrlName && IS_STRING(arg)) ctrlName = AS_CSTRING(arg);
+    if (!ctrlName) return NULL;
+    int idx = ui_find_control_index(inst, ctrlName);
+    if (idx < 0 || idx >= inst->control_count) return NULL;
+    ObjUiControlInstance* uici = inst->controls[idx];
+    if (!uici || !uici->widget) return NULL;
+    return (OwlControl*)uici->widget;
+}
+
+/*  — __DebugCalendrierSimuleClicJour(champ, date) : emet le signal REEL
+ * clicked(QDate) du widget pour exercer la connexion -> surSelectionJour
+ * (crochet de test, masque LSP). No-op si le champ n'est pas monte. */
+static Value fn_debug_calendrier_simule_clic_jour(int argCount, Value* args) {
+    if (argCount < 2) return NIL_VAL;
+    OwlControl* w = debug_calendrier_widget_arg(args[0]);
+    if (!w || !IS_DATE(args[1])) return NIL_VAL;
+    ObjDate* d = AS_DATE(args[1]);
+    owl_ui_calendrier_emit_clicked(w, d->year, d->month, d->day);
+    return NIL_VAL;
+}
+
+/*  — __DebugCalendrierSimuleAffichageMois(champ, annee, mois) : emet le
+ * signal REEL currentPageChanged pour exercer la connexion -> surAffichageMois
+ * (crochet de test, masque LSP). No-op si le champ n'est pas monte. */
+static Value fn_debug_calendrier_simule_affichage_mois(int argCount, Value* args) {
+    if (argCount < 3) return NIL_VAL;
+    OwlControl* w = debug_calendrier_widget_arg(args[0]);
+    if (!w || !IS_INTEGER(args[1]) || !IS_INTEGER(args[2])) return NIL_VAL;
+    owl_ui_calendrier_emit_page_changed(w, (int)AS_INTEGER(args[1]),
+                                        (int)AS_INTEGER(args[2]));
+    return NIL_VAL;
+}
+
+/*  — __DebugCalendrierLocale(champ) : nom de la locale effective du
+ * QCalendarWidget monte (ex "fr_FR"), reflet de la langue projet. "" si le champ
+ * est introuvable ou non monte. */
+static Value fn_debug_calendrier_locale(int argCount, Value* args) {
+    char buf[64] = "";
+    if (argCount >= 1) {
+        OwlControl* w = debug_calendrier_widget_arg(args[0]);
+        if (w) owl_ui_calendrier_debug_locale(w, buf, (int)sizeof(buf));
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/*  — __DebugCalendrierTaille(champ) : taille effective du widget monte,
+ * descripteur "largeur|hauteur". "" si introuvable / non monte. */
+static Value fn_debug_calendrier_taille(int argCount, Value* args) {
+    char buf[32] = "";
+    if (argCount >= 1) {
+        OwlControl* w = debug_calendrier_widget_arg(args[0]);
+        if (w) owl_ui_calendrier_debug_size(w, buf, (int)sizeof(buf));
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/*  — __DebugCalendrierPixelJour(champ, date) : couleur de FOND REELLEMENT
+ * PEINTE pour un jour precis, echantillonnee sur un grab offscreen du widget monte
+ * (entier couleur OWL). Mesure le RENDU, pas le store : couvre les categories de
+ * cellule (Jour/WeekEnd/HorsMois/Aujourdhui/Selection) et la resolution per-day,
+ * selon la date choisie. Rend -1 si le champ est introuvable / non monte / la date
+ * n'est pas sur la page affichee (donc jamais peinte). */
+static Value fn_debug_calendrier_pixel_jour(int argCount, Value* args) {
+    if (argCount < 2 || !IS_DATE(args[1])) return INTEGER_VAL(-1);
+    OwlControl* w = debug_calendrier_widget_arg(args[0]);
+    if (!w) return INTEGER_VAL(-1);
+    ObjDate* d = AS_DATE(args[1]);
+    return INTEGER_VAL(owl_ui_calendrier_debug_day_pixel(w, d->year, d->month, d->day));
+}
+
+/*  — __DebugFenetreMinTaille() : taille minimale effective de la fenetre
+ * courante, descripteur "largeur|hauteur". "" hors contexte fenetre / headless. */
+static Value fn_debug_fenetre_min_taille(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    char buf[32] = "";
+    ObjWindowInstance* inst = vm_window_stack_top();
+    if (inst && inst->widget)
+        owl_ui_window_debug_min_size((OwlWindow*)inst->widget, buf, (int)sizeof(buf));
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
 }
 
 /*  — __DebugPoliceChamp(champ) : descripteur de la police EFFECTIVE du
@@ -18123,6 +18325,8 @@ extern int owl_ui_table_cell_cochable(OwlControl* table, int row_1based,
                                       int col_1based);
 extern int owl_ui_table_cell_etat_coche(OwlControl* table, int row_1based,
                                          int col_1based);
+extern int owl_ui_table_cell_case_cadrage(OwlControl* table, int row_1based,
+                                          int col_1based, int quoi);
 
 /*  — __DebugTableCelluleEditable(champ, ligne, colonne) : booleen
  * indiquant si un double-clic ouvrirait effectivement un editeur sur la cellule
@@ -18186,6 +18390,24 @@ static Value fn_debug_table_cellule_cadrage(int argCount, Value* args) {
     int vertical = IS_BOOL(args[3]) ? (AS_BOOL(args[3]) ? 1 : 0) : 0;
     return INTEGER_VAL(owl_ui_table_cell_align((OwlControl*)uici->widget,
                                                row, col, vertical));
+}
+/*  — __DebugTableCelluleCaseCadrage(champ, ligne, colonne, quoi) :
+ * position horizontale RÉELLE de l'indicateur de case d'une cellule booléenne.
+ * quoi : 0 verdict sentinel (chGauche/chCentre/chDroite), 1 centre X relatif à la
+ * cellule, 2 largeur cellule, 3 largeur indicateur. Test-only (OWL_NAT_INTERNAL) :
+ * lit le rect QStyle REEL, non observable en headless. -1 si champ
+ * introuvable/non monté, non-Table, indices hors bornes, ou cellule sans case. */
+static Value fn_debug_table_cellule_case_cadrage(int argCount, Value* args) {
+    if (argCount < 4 || !IS_INTEGER(args[1]) || !IS_INTEGER(args[2])
+        || !IS_INTEGER(args[3]))
+        return INTEGER_VAL(-1);
+    ObjUiControlInstance* uici = copie_resolve_control(args[0]);
+    if (!uici || !uici->widget) return INTEGER_VAL(-1);
+    int row = (int)AS_INTEGER(args[1]);
+    int col = (int)AS_INTEGER(args[2]);
+    int quoi = (int)AS_INTEGER(args[3]);
+    return INTEGER_VAL(owl_ui_table_cell_case_cadrage((OwlControl*)uici->widget,
+                                                      row, col, quoi));
 }
 static Value fn_debug_table_cellule_masque(int argCount, Value* args) {
     if (argCount < 3 || !IS_INTEGER(args[1]) || !IS_INTEGER(args[2]))
@@ -18852,6 +19074,229 @@ static const char* kanban_card_date(ObjInstance* card, char* buf, size_t n) {
     return buf;
 }
 
+/*  — lit une date du store sous sa cle FR, puis EN en repli. Rend true
+ * + remplit *out si la valeur presente est bien un date. */
+static bool calendrier_store_date(ObjUiControlInstance* uici, const char* fr,
+                                  const char* en, Value* out) {
+    if (obj_ui_control_instance_headless_get(uici, fr, out) && IS_DATE(*out))
+        return true;
+    if (en && obj_ui_control_instance_headless_get(uici, en, out) && IS_DATE(*out))
+        return true;
+    return false;
+}
+
+/*  — extrait les canaux fond/texte/police d'une sous-instance "cellule"
+ * d'un styleCalendrier (CouleurFond, Couleur, Police{Gras,Taille}). Sentinelle
+ * -1 (ou absente) = « non pose » -> hasXxx reste 0, canal laisse au theme. Gras
+ * n'est considere pose que lorsqu'il vaut Vrai : le defaut Faux du gabarit ne
+ * doit pas forcer un poids Normal sur une categorie non stylee. Partage par le
+ * stylage par jour precis et le stylage par categorie. */
+static void calendrier_extract_cell_fmt(ObjInstance* cell,
+                                        int* hasBg, int* bgBgr,
+                                        int* hasFg, int* fgBgr,
+                                        int* hasBold, int* bold,
+                                        int* hasSize, int* size) {
+    *hasBg = 0; *bgBgr = -1; *hasFg = 0; *fgBgr = -1;
+    *hasBold = 0; *bold = 0; *hasSize = 0; *size = 0;
+    if (cell == NULL) return;
+    int alpha = 255;
+    {
+        ObjString* k = table_find_key_case_insensitive(&cell->fields, "CouleurFond");
+        Value v;
+        if (k != NULL && table_get(&cell->fields, k, &v) && !IS_NIL(v)
+            && !(IS_INTEGER(v) && AS_INTEGER(v) < 0)) {
+            owl_value_to_color(v, bgBgr, &alpha);
+            *hasBg = 1;
+        }
+    }
+    {
+        ObjString* k = table_find_key_case_insensitive(&cell->fields, "Couleur");
+        Value v;
+        if (k != NULL && table_get(&cell->fields, k, &v) && !IS_NIL(v)
+            && !(IS_INTEGER(v) && AS_INTEGER(v) < 0)) {
+            owl_value_to_color(v, fgBgr, &alpha);
+            *hasFg = 1;
+        }
+    }
+    {
+        ObjString* pk = table_find_key_case_insensitive(&cell->fields, "police");
+        Value pv;
+        if (pk != NULL && table_get(&cell->fields, pk, &pv) && IS_INSTANCE(pv)) {
+            ObjInstance* pol = AS_INSTANCE(pv);
+            ObjString* gk = table_find_key_case_insensitive(&pol->fields, "Gras");
+            Value gv;
+            if (gk != NULL && table_get(&pol->fields, gk, &gv)
+                && IS_BOOL(gv) && AS_BOOL(gv)) {
+                *hasBold = 1; *bold = 1;
+            }
+            ObjString* tk = table_find_key_case_insensitive(&pol->fields, "Taille");
+            Value tv;
+            if (tk != NULL && table_get(&pol->fields, tk, &tv)
+                && IS_INTEGER(tv) && AS_INTEGER(tv) > 0) {
+                *size = (int)AS_INTEGER(tv);
+                *hasSize = 1;
+            }
+        }
+    }
+    (void)alpha;
+}
+
+/*  — resout une sous-instance de categorie du descripteur Style par son
+ * nom de champ canonique (ascii). NULL si absente ou non-instance. */
+static ObjInstance* calendrier_style_cat(ObjInstance* sty, const char* name) {
+    ObjString* k = table_find_key_case_insensitive(&sty->fields, name);
+    Value v;
+    if (k != NULL && table_get(&sty->fields, k, &v) && IS_INSTANCE(v))
+        return AS_INSTANCE(v);
+    return NULL;
+}
+
+/*  — pousse une zone (cellule ou chrome) du descripteur Style vers la
+ * sous-classe OwlCalendarWidget, qui peint elle-meme. Pousse MEME vide (has=0)
+ * pour effacer un style anterieur a la re-synchro : chaque sync re-applique l'etat
+ * complet du descripteur. Indices de zone : cf. owl_ui_calendrier_set_zone_style. */
+static void calendrier_apply_zone(OwlControl* w, ObjInstance* cell, int zone) {
+    int hasBg, bg, hasFg, fg, hasBold, bold, hasSize, size;
+    calendrier_extract_cell_fmt(cell, &hasBg, &bg, &hasFg, &fg,
+                                &hasBold, &bold, &hasSize, &size);
+    owl_ui_calendrier_set_zone_style(w, zone, hasBg, bg, hasFg, fg,
+                                     hasBold, bold, hasSize, size);
+}
+
+/*  — applique les neuf categories de CAL..Style. Les cinq categories de
+ * cellule (Jour, WeekEnd, HorsMois, Aujourdhui, Selection) sont peintes fond+texte
+ * par paintCell ; les quatre zones de chrome (Entete, NumSemaine, Navigation,
+ * Fond) passent par la QSS / headerTextFormat de la sous-classe. La resolution
+ * per-day > categorie est appliquee cote rendu (paintCell superpose le casier du
+ * jour), plus besoin de l'arbitrer ici. */
+static void calendrier_apply_style_categories(ObjUiControlInstance* uici,
+                                              OwlControl* w, ObjInstance* sty) {
+    (void)uici;
+    calendrier_apply_zone(w, calendrier_style_cat(sty, "Jour"),       0);
+    calendrier_apply_zone(w, calendrier_style_cat(sty, "WeekEnd"),    1);
+    calendrier_apply_zone(w, calendrier_style_cat(sty, "HorsMois"),   2);
+    calendrier_apply_zone(w, calendrier_style_cat(sty, "Aujourdhui"), 3);
+    calendrier_apply_zone(w, calendrier_style_cat(sty, "Selection"),  4);
+    calendrier_apply_zone(w, calendrier_style_cat(sty, "Entete"),     5);
+    calendrier_apply_zone(w, calendrier_style_cat(sty, "NumSemaine"), 6);
+    calendrier_apply_zone(w, calendrier_style_cat(sty, "Navigation"), 7);
+    calendrier_apply_zone(w, calendrier_style_cat(sty, "Fond"),       8);
+}
+
+/*  — pousse le modele headless d'un Champ Calendrier vers son
+ * QCalendarWidget reel : 1er jour de la semaine, bornes, puis date selectionnee
+ * (qui repositionne le mois affiche). L'ordre est important — la plage est posee
+ * avant la selection pour que Qt ne re-clampe pas une date valide. No-op si le
+ * champ n'a pas de widget (headless / console). */
+static void calendrier_sync_widget(ObjUiControlInstance* uici) {
+    if (!uici || !uici->widget) return;
+    OwlControl* w = (OwlControl*)uici->widget;
+
+    /* 1er jour de la semaine (enum jourSemaine 0=dim..6=sam ; defaut dimanche). */
+    Value jv;
+    int firstDay = 0;
+    if ((obj_ui_control_instance_headless_get(uici, "Num1erJourDeLaSemaine", &jv)
+         || obj_ui_control_instance_headless_get(uici, "Num1stDayOfTheWeek", &jv))
+        && IS_INTEGER(jv))
+        firstDay = (int)AS_INTEGER(jv);
+    owl_ui_calendrier_set_first_day(w, firstDay);
+
+    /* Bornes (optionnelles). */
+    Value vmin, vmax;
+    bool hasMin = calendrier_store_date(uici, "BorneMin", "MinValue", &vmin);
+    bool hasMax = calendrier_store_date(uici, "BorneMax", "MaxValue", &vmax);
+    ObjDate* dmin = hasMin ? AS_DATE(vmin) : NULL;
+    ObjDate* dmax = hasMax ? AS_DATE(vmax) : NULL;
+    owl_ui_calendrier_set_range(w,
+        hasMin ? 1 : 0, dmin ? dmin->year : 0, dmin ? dmin->month : 0, dmin ? dmin->day : 0,
+        hasMax ? 1 : 0, dmax ? dmax->year : 0, dmax ? dmax->month : 0, dmax ? dmax->day : 0);
+
+    /* Date selectionnee (..Valeur) : repositionne aussi le mois affiche. */
+    Value vv;
+    if (calendrier_store_date(uici, "Valeur", "Value", &vv)) {
+        ObjDate* d = AS_DATE(vv);
+        owl_ui_calendrier_set_selected_date(w, d->year, d->month, d->day);
+    }
+
+    /*  — stylage par categorie (CAL..Style). Pousse les categories que
+     * QCalendarWidget expose nativement vers le widget reel. No-op si aucun
+     * descripteur Style n'est pose. */
+    Value styleV;
+    if (obj_ui_control_instance_headless_get(uici, "Style", &styleV)
+        && IS_INSTANCE(styleV))
+        calendrier_apply_style_categories(uici, w, AS_INSTANCE(styleV));
+}
+
+/*  — stylage par jour : repousse le format complet du jour (y,m,d) vers
+ * le QCalendarWidget. Relit le casier persistant "$calfmt.AAAAMMJJ" du store
+ * (source de verite posee par la VM) et traduit chaque propriete en argument de
+ * owl_ui_calendrier_set_day_format. No-op si le widget n'est pas monte ou si
+ * aucun jour n'est style a cette date. */
+static void calendrier_day_sync_widget(ObjUiControlInstance* uici,
+                                       int y, int m, int d) {
+    if (!uici || !uici->widget) return;
+    char key[48];
+    snprintf(key, sizeof(key), "$calfmt.%04d%02d%02d", y, m, d);
+    Value dayV;
+    if (!obj_ui_control_instance_headless_get(uici, key, &dayV)
+        || !IS_INSTANCE(dayV))
+        return;
+    ObjInstance* day = AS_INSTANCE(dayV);
+
+    int hasBg = 0, bgBgr = -1, bgAlpha = 255;
+    {
+        ObjString* k = table_find_key_case_insensitive(&day->fields,
+                                                       "CouleurFond");
+        Value v;
+        if (k != NULL && table_get(&day->fields, k, &v) && !IS_NIL(v)) {
+            owl_value_to_color(v, &bgBgr, &bgAlpha);
+            hasBg = 1;
+        }
+    }
+    int hasFg = 0, fgBgr = -1, fgAlpha = 255;
+    {
+        ObjString* k = table_find_key_case_insensitive(&day->fields, "Couleur");
+        Value v;
+        if (k != NULL && table_get(&day->fields, k, &v) && !IS_NIL(v)) {
+            owl_value_to_color(v, &fgBgr, &fgAlpha);
+            hasFg = 1;
+        }
+    }
+    (void)bgAlpha; (void)fgAlpha;  /* setDateTextFormat : alpha non expose (V1) */
+    int hasBold = 0, bold = 0, hasSize = 0, size = 0;
+    {
+        ObjString* pk = table_find_key_case_insensitive(&day->fields, "police");
+        Value pv;
+        if (pk != NULL && table_get(&day->fields, pk, &pv) && IS_INSTANCE(pv)) {
+            ObjInstance* pol = AS_INSTANCE(pv);
+            ObjString* gk = table_find_key_case_insensitive(&pol->fields, "Gras");
+            Value gv;
+            if (gk != NULL && table_get(&pol->fields, gk, &gv)) {
+                hasBold = 1;
+                bold = (IS_BOOL(gv) && AS_BOOL(gv)) ? 1 : 0;
+            }
+            ObjString* tk = table_find_key_case_insensitive(&pol->fields,
+                                                            "Taille");
+            Value tv;
+            if (tk != NULL && table_get(&pol->fields, tk, &tv)
+                && IS_INTEGER(tv) && AS_INTEGER(tv) > 0) {
+                size = (int)AS_INTEGER(tv);
+                hasSize = 1;
+            }
+        }
+    }
+    const char* tip = NULL;
+    {
+        ObjString* k = table_find_key_case_insensitive(&day->fields, "Bulle");
+        Value v;
+        if (k != NULL && table_get(&day->fields, k, &v) && IS_STRING(v))
+            tip = AS_CSTRING(v);
+    }
+    owl_ui_calendrier_set_day_format((OwlControl*)uici->widget, y, m, d,
+                                     hasBg, bgBgr, hasFg, fgBgr,
+                                     hasBold, bold, hasSize, size, tip);
+}
+
 /*  — reconstruit le board Qt d'un Champ Kanban depuis son modele :
  * vide puis repeuple colonnes (Titre) et cartes (Titre/Texte/Date/Intervenant),
  * dans l'ordre du modele. No-op si le champ n'a pas de widget (headless pur ou
@@ -18859,11 +19304,25 @@ static const char* kanban_card_date(ObjInstance* card, char* buf, size_t n) {
 static void kanban_sync_widget(ObjUiControlInstance* board) {
     if (!board || !board->widget) return;
     OwlControl* w = (OwlControl*)board->widget;
+
+    /*  — mode d'affichage du board, relu dans le store (non pose ->
+     * multi par defaut). Pose AVANT le peuplement : owl_ui_kanban_add_column
+     * dimensionne chaque colonne selon le mode (pleine largeur viewport en mono,
+     * largeur de colonne en multi). */
+    int mono = 0;
+    Value modeV;
+    if (obj_ui_control_instance_headless_get(board, "ModeAffichage", &modeV)
+        && IS_INTEGER(modeV))
+        mono = (AS_INTEGER(modeV) == OWL_KANBAN_MODE_MONO) ? 1 : 0;
+    owl_ui_kanban_set_display_mode(w, mono);
+
     owl_ui_kanban_clear(w);
 
     Value listeV;
     if (!obj_ui_control_instance_headless_get(board, "Liste", &listeV)
         || !IS_ARRAY(listeV)) {
+        /* Pas de colonne a poser : le plancher reste la taille declaree. */
+        owl_ui_kanban_recompute_floor(w);
         return;
     }
     ObjArray* liste = AS_ARRAY(listeV);
@@ -18882,8 +19341,6 @@ static void kanban_sync_widget(ObjUiControlInstance* board) {
         Value cfV;
         if (obj_ui_control_headless_get(col, "CouleurFond", &cfV))
             owl_value_to_color(cfV, &colBgr, &colAlpha);
-        int ci = owl_ui_kanban_add_column(w, titre, colBgr);
-        if (ci < 0) continue;
 
         Value cartesV;
         if (!obj_ui_control_headless_get(col, "Carte", &cartesV)
@@ -18891,6 +19348,17 @@ static void kanban_sync_widget(ObjUiControlInstance* board) {
             continue;
         }
         ObjArray* cards = AS_ARRAY(cartesV);
+
+        /*  — colonne pleine = NbCarteMax atteint (0 = verrouillee,
+         * N > 0 plafonne a N, -1 illimite). Indice visuel sobre cote widget. */
+        int64_t nbMax = -1;
+        Value nmV;
+        if (obj_ui_control_headless_get(col, "NbCarteMax", &nmV) && IS_INTEGER(nmV))
+            nbMax = AS_INTEGER(nmV);
+        int full = (nbMax >= 0 && cards->elements.count >= nbMax) ? 1 : 0;
+
+        int ci = owl_ui_kanban_add_column(w, titre, colBgr, full);
+        if (ci < 0) continue;
         for (int j = 0; j < cards->elements.count; j++) {
             Value cv = cards->elements.values[j];
             if (!IS_INSTANCE(cv)) continue;
@@ -18903,6 +19371,10 @@ static void kanban_sync_widget(ObjUiControlInstance* board) {
                 kanban_card_str(card, "Intervenant"));
         }
     }
+
+    /*  — le plancher du board depend du nombre de colonnes (largeur
+     * incompressible) : recalcule-le une fois le board (re)peuple. */
+    owl_ui_kanban_recompute_floor(w);
 }
 
 /*  — re-sync tous les Champs Kanban de la fenetre courante. Appele a la
@@ -19039,6 +19511,22 @@ static ObjArray* kanban_column_cards(ObjUiControl* col) {
     ObjArray* cards = obj_new_array();
     obj_ui_control_headless_set(col, "Carte", OBJ_VAL(cards));
     return cards;
+}
+
+/*  — une colonne accepte-t-elle UNE carte de plus ? Memes regles que le
+ * plafond modele de KanbanAjouteCarte : NbCarteMax == 0 verrouille (aucun ajout),
+ * N > 0 plafonne a N, -1 (defaut) est illimite. A n'appeler que quand l'operation
+ * AUGMENTE le nombre de cartes de la colonne (ajout / changement de liste) : un
+ * reordonnancement interne ne change pas le compte et n'est jamais refuse. */
+static bool kanban_column_accepts_one_more(ObjUiControl* col) {
+    int64_t nbMax = -1;
+    Value v;
+    if (obj_ui_control_headless_get(col, "NbCarteMax", &v) && IS_INTEGER(v))
+        nbMax = AS_INTEGER(v);
+    if (nbMax < 0) return true;                 /* illimite */
+    ObjArray* cards = kanban_column_cards(col);
+    int64_t occ = cards ? cards->elements.count : 0;
+    return occ < nbMax;                          /* 0 => jamais, N => plafond */
 }
 
 /* Recale _indice (1-based) + _nomliste de chaque carte sur sa position reelle
@@ -19242,6 +19730,13 @@ static Value fn_kanban_deplace_carte(int argCount, Value* args) {
 
     ObjUiControl* dest = kanban_column_from_arg(args[2]); /* changement de liste */
     if (!dest) { vm_pop(); return BOOL_VAL(false); }
+    /*  — refus si la colonne destination est pleine (coherent avec le
+     * plafond modele de KanbanAjouteCarte). dest == src = pas un ajout net
+     * (reordonnancement), le compte ne bouge pas : toujours autorise. */
+    if (dest != src && !kanban_column_accepts_one_more(dest)) {
+        vm_pop(); /* cardVal */
+        return BOOL_VAL(false);
+    }
     kanban_cards_remove_at(srcCards, srcPos);
     ObjArray* destCards = kanban_column_cards(dest);
     int destCount = destCards->elements.count;
@@ -19343,6 +19838,12 @@ void owl_kanban_on_drop(void* boardWidget, int srcOrd, int srcRow,
     ObjArray* srcCards = kanban_column_cards(src);
     if (srcRow < 0 || srcRow >= srcCards->elements.count) return;
 
+    /*  — depot refuse sur une colonne pleine (meme plafond que le
+     * modele). dest == src = reordonnancement interne (compte inchange) :
+     * toujours autorise. No-op silencieux : la vue se re-synchronise a l'etat
+     * courant, la carte reste visuellement a sa place d'origine. */
+    if (dest != src && !kanban_column_accepts_one_more(dest)) return;
+
     /* Carte reellement stockee, rootee pendant les splices (insert peut grow). */
     Value cardVal = srcCards->elements.values[srcRow];
     vm_push(cardVal);
@@ -19377,6 +19878,51 @@ void owl_kanban_on_drop(void* boardWidget, int srcOrd, int srcRow,
             invoke_callback_payload_with_sender(fn, s, payload, 3, sender);
         }
     }
+}
+
+/*  — resout l'instance d'un Champ Calendrier monte a partir de son
+ * widget Qt (OwlControl rendu par owl_ui_calendrier_create). Parcourt les
+ * controles de la fenetre au sommet de la pile. NULL si introuvable. */
+static ObjUiControlInstance* calendrier_inst_from_widget(void* calWidget) {
+    if (!calWidget) return NULL;
+    ObjWindowInstance* inst = vm_window_stack_top();
+    if (!inst) return NULL;
+    for (int i = 0; i < inst->control_count; i++) {
+        ObjUiControlInstance* u = inst->controls[i];
+        if (u && u->decl && u->decl->kind == OWL_CONTROL_CALENDRIER
+            && (void*)u->widget == calWidget) return u;
+    }
+    return NULL;
+}
+
+/*  — nouveau mois affiche (geste utilisateur) : tire surAffichageMois
+ * sur le champ si l'event est declare. `mois` = 1er jour du mois affiche, meme
+ * representation que CalendrierPosition. Emission synchrone ; la date du payload
+ * est posee sur la pile VM par invoke avant tout appel reentrant, donc rootee. */
+void owl_calendrier_on_month_shown(void* calWidget, int year, int month) {
+    ObjUiControlInstance* cal = calendrier_inst_from_widget(calWidget);
+    if (!cal || !cal->decl) return;
+    CallbackSource s = CB_SOURCE_NONE;
+    ObjFunction* fn = find_callback_fn(cal->decl,
+        "surAffichageMois", "onMonthShown", &s);
+    if (!fn) return;
+    Value sender = moimeme_widget_value_for_name(cal->decl->name);
+    Value payload[1] = { OBJ_VAL(obj_new_date(year, month, 1)) };
+    invoke_callback_payload_with_sender(fn, s, payload, 1, sender);
+}
+
+/*  — jour selectionne (clic utilisateur) : tire surSelectionJour sur le
+ * champ si l'event est declare. `jour` = la date cliquee. */
+void owl_calendrier_on_day_selected(void* calWidget, int year, int month, int day) {
+    ObjUiControlInstance* cal = calendrier_inst_from_widget(calWidget);
+    if (!cal || !cal->decl) return;
+    CallbackSource s = CB_SOURCE_NONE;
+    ObjFunction* fn = find_callback_fn(cal->decl,
+        "surS\xc3\xa9lectionJour", "onDaySelected", &s);
+    if (!fn) return;
+    Value sender = moimeme_widget_value_for_name(cal->decl->name);
+    Value payload[1] = { OBJ_VAL(obj_new_date(year, month, day)) };
+    invoke_callback_payload_with_sender(fn, s, payload, 1, sender);
 }
 
 /* ============================================================
@@ -19882,6 +20428,7 @@ void stdlib_ui_impls_wire(void) {
     stdlib_ui_defs_set_impl("__DebugTableCelluleCochable", fn_debug_table_cellule_cochable);
     stdlib_ui_defs_set_impl("__DebugTableCelluleEtatCoche", fn_debug_table_cellule_etat_coche);
     stdlib_ui_defs_set_impl("__DebugTableCelluleCadrage", fn_debug_table_cellule_cadrage);
+    stdlib_ui_defs_set_impl("__DebugTableCelluleCaseCadrage", fn_debug_table_cellule_case_cadrage);
     stdlib_ui_defs_set_impl("__DebugTableCelluleMasque", fn_debug_table_cellule_masque);
     stdlib_ui_defs_set_impl("__DebugTableCelluleValideSaisie", fn_debug_table_cellule_valide_saisie);
     stdlib_ui_defs_set_impl("__DebugTableCelluleTexteAffiche", fn_debug_table_cellule_texte_affiche);
@@ -19895,6 +20442,19 @@ void stdlib_ui_impls_wire(void) {
     stdlib_ui_defs_set_impl("__DebugBoutonIconeSurvol", fn_debug_bouton_icone_survol);
     stdlib_ui_defs_set_impl("__DebugBoutonCalendrier", fn_debug_bouton_calendrier);
     stdlib_ui_defs_set_impl("__DebugBoutonCalendrierChoisir", fn_debug_bouton_calendrier_choisir);
+    stdlib_ui_defs_set_impl("__DebugCalendrierEtat", fn_debug_calendrier_etat);
+    stdlib_ui_defs_set_impl("__DebugCalendrierSimuleClicJour", fn_debug_calendrier_simule_clic_jour);
+    stdlib_ui_defs_set_impl("__DebugCalendrierSimuleAffichageMois", fn_debug_calendrier_simule_affichage_mois);
+    stdlib_ui_defs_set_impl("__DebugCalendrierLocale", fn_debug_calendrier_locale);
+    stdlib_ui_defs_set_impl("__DebugCalendrierTaille", fn_debug_calendrier_taille);
+    stdlib_ui_defs_set_impl("__DebugCalendrierPixelJour", fn_debug_calendrier_pixel_jour);
+    stdlib_ui_defs_set_impl("__DebugFenetreMinTaille", fn_debug_fenetre_min_taille);
+    /*  — branche le pont GUI du Champ Calendrier (owl_core -> backend
+     * Qt) : les natives Calendrier repoussent le modele vers le widget reel. */
+    owl_calendrier_gui_sync = calendrier_sync_widget;
+    owl_calendrier_day_gui_sync = calendrier_day_sync_widget;
+    /*  — selecteur de date modal autonome (CalendrierSelecteur). */
+    owl_calendrier_picker_gui = owl_ui_calendar_picker;
     stdlib_ui_defs_set_impl("__DebugOmbreFlou", fn_debug_ombre_flou);
     /*  — crochets de test du Champ Canevas. */
     stdlib_ui_defs_set_impl("__DebugRendCanevas", fn_debug_rend_canevas);

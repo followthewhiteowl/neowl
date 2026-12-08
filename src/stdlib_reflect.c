@@ -204,6 +204,7 @@ static int value_type_code(Value v) {
                 case OBJ_DATASET: return WL_PAS_DEFINI; /*  : type OWL, pas de code canonique */
                 case OBJ_XLS_DOCUMENT: return WL_PAS_DEFINI; /*  : type OWL, pas de code canonique */
                 case OBJ_XLS_REF: return WL_PAS_DEFINI; /*  : ref de style transitoire, jamais exposee */
+                case OBJ_DOC_DOCUMENT: return WL_PAS_DEFINI; /*  : type OWL, pas de code canonique */
                 case OBJ_DATE:     return WL_DATE;
                 case OBJ_TIME:     return WL_HEURE;
                 case OBJ_DATETIME: return WL_DATE_HEURE;

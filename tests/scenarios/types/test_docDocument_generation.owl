@@ -1,0 +1,91 @@
+// @sujet : docDocument (écriture), DocAjoute, DocSauve
+// @résumé : Génération d'un document Traitement de texte (.docx) minimal : un
+// document vide, des paragraphes de texte ajoutés un par un, puis sauvegarde
+// sur disque. La mesure ne se contente jamais du booléen de retour de
+// DocSauve : le fichier produit est relu avec DocOuvre/DocVersTexte (lecteur
+// du lot précédent) pour vérifier que le texte relu est identique au texte
+// ajouté (paragraphes séparés par un saut de ligne, diacritiques préservées).
+
+// Construit un document de deux paragraphes et le sauvegarde au chemin donné.
+PROCEDURE docgen_construit_deux_paragraphes(chemin est une chaîne, p1 est une chaîne, p2 est une chaîne)
+	doc est un docDocument
+	DocAjoute(doc, p1)
+	DocAjoute(doc, p2)
+	DocSauve(doc, chemin)
+FIN
+
+// ════════════════════════════════════════════════════════════════════════════════════
+// SECTION PUBLIQUE — scénarios documentaires (usage typique, valeur pédagogique)
+// ════════════════════════════════════════════════════════════════════════════════════
+
+// Un document fraîchement déclaré, sans aucun paragraphe ajouté, est un
+// document valide dont le texte extrait est vide (pas d'erreur).
+PROCEDURE PUBLIQUE scenario_document_vide()
+	doc     est un docDocument
+	bErreur est un booléen     = ErreurDétectée
+	dbgVérifieFaux(bErreur, "déclarer un docDocument vide n'est pas une erreur")
+
+	texte est une chaîne = DocVersTexte(doc)
+	dbgVérifieEgalité(texte, "", "un document fraîchement déclaré n'a aucun texte")
+FIN
+
+// Ajouter deux paragraphes puis sauvegarder produit un fichier .docx dont la
+// relecture restitue exactement les deux paragraphes, séparés par un saut de
+// ligne, diacritiques comprises.
+PROCEDURE PUBLIQUE scenario_generation_et_relecture_round_trip()
+	chemin est une chaîne = fRepTemp() + "test_docdocument_generation_roundtrip.docx"
+	docgen_construit_deux_paragraphes(chemin, "Bonjour le monde.", "Été à Zürich")
+
+	relu  est un docDocument = DocOuvre(chemin)
+	texte est une chaîne     = DocVersTexte(relu)
+	dbgVérifieEgalité(texte, "Bonjour le monde." + LF + "Été à Zürich",
+	"la relecture restitue les deux paragraphes ajoutés, séparés par un saut de ligne, diacritiques préservées")
+FIN
+
+// Les formes anglaises DocAdd / DocSave produisent un résultat identique aux
+// formes françaises DocAjoute / DocSauve, vérifié par le même round-trip.
+PROCEDURE PUBLIQUE scenario_formes_bilingues()
+	chemin est une chaîne = fRepTemp() + "test_docdocument_generation_bilingue.docx"
+
+	doc est un docDocument
+	DocAdd(doc, "Hello")
+	DocAdd(doc, "Grüße à vous")
+	bSucces est un booléen = DocSave(doc, chemin)
+	dbgVérifieVrai(bSucces, "DocSave (forme anglaise) sauvegarde avec succès")
+
+	relu  est un docDocument = DocOpen(chemin)
+	texte est une chaîne     = DocToText(relu)
+	dbgVérifieEgalité(texte, "Hello" + LF + "Grüße à vous",
+	"DocAdd/DocSave (formes anglaises) produisent le même résultat que DocAjoute/DocSauve")
+FIN
+
+// ════════════════════════════════════════════════════════════════════════════════════
+// SECTION PRIVEE — edge cases techniques (invisible dans owl examples)
+// ════════════════════════════════════════════════════════════════════════════════════
+
+// Sauvegarder vers un chemin dont le répertoire n'existe pas échoue
+// proprement (pas de crash), avec ErreurDétectée posée.
+PROCEDURE PRIVÉE scenario_edge_sauvegarde_chemin_non_ecrivable()
+	chemin est une chaîne = fRepTemp() + "test_docdocument_generation_dossier_inexistant_xyz/sortie.docx"
+
+	doc est un docDocument
+	DocAjoute(doc, "para 1")
+	bSucces est un booléen = DocSauve(doc, chemin)
+	bErreur est un booléen = ErreurDétectée
+
+	dbgVérifieFaux(bSucces, "sauvegarder vers un chemin non écrivable échoue proprement")
+	dbgVérifieVrai(bErreur, "un chemin non écrivable déclenche ErreurDétectée")
+FIN
+
+// Sauvegarder sans préciser de chemin un document construit de toutes pièces
+// (jamais ouvert depuis un fichier, donc sans CheminFichier d'origine) échoue
+// proprement plutôt que de planter.
+PROCEDURE PRIVÉE scenario_edge_sauvegarde_sans_chemin_document_construit()
+	doc est un docDocument
+	DocAjoute(doc, "para 1")
+	bSucces est un booléen = DocSauve(doc)
+	bErreur est un booléen = ErreurDétectée
+
+	dbgVérifieFaux(bSucces, "sauvegarder sans chemin un document jamais ouvert échoue proprement")
+	dbgVérifieVrai(bErreur, "l'absence de chemin d'origine déclenche ErreurDétectée")
+FIN

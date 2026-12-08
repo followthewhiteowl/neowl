@@ -20,11 +20,11 @@
  * Bloc 2 : null-safe — 4 opérateurs.
  * Bloc 3 : égalité souple — 2 opérateurs.
  * Bloc 4 : affectation par référence — 2 opérateurs (REFERENCE + COPY).
+ * Bloc 5 : arithmétique de base — 6 opérateurs.
+ * Bloc 6 : comparaison de base — 4 opérateurs (<, >, >=, <>).
+ * Bloc 7 : `=` — affectation (copie de surface) + comparaison d'égalité.
  *
  * Hors périmètre (au moins V1) :
- *  - Opérateurs arithmétiques classiques (+, -, *, /, ^, %) : déjà
- *    documentés en fondation 05_operateurs, auto-évidents.
- *  - Comparaison classique (=, <>, <, <=, >, >=).
  *  - Affectation composée (+=, -=, *=, /=, %=).
  *  - Incrément (++, --).
  *  - Bit-à-bit classique (&, |, ||, ~) : sauf cas combinés keyword.
@@ -65,10 +65,13 @@ bool is_operator_user_facing(TokenType t) {
         case TOKEN_GREATER:            /* > */
         case TOKEN_GREATER_EQUAL:      /* >= */
         case TOKEN_NOT_EQUAL:          /* <> */
-            /* `<=` n'est PAS ici : déjà couvert par TOKEN_COPY (sens copie +
-             * sens comparaison ≤). `=` n'est pas couvert : double sens
-             * affectation/comparaison désambiguïsé par le contexte
-             * syntaxique, hors périmètre de ce catalogue. */
+        /* --- Bloc 7 : affectation / comparaison `=` (1) --- */
+        case TOKEN_EQUAL:              /* = copie de surface + égalité */
+            /* `<=` n'a pas de case propre : déjà couvert par TOKEN_COPY
+             * (sens copie profonde + sens comparaison ≤). `=` (TOKEN_EQUAL)
+             * porte lui aussi un double sens affectation (copie de surface)
+             * / comparaison d'égalité, désambiguïsé par le contexte
+             * syntaxique — fiche à deux senses comme `<=`. */
             return true;
         default:
             return false;
@@ -357,24 +360,23 @@ static const OwlKeywordSense SENSE_DOUBLE_TILDE[] = {
 
 static const OwlKeywordSense SENSE_REFERENCE[] = {
     {
-        "Affectation par référence (non nécessaire en OWL)",
-        "Reference assignment (not needed in OWL)",
-        "<variable> <- <expression>  (rejeté à la compilation)",
-        "Opérateur historique d'autres langages pour forcer une "
-        "affectation par référence. En OWL, `=` sur un objet livre "
-        "déjà une référence — l'opérateur `<-` est explicitement "
-        "rejeté à la compilation avec un message d'orientation. Pour "
-        "forcer une copie profonde, utiliser `<=`.",
-        "Historic operator from other languages to force a reference "
-        "assignment. In OWL, `=` on an object already gives a "
-        "reference — the `<-` operator is explicitly rejected at "
-        "compile time with a guidance message. To force a deep copy, "
-        "use `<=`.",
-        "// Forme rejetee :\n"
-        "// oRef <- oSource\n"
-        "// → erreur compile : utiliser '=' (ref) ou '<=' (copie)\n"
+        "Affectation par référence",
+        "Reference assignment",
+        "<variable> <- <expression>",
+        "Lie la variable à la MÊME instance que l'expression, sans "
+        "aucune copie : modifier l'une modifie l'autre. C'est la seule "
+        "façon de partager explicitement un composite. Par contraste, "
+        "`=` effectue une copie de surface (conteneur de 1er niveau "
+        "indépendant) et `<=` une copie profonde (indépendance totale).",
+        "Binds the variable to the SAME instance as the expression, "
+        "with no copy: modifying one modifies the other. It is the only "
+        "way to explicitly share a composite. By contrast, `=` performs "
+        "a shallow copy (independent top-level container) and `<=` a "
+        "deep copy (full independence).",
+        "oSource est un Point\n"
+        "oSource.px = 10\n"
         "oRef est un Point\n"
-        "oRef = oSource    // assignation par reference (canon OWL)"
+        "oRef <- oSource    // meme instance : oRef.px suit oSource.px"
     }
 };
 
@@ -383,15 +385,15 @@ static const OwlKeywordSense SENSES_COPY[] = {
         "Affectation par copie profonde",
         "Deep copy assignment",
         "<variable> <= <expression>",
-        "En contexte d'affectation, force une copie profonde de "
-        "l'expression vers la variable. La variable devient alors "
-        "indépendante de la source — modifier l'une n'affecte plus "
-        "l'autre. Sans `<=`, l'affectation `=` sur un objet livre "
-        "une référence.",
-        "In assignment context, forces a deep copy of the expression "
-        "into the variable. The variable then becomes independent of "
-        "the source — modifying one no longer affects the other. "
-        "Without `<=`, `=` assignment on an object gives a reference.",
+        "En contexte d'affectation, force une copie PROFONDE de "
+        "l'expression vers la variable, y compris les composites "
+        "imbriqués : la variable devient totalement indépendante de la "
+        "source. `=` ne copie que la surface (1er niveau) et `<-` "
+        "partage la même instance.",
+        "In assignment context, forces a DEEP copy of the expression "
+        "into the variable, nested composites included: the variable "
+        "becomes fully independent of the source. `=` copies only the "
+        "surface (top level) and `<-` shares the same instance.",
         "oOriginal est un Point\n"
         "oOriginal.px = 10\n"
         "oCopie est un Point\n"
@@ -413,6 +415,52 @@ static const OwlKeywordSense SENSES_COPY[] = {
         "disambiguate from the copy meaning.",
         "SI nAge <= 17 ALORS\n"
         "    Trace(\"mineur\")\n"
+        "FIN"
+    }
+};
+
+/* `=` porte deux sens : affectation (copie de surface sur un composite)
+ * et comparaison d'égalité. Même TokenType (TOKEN_EQUAL), désambiguïsé
+ * par le contexte syntaxique — même schéma que `<=` (cf. ). */
+static const OwlKeywordSense SENSES_EQUAL[] = {
+    {
+        "Affectation par copie de surface",
+        "Shallow copy assignment",
+        "<variable> = <expression>",
+        "En contexte d'affectation, dépose la valeur dans la variable. "
+        "Sur un scalaire, copie simplement la valeur. Sur un composite "
+        "(structure, classe, tableau, JSON…), effectue une copie de "
+        "SURFACE : un nouveau conteneur de 1er niveau est créé, mais les "
+        "composites imbriqués restent PARTAGÉS avec la source. Pour une "
+        "indépendance totale, utiliser `<=` (copie profonde) ; pour "
+        "partager la même instance, `<-` (référence).",
+        "In assignment context, stores the value into the variable. On a "
+        "scalar, simply copies the value. On a composite (structure, "
+        "class, array, JSON…), performs a SHALLOW copy: a new top-level "
+        "container is created, but nested composites stay SHARED with the "
+        "source. For full independence, use `<=` (deep copy); to share "
+        "the same instance, `<-` (reference).",
+        "oSource est un Point\n"
+        "oSource.px = 10\n"
+        "oCopie est un Point\n"
+        "oCopie = oSource    // copie de surface : oCopie.px independant"
+    },
+    {
+        "Comparaison d'égalité",
+        "Equality comparison",
+        "<a> = <b>",
+        "En contexte d'expression (condition de SI, expression de CAS, "
+        "etc.), `=` teste l'égalité : Vrai si les deux valeurs sont "
+        "égales. L'opérateur d'inégalité est `<>`. Le contexte syntaxique "
+        "(affectation vs expression) suffit à désambiguïser avec le sens "
+        "affectation.",
+        "In expression context (SI condition, CAS expression, etc.), `=` "
+        "tests equality: true if the two values are equal. The inequality "
+        "operator is `<>`. The syntactic context (assignment vs "
+        "expression) is enough to disambiguate from the assignment "
+        "meaning.",
+        "SI sStatut = \"actif\" ALORS\n"
+        "    Trace(\"compte actif\")\n"
         "FIN"
     }
 };
@@ -601,6 +649,7 @@ static const OwlKeywordSense SENSE_NOT_EQUAL[] = {
  * Tables — Bloc 1 (9 comparateurs chaîne fixes) + Bloc 2 (4 null-safe)
  *          + Bloc 3 (2 égalité souple) + Bloc 4 (2 référence/copie)
  *          + Bloc 5 (6 arithmétique base) + Bloc 6 (4 comparaison base)
+ *          + Bloc 7 (1 affectation/comparaison `=`)
  * ================================================================== */
 
 /* Sentinel : senses=NULL marque la fin. */
@@ -664,6 +713,9 @@ const OwlOperatorDef OWL_OPERATOR_DEFS[] = {
       SENSE_GREATER_EQUAL,     1 },
     { TOKEN_NOT_EQUAL,         "<>",  "Comparaison",
       SENSE_NOT_EQUAL,         1 },
+    /* Bloc 7 — affectation / comparaison `=` */
+    { TOKEN_EQUAL,             "=",   "Affectation",
+      SENSES_EQUAL,            2 },
     /* Sentinel */
     { TOKEN_EOF, NULL, NULL, NULL, 0 }
 };

@@ -84,7 +84,7 @@ bool chunk_opcode_shape(uint8_t op, OpcodeShape* out) {
         case OP_RETURN:
         case OP_POP: case OP_DUP: case OP_SWAP:
         case OP_PRINT:
-        case OP_DEEP_COPY: case OP_TO_UNDETECTABLE:
+        case OP_DEEP_COPY: case OP_SHALLOW_COPY: case OP_TO_UNDETECTABLE:
         case OP_ARRAY:
         case OP_ARRAY_MARK_GROUP:
         case OP_ARRAY_GET: case OP_ARRAY_SET: case OP_TABLE_CELL_DESC:

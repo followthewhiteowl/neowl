@@ -11,7 +11,6 @@
 // Cherche un pays par son code ISO2 dans la liste, renvoie son index (1-based)
 // ou 0 si absent.
 PROCEDURE PRIVÉE trouveIndexParCodeISO2(tabPays est un tableau de Pays, code est une chaîne) : entier
-	i est un entier
 	POUR i = 1 À tabPays..Occurrence
 		SI tabPays[i]..CodeISO2 = code ALORS
 			RENVOYER i
@@ -80,7 +79,6 @@ PROCEDURE PUBLIQUE scenario_paysliste_filtre_continent_europe()
 	dbgVérifieVrai(tabPaysEurope..Occurrence > 0, "le filtre Europe renvoie au moins un pays")
 
 	nHorsEurope est un entier = 0
-	i           est un entier
 	POUR i = 1 À tabPaysEurope..Occurrence
 		SI tabPaysEurope[i]..Continent..Nom <> "Europe" ALORS
 			nHorsEurope += 1

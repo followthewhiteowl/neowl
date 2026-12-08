@@ -1,0 +1,80 @@
+// Compagnon de test pour la famille ExécuteCommande.
+//
+// Ce fichier n'est PAS un test : il n'a pas le prefixe `test_` et ne déclare
+// aucune `PROCEDURE PUBLIQUE scenario_*`. Il est lancé comme PROCESS ENFANT
+// par `tests/scenarios/natives/test_ExécuteCommande.owl`, via l'exécutable
+// owl lui-même (`owl <ce fichier> <mode> [args...]`), jamais exécuté
+// directement par `owl test` ni par le script voisin en mode script.
+//
+// Le mode choisi par le premier argument (LigneCommande(1)) pilote le
+// comportement observable, pour couvrir chaque facette de la native sous
+// test sans dépendre d'un outil OS externe (cmd/sh/echo) :
+//
+//   args         -> échoue sur stdout les arguments 2 et 3, séparés par "|".
+//                   Prouve qu'un argument contenant un espace n'est pas
+//                   redécoupé par la couche de lancement.
+//   flux         -> écrit un marqueur distinct sur stdout et sur stderr,
+//                   puis se termine avec le code retour fourni en argument 2.
+//   erreur-seule -> écrit un marqueur UNIQUEMENT sur stderr (rien sur stdout).
+//   stdin        -> relit une ligne sur l'entrée standard et l'échoue sur
+//                   stdout, préfixée de "lu:".
+//   env          -> échoue "TEMP=<valeur>|CLE=<valeur>" : la variable TEMP
+//                   héritée du parent et une clé d'environnement injectée
+//                   par le test (absente si non injectée).
+//   envlong      -> échoue la seule valeur de OWL_TEST_ENV_LONGUE, telle que
+//                   relue par SysVariableEnvironnement. Sert à prouver qu'une
+//                   valeur d'environnement longue (> 1023 octets) revient
+//                   intégrale, sans troncature silencieuse.
+//   cwd          -> échoue "CWD=<dossier courant>".
+//   attend       -> patiente la durée fournie en argument 2 (ex: "2s") avant
+//                   de se terminer — utilisé pour déclencher un Timeout.
+//
+// Toute valeur de mode non reconnue (y compris vide, cas "pas d'arguments
+// fournis") se termine immédiatement avec un code de succès, sans rien
+// écrire — comportement neutre par défaut.
+
+mode est une chaîne = LigneCommande(1)
+
+SI mode = "args" ALORS
+	ConsoleEcrit("arg2=" + LigneCommande(2) + "|arg3=" + LigneCommande(3))
+	RENVOYER 0
+FIN
+
+SI mode = "flux" ALORS
+	ConsoleEcrit("sortie-standard")
+	ConsoleErreur("sortie-erreur")
+	RENVOYER ChaîneVersEntier(LigneCommande(2))
+FIN
+
+SI mode = "erreur-seule" ALORS
+	ConsoleErreur("seulement-erreur")
+	RENVOYER 0
+FIN
+
+SI mode = "stdin" ALORS
+	ligne est une chaîne = ConsoleLit()
+	ConsoleEcrit("lu:" + ligne)
+	RENVOYER 0
+FIN
+
+SI mode = "env" ALORS
+	ConsoleEcrit("TEMP=" + SysVariableEnvironnement("TEMP", "") + "|CLE=" + SysVariableEnvironnement("OWL_TEST_CLE_INJECTEE", ""))
+	RENVOYER 0
+FIN
+
+SI mode = "envlong" ALORS
+	ConsoleEcrit(SysVariableEnvironnement("OWL_TEST_ENV_LONGUE", ""))
+	RENVOYER 0
+FIN
+
+SI mode = "cwd" ALORS
+	ConsoleEcrit("CWD=" + fRepEnCours())
+	RENVOYER 0
+FIN
+
+SI mode = "attend" ALORS
+	Temporise(LigneCommande(2))
+	RENVOYER 0
+FIN
+
+RENVOYER 0

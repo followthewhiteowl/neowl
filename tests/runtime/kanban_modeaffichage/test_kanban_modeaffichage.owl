@@ -1,0 +1,69 @@
+// Runtime GUI (widgets montes, offscreen) : le rendu du Champ Kanban se branche
+// sur sa propriete ..ModeAffichage.
+//
+//   - modeAffichageKanbanMultiListe (defaut) : colonnes cote a cote. Un point
+//     a gauche et un point a droite du viewport tombent sur des colonnes
+//     DIFFERENTES (teintes differentes).
+//   - modeAffichageKanbanMonoListe : une seule colonne remplit toute la largeur.
+//     Gauche et droite tombent sur la MEME colonne (meme teinte).
+//
+// La bascule est verifiee par sonde pixel (dPixelCouleur) sur le board capture,
+// recoupee par la relecture de la propriete. La bascule runtime (reaffectation)
+// reconstruit le board sans crash et doit reproduire chaque mode.
+
+TestModeHeadless(Faux)
+
+rouge est un entier = RVB(255, 80, 80)    // colonne A (1re)
+bleu  est un entier = RVB(80, 120, 255)   // colonne C (3e)
+
+// Abscisses de sonde : xG dans la 1re colonne, xD assez a droite pour tomber
+// dans la 3e colonne quand elles sont cote a cote (multi), ou encore dans la
+// 1re quand une seule colonne remplit la largeur (mono). yS = aire vide du bas
+// de liste, sous les cartes : la teinte de colonne y affleure.
+xG est un entier = 30
+xD est un entier = 600
+yS est un entier = 300
+
+
+OuvreSoeur(FEN_KanbanMode)
+Temporise(80)
+
+// --- 1. Defaut : aucun ModeAffichage pose -> rendu multi (colonnes cote a cote).
+imMulti est une Image = dCopieImageChamp(KAN_Mode)
+dbgVérifieEgalité(dPixelCouleur(imMulti, xG, yS), rouge,
+"Multi (defaut) : la gauche du board montre la 1re colonne (rouge)")
+dbgVérifieEgalité(dPixelCouleur(imMulti, xD, yS), bleu,
+"Multi (defaut) : la droite du board montre la 3e colonne (bleue) — cote a cote")
+
+
+// --- 2. Bascule MONO au runtime : reconstruction du board, une colonne pleine
+// largeur. Gauche et droite tombent sur la MEME colonne (la 1re, rouge).
+KAN_Mode..ModeAffichage = modeAffichageKanbanMonoListe
+Temporise(80)
+
+dbgVérifieEgalité(KAN_Mode..ModeAffichage, modeAffichageKanbanMonoListe,
+"Mono : la propriete relit la valeur posee")
+
+imMono est une Image = dCopieImageChamp(KAN_Mode)
+dbgVérifieEgalité(dPixelCouleur(imMono, xG, yS), rouge,
+"Mono : la gauche montre la 1re colonne (rouge)")
+dbgVérifieEgalité(dPixelCouleur(imMono, xD, yS), rouge,
+"Mono : la droite montre ENCORE la 1re colonne (rouge) — pleine largeur")
+
+
+// --- 3. Retour MULTI au runtime : reconstruction inverse, colonnes cote a cote
+// a nouveau. Prouve que la bascule tient dans les deux sens, sans crash.
+KAN_Mode..ModeAffichage = modeAffichageKanbanMultiListe
+Temporise(80)
+
+dbgVérifieEgalité(KAN_Mode..ModeAffichage, modeAffichageKanbanMultiListe,
+"Retour multi : la propriete relit la valeur posee")
+
+imMulti2 est une Image = dCopieImageChamp(KAN_Mode)
+dbgVérifieEgalité(dPixelCouleur(imMulti2, xG, yS), rouge,
+"Retour multi : la gauche montre la 1re colonne (rouge)")
+dbgVérifieEgalité(dPixelCouleur(imMulti2, xD, yS), bleu,
+"Retour multi : la droite remontre la 3e colonne (bleue) — cote a cote")
+
+Ferme(FEN_KanbanMode)
+dbgBilanTest()

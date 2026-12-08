@@ -1,0 +1,8 @@
+// Champ StartupWebservice (forme EN) du bloc 'est un Projet' : invariant
+// bilingue FR<->EN (CLAUDE.md règle 6.3) sur le champ posé par .
+AppWeb est un Projet
+	PROPRIETES
+		Langues           = [langueFrançais]
+		StartupWebservice = ServiceDemo
+	FIN
+FIN

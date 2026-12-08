@@ -1,28 +1,35 @@
 // test_ajoute_retour_tableau.owl
 // Verrouille le comportement uniforme Ajoute : forme fonction ET methode
 // renvoient tous deux le tableau (divergence assumee canon de référence → Entier, ).
+//
+// AJUSTEMENT  (decision dev) : '=' devient une copie de SURFACE
+// (plus un partage total), meme traitement que test_famille_chainable_retour_receveur.owl.
+// Les assertions qui verifiaient qu'une mutation POSTERIEURE via le receveur
+// de retour ('t2', 'r') remontait vers la source ('t', 'ti') via '=' ont ete
+// remplacees par l'assertion inverse (la source reste inchangee).
 
 PROCEDURE PUBLIQUE test_ajoute_forme_fonction_renvoie_tableau()
-	t est un tableau de chaînes
+	t  est un tableau de chaînes
 	t2 est un tableau de chaînes = Ajoute(t, "premier")
 	dbgVérifieEgalité(t2..Occurrence, 1, "Ajoute fonction renvoie tableau avec bon contenu")
 	dbgVérifieEgalité(t..Occurrence, 1, "element bien ajoute dans t")
 	dbgVérifieEgalité(t[1], "premier", "valeur correcte dans t")
 	dbgVérifieEgalité(t2[1], "premier", "valeur correcte dans t2")
-	// Verifier que t2 et t partagent la meme reference : mutation via t2 affecte t
+	//  : '=' copie t2 en surface, t2 n'est plus un alias de t
 	t2.Ajoute("second")
-	dbgVérifieEgalité(t..Occurrence, 2, "mutation via t2 affecte t (meme reference)")
+	dbgVérifieEgalité(t..Occurrence, 1, "mutation via t2 n'affecte plus t (copie de surface, fix/2534)")
 FIN
 
 PROCEDURE PUBLIQUE test_ajoute_forme_methode_renvoie_tableau()
-	t est un tableau de chaînes
+	t  est un tableau de chaînes
 	t2 est un tableau de chaînes = t.Ajoute("alpha")
 	dbgVérifieEgalité(t2..Occurrence, 1, "Ajoute methode renvoie tableau avec contenu")
 	dbgVérifieEgalité(t..Occurrence, 1, "element ajoute dans t")
 	dbgVérifieEgalité(t[1], "alpha", "valeur ok dans t")
 	dbgVérifieEgalité(t2[1], "alpha", "valeur ok dans t2")
+	//  : '=' copie t2 en surface, t2 n'est plus un alias de t
 	t2.Ajoute("beta")
-	dbgVérifieEgalité(t..Occurrence, 2, "mutation via t2 affecte t")
+	dbgVérifieEgalité(t..Occurrence, 1, "mutation via t2 n'affecte plus t (copie de surface, fix/2534)")
 FIN
 
 PROCEDURE PUBLIQUE test_ajoute_chainabilite_complete()
@@ -53,12 +60,13 @@ FIN
 
 PROCEDURE PUBLIQUE test_ajoute_type_entier_chainabilite()
 	ti est un tableau d'entiers
-	r est un tableau d'entiers = ti.Ajoute(42).Ajoute(100).Ajoute(-5)
+	r  est un tableau d'entiers = ti.Ajoute(42).Ajoute(100).Ajoute(-5)
 	dbgVérifieEgalité(r..Occurrence, 3, "type entiers chaine OK")
 	dbgVérifieEgalité(ti..Occurrence, 3, "ti aussi a 3 elements")
 	dbgVérifieEgalité(ti[1], 42, "valeur 1")
 	dbgVérifieEgalité(ti[2], 100, "valeur 2")
 	dbgVérifieEgalité(ti[3],-5, "valeur 3")
+	//  : '=' copie r en surface, r n'est plus un alias de ti
 	r.Ajoute(999)
-	dbgVérifieEgalité(ti..Occurrence, 4, "mutation via r affecte ti")
+	dbgVérifieEgalité(ti..Occurrence, 3, "mutation via r n'affecte plus ti (copie de surface, fix/2534)")
 FIN

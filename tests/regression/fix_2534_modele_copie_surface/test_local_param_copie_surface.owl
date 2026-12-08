@@ -1,0 +1,25 @@
+// Verrou  — LOCAL doit devenir copie de SURFACE (alignement sur
+// '=' et LOCAL, decision dev), au lieu de la copie PROFONDE actuelle.
+// Meme couple d'assertions que pour '=' : champ scalaire 1er niveau
+// isole, membre imbrique partage.
+
+Boite2534d est une Structure
+	n     est un entier
+	items est un tableau d'entiers
+FIN
+
+PROCEDURE MuteLocal2534d(LOCAL b est un Boite2534d)
+	b.n = 99
+	b.items.Ajoute(20)
+FIN
+
+a2534d est un Boite2534d
+a2534d.n = 1
+Ajoute(a2534d.items, 10)
+
+MuteLocal2534d(a2534d)
+
+dbgVérifieEgalité(a2534d.n, 1, "LOCAL param : champ scalaire 1er niveau isole (vrai aujourd'hui aussi, la copie profonde actuelle isole deja tout)")
+dbgVérifieEgalité(a2534d.items..Occurrence, 2, "LOCAL param : membre tableau imbrique doit devenir partage (surface) -- aujourd'hui isole (copie profonde), rouge attendu")
+
+dbgBilanTest()

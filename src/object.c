@@ -503,6 +503,21 @@ ObjXlsRef* obj_new_xls_ref(ObjXlsDocument* doc, XlsRefKind kind) {
     return r;
 }
 
+/* /2653 — docDocument : enveloppe GC. `paras` est du C-heap pur (aucune
+ * Value OWL), peuple par DocOuvre/DocAjoute et libere par le finalizer GC /
+ * DocFerme. */
+ObjDocDocument* obj_new_doc_document(void) {
+    ObjDocDocument* d = ALLOCATE_OBJ(ObjDocDocument, OBJ_DOC_DOCUMENT);
+    d->paras = NULL;
+    d->count = 0;
+    d->cap   = 0;
+    d->archiveBytes = NULL;
+    d->archiveLen   = 0;
+    d->sourceXml    = NULL;
+    d->sourceXmlLen = 0;
+    return d;
+}
+
 /*  — Matrice : enveloppe GC + double[] row-major (malloc, zero).
  * ALLOCATE_OBJ peut declencher un GC, mais la matrice n'est referencee par
  * rien a ce stade et le malloc du buffer ne touche pas le GC : ordre sur. */
@@ -2862,6 +2877,12 @@ void object_write_display(OwlDisplaySink* sink, Value value) {
             break;
         }
 
+        case OBJ_DOC_DOCUMENT: {
+            /*  — rendu compact : <docDocument> (lecture seule). */
+            owl_display_printf(sink, "<docDocument>");
+            break;
+        }
+
         case OBJ_XLS_REF: {
             /*  — reference de style. */
             ObjXlsRef* r = AS_XLS_REF(value);
@@ -3338,6 +3359,17 @@ void object_free(Obj* object) {
             /*  — enveloppe pure : `doc` est un Obj trace, rien a liberer. */
             FREE(ObjXlsRef, object);
             break;
+
+        case OBJ_DOC_DOCUMENT: {
+            /* /2653 — libere la liste de paragraphes (C-heap pur). */
+            ObjDocDocument* d = (ObjDocDocument*)object;
+            for (int i = 0; i < d->count; i++) free(d->paras[i]);
+            free(d->paras);
+            free(d->archiveBytes);  /*  — structure source retenue */
+            free(d->sourceXml);
+            FREE(ObjDocDocument, object);
+            break;
+        }
 
         case OBJ_MOCK_NATIVE:
             FREE(ObjMockNative, object);

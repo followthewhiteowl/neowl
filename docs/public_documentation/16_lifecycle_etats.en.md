@@ -312,6 +312,8 @@ globals **at the start of the sequence** (step 1), before `Opening`.
 | `Format` | enum | `formatA4` (default), `formatA3`, `formatA5`, `formatLetter`, `formatLegal` |
 | `Orientation` | enum | `orientPortrait` (default), `orientLandscape` |
 | `TopMargin`, `BottomMargin`, `LeftMargin`, `RightMargin` | integer (mm) | — |
+| `BackgroundImage` | string (path) | Background form image, rendered full-page beneath the fields. Empty (default) = no background. |
+| `BackgroundImagePrinted` | boolean | `False` (default) = the background is not emitted (printing onto already pre-printed paper); `True` = background included in the output. |
 
 ### At each sub-block level
 

@@ -42,7 +42,8 @@ puissance. En cas de doute, parenthéser.
 | `>=` | Supérieur ou égal |
 
 `!=` n'est **pas** reconnu — utiliser `<>`. Le résultat d'une comparaison
-est un booléen (`Vrai`/`Faux`).
+est un booléen (`Vrai`/`Faux`). `<=` a un second rôle en position
+d'affectation (copie profonde d'un composite) — voir section 5.
 
 ```owl
 SI age >= 18 ALORS …
@@ -143,11 +144,95 @@ régulières via le module regex.
 
 ---
 
-## 5. Affectation et compositions
+## 5. Affectation, copie et référence
 
 `=` sert à la fois d'affectation et de comparaison ; le contexte
 syntaxique tranche. En instruction, c'est une affectation ; dans une
 expression de condition, c'est une comparaison.
+
+### Trois opérateurs d'affectation
+
+Sur un composite (structure, classe, tableau, tableau associatif,
+collection, `buffer`, chaîne multilingue, document `JSON`), trois
+opérateurs d'affectation se distinguent par **ce qu'ils copient** :
+
+| Opérateur | Sémantique |
+|---|---|
+| `=` | **Copie de surface** — crée un nouveau conteneur de 1er niveau. Les valeurs scalaires sont copiées ; les composites imbriqués restent **partagés** avec la source. |
+| `<=` | **Copie profonde** — duplique tout le graphe récursivement. La cible est totalement indépendante de la source. |
+| `<-` | **Référence** — aucune copie : les deux noms désignent la même instance. Modifier l'un se voit sur l'autre. |
+
+Sur un scalaire (`entier`, `réel`, `booléen`, `chaîne`), `=` copie
+simplement la valeur ; la distinction entre copie de surface et copie
+profonde ne concerne que les composites.
+
+**Ressources non copiables.** Une connexion de base de données,
+un champ d'interface, un fichier ouvert, une archive ou un mock ne se
+copient jamais : même affecté par `=`, l'accès reste **partagé** — les
+deux variables désignent la même ressource. Une structure qui contient
+une connexion garde donc la même connexion après copie : on duplique le
+contenant, pas la ressource sous-jacente.
+
+### Ce que « surface » veut dire
+
+Une copie de surface est indépendante **au 1er niveau** seulement. Les
+membres imbriqués, eux, restent partagés avec la source :
+
+```owl
+Equipe est une Structure
+    nom est une chaîne
+    membres est un tableau de chaînes
+FIN
+
+src est un Equipe
+src.nom = "Alpha"
+Ajoute(src.membres, "Ana")
+
+cpSurf est un Equipe
+cpSurf = src                      // copie de surface
+
+cpSurf.nom = "Beta"               // le 1er niveau est indépendant
+Trace(src.nom)                    // "Alpha"  (src non modifié)
+
+Ajoute(cpSurf.membres, "Bob")     // le tableau imbriqué est PARTAGÉ
+Trace(src.membres..Occurrence)    // 2  (src voit l'ajout)
+```
+
+Pour une indépendance totale, utiliser la copie profonde ; pour un
+partage total assumé, la référence :
+
+```owl
+cpDeep est un Equipe
+cpDeep <= src                     // copie profonde : tout est dupliqué
+Ajoute(cpDeep.membres, "Cia")
+Trace(src.membres..Occurrence)    // 2  (src inchangé)
+
+ref est un Equipe
+ref <- src                        // référence : même instance
+ref.nom = "Delta"
+Ajoute(ref.membres, "Dan")
+Trace(src.nom)                    // "Delta"  (src suit ref)
+Trace(src.membres..Occurrence)    // 3
+```
+
+`<-` est la seule façon de bâtir volontairement un graphe partagé (un
+alias explicite). À l'entrée d'une procédure ou d'une méthode, un
+paramètre déclaré `LOCAL` reçoit une **copie de surface** de l'argument,
+selon la même règle que `=`.
+
+### `<=` : deux rôles selon le contexte
+
+`<=` porte deux sens que le contexte syntaxique suffit à distinguer :
+
+- **en position d'affectation** (`cible <= source`), c'est la **copie
+  profonde** ci-dessus ;
+- **en position d'expression** (`SI x <= 10 ALORS …`), c'est la
+  comparaison **inférieur ou égal** de la section 2.
+
+À gauche d'une affectation, c'est une copie ; dans une condition, une
+comparaison.
+
+### Opérateurs composés
 
 Opérateurs composés :
 
@@ -224,7 +309,7 @@ lie plus fort, donc s'évalue d'abord.
 
 | Niveau | Opérateurs | Associativité |
 |---|---|---|
-| Affectation | `=`, `+=`, `-=`, `*=`, `/=`, `%=` | Droite |
+| Affectation | `=`, `<=` (copie profonde), `<-` (référence), `+=`, `-=`, `*=`, `/=`, `%=` | Droite |
 | OU logique | `OU`, `_OU_` | Gauche |
 | ET logique | `ET`, `_ET_` | Gauche |
 | OU binaire | `\|` | Gauche |

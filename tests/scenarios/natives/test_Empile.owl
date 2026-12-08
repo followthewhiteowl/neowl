@@ -125,7 +125,6 @@ PROCEDURE PRIVÉE scenario_edge_empilage_massif()
 	// Montee en charge : 1000 empilages successifs
 	p est une pile de entiers
 
-	i est un entier
 	POUR i = 1 À 1000
 		Empile(p, i)
 	FIN

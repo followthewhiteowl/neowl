@@ -1,0 +1,31 @@
+// Non-régression : les bornes date d'un Champ Calendrier posées DÉCLARATIVEMENT
+// en PROPRIETES (via ChaîneVersDate) compilent et s'appliquent exactement comme
+// avant le retype des propriétés BorneMin/BorneMax en type date. Le type de prop
+// `date` se comporte comme `variant` au build — même expression acceptée, même
+// borne effective sur le QCalendarWidget réel.
+//
+// __DebugCalendrierEtat(CAL) renvoie un descripteur lu sur le widget :
+//   "sel=AAAAMMJJ|mois=AAAAMM|min=AAAAMMJJ|max=AAAAMMJJ|premierjour=N"
+
+TestModeHeadless(Faux)
+
+
+OuvreSoeur(FEN_CalBornesDecl)
+Temporise(50)
+
+// Relecture des propriétés : les bornes déclarées sont lisibles comme des dates.
+dbgVérifieEgalité(CAL..BorneMin, ChaîneVersDate("20260101"),
+"CAL..BorneMin déclaré en PROPRIETES relu comme date")
+dbgVérifieEgalité(CAL..BorneMax, ChaîneVersDate("20261231"),
+"CAL..BorneMax déclaré en PROPRIETES relu comme date")
+
+// Borne effective sur le widget réel : le descripteur porte min/max déclarés.
+sEtat est une chaîne = __DebugCalendrierEtat(CAL)
+dbgVérifieVrai(Position(sEtat, "min=20260101") > 0,
+"La borne inférieure déclarée est appliquée au QCalendarWidget")
+dbgVérifieVrai(Position(sEtat, "max=20261231") > 0,
+"La borne supérieure déclarée est appliquée au QCalendarWidget")
+
+
+Ferme(FEN_CalBornesDecl)
+dbgBilanTest()

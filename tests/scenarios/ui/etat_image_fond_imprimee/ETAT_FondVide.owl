@@ -1,0 +1,27 @@
+// Ressource État : ImageFond vide, même avec ImageFondImprimée = Vrai —
+// aucun fond ne doit être émis (comportement inchangé, pas de crash).
+// Voisine de test_etat_image_fond_imprimee.owl.
+
+ETAT_FondVide est un État
+	PROPRIETES
+		Format            = formatA4
+		Orientation       = orientPortrait
+		ImageFond         = ""
+		ImageFondImprimée = Vrai
+	FIN
+
+	Corps est un Corps
+		PROPRIETES
+			Hauteur = 10
+		FIN
+		RUB_Client est un Champ Libellé
+			PROPRIETES
+				X       = 42
+				Y       = 65
+				Largeur = 80
+				Hauteur = 6
+				Libellé = "Dupont"
+			FIN
+		FIN
+	FIN
+FIN

@@ -1,0 +1,33 @@
+// Verrou  — non-regression : ce que la decision NE change PAS.
+//  - parametre scalaire : toujours par valeur
+//  - parametre composite (sans LOCAL) : toujours par reference (option a,
+//    deja conservee par la decision dev)
+//  - '=' sur un scalaire : toujours une copie (jamais de partage possible
+//    pour un scalaire)
+
+PROCEDURE MuteScalaire2534e(n est un entier)
+	n = 999
+FIN
+
+n2534e est un entier = 1
+MuteScalaire2534e(n2534e)
+dbgVérifieEgalité(n2534e, 1, "parametre scalaire : la mutation locale ne remonte jamais (non-regression)")
+
+m2534e est un entier = n2534e
+m2534e = 777
+dbgVérifieEgalité(n2534e, 1, "'=' sur un scalaire : copie, jamais de partage (non-regression)")
+
+Boite2534e est une Structure
+	n est un entier
+FIN
+
+PROCEDURE MuteComposite2534e(b est un Boite2534e)
+	b.n = 999
+FIN
+
+a2534e est un Boite2534e
+a2534e.n = 1
+MuteComposite2534e(a2534e)
+dbgVérifieEgalité(a2534e.n, 999, "parametre composite sans LOCAL : reference, la mutation remonte (non-regression)")
+
+dbgBilanTest()

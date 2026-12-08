@@ -39,20 +39,68 @@ CMAKE_BIN="${OWL_CMAKE:-cmake}"
 LOGDIR="$BUILDDIR/logs"
 OWL="./$BUILDDIR/owl.exe"
 
-KEEP_GOING=0
+# Timeout dur par controle. Un test cli-serve/dev qui attend un
+# serveur mort attendait a l'infini -> batterie BLOQUEE (~1 h perdue, serveurs
+# orphelins). Chaque controle tourne desormais sous `timeout` : depassement =
+# controle tue (SIGTERM puis SIGKILL apres --kill-after), marque TIMEOUT, la
+# batterie CONTINUE.
+#
+# Budget MESURE (build/checks_history.tsv, ~3300 passes). Controle legitime le
+# plus long jamais observe : ~1674 s (compiler-tests sous forte charge), ~1650 s
+# (cli-serve-debug-dap / cli-webservice-demarrage qui attendent de vrais timers
+# SSE/debug). Les vrais hangs (serveur mort) montent a 19000-82000 s. 3000 s
+# laisse ~1,8x de marge au-dessus du plus long legitime et tue tout hang bien
+# avant qu'il ne coute une heure. Surchargeable globalement (OWL_CHECK_TIMEOUT)
+# et par-controle (8e champ de reg()).
+CHECK_TIMEOUT="${OWL_CHECK_TIMEOUT:-3000}"
+CHECK_KILL_AFTER="${OWL_CHECK_KILL_AFTER:-10}"
+
+# Les commandes des controles tournent sous `timeout ... bash -c`, donc dans un
+# SOUS-SHELL qui n'herite QUE des variables EXPORTEES. Elles referencent
+# $OWL/$BUILDDIR/$CMAKE_BIN (et $PWD, auto-pose par bash). check_snapshot est une
+# FONCTION du script -> export -f plus bas, apres sa definition.
+export OWL BUILDDIR CMAKE_BIN
+
+# PARALLEL=1 (defaut) : ordonnanceur parallele borne, semantique keep-going
+# (tous les rouges + recapitulatif final, exit != 0 s'il reste un rouge).
+# --fail-fast : repli SERIE historique (arret au premier rouge), toujours
+# fonctionnel pour qui veut le stop-net. Le contrat sur lequel s'appuient hooks
+# et boucle de dev est « exit != 0 des qu'un controle casse » — tenu dans les
+# deux modes.
+PARALLEL=1
 ONLY=""
 SKIP=""
-[ "${OWL_KEEP_GOING:-0}" = "1" ] && KEEP_GOING=1
+[ "${OWL_KEEP_GOING:-1}" = "0" ] && PARALLEL=0
 for arg in "$@"; do
     case "$arg" in
-        --keep-going|-k) KEEP_GOING=1 ;;
-        --fail-fast)     KEEP_GOING=0 ;;
+        --keep-going|-k) PARALLEL=1 ;;
+        --fail-fast)     PARALLEL=0 ;;
         --only=*)        ONLY=",${arg#--only=}," ;;
         --skip=*)        SKIP=",${arg#--skip=}," ;;
         --list)          ONLY="__list__" ;;
         *) echo "usage: $0 [--keep-going|--fail-fast] [--only=id1,id2] [--skip=id1,id2] [--list]" >&2; exit 2 ;;
     esac
 done
+#  : l'ordonnanceur parallele utilise `wait -n -p` (bash >= 5.1). Sur un
+# bash plus ancien (ex. macOS ship 3.2 ; ce depot est exporte public cross-platform)
+# on retombe en SERIE plutot que d'echouer sur une option inconnue. On garde la
+# semantique keep-going (un rouge ne doit pas en cacher d'autres, ) : seul
+# le parallelisme est perdu, pas la completude du rapport.
+SERIAL_KEEP_GOING=0
+if [ "$PARALLEL" = "1" ] && \
+   { [ "${BASH_VERSINFO[0]:-0}" -lt 5 ] || \
+     { [ "${BASH_VERSINFO[0]:-0}" -eq 5 ] && [ "${BASH_VERSINFO[1]:-0}" -lt 1 ]; }; }; then
+    echo "[run_all_checks] bash ${BASH_VERSINFO[0]:-?}.${BASH_VERSINFO[1]:-?} < 5.1 : ordonnanceur parallele indisponible (wait -n -p), repli serie keep-going." >&2
+    PARALLEL=0
+    SERIAL_KEEP_GOING=1
+fi
+# keep-going est implicite en parallele ; en serie --fail-fast on s'arrete net,
+# sauf le repli bash-ancien ci-dessus qui conserve keep-going.
+if [ "$PARALLEL" = "1" ]; then KEEP_GOING=1; else KEEP_GOING=$SERIAL_KEEP_GOING; fi
+# Bornes de l'ordonnanceur, surchargeables pour le diagnostic / la CI.
+JOBS="${OWL_SCHED_JOBS:-6}"
+PORT_BASE="${OWL_SCHED_PORT_BASE:-20480}"
+PORT_STRIDE="${OWL_SCHED_PORT_STRIDE:-20}"
 
 # ----------------------------------------------------------
 # Table des controles.
@@ -73,11 +121,52 @@ check_snapshot() {
     rm -f "$tmp"
     return $rc
 }
+export -f check_snapshot   # appelee via `bash -c` (sous timeout) -> sous-shell
 
-CHK_ID=(); CHK_NEED=(); CHK_SOFT=(); CHK_LOG=(); CHK_BAN=(); CHK_HINT=(); CHK_CMD=()
+# Sweep des serveurs orphelins (, volet 2).
+#
+# `timeout` tue le process BASH du controle, mais son enfant `owl.exe serve`/`dev`
+# est un process Windows NATIF : les groupes de process msys ne propagent pas
+# proprement le signal, et le `trap cleanup` du harnais ne se declenche pas sur
+# SIGKILL. Resultat : serveur orphelin qui survit et VERROUILLE les builds
+# suivants ("Permission denied" de lld-link). On balaie donc les owl.exe dont
+# l'IMAGE vit dans build/ (jamais filtre sur le seul nom : une copie hors build/
+# ne tient aucun lock et ne doit pas tomber). Meme logique que
+# .claude/hooks/stop_owl_before_make.sh. Name 'owl' EXACT : owl-lsp/owl-dap
+# (demons, binaires distincts) ne sont pas touches.
+sweep_owl_servers() {
+    command -v powershell >/dev/null 2>&1 || return 0
+    local win=""
+    command -v cygpath >/dev/null 2>&1 && win=$(cygpath -w "$PWD/$BUILDDIR" 2>/dev/null)
+    [ -z "$win" ] && return 0
+    powershell -NoProfile -Command "\$racine='${win%\\}\\'; Get-Process -Name 'owl' -ErrorAction SilentlyContinue | Where-Object { \$img=\$null; try { \$img=\$_.Path } catch {}; \$img -and \$img.StartsWith(\$racine, [System.StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue" >/dev/null 2>&1
+}
+
+# Lance la commande d'un controle sous timeout dur, sortie -> $2.
+# Retour : 0 succes ; 124 TIMEOUT (tue apres budget) ; autre = echec commande.
+# Sur TIMEOUT, sweep des owl.exe orphelins de build/ (le process bash est mort
+# mais un owl.exe serve/dev natif peut avoir orphane).
+run_check_cmd() {   # $1=idx  $2=logpath
+    local idx="$1" log="$2" budget="${CHK_BUDGET[$1]:-$CHECK_TIMEOUT}" rc=0
+    timeout --kill-after="${CHECK_KILL_AFTER}s" "${budget}s" \
+        bash -c "${CHK_CMD[$idx]}" > "$log" 2>&1 || rc=$?
+    # 124 = tue par SIGTERM au budget ; 137 = 128+9, tue par SIGKILL (--kill-after)
+    # quand le SIGTERM a ete ignore. Les deux = hang -> on normalise en 124.
+    if [ "$rc" = "124" ] || [ "$rc" = "137" ]; then
+        printf '\n[run_all_checks] controle %s TUE apres %s s (timeout dur = hang probable : serveur non-repondant ?).\n' \
+            "${CHK_ID[$idx]}" "$budget" >> "$log"
+        sweep_owl_servers
+        return 124
+    fi
+    return "$rc"
+}
+
+CHK_ID=(); CHK_NEED=(); CHK_SOFT=(); CHK_LOG=(); CHK_BAN=(); CHK_HINT=(); CHK_CMD=(); CHK_BUDGET=()
 reg() {
     CHK_ID+=("$1"); CHK_NEED+=("$2"); CHK_SOFT+=("$3"); CHK_LOG+=("$4")
     CHK_BAN+=("$5"); CHK_HINT+=("$6"); CHK_CMD+=("$7")
+    # 8e champ optionnel : budget timeout par-controle (s). Absent -> defaut global.
+    CHK_BUDGET+=("${8:-$CHECK_TIMEOUT}")
 }
 
 # EN TETE, et source-only, pour deux raisons.
@@ -311,6 +400,16 @@ reg cli-serve bin 0 cli-serve.log \
     "\`owl serve api.owl\` doit resoudre la frontiere projet (meme moteur que \`owl <fichier>\` / \`owl .\`) et compiler TOUS les fichiers voisins (compagnons defs+corps AVANT l'entree), pour qu'un ServiceREST reference un ETAT_X ou une procedure declaree dans un fichier voisin. Le harnais monte \`owl serve api.owl\` sur un projet {projet.owl, etat_facture.owl, api.owl} : avant le fix, la compilation echoue sur 'ETAT_Facture inconnue'. Un rouge ici pointe handle_serve_command (src/main.c), owl_serve_prepare_projet (src/owl_serve.c) ou la voie projet de l'executeur (src/http_exec.c / project_run_sources_no_teardown), pas le compilateur (fix/1982)." \
     'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/serve/run.sh'
 
+reg cli-webservice-demarrage-dsl bin 0 cli-webservice-demarrage-dsl.log \
+    "DSL WEBSERVICEDEMARRAGE PROJET violee : le champ WebserviceDemarrage/StartupWebservice du bloc 'est un Projet' n'est pas reconnu ou ses gardes compile-time ont regresse." \
+    "Le bloc \`est un Projet\` accepte un champ \`WebserviceDemarrage\` (bilingue \`StartupWebservice\`) = reference typee (sans guillemets) vers une instance \`est un ServiceREST\` d'un compagnon, miroir exact de \`FenetreDemarrage\`. 5 cas : FR + EN compilent propres ; FenetreDemarrage + WebserviceDemarrage ensemble => rejet nommant les deux champs (pas le message generique champ inconnu) ; reference vers une instance absente => rejet nommant l'identifiant ; reference vers un type non-ServiceREST => rejet nommant le type. Rouge => parse projet (src/compiler.c) ou catalogue (src/stdlib_builtin_types.c) (feat/2622)." \
+    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/webservice_demarrage_dsl/run.sh'
+
+reg cli-webservice-demarrage-run bin 0 cli-webservice-demarrage-run.log \
+    "F9 SUR PROJET WEB violee : 'owl .' / 'owl <dossier>' sur un projet dont WebserviceDemarrage est renseigne ne demarre pas le service (sort en 0 au lieu de servir)." \
+    "LE COEUR de feat/2622 : contrairement a tests/cli/serve/run.sh qui lance explicitement 'owl serve', ce harnais lance 'owl .' (ce que F9 declenche depuis l'editeur sur un fichier projet.owl) et attend que le service REST designe par WebserviceDemarrage se mette en ecoute sur 127.0.0.1:8080 (meme defaut que owl serve), reponde 200 sur une vraie requete GET, puis soit tue proprement. Rouge => la resolution du point d'entree web au run projet (src/project_run.c) ou le cablage serve-au-run (src/main.c), pas le compilateur." \
+    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/webservice_demarrage_run/run.sh'
+
 reg cli-session-isolation bin 0 cli-session-isolation.log \
     "SESSION PAR VISITEUR violee : deux clients distincts partagent le meme etat de session, ou le cookie de session n'est pas pose automatiquement." \
     "Un ServiceREST declarant \`SessionStructure = sSession\` (mode memoire) doit donner a CHAQUE visiteur (identifie par son cookie \`owlsession\`) sa propre instance typee, persistante entre SES requetes et isolee des autres. Le harnais monte \`owl serve\`, entrelace deux jars de cookies : A doit voir 1,2,3 et B 1,2 (compteurs separes), et la 1re reponse de A doit porter un Set-Cookie (le framework le pose, le handler jamais). Le store memoire est src/session_store.{c,h} ; le lifecycle load/seed/save + Set-Cookie est dans execute_service_job (src/http_exec.c). Un rouge ici pointe l'une de ces deux couches (feat/2540 Lot B)." \
@@ -350,6 +449,16 @@ reg cli-serve-statiques-traversee bin 0 cli-serve-statiques-traversee.log \
     "GARDE ANTI-TRAVERSEE violee : un montage statique laisse remonter hors de son dossier (fuite d'un fichier voisin)." \
     "La garde anti-traversee du montage statique (src/http_exec.c) normalise LEXICALEMENT le suffixe d'URL : URL-decodage UNE passe (le double-encodage \`%252e\` reste litteral), rejet de l'octet nul, split sur / ET backslash, compteur de profondeur (\`..\` remontant au-dessus de la racine = rejet). Les 6 vecteurs (\`../\`, \`%2e%2e/\`, \`%2e%2e%2f\`, \`%252e...\`, \`%5c\`, \`../../../\`) doivent TOUS etre rejetes (code != 200), sans jamais servir secret.txt (fichier voisin hors dossier monte). Tout rejet renvoie un 404 UNIFORME (jamais 403, ne pas reveler la structure FS). Un rouge ici est une vulnerabilite, pas un detail (feat/2477)." \
     'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/serve_fichiers_statiques_traversee/run.sh'
+
+reg cli-serve-statiques-multi bin 0 cli-serve-statiques-multi.log \
+    "MONTAGE STATIQUE MULTIPLE viole : deux \`FichiersStatiques\` a prefixes disjoints sur le meme ServiceREST ne coexistent pas (un montage masque l'autre, ou l'etancheite croisee fuit)." \
+    "Un service declarant deux montages sous \`UrlBase = [\"api\"]\` (\`PrefixeUrl: [\"static\"]\` -> assets_static/, \`PrefixeUrl: [\"media\"]\` -> assets_media/) doit servir chaque fichier octet pour octet sous SON prefixe avec le bon Content-Type (app.css -> text/css sous /api/static/, photo.txt -> text/plain sous /api/media/) ET etancher les prefixes entre eux (un fichier d'un montage renvoie 404 sous le prefixe de l'autre). Un rouge ici pointe la publication multi-montage au registre durable (src/http_service_runtime.c) ou la resolution par prefixe (src/http_exec.c), pas le transport (feat/2489)." \
+    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/serve_fichiers_statiques_multi/run.sh'
+
+reg cli-serve-statiques-jonction bin 0 cli-serve-statiques-jonction.log \
+    "CONFINEMENT POST-RESOLUTION viole : une jonction (Windows) ou un lien symbolique (POSIX) pose DANS le dossier monte et pointant HORS de ce dossier laisse fuiter un fichier voisin (l'URL ne contient aucun \`..\`, la garde lexicale est aveugle)." \
+    "Vecteur distinct de la traversee d'URL : le harnais cree au setup une jonction/lien \`assets/escape -> ../secret_hors_montage\` (supprimee au teardown, jamais commitee) et verifie que GET /api/static/escape/secret_hors.txt repond 404 -- la resolution canonique du chemin final (realpath / GetFinalPathNameByHandle) doit detecter la sortie du dossier monte apres resolution du lien. Si la plateforme interdit de creer la jonction/lien, le harnais SKIP (exit 2, traite comme echec par la batterie : la cible est un poste capable de creer la jonction). Un rouge ici pointe le controle de confinement post-resolution du montage statique (src/http_exec.c) ; une fuite est une vulnerabilite (feat/2477)." \
+    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/serve_fichiers_statiques_jonction/run.sh'
 
 reg cli-serve-corps-brut bin 0 cli-serve-corps-brut.log \
     "LECTURE CORPS BRUT REQUETE violee : MoiMême..Requête..Corps ne restitue pas le corps entrant octet pour octet." \
@@ -496,6 +605,11 @@ reg translate-property-families bin 0 translate-property-families.log \
     "Quatre familles echappent au chemin mot-cle/native standard et se traduisent silencieusement de travers : cles DSL du bloc \`est un Projet\` (Langues<->Languages, FenetreDemarrage<->StartupWindow), acces propriete en cascade \`..Prop\` (..Valeur<->..Value, ..Libelle<->..Caption), methodes fluentes accentuees du Tenseur (.Retropropage<->.Backpropagate, .EntropieCroisee<->.CrossEntropy, .DescenteGradient<->.GradientDescent) et l'elision \`d'\` devant voyelle (\`tableau d'entiers\`<->\`array of integer\`). Le harnais verrouille chaque face separement (sens casse ET sens deja correct comme garde de non-regression), plus un round-trip composite. L'elision EN->FR est translate-only : le formatter n'est PAS touche (il tolere toujours \`de entiers\`). Un rouge ici pointe le moteur translate (owl_translate) et fmt_keywords[]/fmt_coll_elem_fr_starts_vowel dans formatter.c, pas le compilateur." \
     'OWL_BIN="$OWL" bash tests/translate/property_families/run.sh'
 
+reg translate-font-police-cascade bin 0 translate-font-police-cascade.log \
+    "CASCADE POLICE/FONT violee : owl translate laisse une sous-propriete de Police/Font non traduite derriere un receveur indexe." \
+    "La cascade en ligne \`..Font..<sousprop>\` / \`..Police..<sousprop>\` (support #455) echappe au marcheur de cascade standard quand le receveur est indexe/non resolu (\`Cellule[1,1]\`, \`CAL[date]\`) : seul le top segment (Police<->Font) est traduit, la sous-propriete (Nom/Taille/...) reste verbatim. Reprise maison du correctif invite, cible UNIQUEMENT Police/Font (le mecanisme racine sur Cadre/Bordure n'est pas corrige, decision coordinator fix/2644). Le harnais verrouille les deux sens, un second receveur/sous-propriete, et une garde homonyme-safety (champ utilisateur Police dans une Structure, accede par \`.\`, jamais \`..\` — doit rester vert avant et apres le fix). Un rouge sur A/B/B' pointe le marcheur de cascade inline (afterDoubleDot, formatter.c) ; un rouge sur C est une regression du perimetre." \
+    'OWL_BIN="$OWL" bash tests/translate/font_police_cascade/run.sh'
+
 reg formatter-accented-keywords bin 0 formatter-accented-keywords.log \
     "MOTS-CLES ACCENTUES DU FORMATTER violes : À / _À_ / ÉLÉMENT / SÉPARÉE ne sont plus canonises, ou le PAR d'iteration fuit." \
     "Ces quatre formes ont une entree dans fmt_keywords[] (formatter.c) qui restaure accent + casse ; sans elle, la forme survit par absence de traitement (le meme angle mort que fix/1349 sur État). Le PAR d'iteration (POUR TOUT ... SÉPARÉE PAR) passe en MAJUSCULE par un cas special seenPourTout symetrique du DE (fix/0660), tandis que le par de dimensions/tri reste minuscule. Un rouge ici pointe fmt_keywords[] ou le cas special PAR, pas le compilateur." \
@@ -519,7 +633,12 @@ reg ui-min-floors bin 0 ui-min-floors.log \
 reg compiler-tests bin 0 compiler-tests.log \
     "COMPILER SNAPSHOT TESTS echec apres ce build :" \
     "catalog / fmt-context-aware ont derive — verifier tests/compiler/*/*.expected.*" \
-    'bash scripts/run_compiler_tests.sh "$OWL"'
+    'bash scripts/run_compiler_tests.sh "$OWL"' \
+    6000
+# ^ budget 8e champ : compiler-tests boucle sur des centaines de fixtures, chacune
+# un spawn owl.exe. Sous un antivirus qui taxe chaque spawn (~8 s au lieu de ~0,1 s,
+# cf ), le total legitime passe de ~1674 s a ~3600 s et depassait le defaut
+# 3000 s -> faux TIMEOUT. 6000 s absorbe la taxe, un vrai hang (19000 s+) reste tue.
 
 reg segfault-unwind bin 0 segfault-unwind-test.log \
     "SEGFAULT UNWIND NON-REGRESSION echec apres ce build :" \
@@ -764,9 +883,20 @@ CHK_HIST="$BUILDDIR/checks_history.tsv"
 # ----------------------------------------------------------
 # Execution
 # ----------------------------------------------------------
+# Temps mural de la batterie, mesure PAR le script (SECONDS) et non par la duree
+# de l'appel outil : un build concurrent d'un autre agent pollue la seconde, pas
+# la premiere.
+WALL_START=$SECONDS
+
 STATUS=(); ELAPSED=()
 build_ok=1
 n_fail=0; n_warn=0; n_skip=0; n_noexec=0; n_ok=0
+
+# ==========================================================================
+# REPLI SERIE (--fail-fast / OWL_KEEP_GOING=0) : boucle historique, inchangee.
+# Le defaut est l'ordonnanceur parallele, plus bas.
+# ==========================================================================
+if [ "$PARALLEL" = "0" ]; then
 
 for ((i = 0; i < NB; i++)); do
     id="${CHK_ID[$i]}"; need="${CHK_NEED[$i]}"; log="$LOGDIR/${CHK_LOG[$i]}"
@@ -802,11 +932,10 @@ for ((i = 0; i < NB; i++)); do
     fi
 
     if [ -z "$st" ]; then
-        if eval "${CHK_CMD[$i]}" > "$log" 2>&1; then
-            st="OK"
-        else
-            st=$([ "${CHK_SOFT[$i]}" = "1" ] && echo "WARN" || echo "FAIL")
-        fi
+        run_check_cmd "$i" "$log"; rc=$?
+        if [ "$rc" = "0" ]; then st="OK"
+        elif [ "$rc" = "124" ]; then st="TIMEOUT"
+        else st=$([ "${CHK_SOFT[$i]}" = "1" ] && echo "WARN" || echo "FAIL"); fi
     fi
 
     STATUS+=("$st"); ELAPSED+=($((SECONDS - t0)))
@@ -821,10 +950,10 @@ for ((i = 0; i < NB; i++)); do
         WARN)   n_warn=$((n_warn + 1)) ;;
         SKIP|FILTRE) n_skip=$((n_skip + 1)) ;;
         NOEXEC) n_noexec=$((n_noexec + 1)) ;;
-        FAIL)   n_fail=$((n_fail + 1)); [ "$id" = "build" ] && build_ok=0 ;;
+        FAIL|TIMEOUT) n_fail=$((n_fail + 1)); [ "$id" = "build" ] && build_ok=0 ;;
     esac
 
-    if [ "$st" = "FAIL" ] && [ "$KEEP_GOING" = "0" ]; then
+    if { [ "$st" = "FAIL" ] || [ "$st" = "TIMEOUT" ]; } && [ "$KEEP_GOING" = "0" ]; then
         echo ""
         echo "/!\\  ${CHK_BAN[$i]}"
         cat "$log"
@@ -881,6 +1010,7 @@ for ((i = 0; i < NB; i++)); do
         FILTRE) mark=" FILTRE " ; note="hors filtre --only : non mesure" ;;
         NOEXEC) mark=" NOEXEC " ; note="non interpretable : le build amont a echoue" ;;
         FAIL)   mark=" ECHEC  " ; note="$LOGDIR/${CHK_LOG[$i]}"; reds="$reds ${CHK_ID[$i]}" ;;
+        TIMEOUT) mark="TIMEOUT " ; note="tue apres ${CHK_BUDGET[$i]}s (hang) — $LOGDIR/${CHK_LOG[$i]}"; reds="$reds ${CHK_ID[$i]}" ;;
     esac
     printf ' %2d %s %-24s %4ds  %s\n' "$((i + 1))" "$mark" "${CHK_ID[$i]}" "${ELAPSED[$i]}" "$note"
 done
@@ -893,6 +1023,310 @@ fi
 if [ "$n_noexec" -gt 0 ]; then
     echo " NON EXECUTE = non mesure. Ne pas lire comme un vert."
 fi
+echo "================================================================================"
+
+exit "$([ "$n_fail" -eq 0 ] && echo 0 || echo 1)"
+
+fi
+# fin du repli serie --fail-fast
+
+# ==========================================================================
+# ORDONNANCEUR PARALLELE (defaut). cf. .
+#
+# Un seul pool borne a -jN (defaut 6 : point optimal mesure, ). Balayage
+# en environnement calme (full-battery, serie 1434 s de reference) : -j3 893 s,
+# -j4 833 s, -j6 ~800 s (4/4 verts = 1,8x), -j8 728 s mais FLAKY sur les controles
+# de timing (cli-serve-famine-sse, stdout-survives-crash). -j6 = meilleur temps
+# encore stable. Sous forte charge multi-agents, abaisser via OWL_SCHED_JOBS si un
+# controle de timing flake. Les deux geants compiler-tests/net occupent 2 slots ~200 s.
+# Priorite par position dans la liste de travail : on depile le premier controle
+# executable rencontre.
+#
+#   Phase 0  build seul (prend un slot).
+#   Phase A  controles `none` (source-only) : chevauchent le build, slots libres
+#            (tout ce qui requiert le binaire reste bloque tant qu'il n'est pas la).
+#   Phase P  le reste (bin/lsp/dap) une fois le build vert ; compiler-tests et
+#            net EN TETE pour demarrer des la fin du build et se recouvrir.
+#   Phase H  hook-tests : barriere (pool draine, aucun job en vol) -> serie.
+#            Le dernier cas tue les owl* de build/ : il ne doit jamais tourner
+#            pendant qu'un controle spawn owl.exe.
+#
+# Isolation concurrente :
+#   - Ports : base disjointe par slot (PORT_BASE + slot*PORT_STRIDE), toutes les
+#     vars OWL_*_PORT connues exportees. Les defauts cables en dur dans les
+#     harnais collisionnent (19313 x3, 19312 x2, 19103 x2) : invisible en serie,
+#     mortel en parallele. La base par slot garantit l'absence de collision
+#     entre deux controles concurrents sans toucher aux harnais.
+#   - Mutex "workdir" : compile-error et ce-workdir-isolation jamais co-actifs
+#     (memes workdirs compile-error sous build/).
+#   - Lane "timing" basse-contention : les 3 controles F-timing (famine SSE,
+#     keepalive) + ce-workdir ne tournent jamais a deux (mesures HTTP <100 ms
+#     sensibles a la charge). flock absent ici -> mutex par mkdir atomique.
+# ==========================================================================
+
+SCHED="$BUILDDIR/.sched"
+LOCKDIR="$SCHED/locks"
+rm -rf "$SCHED" 2>/dev/null
+mkdir -p "$LOCKDIR"
+
+# Plafond de serveurs concurrents (semaphore "serve"). Demarrer ~6 `owl serve`
+# a la fois = 6 binaires de ~124 Mo charges simultanement -> l'I/O disque et le
+# scan antivirus temps-reel se battent, le montage s'etire au-dela du budget et
+# le check rougit par faux timeout (sortie serveur vide). Mesure : 2 serveurs
+# concurrents montent proprement, 6 s'etranglent. Cap 2 par defaut, surchargeable.
+SERVE_CAP="${OWL_SERVE_CAP:-2}"
+
+# Verrous requis par controle. Ordre d'acquisition FIXE (workdir < timing < serve)
+# -> pas d'interblocage. "serve" est un SEMAPHORE a SERVE_CAP jetons (serve.0..),
+# les autres sont des mutex. ce-workdir detient workdir+timing ; les checks timing
+# qui montent aussi un serveur detiennent timing+serve.
+declare -A CHK_LOCKS=(
+    [compile-error]="workdir"
+    [ce-workdir-isolation]="workdir timing"
+    [cli-serve-famine-sse]="timing serve"
+    [cli-serve-keepalive-nonfamine]="timing serve"
+    [cli-dev-famine-sse]="timing serve"
+    [cli-serve]="serve"
+    [cli-serve-sse]="serve"
+    [cli-serve-formulaire]="serve"
+    [cli-serve-statiques]="serve"
+    [cli-serve-statiques-traversee]="serve"
+    [cli-serve-statiques-multi]="serve"
+    [cli-serve-statiques-jonction]="serve"
+    [cli-serve-corps-brut]="serve"
+    [cli-serve-html-implicite]="serve"
+    [cli-serve-html-renvoyer]="serve"
+    [cli-serve-html-corps-litteral]="serve"
+    [cli-serve-charset-utf8]="serve"
+    [cli-serve-projet-i18n]="serve"
+    [cli-serve-multi-service]="serve"
+    [cli-webservice-demarrage-run]="serve"
+    [cli-dev-injection]="serve"
+    [cli-dev-reload-endpoint]="serve"
+    [cli-dev-resilience]="serve"
+    [cli-dev-reload-sous-flux]="serve"
+    [cli-dev-prefixe-message]="serve"
+)
+
+is_filtered() {   # $1 = id -> 0 (vrai) si hors filtre --only/--skip
+    local id="$1"
+    if [ -n "$ONLY" ] && [ "${ONLY#*,$id,}" = "$ONLY" ]; then return 0; fi
+    if [ -n "$SKIP" ] && [ "${SKIP#*,$id,}" != "$SKIP" ]; then return 0; fi
+    return 1
+}
+
+declare -A LOCKS_HELD=()
+try_acquire() {   # $1 = idx -> 0 si tous les verrous obtenus (ou aucun requis)
+    local names="${CHK_LOCKS[${CHK_ID[$1]}]:-}" got=() n g tok k
+    [ -z "$names" ] && return 0
+    for n in $names; do
+        tok=""
+        if [ "$n" = "serve" ]; then
+            # Semaphore : saisir l'un des SERVE_CAP jetons serve.0..serve.N-1.
+            for ((k = 0; k < SERVE_CAP; k++)); do
+                if mkdir "$LOCKDIR/serve.$k" 2>/dev/null; then tok="serve.$k"; break; fi
+            done
+        elif mkdir "$LOCKDIR/$n" 2>/dev/null; then
+            tok="$n"
+        fi
+        if [ -n "$tok" ]; then
+            got+=("$tok")
+        else
+            for g in "${got[@]}"; do rmdir "$LOCKDIR/$g" 2>/dev/null; done
+            return 1
+        fi
+    done
+    # On stocke les JETONS concrets acquis (serve.K, pas "serve") pour que
+    # release_locks rmdir le bon repertoire.
+    LOCKS_HELD[$1]="${got[*]}"
+    return 0
+}
+release_locks() {   # $1 = idx
+    local n
+    for n in ${LOCKS_HELD[$1]:-}; do rmdir "$LOCKDIR/$n" 2>/dev/null; done
+    unset 'LOCKS_HELD[$1]'
+}
+
+record() {   # $1=idx $2=status $3=elapsed(s)
+    STATUS[$1]="$2"; ELAPSED[$1]="$3"
+    case "$2" in
+        OK)           n_ok=$((n_ok + 1)) ;;
+        WARN)         n_warn=$((n_warn + 1)) ;;
+        SKIP|FILTRE)  n_skip=$((n_skip + 1)) ;;
+        NOEXEC)       n_noexec=$((n_noexec + 1)) ;;
+        FAIL|TIMEOUT) n_fail=$((n_fail + 1)) ;;
+    esac
+    printf '[%2d/%2d] %-26s %-6s %3ds\n' "$(( $1 + 1 ))" "$NB" "${CHK_ID[$1]}" "$2" "$3"
+}
+
+run_one() {   # $1=idx $2=slot  -> lance le controle en arriere-plan
+    local idx="$1" slot="$2" b=$(( PORT_BASE + $2 * PORT_STRIDE ))
+    (
+        export OWL_SERVE_TEST_PORT=$(( b + 0 ))
+        export OWL_DEV_TEST_PORT=$(( b + 1 ))
+        export OWL_SERVE_TEST_PORT_DIR=$(( b + 2 ))
+        export OWL_SERVE_TEST_PORT_COLLISION=$(( b + 3 ))
+        export OWL_SERVE_TEST_PORT_UNION=$(( b + 4 ))
+        export OWL_SERVE_TEST_PORT_MONO=$(( b + 5 ))
+        export OWL_SERVE_TEST_PORT_DISJOINT=$(( b + 6 ))
+        run_check_cmd "$idx" "$LOGDIR/${CHK_LOG[$idx]}"; rc=$?
+        if [ "$rc" = "0" ]; then echo 0 > "$SCHED/${CHK_ID[$idx]}.rc"
+        elif [ "$rc" = "124" ]; then echo T > "$SCHED/${CHK_ID[$idx]}.rc"
+        else echo 1 > "$SCHED/${CHK_ID[$idx]}.rc"; fi
+    ) &
+    JOB_PID[$idx]=$!
+    PID2IDX[$!]=$idx
+    DISPATCH_T[$idx]=$SECONDS
+}
+
+# Liste de travail (hors hook-tests). L'ordre donne la priorite : build, geants,
+# autres bin/lsp/dap, puis `none`. Les `none` en queue sont neanmoins depiles
+# pendant le build (tout ce qui les precede requiert le binaire).
+WORK=(); HOOKS=()
+build_idx=-1; giants=(); other_bin=(); nones=()
+for ((i = 0; i < NB; i++)); do
+    id="${CHK_ID[$i]}"; need="${CHK_NEED[$i]}"
+    if [ "${id#hook-tests}" != "$id" ]; then HOOKS+=("$i"); continue; fi
+    if [ "$need" = "build" ]; then build_idx=$i; continue; fi
+    if [ "$id" = "compiler-tests" ] || [ "$id" = "net" ]; then giants+=("$i"); continue; fi
+    if [ "$need" = "none" ]; then nones+=("$i"); else other_bin+=("$i"); fi
+done
+[ "$build_idx" -ge 0 ] && WORK+=("$build_idx")
+[ "${#giants[@]}"    -gt 0 ] && WORK+=("${giants[@]}")
+[ "${#other_bin[@]}" -gt 0 ] && WORK+=("${other_bin[@]}")
+[ "${#nones[@]}"     -gt 0 ] && WORK+=("${nones[@]}")
+
+declare -A JOB_PID=() PID2IDX=() DISPATCH_T=() RUNNING=() DONE=() SLOT_OF=()
+build_done=0; build_ok=1
+# Alignement sur le mode serie : si le build n'est pas programme (absent, ou
+# filtre par --only/--skip), on suppose le binaire pre-existant present et on
+# laisse les controles bin tourner contre lui sans attendre un build fantome.
+if [ "$build_idx" -lt 0 ] || is_filtered "build"; then build_done=1; build_ok=1; fi
+SLOT_FREE=()
+for ((s = 0; s < JOBS; s++)); do SLOT_FREE+=("$s"); done
+
+reap_one() {   # bloque jusqu'a la fin d'un job, l'enregistre, libere son slot
+    local fpid idx rc st
+    wait -n -p fpid
+    idx="${PID2IDX[$fpid]}"
+    rc=$(cat "$SCHED/${CHK_ID[$idx]}.rc" 2>/dev/null || echo 1)
+    if [ "$rc" = "0" ]; then st="OK"
+    elif [ "$rc" = "T" ]; then st="TIMEOUT"
+    else st=$([ "${CHK_SOFT[$idx]}" = "1" ] && echo "WARN" || echo "FAIL"); fi
+    if [ "${CHK_ID[$idx]}" = "build" ]; then
+        build_done=1
+        [ "$rc" = "0" ] && build_ok=1 || build_ok=0
+    fi
+    record "$idx" "$st" "$(( SECONDS - DISPATCH_T[idx] ))"
+    unset 'RUNNING[$idx]'; DONE[$idx]=1
+    release_locks "$idx"
+    SLOT_FREE+=("${SLOT_OF[$idx]}"); unset 'SLOT_OF[$idx]'
+}
+
+# Boucle d'ordonnancement.
+while :; do
+    for idx in "${WORK[@]}"; do
+        [ -n "${DONE[$idx]:-}" ] && continue
+        [ -n "${RUNNING[$idx]:-}" ] && continue
+        id="${CHK_ID[$idx]}"; need="${CHK_NEED[$idx]}"
+        if is_filtered "$id"; then record "$idx" "FILTRE" 0; DONE[$idx]=1; continue; fi
+        case "$need" in
+            build|none) ;;
+            bin)
+                [ "$build_done" = "0" ] && continue
+                [ "$build_ok" = "0" ] && { record "$idx" "NOEXEC" 0; DONE[$idx]=1; continue; } ;;
+            lsp)
+                [ "$build_done" = "0" ] && continue
+                [ "$build_ok" = "0" ] && { record "$idx" "NOEXEC" 0; DONE[$idx]=1; continue; }
+                [ ! -x "./$BUILDDIR/owl-lsp-test.exe" ] && { record "$idx" "SKIP" 0; DONE[$idx]=1; continue; } ;;
+            dap)
+                [ "$build_done" = "0" ] && continue
+                [ "$build_ok" = "0" ] && { record "$idx" "NOEXEC" 0; DONE[$idx]=1; continue; }
+                [ ! -x "./$BUILDDIR/owl-dap-test.exe" ] && { record "$idx" "SKIP" 0; DONE[$idx]=1; continue; } ;;
+        esac
+        [ "${#SLOT_FREE[@]}" -eq 0 ] && break
+        try_acquire "$idx" || continue
+        slot="${SLOT_FREE[0]}"; SLOT_FREE=("${SLOT_FREE[@]:1}")
+        SLOT_OF[$idx]="$slot"
+        run_one "$idx" "$slot"
+        RUNNING[$idx]=1
+    done
+
+    remaining=0
+    for idx in "${WORK[@]}"; do [ -z "${DONE[$idx]:-}" ] && { remaining=1; break; }; done
+    [ "$remaining" = "0" ] && break
+
+    if [ "${#SLOT_FREE[@]}" -lt "$JOBS" ]; then
+        reap_one
+    else
+        # Aucun job en vol mais du travail reste : ne peut arriver que par
+        # construction pathologique. Garde-fou anti-boucle.
+        break
+    fi
+done
+
+# ----------------------------------------------------------
+# Phase H : barriere (boucle drainee, aucun job en vol) puis hook-tests en SERIE.
+# ----------------------------------------------------------
+for idx in "${HOOKS[@]}"; do
+    id="${CHK_ID[$idx]}"
+    if is_filtered "$id"; then record "$idx" "FILTRE" 0; continue; fi
+    if [ ! -d ".claude/hooks" ]; then record "$idx" "SKIP" 0; continue; fi
+    t0=$SECONDS
+    run_check_cmd "$idx" "$LOGDIR/${CHK_LOG[$idx]}"; rc=$?
+    if [ "$rc" = "0" ]; then st="OK"
+    elif [ "$rc" = "124" ]; then st="TIMEOUT"
+    else st=$([ "${CHK_SOFT[$idx]}" = "1" ] && echo "WARN" || echo "FAIL"); fi
+    record "$idx" "$st" "$(( SECONDS - t0 ))"
+done
+
+# Pre-chauffe antivirus : front-load du 1er spawn LSP par VSCode.
+if [ "$build_ok" = "1" ] && [ -x "./$BUILDDIR/owl-lsp.exe" ]; then
+    timeout 30 "./$BUILDDIR/owl-lsp.exe" < /dev/null > /dev/null 2>&1 || true
+fi
+
+# Historique cumulatif : ecrit par le parent, en ordre de registre, APRES la
+# jonction de tous les jobs -> jamais d'append concurrent depuis un sous-shell.
+for ((i = 0; i < NB; i++)); do
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
+        "$RUN_TS" "$RUN_ID" "$RUN_MODE" "${CHK_ID[$i]}" "${STATUS[$i]:-?}" "${ELAPSED[$i]:-0}" >> "$CHK_HIST"
+done
+
+rm -rf "$SCHED" 2>/dev/null
+
+# ----------------------------------------------------------
+# Recapitulatif (vocabulaire et exit code identiques au mode serie keep-going).
+# ----------------------------------------------------------
+WALL=$(( SECONDS - WALL_START ))
+echo ""
+echo "================================================================================"
+echo " RECAPITULATIF — $NB controles (make check-all)"
+echo "================================================================================"
+reds=""
+for ((i = 0; i < NB; i++)); do
+    st="${STATUS[$i]:-?}"
+    case "$st" in
+        OK)     mark="  OK    " ; note="" ;;
+        WARN)   mark="  WARN  " ; note="${CHK_HINT[$i]}" ;;
+        SKIP)   mark="  SKIP  " ; note="binaire optionnel absent" ;;
+        FILTRE) mark=" FILTRE " ; note="hors filtre --only : non mesure" ;;
+        NOEXEC) mark=" NOEXEC " ; note="non interpretable : le build amont a echoue" ;;
+        FAIL)   mark=" ECHEC  " ; note="$LOGDIR/${CHK_LOG[$i]}"; reds="$reds ${CHK_ID[$i]}" ;;
+        TIMEOUT) mark="TIMEOUT " ; note="tue apres ${CHK_BUDGET[$i]}s (hang) — $LOGDIR/${CHK_LOG[$i]}"; reds="$reds ${CHK_ID[$i]}" ;;
+        *)      mark="  ????  " ; note="statut non renseigne" ;;
+    esac
+    printf ' %2d %s %-24s %4ds  %s\n' "$((i + 1))" "$mark" "${CHK_ID[$i]}" "${ELAPSED[$i]:-0}" "$note"
+done
+echo "--------------------------------------------------------------------------------"
+printf ' %d OK / %d ECHEC / %d NON EXECUTE / %d IGNORE / %d AVERTISSEMENT\n' \
+    "$n_ok" "$n_fail" "$n_noexec" "$n_skip" "$n_warn"
+if [ "$n_fail" -gt 0 ]; then
+    echo " Rouges :$reds"
+fi
+if [ "$n_noexec" -gt 0 ]; then
+    echo " NON EXECUTE = non mesure. Ne pas lire comme un vert."
+fi
+printf ' Temps mural batterie : %d s (ordonnanceur -j%d)\n' "$WALL" "$JOBS"
 echo "================================================================================"
 
 [ "$n_fail" -eq 0 ]

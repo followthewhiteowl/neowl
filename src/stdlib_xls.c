@@ -309,20 +309,34 @@ static int xls_doc_add_sheet(ObjXlsDocument* d, const char* name) {
     return d->sheetCount++;
 }
 
+/* Libère les données d'une feuille (cellules, fusions, dimensions, nom). */
+static void xls_sheet_dispose(XlsSheet* s) {
+    for (int c = 0; c < s->cellCount; c++) {
+        free(s->cells[c].value);
+        free(s->cells[c].mask);   /*  — font/border = Value, GC */
+    }
+    free(s->cells);
+    free(s->merges);
+    free(s->rowDims);            /*  */
+    free(s->colDims);            /*  */
+    free(s->name);
+}
+
+/* Supprime la feuille d'indice idx (0-based) et réaligne la feuille courante
+ * selon les règles : indice avant la courante -> courante décrémentée (reste sur
+ * la même feuille) ; courante supprimée -> suivante, ou dernière si la supprimée
+ * était la dernière. Suppose idx valide et au moins 2 feuilles. */
+static void xls_doc_remove_sheet(ObjXlsDocument* d, int idx) {
+    xls_sheet_dispose(&d->sheets[idx]);
+    for (int j = idx; j < d->sheetCount - 1; j++) d->sheets[j] = d->sheets[j + 1];
+    d->sheetCount--;
+    if (d->current > idx) d->current--;
+    else if (d->current >= d->sheetCount) d->current = d->sheetCount - 1;
+}
+
 /* Réinitialise le document à vide (utilisé par xlsFerme et avant relecture). */
 static void xls_doc_clear(ObjXlsDocument* d) {
-    for (int i = 0; i < d->sheetCount; i++) {
-        XlsSheet* s = &d->sheets[i];
-        for (int c = 0; c < s->cellCount; c++) {
-            free(s->cells[c].value);
-            free(s->cells[c].mask);   /*  — font/border = Value, GC */
-        }
-        free(s->cells);
-        free(s->merges);
-        free(s->rowDims);            /*  */
-        free(s->colDims);            /*  */
-        free(s->name);
-    }
+    for (int i = 0; i < d->sheetCount; i++) xls_sheet_dispose(&d->sheets[i]);
     free(d->sheets);
     d->sheets = NULL; d->sheetCount = 0; d->sheetCap = 0; d->current = 0;
     /*  — parts ZIP preservees (octets bruts). Liberees a xlsFerme et
@@ -2182,6 +2196,59 @@ static Value fn_xls_defusionne_cellule(int argCount, Value* args) {
     return BOOL_VAL(removed);
 }
 
+static Value fn_xls_supprime_feuille(int argCount, Value* args) {
+    OWL_REQUIRE_ARG("xlsSupprimeFeuille", "document", 0, IS_XLS_DOCUMENT(args[0]), "xlsDocument", BOOL_VAL(false));
+    ObjXlsDocument* d = AS_XLS_DOCUMENT(args[0]);
+    /* Un classeur garde toujours au moins une feuille. */
+    if (d->sheetCount <= 1) return BOOL_VAL(false);
+    int idx;
+    if (argCount >= 2 && IS_INTEGER(args[1])) {
+        int pos = (int)AS_INTEGER(args[1]);  /* 1-based */
+        if (pos < 1 || pos > d->sheetCount) return BOOL_VAL(false);
+        idx = pos - 1;
+    } else {
+        idx = d->current;
+        if (idx < 0) idx = 0;
+        if (idx >= d->sheetCount) idx = d->sheetCount - 1;
+    }
+    xls_doc_remove_sheet(d, idx);
+    return BOOL_VAL(true);
+}
+
+static Value fn_xls_recupere_fusion(int argCount, Value* args) {
+    OWL_REQUIRE_ARG("xlsR\xc3\xa9""cup\xc3\xa8""reFusion", "document", 0, IS_XLS_DOCUMENT(args[0]), "xlsDocument", NIL_VAL);
+    ObjXlsDocument* d = AS_XLS_DOCUMENT(args[0]);
+    XlsSheet* s = xls_current_sheet(d);
+    if (!s) return OBJ_VAL(obj_copy_string("", 0));
+
+    int row, col;
+    if (argCount >= 3 && IS_INTEGER(args[1]) && IS_INTEGER(args[2])) {
+        /* Forme par coordonnées : xlsRécupèreFusion(doc, ligne, colonne). */
+        row = (int)AS_INTEGER(args[1]);
+        col = (int)AS_INTEGER(args[2]);
+    } else if (argCount >= 2 && IS_STRING(args[1])) {
+        /* Forme par nom de cellule : xlsRécupèreFusion(doc, "B2"). */
+        if (!xls_parse_cell_name(AS_CSTRING(args[1]), &col, &row))
+            return OBJ_VAL(obj_copy_string("", 0));
+    } else {
+        return OBJ_VAL(obj_copy_string("", 0));
+    }
+
+    /* La cellule appartient-elle à une plage fusionnée (coin ou intérieur) ? */
+    for (int i = 0; i < s->mergeCount; i++) {
+        XlsMerge* m = &s->merges[i];
+        if (row >= m->firstRow && row <= m->lastRow &&
+            col >= m->firstCol && col <= m->lastCol) {
+            char l1[16], l2[16], out[48];
+            xls_col_to_letters(m->firstCol, l1, sizeof(l1));
+            xls_col_to_letters(m->lastCol,  l2, sizeof(l2));
+            snprintf(out, sizeof(out), "%s%d:%s%d", l1, m->firstRow, l2, m->lastRow);
+            return OBJ_VAL(obj_copy_string(out, (int)strlen(out)));
+        }
+    }
+    return OBJ_VAL(obj_copy_string("", 0));
+}
+
 static Value fn_xls_nb_ligne(int argCount, Value* args) {
     (void)argCount;
     OWL_REQUIRE_ARG("xlsNbLigne", "document", 0, IS_XLS_DOCUMENT(args[0]), "xlsDocument", INTEGER_VAL(0));
@@ -2428,6 +2495,26 @@ static const OwlParam p_defusionne[] = {
     {"cellule",  "cha\xc3\xaene", "Cellule haut-gauche de la fusion (ex. \"B2\")"},
     {NULL,NULL,NULL}
 };
+static const OwlParam p_supprime1[] = {
+    {"document", "xlsDocument", "Classeur cible"},
+    {NULL,NULL,NULL}
+};
+static const OwlParam p_supprime2[] = {
+    {"document", "xlsDocument", "Classeur cible"},
+    {"position", "entier", "Position de la feuille à supprimer (1-based)"},
+    {NULL,NULL,NULL}
+};
+static const OwlParam p_recup_nom[] = {
+    {"document", "xlsDocument", "Classeur interrogé"},
+    {"cellule",  "cha\xc3\xaene", "Nom de cellule (ex. \"B2\")"},
+    {NULL,NULL,NULL}
+};
+static const OwlParam p_recup_coord[] = {
+    {"document", "xlsDocument", "Classeur interrogé"},
+    {"ligne",    "entier", "Numéro de ligne (1-based)"},
+    {"colonne",  "entier", "Numéro de colonne (1-based)"},
+    {NULL,NULL,NULL}
+};
 static const OwlParam p_doc_only[] = {
     {"document", "xlsDocument", "Classeur interrogé"},
     {NULL,NULL,NULL}
@@ -2455,6 +2542,16 @@ static const OwlSignature sig_feuille[]   = {{2, p_feuille, "bool\xc3\xa9""en", 
 static const OwlSignature sig_donnee[]    = {{3, p_donnee, "cha\xc3\xaene", "Contenu de la cellule (vide si absente)"}, {0}};
 static const OwlSignature sig_fusionne[]  = {{3, p_fusionne_nom, "bool\xc3\xa9""en", "Vrai si la plage a été fusionnée"}, {0}};
 static const OwlSignature sig_defusionne[]= {{2, p_defusionne, "bool\xc3\xa9""en", "Vrai si une fusion a été annulée"}, {0}};
+static const OwlSignature sig_supprime[]  = {
+    {1, p_supprime1, "bool\xc3\xa9""en", "Vrai si la feuille a été supprimée"},
+    {2, p_supprime2, "bool\xc3\xa9""en", "Vrai si la feuille a été supprimée"},
+    {0}
+};
+static const OwlSignature sig_recupere[]  = {
+    {2, p_recup_nom,   "cha\xc3\xaene", "Plage fusionnée (ex. \"A2:C5\") ou chaîne vide"},
+    {3, p_recup_coord, "cha\xc3\xaene", "Plage fusionnée (ex. \"A2:C5\") ou chaîne vide"},
+    {0}
+};
 static const OwlSignature sig_nb_ligne[]  = {{1, p_doc_only, "entier", "Dernière ligne occupée"}, {0}};
 static const OwlSignature sig_nb_colonne[]= {{1, p_doc_only, "entier", "Dernière colonne occupée"}, {0}};
 static const OwlSignature sig_nb_feuille[]= {{1, p_doc_only, "entier", "Nombre de feuilles"}, {0}};
@@ -2480,6 +2577,12 @@ static const OwlMethodBinding MB_FUSIONNE[] = {
 };
 static const OwlMethodBinding MB_DEFUSIONNE[] = {
     { "xlsDocument", "DefusionneCellule", 2 }, { "xlsDocument", "UnmergeCell", 2 }, { NULL, NULL, 0 }
+};
+static const OwlMethodBinding MB_SUPPRIME[] = {
+    { "xlsDocument", "SupprimeFeuille", 1 }, { "xlsDocument", "DeleteWorksheet", 1 }, { NULL, NULL, 0 }
+};
+static const OwlMethodBinding MB_RECUPERE[] = {
+    { "xlsDocument", "R\xc3\xa9""cup\xc3\xa8""reFusion", 3 }, { "xlsDocument", "GetMerge", 3 }, { NULL, NULL, 0 }
 };
 static const OwlMethodBinding MB_NB_LIGNE[] = {
     { "xlsDocument", "NbLigne", 1 }, { "xlsDocument", "NbRow", 1 }, { NULL, NULL, 0 }
@@ -2525,6 +2628,15 @@ static const OwlNativeDef DEFS[] = {
       .descFR="Annule la fusion dont la cellule indiquée est le coin haut-gauche.",
       .descEN="Cancels the merge whose top-left corner is the given cell.",
       .signatures=sig_defusionne, .impl=fn_xls_defusionne_cellule, .methodBindings=MB_DEFUSIONNE },
+    { .canonical="xlsSupprimeFeuille", .nameEN="xlsDeleteWorksheet", .category="Tableur",
+      .descFR="Supprime une feuille du classeur (par position, ou la feuille courante si omise).",
+      .descEN="Removes a sheet from the workbook (by position, or the current sheet if omitted).",
+      .signatures=sig_supprime, .impl=fn_xls_supprime_feuille, .methodBindings=MB_SUPPRIME },
+    { .canonical="xlsR\xc3\xa9""cup\xc3\xa8""reFusion", .canonicalAscii="xlsRecupereFusion",
+      .nameEN="xlsGetMerge", .category="Tableur",
+      .descFR="Indique si une cellule est fusionnée et renvoie la plage fusionnée (ex. \"A2:C5\"), ou une chaîne vide.",
+      .descEN="Indicates whether a cell is merged and returns the merged range (e.g. \"A2:C5\"), or an empty string.",
+      .signatures=sig_recupere, .impl=fn_xls_recupere_fusion, .methodBindings=MB_RECUPERE },
     { .canonical="xlsNbLigne", .nameEN="xlsNbRow", .category="Tableur",
       .descFR="Renvoie la dernière ligne occupée de la feuille courante.",
       .descEN="Returns the last used row of the current sheet.",

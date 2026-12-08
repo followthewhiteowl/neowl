@@ -14398,6 +14398,13 @@ static void dot(bool canAssign) {
                               fieldAsParam->allowedBase,
                               fieldAsParam->allowedOptions);
         }
+        emit_byte(OP_SHALLOW_COPY);   /*  — `=` = copie de surface */
+        emit_const_op(OP_STRUCT_SET, name);
+    } else if (canAssign && match_token(TOKEN_REFERENCE)) {
+        /*  — `obj.champ <- expr` : store NU (reference, aucune copie).
+         * Le champ pointe sur la MEME instance que le RHS. */
+        lv_chain_promote_pending();
+        condition_expression();
         emit_const_op(OP_STRUCT_SET, name);
     } else if (canAssign && match_token(TOKEN_LESS_EQUAL)) {
         /* Deep copy assignment: obj.field <= expr */
@@ -14845,6 +14852,11 @@ static void this_field(bool canAssign) {
             insert_const_op_before(rhsStart, OP_GET_GLOBAL, cidx, rhsLine);
             emit_bytes(OP_CALL, 1);
         }
+        emit_byte(OP_SHALLOW_COPY);   /*  — `=` = copie de surface */
+        emit_const_op(OP_STRUCT_SET, name);
+    } else if (canAssign && match_token(TOKEN_REFERENCE)) {
+        /*  — `:champ <- expr` : store NU (reference, aucune copie). */
+        condition_expression();
         emit_const_op(OP_STRUCT_SET, name);
     } else if (canAssign && match_token(TOKEN_LESS_EQUAL)) {
         /* Deep copy assignment on this field: :field <= expr */
@@ -16146,6 +16158,14 @@ static void subscript(bool canAssign) {
                 return;
             }
             expression();
+            emit_byte(OP_SHALLOW_COPY);   /*  — `=` = copie de surface */
+            emit_byte(OP_ARRAY_SET);
+        } else if (canAssign && match_token(TOKEN_REFERENCE)) {
+            /*  — `recv[idx] <- expr` : store NU (reference, aucune
+             * copie). L'element pointe sur la MEME instance que le RHS. */
+            if (crossedNewline) { owl_emit_error_at(&parser.previous, E_SYNTAX_EXPECTED_EXPR); return; }
+            lv_chain_promote_pending();
+            expression();
             emit_byte(OP_ARRAY_SET);
         } else if (interOptNu) {
             /* Lecture nue = coche : OP_ARRAY_GET + STRUCT_GET "Valeur". */
@@ -16278,6 +16298,7 @@ static void subscript(bool canAssign) {
             if (crossedNewline) { owl_emit_error_at(&parser.previous, E_SYNTAX_EXPECTED_EXPR); return; }
             lv_chain_promote_pending();   /*  */
             expression();
+            emit_byte(OP_SHALLOW_COPY);   /*  — `=` = copie de surface */
             emit_byte(OP_ARRAY_SET);
         } else {
             int lvIdxOff = current_chunk()->count;
@@ -16338,6 +16359,7 @@ static void subscript(bool canAssign) {
             if (crossedNewline) { owl_emit_error_at(&parser.previous, E_SYNTAX_EXPECTED_EXPR); return; }
             lv_chain_promote_pending();   /*  */
             expression();
+            emit_byte(OP_SHALLOW_COPY);   /*  — `=` = copie de surface */
             emit_byte(OP_ARRAY_SET);
         } else {
             emit_byte(OP_ARRAY_GET);
@@ -16352,6 +16374,7 @@ static void subscript(bool canAssign) {
         if (crossedNewline) { owl_emit_error_at(&parser.previous, E_SYNTAX_EXPECTED_EXPR); return; }
         lv_chain_promote_pending();   /*  */
         expression();
+        emit_byte(OP_SHALLOW_COPY);   /*  — `=` = copie de surface */
         emit_byte(OP_ARRAY_SET_2D);
     } else {
         emit_byte(OP_ARRAY_GET_2D);
@@ -18363,6 +18386,7 @@ static void named_variable(Token name, bool canAssign) {
             ConstIdx cidx = identifier_constant(&fnTok);
             insert_const_op_before(rhsStart, OP_GET_GLOBAL, cidx, rhsLine);
             emit_bytes(OP_CALL, 1);
+            emit_byte(OP_SHALLOW_COPY);   /*  — `=` = copie de surface */
             emit_var_op(setOp, arg);
         } else if (!lhsNullable && lhsStructTypeName != NULL
                    && owl_has_instance_coerce(lhsStructTypeName)) {
@@ -18383,8 +18407,10 @@ static void named_variable(Token name, bool canAssign) {
             ConstIdx k = make_constant(OBJ_VAL(sName));
             emit_const_op(OP_CONSTANT, k);
             emit_bytes(OP_CALL, 2);
+            emit_byte(OP_SHALLOW_COPY);   /*  — `=` = copie de surface */
             emit_var_op(setOp, arg);
         } else {
+            emit_byte(OP_SHALLOW_COPY);   /*  — `=` = copie de surface */
             emit_var_op(setOp, arg);
         }
     } else if (canAssign && match_token(TOKEN_LESS_EQUAL)) {
@@ -18402,9 +18428,13 @@ static void named_variable(Token name, bool canAssign) {
         expression();
         emit_var_op(setOp, arg);                /* store RHS */
         patch_jump(skipJump);
-    } else if (canAssign && check(TOKEN_REFERENCE)) {
-        owl_emit_error_at(&parser.previous, E_SEM_REASSIGN_REFERENCE_OP);
-        return;
+    } else if (canAssign && match_token(TOKEN_REFERENCE)) {
+        /*  — `var <- expr` : affectation par REFERENCE (store NU, aucune
+         * copie). La variable pointe sur la MEME instance que le RHS : seule
+         * soupape du partage explicite. */
+        if (crossedNewline) { owl_emit_error_at(&parser.previous, E_SYNTAX_EXPECTED_EXPR); return; }
+        condition_expression();
+        emit_var_op(setOp, arg);
     } else if (canAssign && match_token(TOKEN_PLUS_EQUAL)) {
         /*  — RHS absent en fin de ligne sur affectation composée : le
          * NEWLINE significatif apres `+=` a ete skippe (crossedNewline). On
@@ -20394,6 +20424,16 @@ static bool type_name_is_window(const char* type) {
     return false;
 }
 
+/*  — un nom de type strippe designe-t-il le type ServiceREST ? Le
+ * mot-cle de bloc ServiceREST n'a pas de forme EN distincte (meme lexeme
+ * FR/EN), seul le strip accent/casse suffit. */
+static bool type_name_is_service_rest(const char* type) {
+    if (type == NULL) return false;
+    char probe[16];
+    int n = scanner_strip_accents(type, (int)strlen(type), probe, sizeof(probe));
+    return n == 11 && strncasecmp(probe, "ServiceREST", 11) == 0;
+}
+
 /*  — index build-once nom(canon)->type declare top-level.
  *
  * project_ident_declared_type (ci-dessous) re-tokenisait TOUTES les sources du
@@ -21077,6 +21117,7 @@ void compiler_projet_meta_materialize(void) {
     inst_field_set_str(inst, "Licence",          "");
     inst_field_set_str(inst, "Theme",            "");
     inst_field_set_str(inst, "FenetreDemarrage", "");
+    inst_field_set_str(inst, "WebserviceDemarrage", "");
     inst_field_set_str(inst, "FormatDate",       "");
     inst_field_set_str(inst, "FormatHeure",      "");
     inst_field_set_str(inst, "FormatDuree",      "");
@@ -21552,6 +21593,57 @@ static void projet_emit_fenetre_demarrage_value(Token fieldTok) {
                       "target", "Fen\xc3\xaatreD\xc3\xa9marrage",
                       "got", got,
                       "expected", "Fen\xc3\xaatre",
+                      NULL);
+    condition_expression();  /* consomme la RHS + equilibre la pile */
+}
+
+/*  — parse la RHS du champ WebserviceDemarrage / StartupWebservice du
+ * bloc Projet. Miroir exact de projet_emit_fenetre_demarrage_value : le service
+ * de demarrage est designe par une REFERENCE TYPEE (sans guillemets) vers une
+ * instance `est un ServiceREST` declaree dans un compagnon. On capte
+ * l'identifiant, on verifie via le prescan qu'il designe bien un ServiceREST, et
+ * on stocke son NOM comme designation.
+ * Rejets compile-time (break-net) :
+ *   - la forme chaine `WebserviceDemarrage = "..."` (ou tout autre litteral) ;
+ *   - une reference dont le type declare n'est pas ServiceREST.
+ * Laisse exactement une valeur sur la pile pour l'OP_STRUCT_SET du caller. */
+static void projet_emit_webservice_demarrage_value(Token fieldTok) {
+    if (check(TOKEN_IDENTIFIER)) {
+        Token idTok = parser.current;
+        char declType[128];
+        bool found = project_ident_declared_type(idTok.start, idTok.length,
+                                                 declType, sizeof(declType));
+        if (found && type_name_is_service_rest(declType)) {
+            advance_token();  /* consume l'identifiant de l'instance */
+            ObjString* nameStr = obj_copy_string(idTok.start, idTok.length);
+            Value nameVal = OBJ_VAL(nameStr);
+            emit_constant(nameVal);
+            projet_meta_add_field(fieldTok, nameVal);
+            return;
+        }
+        char gotBuf[128];
+        if (found) {
+            snprintf(gotBuf, sizeof(gotBuf), "%s", declType);
+        } else {
+            snprintf(gotBuf, sizeof(gotBuf), "%.*s", idTok.length, idTok.start);
+        }
+        owl_emit_error_at(&idTok, E_SEM_DSL_OBJECT_PROP_TYPE_MISMATCH,
+                          "target", "WebserviceD\xc3\xa9marrage",
+                          "got", gotBuf,
+                          "expected", "ServiceREST",
+                          NULL);
+        condition_expression();  /* consomme la RHS + equilibre la pile */
+        return;
+    }
+    /* RHS non-identifiant : type-mismatch. Break-net : la forme chaine est
+     * refusee (reference typee uniquement, comme FenetreDemarrage). */
+    const char* got = "valeur";
+    if (check(TOKEN_STRING))                              got = "cha\xc3\xaene";
+    else if (check(TOKEN_INTEGER) || check(TOKEN_REAL))   got = "num\xc3\xa9rique";
+    owl_emit_error_at(&parser.current, E_SEM_DSL_OBJECT_PROP_TYPE_MISMATCH,
+                      "target", "WebserviceD\xc3\xa9marrage",
+                      "got", got,
+                      "expected", "ServiceREST",
                       NULL);
     condition_expression();  /* consomme la RHS + equilibre la pile */
 }
@@ -24861,6 +24953,14 @@ static void var_declaration_after_est(Token varName) {
             emit_const_op(OP_GET_GLOBAL, jcConst);
             condition_expression();  /* RHS d'init, cf bug ambiguite <= / = */
             emit_bytes(OP_CALL, 1);
+            /*  — `=` = copie de SURFACE : nouveau JSON de
+             * 1er niveau, membres imbriques partages. Sans ca, `jb = ja`
+             * partagerait le document entier (aliasing du 1er niveau). */
+            emit_byte(OP_SHALLOW_COPY);
+        } else if (match_token(TOKEN_REFERENCE)) {
+            /*  — `jb est un JSON <- ja` : initialiseur par REFERENCE
+             * (nu, aucune copie ni coercion). jb partage le document de ja. */
+            condition_expression();
         } else {
             /* No initializer: call __JsonNew() to create empty JSON object */
             Token jnTok;
@@ -25425,7 +25525,8 @@ static void var_declaration_after_est(Token varName) {
         isStruct = false;
     } else if (isStruct && !isNullable && structTypeName.start != NULL &&
                structTypeName.length > 0 &&
-               !check(TOKEN_EQUAL) && !check(TOKEN_LESS_EQUAL)) {
+               !check(TOKEN_EQUAL) && !check(TOKEN_LESS_EQUAL) &&
+               !check(TOKEN_REFERENCE)) {
         /*  : `oFoo est un cFoo` sans `()`, sans nullable, sans init
          * explicite. Si cFoo est une CLASSE :
          *   - cstr trivial (0 args requis OU pas de cstr declare) -> emet
@@ -25433,7 +25534,11 @@ static void var_declaration_after_est(Token varName) {
          *   - cstr avec args requis -> erreur compile-time avec message
          *     E_SEM_INSTANCE_NEEDS_ARGS.
          * Le check classe abstraite est traite plus bas dans le bloc
-         * `if (isClass)` (priorite naturelle : on prend le path classe). */
+         * `if (isClass)` (priorite naturelle : on prend le path classe).
+         *  — `<-` exclu comme `=`/`<=` (condition ci-dessus) : un
+         * initialiseur par reference (`oFoo est un cFoo <- src`) doit tomber
+         * dans la chaine d'init, pas auto-instancier puis laisser le `<-`
+         * pendant. */
         int uidx = user_type_index(structTypeName.start,
                                    structTypeName.length);
         bool isUserClass = (uidx >= 0 &&
@@ -25892,6 +25997,15 @@ static void var_declaration_after_est(Token varName) {
             emit_bytes(OP_CALL, 2);
         }
         }  /* fin du else (path standard, hors litteral Icone) */
+        /*  — `var est un T = expr` : copie de SURFACE de l'initialiseur
+         *. No-op sur un scalaire / objet-valeur ; surface sur un
+         * composite. */
+        emit_byte(OP_SHALLOW_COPY);
+    } else if (match_token(TOKEN_REFERENCE)) {
+        hadExplicitInit = true;
+        /*  — `var est un T <- expr` : initialiseur par REFERENCE (NU,
+         * aucune copie). La variable partage l'instance du RHS. */
+        condition_expression();
     } else if (match_token(TOKEN_LESS_EQUAL)) {
         hadExplicitInit = true;
         /* Deep copy initializer: var est un T <= expr */
@@ -26183,6 +26297,11 @@ static void var_declaration_after_est(Token varName) {
              * bloc, un projet qui ne la déclare pas. Les autres métadonnées
              * (Description/Auteur/Licence) restent optionnelles. */
             bool languesSeen = false;
+            /*  — exclusion mutuelle FenetreDemarrage / WebserviceDemarrage
+             * (un projet est lourd OU web). Suivie pendant la boucle, rejetee au
+             * FIN du bloc si les deux sont renseignes. */
+            bool fenetreDemarrageSeen = false;
+            bool webserviceDemarrageSeen = false;
             /* Body : <prop> = <expr> (les métadonnées projet sont des
              * scalaires plats + le champ liste Langues). */
             while (!check(TOKEN_FIN) && !check(TOKEN_EOF)) {
@@ -26243,6 +26362,14 @@ static void var_declaration_after_est(Token varName) {
                     || (themeFieldLen == 13
                         && strncasecmp(themeFieldProbe, "StartupWindow", 13) == 0);
 
+                /*  — champ WebserviceDemarrage / StartupWebservice :
+                 * reference typee vers une instance `est un ServiceREST` (voie
+                 * dediee, miroir de FenetreDemarrage). Bilingue, accent-insensible. */
+                bool isWebserviceDemarrage = (themeFieldLen == 19
+                        && strncasecmp(themeFieldProbe, "WebserviceDemarrage", 19) == 0)
+                    || (themeFieldLen == 17
+                        && strncasecmp(themeFieldProbe, "StartupWebservice", 17) == 0);
+
                 /*  — champ FormatNombre / NumberFormat : litteral
                  * composite inline `{ ... }`. Voie dediee (le const-folder
                  * scalaire ne construit pas d'instance). Bilingue, accent-insensible. */
@@ -26281,7 +26408,11 @@ static void var_declaration_after_est(Token varName) {
                 } else if (isTheme) {
                     projet_emit_theme_value(varTok);
                 } else if (isFenetreDemarrage) {
+                    fenetreDemarrageSeen = true;
                     projet_emit_fenetre_demarrage_value(varTok);
+                } else if (isWebserviceDemarrage) {
+                    webserviceDemarrageSeen = true;
+                    projet_emit_webservice_demarrage_value(varTok);
                 } else if (isFormatNombre) {
                     projet_emit_format_nombre_value(varTok);
                 } else if (isFormatMonetaire) {
@@ -26346,6 +26477,13 @@ static void var_declaration_after_est(Token varName) {
              * une fois tous les champs vus, sur l'identifiant du projet. */
             if (!languesSeen) {
                 owl_emit_error_at(&varName, E_SEM_PROJET_LANGUES_MANQUANT, NULL);
+            }
+
+            /*  — un projet designe un SEUL point de demarrage : une
+             * interface (FenetreDemarrage) OU un service web (WebserviceDemarrage),
+             * jamais les deux. Emis au FIN sur l'identifiant du projet. */
+            if (fenetreDemarrageSeen && webserviceDemarrageSeen) {
+                owl_emit_error_at(&varName, E_SEM_PROJET_DEMARRAGE_EXCLUSIF, NULL);
             }
 
             /*  — corps du bloc Projet = le programme d'initialisation
@@ -29213,13 +29351,14 @@ static void compile_inline_class_method(InlineMethodKind kind,
                                          minArity);
     }
 
-    /*  — LOCAL params: deep-clone chaque slot marque pour que la
-     * methode mute sa copie locale sans toucher la valeur de l'appelant
-     * (pendant du chemin procedure top-level). */
+    /*  /  — LOCAL params: copie de SURFACE de chaque slot
+     * marque pour que la methode mute sa copie locale sans toucher la valeur
+     * de l'appelant (pendant du chemin procedure top-level). Surface, pas
+     * profonde : les references imbriquees restent partagees. */
     for (int li = 0; li < localParamCount; li++) {
         uint8_t slot = localParamSlots[li];
         emit_bytes(OP_GET_LOCAL, slot);
-        emit_byte(OP_DEEP_COPY);
+        emit_byte(OP_SHALLOW_COPY);
         emit_bytes(OP_SET_LOCAL, slot);
         emit_byte(OP_POP);
     }
@@ -30509,12 +30648,13 @@ static void proc_declaration(void) {
             skip_type_spec();
         }
 
-        /* LOCAL params: deep-clone each so the function can mutate the local
-         * copy without affecting the caller's value. */
+        /* LOCAL params: surface-clone each so the function can mutate the
+         * local copy without affecting the caller's value ( : surface,
+         * nested references stay shared). */
         for (int li = 0; li < localParamCount; li++) {
             uint8_t slot = localParamSlots[li];
             emit_bytes(OP_GET_LOCAL, slot);
-            emit_byte(OP_DEEP_COPY);
+            emit_byte(OP_SHALLOW_COPY);
             emit_bytes(OP_SET_LOCAL, slot);
             emit_byte(OP_POP);
         }
@@ -31343,6 +31483,9 @@ static bool window_check_value_type(const OwlControlPropDef* def, Value v,
             if (IS_BOOL(v)) return true;
             break;
         case OWL_PROP_TYPE_VARIANT:
+        case OWL_PROP_TYPE_DATE:
+            /* date ≈ variant au build : toute expression acceptee (la seule
+             * divergence est la metadonnee emise pour le designer). */
             return true;
         case OWL_PROP_TYPE_OBJECT:
             /*  : descripteur compose. Un litteral const (scalaire)
@@ -38427,16 +38570,44 @@ static void etat_parse_property_init(OwlEtatDecl* decl) {
         window_skip_to_next_stmt();
         return;
     }
-    Value v;
     int line = propTok.line;
-    if (window_try_parse_const_literal(&v)) {
+
+    /* Tentative literal d'abord (const-folding). Parite stricte avec
+     * control_parse_property_init : un fold partiel (`"a" + RC`)
+     * laisse le curseur sur un operateur en milieu de ligne -> expression
+     * composee -> chemin dynamique. Un literal plein laisse le curseur sur un
+     * terminateur de propriete (newline traverse, FIN, EOF). */
+    Scanner saved = parser.scanner;
+    Token savedCur = parser.current;
+    Token savedPrev = parser.previous;
+    bool savedCrossed = crossedNewline;
+
+    Value v;
+    if (window_try_parse_const_literal(&v)
+        && (crossedNewline || check(TOKEN_FIN) || check(TOKEN_EOF))) {
         if (decl) owl_etat_decl_add_property(decl, propName, v, NULL, true, line);
-    } else {
-        owl_emit_warning_at(&propTok, W_SEM_PROP_DYNAMIC_NOT_SUPPORTED,
-            "prop", propName,
-            NULL);
-        window_skip_to_next_stmt();
+        return;
     }
+
+    /* Expression dynamique (ex. ImageFond = fRepTemp() + "..."). Parite avec les
+     * props de sous-champ d'Etat et de Fenetre : compile un thunk eval, resolu au
+     * print par owl_etat_prepare_props -> resolve_dynamic_props. */
+    parser.scanner = saved;
+    parser.current = savedCur;
+    parser.previous = savedPrev;
+    crossedNewline = savedCrossed;
+
+    const char* inlineTarget = prop_inline_target_type(def);
+    if (inlineTarget &&
+        (check(TOKEN_LEFT_BRACE) || check(TOKEN_LEFT_BRACKET))) {
+        g_inline_target_type     = inlineTarget;
+        g_inline_target_type_len = (int)strlen(inlineTarget);
+    }
+
+    char fnNameBuf[160];
+    snprintf(fnNameBuf, sizeof(fnNameBuf), "__etat_prop_%s", propName);
+    ObjFunction* eval = compile_expression_as_fn(fnNameBuf);
+    if (decl) owl_etat_decl_add_property(decl, propName, NIL_VAL, eval, false, line);
 }
 
 /* Parse un sub-bloc Etat: '<NOM> est un <TypeBloc> [PROPRIETES ... FIN] <body> FIN'.
@@ -41703,11 +41874,12 @@ static void absorb_procedure_header(void) {
         skip_type_spec();
     }
 
-    /* LOCAL params: deep-clone for caller-isolation (same as proc_declaration). */
+    /* LOCAL params: surface-clone for caller-isolation (same as
+     * proc_declaration ; ). */
     for (int li = 0; li < localParamCount; li++) {
         uint8_t slot = localParamSlots[li];
         emit_bytes(OP_GET_LOCAL, slot);
-        emit_byte(OP_DEEP_COPY);
+        emit_byte(OP_SHALLOW_COPY);
         emit_bytes(OP_SET_LOCAL, slot);
         emit_byte(OP_POP);
     }
