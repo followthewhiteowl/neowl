@@ -1,0 +1,96 @@
+// @sujet : fDeplaceFichier
+// @résumé : Déplace un fichier. La source peut être un masque (* ou ?) : seuls les fichiers correspondants sont déplacés vers la destination (un dossier), les autres restent en place. Sans masque, déplace ou renomme un fichier unique.
+
+
+// Avec un masque sur la source, seuls les fichiers correspondants migrent
+// vers la destination : les autres fichiers du dossier source restent
+// strictement en place. Verrouille le filtrage, pas seulement le
+// déplacement brut.
+PROCEDURE scenario_masque_filtre_les_fichiers_deplaces()
+	sSource est une chaîne = "_tmp_test_fDeplaceFichier_masque_src"
+	sDest   est une chaîne = "_tmp_test_fDeplaceFichier_masque_dst"
+
+	fRépertoireCrée(sSource)
+	fRépertoireCrée(sDest)
+	fSauveTexte(sSource + "/a.pdf", "contenu a")
+	fSauveTexte(sSource + "/b.pdf", "contenu b")
+	fSauveTexte(sSource + "/c.txt", "contenu c")
+
+	ok est un booléen = fDéplaceFichier(sSource + "/*.pdf", sDest)
+	dbgVérifieEgalité(ok, Vrai, "fDéplaceFichier sur un masque *.pdf renvoie Vrai")
+
+	dbgVérifieVrai(fFichierExiste(sDest + "/a.pdf"), "a.pdf a bien migré vers la destination")
+	dbgVérifieVrai(fFichierExiste(sDest + "/b.pdf"), "b.pdf a bien migré vers la destination")
+	dbgVérifieVrai(fFichierExiste(sSource + "/c.txt"), "c.txt est resté dans la source (non matché par le masque)")
+	dbgVérifieVrai(fFichierExiste(sSource + "/a.pdf") = Faux, "a.pdf n'est plus présent dans la source")
+	dbgVérifieVrai(fFichierExiste(sSource + "/b.pdf") = Faux, "b.pdf n'est plus présent dans la source")
+
+	// Le contenu doit être intègre après déplacement.
+	dbgVérifieEgalité(fChargeTexte(sDest + "/a.pdf"), "contenu a", "le contenu de a.pdf est préservé après déplacement")
+
+	fRépertoireSupprime(sSource, frRécursif)
+	fRépertoireSupprime(sDest, frRécursif)
+FIN
+
+
+// Un masque ? (un seul caractère) ne matche que les noms de longueur exacte.
+PROCEDURE scenario_masque_interrogation()
+	sSource est une chaîne = "_tmp_test_fDeplaceFichier_joker_src"
+	sDest   est une chaîne = "_tmp_test_fDeplaceFichier_joker_dst"
+
+	fRépertoireCrée(sSource)
+	fRépertoireCrée(sDest)
+	fSauveTexte(sSource + "/f1.log", "un")
+	fSauveTexte(sSource + "/f2.log", "deux")
+	fSauveTexte(sSource + "/f10.log", "dix")
+
+	ok est un booléen = fDéplaceFichier(sSource + "/f?.log", sDest)
+	dbgVérifieEgalité(ok, Vrai, "fDéplaceFichier sur un masque f?.log renvoie Vrai")
+
+	dbgVérifieVrai(fFichierExiste(sDest + "/f1.log"), "f1.log (match ?) a migré")
+	dbgVérifieVrai(fFichierExiste(sDest + "/f2.log"), "f2.log (match ?) a migré")
+	dbgVérifieVrai(fFichierExiste(sSource + "/f10.log"), "f10.log (2 caractères) n'a pas matché ? et reste en place")
+
+	fRépertoireSupprime(sSource, frRécursif)
+	fRépertoireSupprime(sDest, frRécursif)
+FIN
+
+
+// Sans masque sur la source, comportement historique préservé : déplace /
+// renomme un fichier unique d'un chemin vers un autre.
+PROCEDURE scenario_fichier_unique_sans_masque()
+	sSource est une chaîne = "_tmp_test_fDeplaceFichier_unique_src.txt"
+	sDest   est une chaîne = "_tmp_test_fDeplaceFichier_unique_dst.txt"
+
+	fSauveTexte(sSource, "donnée unique")
+
+	ok est un booléen = fDéplaceFichier(sSource, sDest)
+	dbgVérifieEgalité(ok, Vrai, "fDéplaceFichier d'un fichier unique renvoie Vrai")
+
+	dbgVérifieVrai(fFichierExiste(sDest), "le fichier existe à la destination")
+	dbgVérifieVrai(fFichierExiste(sSource) = Faux, "le fichier a disparu de la source")
+	dbgVérifieEgalité(fChargeTexte(sDest), "donnée unique", "le contenu du fichier déplacé est intègre")
+
+	fSupprime(sDest)
+FIN
+
+
+// Forme EN de la native (résolution bilingue) : même filtrage par masque,
+// invoqué via fMoveFile.
+PROCEDURE scenario_forme_EN_fMoveFile()
+	sSource est une chaîne = "_tmp_test_fDeplaceFichier_en_src"
+	sDest   est une chaîne = "_tmp_test_fDeplaceFichier_en_dst"
+
+	fRépertoireCrée(sSource)
+	fRépertoireCrée(sDest)
+	fSauveTexte(sSource + "/x.pdf", "contenu x")
+	fSauveTexte(sSource + "/y.txt", "contenu y")
+
+	ok est un booléen = fMoveFile(sSource + "/*.pdf", sDest)
+	dbgVérifieEgalité(ok, Vrai, "fMoveFile renvoie Vrai")
+	dbgVérifieVrai(fFichierExiste(sDest + "/x.pdf"), "x.pdf a migré via fMoveFile")
+	dbgVérifieVrai(fFichierExiste(sSource + "/y.txt"), "y.txt (non matché) reste dans la source")
+
+	fRépertoireSupprime(sSource, frRécursif)
+	fRépertoireSupprime(sDest, frRécursif)
+FIN

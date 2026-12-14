@@ -69,6 +69,13 @@ void stdlib_io_init(void);
 /* Active le flush par ligne de stdout (sortie non-TTY) — cf. stdlib_io.c. */
 void owl_io_set_line_flush(bool enabled);
 void stdlib_file_init(void);
+/* Getters computés exposés pour FIELDS_FichierDisque.computeGetter : ..Taille
+ * (octets), ..Position (ftell courant), ..FinDeFichier (look-ahead EOF strict).
+ * Hook onFieldSet : ..Position r/w applique le seek réel. */
+Value owl_fichierdisque_taille_prop(int argCount, Value* args);
+Value owl_fichierdisque_position_prop(int argCount, Value* args);
+Value owl_fichierdisque_eof_prop(int argCount, Value* args);
+void owl_fichierdisque_on_field_set(ObjInstance* inst, const char* fieldName);
 void stdlib_json_init(void);
 void stdlib_date_init(void);
 /* Getters lives exposes pour FIELDS_Chrono.computeGetter —

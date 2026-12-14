@@ -29,8 +29,8 @@ FIN
 // Remplacement simple : chaque placeholder du modèle est remplacé par sa
 // valeur, round-trip complet via DocSauve/DocOuvre/DocVersTexte.
 PROCEDURE PUBLIQUE scenario_remplacement_simple_round_trip()
-	chemin est une chaîne = fRepTemp() + "test_docdocument_template_simple.docx"
-	sortie est une chaîne = fRepTemp() + "test_docdocument_template_simple_sortie.docx"
+	chemin est une chaîne = fRépertoireTemp() + "test_docdocument_template_simple.docx"
+	sortie est une chaîne = fRépertoireTemp() + "test_docdocument_template_simple_sortie.docx"
 	docrepl_construit_modele(chemin, "Bonjour {{nom}}, votre dossier {{ref}}.")
 
 	modele est un docDocument = DocOuvre(chemin)
@@ -47,8 +47,8 @@ FIN
 // Deux occurrences du même placeholder dans le même document sont toutes
 // les deux remplacées.
 PROCEDURE PUBLIQUE scenario_remplacement_occurrences_multiples()
-	chemin est une chaîne = fRepTemp() + "test_docdocument_template_multi.docx"
-	sortie est une chaîne = fRepTemp() + "test_docdocument_template_multi_sortie.docx"
+	chemin est une chaîne = fRépertoireTemp() + "test_docdocument_template_multi.docx"
+	sortie est une chaîne = fRépertoireTemp() + "test_docdocument_template_multi_sortie.docx"
 	docrepl_construit_modele(chemin, "{{nom}} recommande {{nom}} à tous ses proches.")
 
 	modele est un docDocument = DocOuvre(chemin)
@@ -66,7 +66,7 @@ FIN
 // régénérait à plat (comme le ferait un docDocument construit de zéro), le
 // marqueur `<w:b/>` disparaîtrait.
 PROCEDURE PUBLIQUE scenario_preservation_mise_en_forme()
-	sortie est une chaîne = fRepTemp() + "test_docdocument_template_preservation_sortie.docx"
+	sortie est une chaîne = fRépertoireTemp() + "test_docdocument_template_preservation_sortie.docx"
 
 	modele est un docDocument = DocOuvre("./tests/scenarios/types/fixtures/gabarit_mise_en_forme.docx")
 	DocRemplace(modele, "{{nom}}", "Jean Dupont")
@@ -91,8 +91,8 @@ FIN
 // Les formes anglaises DocReplace / DocOpen / DocAdd / DocSave / DocToText
 // produisent le même résultat que leurs équivalents français.
 PROCEDURE PUBLIQUE scenario_formes_bilingues()
-	chemin est une chaîne = fRepTemp() + "test_docdocument_template_bilingue.docx"
-	sortie est une chaîne = fRepTemp() + "test_docdocument_template_bilingue_sortie.docx"
+	chemin est une chaîne = fRépertoireTemp() + "test_docdocument_template_bilingue.docx"
+	sortie est une chaîne = fRépertoireTemp() + "test_docdocument_template_bilingue_sortie.docx"
 
 	doc est un docDocument
 	DocAdd(doc, "Hello {{name}}, your file {{ref}}.")
@@ -153,7 +153,7 @@ FIN
 // passive) : un placeholder fractionné par Word en deux runs distincts (un
 // changement de mise en forme au milieu du marqueur) n'est pas reconnu.
 PROCEDURE PRIVÉE scenario_edge_placeholder_fractionne_non_reconnu()
-	sortie est une chaîne = fRepTemp() + "test_docdocument_template_fractionne_sortie.docx"
+	sortie est une chaîne = fRépertoireTemp() + "test_docdocument_template_fractionne_sortie.docx"
 
 	modele est un docDocument = DocOuvre("./tests/scenarios/types/fixtures/gabarit_placeholder_fractionne.docx")
 	DocRemplace(modele, "{{nom}}", "Jean Dupont")

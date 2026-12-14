@@ -36,7 +36,7 @@ FIN
 // donc produire EXACTEMENT 3 pages (9 + 9 + 9), sans page vide en trop à la
 // frontière exacte.
 PROCEDURE PUBLIQUE scenario_iteration_repetee_sans_saut_manuel_pagine_automatiquement()
-	sChemin est une chaîne = fRepTemp() + "\owl_test_etat_pagination_auto.pdf"
+	sChemin est une chaîne = fRépertoireTemp() + "\owl_test_etat_pagination_auto.pdf"
 	iDestination(iPDFGénérique, sChemin)
 	iImprimeEtat(ETAT_PaginationAuto)
 	iFinImprime()

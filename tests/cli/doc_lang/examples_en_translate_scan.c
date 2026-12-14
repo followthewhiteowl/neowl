@@ -4,7 +4,7 @@
  * ticket va plus loin : en mode EN, le CODE (`body`) de chaque scenario est
  * desormais passe par `owl_translate(body, EN)` (formatter.h L93, meme
  * moteur que `owl translate --to en`) — les symboles passent en EN canon
- * (`fRepExe`->`fExeDir`, `chaîne`->`string`, `Taille`->`Length`,
+ * (`fRépertoireExe`->`fExeDirectory`, `chaîne`->`string`, `Taille`->`Length`,
  * `dbgVérifieVrai`->`dbgCheckTrue`, `ExtraitChaîne`->`ExtractString`,
  * `dbgVérifieEgalité`->`dbgCheckEqual`, `Caract`->`Charact`...), les
  * commentaires `//` (prose FR) sont retires, et les chaines litterales
@@ -19,22 +19,22 @@
  * UUID (corpus `tests/scenarios/types/test_UUID.owl`), confirme multi-ligne.
  *
  * Ce scanner verrouille, en invoquant le VRAI owl.exe, sur 2 natives a
- * scenarios (fRepExe/fExeDir — a commentaires `//` dans le corps ;
- * ExtraitChaîne/ExtractString — sans commentaire dans le corps, pour
+ * scenarios (fRépertoireExe/fExeDirectory — a commentaires `//` dans le
+ * corps ; ExtraitChaîne/ExtractString — sans commentaire dans le corps, pour
  * prouver la translitteration de symboles seule), plus un 3e bloc (UUID) qui
  * verrouille la digue multi-ligne :
  *
- *   1. `examples fRepExe --lang en` (TEXTE) : PRESENCE des symboles EN
- *      canon du corps (`fExeDir(`, `Length(`, `dbgCheckTrue(`, `Right(`,
- *      `dbgCheckFalse(`), ABSENCE des symboles FR canon (`fRepExe(`,
+ *   1. `examples fRepertoireExe --lang en` (TEXTE) : PRESENCE des symboles EN
+ *      canon du corps (`fExeDirectory(`, `Length(`, `dbgCheckTrue(`, `Right(`,
+ *      `dbgCheckFalse(`), ABSENCE des symboles FR canon (`fR\xc3\xa9pertoireExe(`,
  *      `cha\xc3\xaene`, `Taille(`, `dbgV\xc3\xa9rifieVrai(`, `Droite(`,
  *      `dbgV\xc3\xa9rifieFaux(`), ABSENCE du commentaire FR stable
  *      ("r\xc3\xa9pertoire", present dans tous les commentaires `//` du
- *      corpus fRepExe), ABSENCE du bandeau de repli V0 ("source corpus in
+ *      corpus fRépertoireExe), ABSENCE du bandeau de repli V0 ("source corpus in
  *      French" — le ticket "remplace le bandeau", cf. decision L38).
  *      ROUGE attendu avant impl (le CLI ne traduit pas encore, sert le
  *      bandeau V0 sans aucun corps).
- *   2. `examples fRepExe --json --lang en` : idem en JSON — PRESENCE
+ *   2. `examples fRepertoireExe --json --lang en` : idem en JSON — PRESENCE
  *      champ `"body"` et des memes symboles EN, ABSENCE des symboles FR
  *      et du commentaire FR, ABSENCE de `"scenarios": []` ( servait
  *      vide ; ce ticket sert les scenarios reels traduits).
@@ -115,7 +115,14 @@ static char* run_capture(const char* cmdline) {
 
 static char* run_owl(const char* owlBin, const char* args) {
     char cmdline[1024];
+#ifdef _WIN32
+    /* cmd.exe : double-guillemets externes pour tolerer un chemin avec espaces. */
     snprintf(cmdline, sizeof(cmdline), "\"\"%s\" %s 2>&1\"", owlBin, args);
+#else
+    /* sh (POSIX) : les guillemets externes du hack cmd.exe font traiter toute la
+     * commande comme UN mot ("not found"). On quote juste le programme. */
+    snprintf(cmdline, sizeof(cmdline), "\"%s\" %s 2>&1", owlBin, args);
+#endif
     return run_capture(cmdline);
 }
 
@@ -147,13 +154,13 @@ int main(int argc, char** argv) {
     const char* owlBin = (argc > 1) ? argv[1] : "../../build/owl.exe";
     int fails = 0;
 
-    /* Corpus fRepExe/fExeDir : corps avec commentaires `//`. */
+    /* Corpus fRépertoireExe/fExeDirectory : corps avec commentaires `//`. */
     const char* fr_fExeDir[] = {
-        "fRepExe(", "cha\xc3\xaene", "Taille(", "dbgV\xc3\xa9rifieVrai(",
+        "fR\xc3\xa9pertoireExe(", "cha\xc3\xaene", "Taille(", "dbgV\xc3\xa9rifieVrai(",
         "Droite(", "dbgV\xc3\xa9rifieFaux(", "r\xc3\xa9pertoire"
     };
     const char* en_fExeDir[] = {
-        "fExeDir(", "Length(", "dbgCheckTrue(", "Right(", "dbgCheckFalse("
+        "fExeDirectory(", "Length(", "dbgCheckTrue(", "Right(", "dbgCheckFalse("
     };
     const char* banner_v0 = "source corpus in French";
 
@@ -167,10 +174,10 @@ int main(int argc, char** argv) {
     };
     const char* literal_pomme = "pomme";
 
-    /* --- 1. fRepExe : TEXTE EN, symboles + anti-commentaire + anti-bandeau --- */
+    /* --- 1. fRepertoireExe : TEXTE EN, symboles + anti-commentaire + anti-bandeau --- */
     {
-        char* out = run_owl(owlBin, "examples fRepExe --lang en");
-        const char* ctx = "examples fRepExe --lang en (texte)";
+        char* out = run_owl(owlBin, "examples fRepertoireExe --lang en");
+        const char* ctx = "examples fRepertoireExe --lang en (texte)";
         if (!out || !*out) { fprintf(stderr, "FAIL: sortie vide : %s\n", ctx); fails++; }
         else {
             fails += check_markers(out, ctx, en_fExeDir, 5, fr_fExeDir, 7);
@@ -179,10 +186,10 @@ int main(int argc, char** argv) {
         free(out);
     }
 
-    /* --- 2. fRepExe : JSON EN, body present + symboles + anti-scenarios-vides --- */
+    /* --- 2. fRepertoireExe : JSON EN, body present + symboles + anti-scenarios-vides --- */
     {
-        char* out = run_owl(owlBin, "examples fRepExe --json --lang en");
-        const char* ctx = "examples fRepExe --json --lang en";
+        char* out = run_owl(owlBin, "examples fRepertoireExe --json --lang en");
+        const char* ctx = "examples fRepertoireExe --json --lang en";
         if (!out || !*out) { fprintf(stderr, "FAIL: sortie vide : %s\n", ctx); fails++; }
         else {
             fails += must_contain(out, "\"body\"", ctx);
@@ -259,8 +266,8 @@ int main(int argc, char** argv) {
     /* --- 4. Non-regression FR stricte (defaut ET --lang fr explicite) --- */
     {
         const char* cmds_fExeDir[] = {
-            "examples fRepExe", "examples fRepExe --lang fr",
-            "examples fRepExe --json", "examples fRepExe --json --lang fr"
+            "examples fRepertoireExe", "examples fRepertoireExe --lang fr",
+            "examples fRepertoireExe --json", "examples fRepertoireExe --json --lang fr"
         };
         int i;
         for (i = 0; i < 4; i++) {

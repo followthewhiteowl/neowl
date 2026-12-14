@@ -1,0 +1,1 @@
+{"errors":[{"line":7,"column":31,"message":"Type cBoite de chaîne incompatible avec cBoite de entier : le paramètre de type est figé différemment entre les deux instanciations."}],"warnings":[]}

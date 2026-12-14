@@ -23,6 +23,7 @@
 
 #include "owl_stdlib.h"
 #include "owl_registry.h"
+#include "owl_os.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -172,7 +173,7 @@ static void ini_section_remove(IniDoc* doc, const char* name) {
 
 static char* ini_read_file(const char* path, int* outLen) {
     *outLen = 0;
-    FILE* f = fopen(path, "rb");
+    FILE* f = owl_fopen(path, "rb");
     if (f == NULL) return NULL;
     fseek(f, 0, SEEK_END);
     long size = ftell(f);
@@ -245,7 +246,7 @@ static void ini_doc_load(IniDoc* doc, const char* path) {
 /* Reecrit le document. Renvoie false si le fichier ne peut pas etre ouvert en
  * ecriture (repertoire absent : pas de creation d'arborescence). */
 static bool ini_doc_write(IniDoc* doc, const char* path) {
-    FILE* f = fopen(path, "wb");
+    FILE* f = owl_fopen(path, "wb");
     if (f == NULL) return false;
     for (int i = 0; i < doc->count; i++) {
         IniSection* s = &doc->sections[i];

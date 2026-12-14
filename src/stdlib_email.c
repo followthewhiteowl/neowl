@@ -32,6 +32,7 @@
 
 #include "owl_registry.h"
 #include "owl_stdlib.h"
+#include "owl_os.h"   /* owl_fopen — frontiere UTF-8 */
 /* net_tcp.h (via net_tcp_tls.h) tire winsock2.h sous Windows -> collision
  * TokenType (winnt.h vs scanner.h). Meme garde que stdlib_ftp.c / stdlib_sql.c :
  * on n'utilise ici que les codes E_NATIVE_* + owl_emit_native_error, jamais
@@ -1789,7 +1790,7 @@ static Value fn_email_charge_fichier_attache(int argCount, Value* args) {
     ObjInstance* e = AS_INSTANCE(args[0]);
     const char* chemin = AS_CSTRING(args[1]);
 
-    FILE* f = fopen(chemin, "rb");
+    FILE* f = owl_fopen(chemin, "rb");
     if (f == NULL) {
         owl_emit_native_error(E_NATIVE_IO_OPEN_FAILURE, "EmailChargeFichierAttaché",
                               "native", "EmailChargeFichierAttaché",

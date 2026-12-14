@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-OWL-Runtime-Exception
 #include "owl_hfsql_install.h"
 #include "owl_hfsql_driver.h"
+#include "owl_os.h"   /* owl_getenv / owl_file_attributes / owl_fopen — frontiere UTF-8 */
 
 #if defined(OWL_HAS_HFSQL_EMBED) && OWL_HAS_HFSQL_EMBED
 
@@ -73,12 +74,12 @@ bool owl_hfsql_get_install_dir(char* out_buf, size_t out_cap) {
     n = snprintf(out_buf, out_cap, "%s\\owl\\hfsql_driver\\%s",
                  base, OWL_HFSQL_PACK_VERSION);
 #else
-    const char* xdg = getenv("XDG_DATA_HOME");
+    const char* xdg = owl_getenv("XDG_DATA_HOME");
     if (xdg && xdg[0]) {
         n = snprintf(out_buf, out_cap, "%s/owl/hfsql_driver/%s",
                      xdg, OWL_HFSQL_PACK_VERSION);
     } else {
-        const char* home = getenv("HOME");
+        const char* home = owl_getenv("HOME");
         if (!home || !home[0]) return false;
         n = snprintf(out_buf, out_cap, "%s/.local/share/owl/hfsql_driver/%s",
                      home, OWL_HFSQL_PACK_VERSION);
@@ -128,7 +129,7 @@ static bool hfsql_mkdir_p(const char* path) {
 /* Test si un fichier existe. */
 static bool hfsql_file_exists(const char* path) {
 #ifdef _WIN32
-    DWORD attr = GetFileAttributesA(path);
+    unsigned long attr = owl_file_attributes(path);
     return (attr != INVALID_FILE_ATTRIBUTES) &&
            !(attr & FILE_ATTRIBUTE_DIRECTORY);
 #else
@@ -224,7 +225,7 @@ static bool hfsql_write_file(const char* path, const uint8_t* data,
     }
     return true;
 #else
-    FILE* f = fopen(path, "wb");
+    FILE* f = owl_fopen(path, "wb");
     if (!f) {
         hf_err(err_out, err_cap, "fopen %s echec : %s",
                path, strerror(errno));

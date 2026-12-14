@@ -10,7 +10,7 @@
 
 // Écrire une clé puis la relire restitue exactement la valeur enregistrée.
 PROCEDURE PUBLIQUE scenario_round_trip_simple()
-	chemin est une chaîne = fRepTemp() + "test_inilit_roundtrip.ini"
+	chemin est une chaîne = fRépertoireTemp() + "test_inilit_roundtrip.ini"
 
 	succes est un booléen = INIEcrit("Serveur", "Hôte", "db01", chemin)
 	valeur est une chaîne = INILit("Serveur", "Hôte", "", chemin)
@@ -21,7 +21,7 @@ FIN
 
 // Une clé absente renvoie la valeur de repli fournie en troisième argument.
 PROCEDURE PUBLIQUE scenario_cle_absente_valeur_par_defaut()
-	chemin est une chaîne = fRepTemp() + "test_inilit_absente.ini"
+	chemin est une chaîne = fRépertoireTemp() + "test_inilit_absente.ini"
 	INIEcrit("Serveur", "Hôte", "db01", chemin)
 
 	valeur est une chaîne = INILit("Serveur", "JamaisEcrite", "valeur-repli", chemin)
@@ -31,7 +31,7 @@ FIN
 
 // Sans valeur de repli fournie, une clé absente renvoie la chaîne vide.
 PROCEDURE PUBLIQUE scenario_cle_absente_sans_defaut()
-	chemin est une chaîne = fRepTemp() + "test_inilit_absente_sansdefaut.ini"
+	chemin est une chaîne = fRépertoireTemp() + "test_inilit_absente_sansdefaut.ini"
 	INIEcrit("Serveur", "Hôte", "db01", chemin)
 
 	valeur est une chaîne = INILit("Serveur", "EncoreJamaisEcrite", "", chemin)
@@ -42,11 +42,11 @@ FIN
 // INILit("", "", "", <Fichier>) renvoie la liste des sections du fichier,
 // une par ligne.
 PROCEDURE PUBLIQUE scenario_liste_sections()
-	chemin est une chaîne = fRepTemp() + "test_inilit_listesections.ini"
+	chemin est une chaîne = fRépertoireTemp() + "test_inilit_listesections.ini"
 	INIEcrit("Réseau", "Port", "5432", chemin)
 	INIEcrit("Affichage", "Thème", "sombre", chemin)
 
-	brut est une chaîne = INILit("", "", "", chemin)
+	brut     est une chaîne            = INILit("", "", "", chemin)
 	sections est un tableau de chaînes = ChaîneDécoupe(brut, CRLF)
 
 	dbgVérifieEgalité(sections..Occurrence, 2, "deux sections écrites, deux sections listées")
@@ -57,11 +57,11 @@ FIN
 // INILit(<Section>, "", "", <Fichier>) renvoie la liste des clés d'une section
 // donnée, une par ligne.
 PROCEDURE PUBLIQUE scenario_liste_cles_dune_section()
-	chemin est une chaîne = fRepTemp() + "test_inilit_listecles.ini"
+	chemin est une chaîne = fRépertoireTemp() + "test_inilit_listecles.ini"
 	INIEcrit("Réseau", "Hôte", "db01", chemin)
 	INIEcrit("Réseau", "Port", "5432", chemin)
 
-	brut est une chaîne = INILit("Réseau", "", "", chemin)
+	brut est une chaîne            = INILit("Réseau", "", "", chemin)
 	cles est un tableau de chaînes = ChaîneDécoupe(brut, CRLF)
 
 	dbgVérifieEgalité(cles..Occurrence, 2, "deux clés écrites dans la section, deux clés listées")
@@ -72,7 +72,7 @@ FIN
 // Écrire dans plusieurs sections distinctes n'écrase pas les clés des autres
 // sections : chaque section conserve intégralement son propre contenu.
 PROCEDURE PUBLIQUE scenario_multi_sections_preservees()
-	chemin est une chaîne = fRepTemp() + "test_inilit_multisections.ini"
+	chemin est une chaîne = fRépertoireTemp() + "test_inilit_multisections.ini"
 
 	INIEcrit("Serveur", "Hôte", "db01", chemin)
 	INIEcrit("Serveur", "Port", "5432", chemin)
@@ -88,7 +88,7 @@ FIN
 // Écrire une clé avec une valeur vide supprime la clé : une relecture ultérieure
 // tombe sur la valeur de repli, comme si la clé n'avait jamais existé.
 PROCEDURE PUBLIQUE scenario_ecriture_valeur_vide_supprime_la_cle()
-	chemin est une chaîne = fRepTemp() + "test_inilit_supprcle.ini"
+	chemin est une chaîne = fRépertoireTemp() + "test_inilit_supprcle.ini"
 	INIEcrit("Serveur", "Hôte", "db01", chemin)
 	INIEcrit("Serveur", "Port", "5432", chemin)
 
@@ -101,7 +101,7 @@ FIN
 // Écrire une section avec une clé vide supprime la section entière : elle
 // disparaît de la liste des sections du fichier.
 PROCEDURE PUBLIQUE scenario_ecriture_cle_vide_supprime_la_section()
-	chemin est une chaîne = fRepTemp() + "test_inilit_supprsection.ini"
+	chemin est une chaîne = fRépertoireTemp() + "test_inilit_supprsection.ini"
 	INIEcrit("Serveur", "Hôte", "db01", chemin)
 	INIEcrit("Affichage", "Thème", "sombre", chemin)
 
@@ -116,7 +116,7 @@ FIN
 // Les alias anglais INIRead / INIWrite produisent exactement les mêmes effets
 // que leurs équivalents français.
 PROCEDURE PUBLIQUE scenario_alias_anglais_equivalents()
-	chemin est une chaîne = fRepTemp() + "test_inilit_alias_en.ini"
+	chemin est une chaîne = fRépertoireTemp() + "test_inilit_alias_en.ini"
 
 	succes est un booléen = INIWrite("Server", "Host", "db01", chemin)
 	valeur est une chaîne = INIRead("Server", "Host", "", chemin)
@@ -137,7 +137,7 @@ FIN
 // Un fichier ini écrit par INIEcrit se relit avec le contenu habituel
 // section/clé=valeur sur disque, comme le fait déjà le support ParamètreIni.
 PROCEDURE PRIVÉE scenario_edge_contenu_disque_lisible()
-	chemin est une chaîne = fRepTemp() + "test_inilit_disque.ini"
+	chemin est une chaîne = fRépertoireTemp() + "test_inilit_disque.ini"
 	INIEcrit("Version", "Numéro", "3", chemin)
 
 	dbgVérifieEgalité(fFichierExiste(chemin), Vrai, "le fichier ini est créé sur disque")
@@ -150,7 +150,7 @@ FIN
 // Une section absente à la lecture (fichier inexistant sur disque) retombe sur
 // la valeur de repli fournie, sans erreur bloquante.
 PROCEDURE PRIVÉE scenario_edge_fichier_absent_valeur_repli()
-	chemin est une chaîne = fRepTemp() + "test_inilit_jamais_cree.ini"
+	chemin est une chaîne = fRépertoireTemp() + "test_inilit_jamais_cree.ini"
 	fSupprime(chemin)
 
 	valeur est une chaîne = INILit("Serveur", "Hôte", "repli-fichier-absent", chemin)

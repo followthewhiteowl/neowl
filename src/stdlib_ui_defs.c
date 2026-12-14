@@ -2751,7 +2751,7 @@ static OwlNativeDef DEFS[] = {
       .descFR="Ouvre la boite de dialogue systeme de selection de fichier. Retourne le chemin complet du fichier choisi, ou \"\" si l'utilisateur annule. En mode fselMulti, les chemins choisis sont joints par un retour chariot.",
       .descEN="Opens the system file selection dialog. Returns the full path of the chosen file, or \"\" if the user cancels. In fselMulti mode, the chosen paths are joined by a carriage return.",
       .signatures=sig_fsel },
-    { .canonical="fRepS\xc3\xa9lecteur", .canonicalAscii="fRepSelecteur", .nameEN="fSelectDir",
+    { .canonical="fR\xc3\xa9pertoireS\xc3\xa9lecteur", .canonicalAscii="fRepertoireSelecteur", .nameEN="fSelectDirectory",
       .category="Fichiers",
       .descFR="Ouvre la boite de dialogue systeme de selection de repertoire. Retourne le chemin du repertoire choisi, ou \"\" si l'utilisateur annule.",
       .descEN="Opens the system directory selection dialog. Returns the path of the chosen directory, or \"\" if the user cancels.",

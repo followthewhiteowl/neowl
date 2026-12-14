@@ -1,0 +1,13 @@
+// Classe cLecteur de T SANS contrainte : T reste opaque. Le membre `v`
+// (de type T) peut être rangé/rendu tel quel (opération universelle), mais
+// aller lire un SOUS-CHAMP de cette valeur (`:v.Nom`) suppose une structure
+// interne de T que rien ne garantit -- doit être refusé à la COMPILATION,
+// au même titre que l'appel de méthode sur T (lot 1/2, ).
+cLecteur est une Classe de T
+PUBLIC
+	v est un T
+
+	PROCEDURE Nom() : chaîne
+		RENVOYER :v.Nom
+	FIN
+FIN

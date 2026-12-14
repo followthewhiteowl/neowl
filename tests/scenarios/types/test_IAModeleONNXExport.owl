@@ -26,7 +26,7 @@ PROCEDURE PUBLIQUE scenario_sauve_onnx_roundtrip_cnn_egale_oracle()
 	mon est un IAModèle
 	mon.ChargeONNX("tests/internal_fixtures/onnx/fixture_cnn.onnx")
 
-	chemin est une chaîne = fRepTemp() + "owl_export_cnn.onnx"
+	chemin      est une chaîne = fRépertoireTemp() + "owl_export_cnn.onnx"
 	succèsSauve est un booléen = mon.SauveONNX(chemin)
 	dbgVérifieEgalité(succèsSauve, Vrai, ".SauveONNX d'un CNN séquentiel réussit")
 
@@ -69,7 +69,7 @@ PROCEDURE PUBLIQUE scenario_sauve_onnx_roundtrip_resnet_egale_oracle()
 	mon est un IAModèle
 	mon.ChargeONNX("tests/internal_fixtures/onnx/fixture_resnet.onnx")
 
-	chemin est une chaîne = fRepTemp() + "owl_export_resnet.onnx"
+	chemin      est une chaîne = fRépertoireTemp() + "owl_export_resnet.onnx"
 	succèsSauve est un booléen = mon.SauveONNX(chemin)
 	dbgVérifieEgalité(succèsSauve, Vrai, ".SauveONNX d'un ResNet (bloc résiduel + GlobalAveragePool) réussit")
 
@@ -109,7 +109,7 @@ PROCEDURE PUBLIQUE scenario_save_onnx_roundtrip_forme_anglaise_egale_oracle()
 	mon is an AIModel
 	mon.LoadONNX("tests/internal_fixtures/onnx/fixture_cnn.onnx")
 
-	chemin is a string = fRepTemp() + "owl_export_cnn_en.onnx"
+	chemin        is a string  = fRépertoireTemp() + "owl_export_cnn_en.onnx"
 	saveSucceeded is a boolean = mon.SaveONNX(chemin)
 	dbgCheckEqual(saveSucceeded, Vrai, ".SaveONNX of a sequential CNN succeeds")
 

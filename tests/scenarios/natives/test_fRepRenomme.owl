@@ -1,0 +1,39 @@
+// @sujet : fRepertoireRenomme
+// @résumé : Renomme un répertoire. L'ancien chemin disparaît, le nouveau existe avec le même contenu.
+
+
+// Renommage simple d'un dossier contenant un fichier : le nouveau nom
+// existe avec son contenu intact, l'ancien nom disparaît complètement.
+PROCEDURE scenario_renomme_dossier_simple()
+	sAncien  est une chaîne = "_tmp_test_fRepRenomme_vieux"
+	sNouveau est une chaîne = "_tmp_test_fRepRenomme_neuf"
+
+	fRépertoireCrée(sAncien)
+	fSauveTexte(sAncien + "/a.txt", "contenu a")
+
+	ok est un booléen = fRépertoireRenomme(sAncien, sNouveau)
+	dbgVérifieEgalité(ok, Vrai, "fRépertoireRenomme renvoie Vrai")
+
+	dbgVérifieVrai(fRépertoireExiste(sNouveau), "le nouveau nom de dossier existe")
+	dbgVérifieVrai(fRépertoireExiste(sAncien) = Faux, "l'ancien nom de dossier n'existe plus")
+	dbgVérifieVrai(fFichierExiste(sNouveau + "/a.txt"), "le contenu a suivi le renommage")
+
+	fRépertoireSupprime(sNouveau, frRécursif)
+FIN
+
+
+// Forme EN de la native (résolution bilingue) : même scénario de
+// renommage, invoqué via fRenameDirectory.
+PROCEDURE scenario_forme_EN_fRenameDirectory()
+	sAncien  est une chaîne = "_tmp_test_fRepRenomme_en_vieux"
+	sNouveau est une chaîne = "_tmp_test_fRepRenomme_en_neuf"
+
+	fRépertoireCrée(sAncien)
+
+	ok est un booléen = fRenameDirectory(sAncien, sNouveau)
+	dbgVérifieEgalité(ok, Vrai, "fRenameDirectory renvoie Vrai")
+	dbgVérifieVrai(fRépertoireExiste(sNouveau), "le nouveau nom de dossier existe via fRenameDirectory")
+	dbgVérifieVrai(fRépertoireExiste(sAncien) = Faux, "l'ancien nom de dossier n'existe plus via fRenameDirectory")
+
+	fRépertoireSupprime(sNouveau, frRécursif)
+FIN

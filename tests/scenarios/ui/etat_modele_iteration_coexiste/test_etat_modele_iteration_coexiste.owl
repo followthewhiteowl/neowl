@@ -14,7 +14,7 @@ FIN
 
 // Cas nominal : les deux blocs Itération coexistent et s'impriment indépendamment
 PROCEDURE PUBLIQUE scenario_blocs_iteration_coexistent_sans_fusion()
-	iDestination(iPDFGénérique, fRepTemp() + "\owl_test_etat_iteration.pdf")
+	iDestination(iPDFGénérique, fRépertoireTemp() + "\owl_test_etat_iteration.pdf")
 	iImprimeEtat(ETAT_Catalogue)
 	iFinImprime()
 

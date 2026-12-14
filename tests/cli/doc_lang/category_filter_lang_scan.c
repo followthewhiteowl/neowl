@@ -180,6 +180,55 @@ static const Expect NONREG_IDENTITY_2283[] = {
 };
 #define NONREG_IDENTITY_2283_COUNT ((int)(sizeof(NONREG_IDENTITY_2283)/sizeof(NONREG_IDENTITY_2283[0])))
 
+/*  — support #459 : dans l'aide v1.11.0, les fiches ServiceREST et
+ * OperationHTTP portaient le badge Control + la categorie Interface, alors
+ * que ce sont des constructions de service web sans lien avec l'interface.
+ * La boucle DSL_EXTRA de dump_doc_html emettait "cat":"Interface" +
+ * "widgetkind":"bloc" EN DUR pour tout le lot (ServiceREST, OperationHTTP,
+ * CelluleTable, sous-blocs d'Etat). Correctif cible au couple
+ * ServiceREST/OperationHTTP : categorie "Service web"/"Web service" + un
+ * marqueur "badge":"service" (kind "widget" INCHANGE, donc filtrage/grouping
+ * intacts). Le reste du lot (CelluleTable, blocs d'Etat) garde Interface.
+ *
+ * Attentes rouges avant impl (ServiceREST/OperationHTTP sont en
+ * "cat":"Interface" sans badge sur le binaire courant), vertes apres. */
+static const Expect POSITIVE_DUMP_2716[] = {
+    { "\"name\":\"ServiceREST\",\"ascii\":\"ServiceREST\",\"cat\":\"Service web\",\"widgetkind\":\"bloc\",\"badge\":\"service\",\"catEN\":\"Web service\"",
+      "fix/2716 : ServiceREST en cat Service web/Web service + badge service (plus Interface/Control)" },
+    { "\"name\":\"OperationHTTP\",\"ascii\":\"OperationHTTP\",\"en\":\"HTTPOperation\",\"cat\":\"Service web\",\"widgetkind\":\"bloc\",\"badge\":\"service\",\"catEN\":\"Web service\"",
+      "fix/2716 : OperationHTTP en cat Service web/Web service + badge service (plus Interface/Control)" },
+};
+#define POSITIVE_DUMP_2716_COUNT ((int)(sizeof(POSITIVE_DUMP_2716)/sizeof(POSITIVE_DUMP_2716[0])))
+
+/* NON-REGRESSION  : les sous-blocs UI du meme lot DSL_EXTRA restent
+ * en Interface (legitime), et les vrais widgets (Bouton) sont intacts. Deja
+ * verts aujourd'hui ; filet contre une impl trop large qui basculerait tout
+ * le lot ou toucherait au kind "widget". */
+static const Expect NONREG_2716[] = {
+    { "\"name\":\"CelluleTable\",\"ascii\":\"CelluleTable\",\"en\":\"TableCell\",\"cat\":\"Interface\",\"widgetkind\":\"bloc\",\"catEN\":\"Interface\"",
+      "fix/2716 non-regression : CelluleTable reste en Interface (sous-bloc UI)" },
+    { "\"name\":\"Bouton\",\"ascii\":\"Bouton\",\"en\":\"Button\",\"cat\":\"Interface\",\"widgetkind\":\"widget\",\"catEN\":\"Interface\"",
+      "fix/2716 non-regression : Bouton reste widget / Interface / Control" },
+};
+#define NONREG_2716_COUNT ((int)(sizeof(NONREG_2716)/sizeof(NONREG_2716[0])))
+
+/*  — viewer : badge additif. Aux 2 sites de badge (liste + fiche), le
+ * libelle est pris sur d.badge en priorite (fallback kind courant), et un
+ * libelle i18n k_service est ajoute (identique FR/EN : "Service"). */
+static const Expect POSITIVE_VIEWER_2716[] = {
+    { "k-${d.badge||filterKind(d)}",
+      "fix/2716 : badge de la liste prend d.badge en priorite (classe CSS)" },
+    { "kindLabel(d.badge||filterKind(d))",
+      "fix/2716 : libelle du badge de la liste prend d.badge en priorite" },
+    { "kindLabel(d.badge||d.kind)",
+      "fix/2716 : libelle du badge de la fiche prend d.badge en priorite" },
+    { "k_service:\"Service\"",
+      "fix/2716 : libelle i18n k_service (identique FR/EN)" },
+    { ".k-service{",
+      "fix/2716 : regle CSS du badge service" },
+};
+#define POSITIVE_VIEWER_2716_COUNT ((int)(sizeof(POSITIVE_VIEWER_2716)/sizeof(POSITIVE_VIEWER_2716[0])))
+
 /* POSITIF : viewer language-aware (helper + 3 sites d'affichage). */
 static const Expect POSITIVE_VIEWER[] = {
     { "function catLabel(cat,catEN){ return lang===\"en\"&&catEN?catEN:cat; }",
@@ -200,8 +249,13 @@ int main(int argc, char** argv) {
     derive_template(owlBin, tpl, sizeof(tpl));
 
     char cmdline[3072];
+#ifdef _WIN32
     snprintf(cmdline, sizeof(cmdline),
              "\"\"%s\" --dump-doc-html \"%s\" 2>NUL\"", owlBin, tpl);
+#else
+    snprintf(cmdline, sizeof(cmdline),
+             "\"%s\" --dump-doc-html \"%s\" 2>/dev/null", owlBin, tpl);
+#endif
     char* out = run_capture(cmdline);
     if (!out || !*out) {
         fprintf(stderr, "ERREUR: sortie vide (dump-doc-html non execute) : %s\n",
@@ -249,11 +303,40 @@ int main(int argc, char** argv) {
         }
     }
 
+    for (int i = 0; i < POSITIVE_DUMP_2716_COUNT; i++) {
+        if (strstr(out, POSITIVE_DUMP_2716[i].needle)) {
+            printf("  OK  present (%s)\n", POSITIVE_DUMP_2716[i].note);
+        } else {
+            fprintf(stderr, "FAIL: attendu absent — %s\n", POSITIVE_DUMP_2716[i].note);
+            fails++;
+        }
+    }
+
+    for (int i = 0; i < NONREG_2716_COUNT; i++) {
+        if (strstr(out, NONREG_2716[i].needle)) {
+            printf("  OK  present (%s)\n", NONREG_2716[i].note);
+        } else {
+            fprintf(stderr, "FAIL: regression — %s\n", NONREG_2716[i].note);
+            fails++;
+        }
+    }
+
+    for (int i = 0; i < POSITIVE_VIEWER_2716_COUNT; i++) {
+        if (strstr(out, POSITIVE_VIEWER_2716[i].needle)) {
+            printf("  OK  present (%s)\n", POSITIVE_VIEWER_2716[i].note);
+        } else {
+            fprintf(stderr, "FAIL: attendu absent — %s\n", POSITIVE_VIEWER_2716[i].note);
+            fails++;
+        }
+    }
+
     free(out);
 
-    printf("=== fix/2236+2283 localisation des libelles de categorie (dump-doc-html) ===\n");
+    printf("=== fix/2236+2283+2716 libelles de categorie & badge service (dump-doc-html) ===\n");
     printf("Attentes : %d positives, echecs : %d\n",
-           POSITIVE_DUMP_COUNT + POSITIVE_VIEWER_COUNT + POSITIVE_DUMP_2283_COUNT + NONREG_IDENTITY_2283_COUNT,
+           POSITIVE_DUMP_COUNT + POSITIVE_VIEWER_COUNT + POSITIVE_DUMP_2283_COUNT
+           + NONREG_IDENTITY_2283_COUNT + POSITIVE_DUMP_2716_COUNT + NONREG_2716_COUNT
+           + POSITIVE_VIEWER_2716_COUNT,
            fails);
     if (fails > 0) {
         printf("RESULT: RED (%d ecart(s))\n", fails);

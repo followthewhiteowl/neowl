@@ -76,14 +76,14 @@ Un bloc `ENFIN` placé avant le `FIN` s'exécute **toujours**, quelle
 que soit l'issue du bloc protégé :
 
 ```owl
-f est un entier
+f est un FichierDisque
 QUAND EXCEPTION DANS
     f = fOuvre("data.txt", foLecture)
-    contenu est une chaîne = fLitLigne(f)
+    contenu est une chaîne = f.LitLigne()
 FAIRE
     Trace("Lecture impossible : " + ExceptionInfo(errMessage))
 ENFIN
-    fFerme(f)              // exécuté que l'on ait lu ou planté
+    f.Ferme()             // exécuté que l'on ait lu ou planté
 FIN
 ```
 

@@ -20,6 +20,7 @@
 #include "testing.h"
 #include "sentinels.h"
 #include "owl_process.h"
+#include "owl_os.h"   /* owl_getenv — frontiere UTF-8 */
 
 #ifdef OWL_HAS_GUI
 #  include "owl_ui.h"
@@ -33,12 +34,6 @@
 /* GetUserNameA (advapi32) — évite d'inclure windows.h qui collisionne avec
  * TokenType (scanner.h) sous le build GUI. */
 __declspec(dllimport) int __stdcall GetUserNameA(char* lpBuffer, unsigned long* pcbBuffer);
-/* ShellExecuteA (shell32) — ouvre une cible via le handler par defaut de l'OS.
- * Proto declare a la main pour la meme raison. HINSTANCE degrade en void* ;
- * la regle Win32 historique est : retour > 32 = succes. */
-__declspec(dllimport) void* __stdcall ShellExecuteA(void* hwnd, const char* lpOperation,
-                                                    const char* lpFile, const char* lpParameters,
-                                                    const char* lpDirectory, int nShowCmd);
 #else
 #  include <unistd.h>
 #  include <pwd.h>
@@ -272,7 +267,7 @@ static Value fn_reseau_utilisateur(int argCount, Value* args) {
         if (len < 0) len = 0;
         return OBJ_VAL(obj_copy_string(buf, len));
     }
-    const char* env = getenv("USERNAME");
+    const char* env = owl_getenv("USERNAME");
     if (env != NULL && env[0] != '\0') return OBJ_VAL(obj_copy_string(env, (int)strlen(env)));
     return OBJ_VAL(obj_copy_string("", 0));
 #else
@@ -280,8 +275,8 @@ static Value fn_reseau_utilisateur(int argCount, Value* args) {
     if (pw != NULL && pw->pw_name != NULL && pw->pw_name[0] != '\0') {
         return OBJ_VAL(obj_copy_string(pw->pw_name, (int)strlen(pw->pw_name)));
     }
-    const char* env = getenv("USER");
-    if (env == NULL || env[0] == '\0') env = getenv("LOGNAME");
+    const char* env = owl_getenv("USER");
+    if (env == NULL || env[0] == '\0') env = owl_getenv("LOGNAME");
     if (env != NULL && env[0] != '\0') return OBJ_VAL(obj_copy_string(env, (int)strlen(env)));
     return OBJ_VAL(obj_copy_string("", 0));
 #endif
@@ -313,8 +308,8 @@ static Value fn_donne_identifiant(int argCount, Value* args) {
  * (navigateur pour http/https, application associee pour mailto:, etc.).
  * Retourne Vrai si le lancement a reussi, Faux sinon.
  *
- * Aucune injection shell possible : sous Windows via ShellExecuteA (l'URL
- * n'transite jamais par cmd.exe) ; sous Unix via fork + execlp avec l'URL
+ * Aucune injection shell possible : sous Windows via le handler par defaut
+ * (l'URL ne transite jamais par cmd.exe) ; sous Unix via fork + execlp avec l'URL
  * passee en argv brut (jamais interpretee par un shell). */
 static Value fn_ouvre_url(int argCount, Value* args) {
     if (argCount < 1 || !IS_STRING(args[0])) {
@@ -328,9 +323,9 @@ static Value fn_ouvre_url(int argCount, Value* args) {
     }
     const char* url = AS_CSTRING(args[0]);
 #if defined(_WIN32)
-    /* SW_SHOWNORMAL = 1. Regle Win32 : valeur de retour > 32 = succes. */
-    void* r = ShellExecuteA(NULL, "open", url, NULL, NULL, 1);
-    return BOOL_VAL((intptr_t)r > 32);
+    /* Frontiere UTF-8 : owl_shellexecute convertit l'URL en UTF-16 et applique
+     * la regle Win32 (retour > 32 = succes) via ShellExecuteW. */
+    return BOOL_VAL(owl_shellexecute("open", url, NULL));
 #else
 #  if defined(__APPLE__)
     const char* launcher = "open";

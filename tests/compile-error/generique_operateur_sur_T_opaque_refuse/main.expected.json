@@ -1,0 +1,1 @@
+{"errors":[{"file":"cCalc.owl","line":1,"column":1,"message":"cCalc.owl:9 : Opérateur '<' indisponible sur T : T est opaque, aucune contrainte ne garantit cet opérateur (ni aucune méthode). Contraindre T via « T implemente iComparable » et comparer avec oA.Rang() / oB.Rang()."}],"warnings":[]}

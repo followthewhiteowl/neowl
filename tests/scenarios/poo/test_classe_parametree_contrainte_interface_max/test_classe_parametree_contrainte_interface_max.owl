@@ -1,0 +1,30 @@
+// @sujet : Classe paramétrée — contrainte d'interface sur T (T implemente iComparable)
+// @resume : Une classe générique « Classe de T » peut poser une contrainte sur son
+// type-paramètre via « T implemente iXxx ». Cette contrainte garantit, dans le corps
+// du moule, l'appel des méthodes de l'interface sur une valeur de type T. cTrieur
+// instancié sur cClient (qui implémente iComparable) appelle Rang() sur T et rend
+// l'élément que la comparaison désigne.
+
+// Cas nominal : la comparaison désigne le Client le plus âgé
+PROCEDURE scenario_trieur_max_client_plus_age()
+	oTrieur est un cTrieur de cClient
+	oAlice  est un cClient("Alice", 30)
+	oBob    est un cClient("Bob", 42)
+
+	oPlusAge est un cClient = oTrieur.Max(oAlice, oBob)
+
+	dbgVérifieEgalité(oPlusAge.sNom, "Bob",
+	"cTrieur de cClient : Max() rend le Client de plus haut Rang()")
+FIN
+
+// Edge case : à égalité de Rang(), Max() tranche sur le second argument
+PROCEDURE scenario_trieur_max_egalite_rend_second()
+	oTrieur est un cTrieur de cClient
+	oA      est un cClient("A", 20)
+	oB      est un cClient("B", 20)
+
+	oRendu est un cClient = oTrieur.Max(oA, oB)
+
+	dbgVérifieEgalité(oRendu.sNom, "B",
+	"cTrieur de cClient : égalité de Rang() rend le second argument")
+FIN

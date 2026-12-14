@@ -1,0 +1,1 @@
+{"errors":[{"line":7,"column":4,"message":"Propriété 'Valeur' en lecture seule sur Chrono : cette propriété est calculée ou fixée en interne et ne peut pas être affectée."}],"warnings":[]}

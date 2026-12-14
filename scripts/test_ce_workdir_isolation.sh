@@ -24,8 +24,13 @@
 # Usage : bash scripts/test_ce_workdir_isolation.sh   (depuis la racine repo)
 
 cd "$(dirname "$0")/.." || exit 1
-OWL=./build/owl.exe
-[ -x "$OWL" ] || { echo "owl.exe absent : lance mingw32-make all d'abord"; exit 1; }
+# Binaire owl : respecte $OWL_BIN si fourni, sinon detecte owl (Linux) ou owl.exe
+# (Windows) sous build/.  : la batterie tourne aussi sur WSL2 Linux.
+OWL="${OWL_BIN:-}"
+if [ -z "$OWL" ]; then
+    for cand in ./build/owl ./build/owl.exe; do [ -x "$cand" ] && { OWL="$cand"; break; }; done
+fi
+[ -n "$OWL" ] && [ -x "$OWL" ] || { echo "owl introuvable sous build/ : lance un build d'abord"; exit 1; }
 
 pass=0; fail=0
 ok()   { pass=$((pass+1)); echo "  ok    $1"; }
@@ -313,7 +318,7 @@ check_exit "self-test #1 exit 0" "$r1" "$out1"
 check_exit "self-test #2 exit 0" "$r2" "$out2"
 
 # Un exit 0 sur 0 suite ne prouverait rien : on exige des tests reellement joues.
-suites=$(grep -o '([0-9]\+ suites' "$out3" 2>/dev/null | grep -o '[0-9]\+' | tail -n 1)
+suites=$(grep -o 'BILAN: [0-9]\+ suites' "$out3" 2>/dev/null | grep -o '[0-9]\+' | tail -n 1)
 if [ "$r3" -eq 0 ] && [ "${suites:-0}" -ge 100 ]; then
   ok "owl test concurrent exit 0 sur ${suites} suites reelles (walk de build/ pendant la course)"
 else

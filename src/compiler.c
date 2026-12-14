@@ -13,6 +13,7 @@
 #include "owl_registry.h"
 #include "owl_limits.h"
 #include "owl_errors.h"
+#include "owl_os.h"   /* owl_getenv — frontiere UTF-8 */
 #include "owl_event_catalog.h"
 #include "event_catalog_widgets.h"  /*  : vue dedup evt* + signatures */
 #include "owl_globalvar_catalog.h"
@@ -136,6 +137,10 @@ typedef struct {
                             *  la saute : masquer une variable de boucle
                             * externe est autorise (coherent avec le top-level), seul
                             * le masquage d'une vraie declaration reste une erreur. */
+    char genericArg[32];   /*  : type-argument d'une instance de classe
+                            * parametree (`d est un cDepot de Client` -> "Client").
+                            * Vide sinon. Sert au controle d'homogeneite au site
+                            * d'appel (T lie a ce type pour cette instance). */
 } Local;
 
 typedef enum {
@@ -357,6 +362,8 @@ typedef struct {
     char       arrayElemStructType[64]; /*  — cf. Local.arrayElemStructType : type
                                          * d'element user d'un `tableau de <TypeUser>`. ADDITIF. */
     int        arrayElemType;           /* cf. Local.arrayElemType : TokenType primitif d'element. */
+    char       genericArg[32];          /*  : cf. Local.genericArg — type-argument d'une
+                                         * instance de classe parametree globale. Vide sinon. */
 } TypedGlobal;
 
 /* Dimensionnee sur MAX_DECLARED_GLOBALS : ses entrees viennent des memes
@@ -922,6 +929,23 @@ static void typed_globals_add(const char* name, int length, int declaredType,
     g->structTypeName[0] = '\0';
     g->arrayElemStructType[0] = '\0';
     g->arrayElemType = TOKEN_EOF;
+    g->genericArg[0] = '\0';
+}
+
+
+/*  — pose le type-argument (`de <Type>`) sur une instance de classe
+ * parametree globale. Pendant de typed_globals_set_struct_type. */
+static void typed_globals_set_generic_arg(const char* name, int length,
+                                          const char* ta, int taLen) {
+    for (int i = 0; i < g_typed_globals_count; i++) {
+        TypedGlobal* g = &g_typed_globals[i];
+        if (g->length == length && memcmp(g->name, name, (size_t)length) == 0) {
+            int n = taLen < 31 ? taLen : 31;
+            memcpy(g->genericArg, ta, (size_t)n);
+            g->genericArg[n] = '\0';
+            return;
+        }
+    }
 }
 
 
@@ -1324,6 +1348,125 @@ static void class_constant_register(const char* className, int classLen,
     int kl = constLen < 63 ? constLen : 63;
     memcpy(e->className, className, cl); e->className[cl] = '\0'; e->classLen = cl;
     memcpy(e->constName, constName, kl); e->constName[kl] = '\0'; e->constLen = kl;
+}
+
+/*  — classes parametrees (generiques, ).
+ *
+ * g_active_type_params : type-parametres EN COURS de declaration pendant le
+ * parse du corps de la classe courante. Portee = la classe (pose a l'ouverture
+ * de class_declaration, vide a sa fermeture). Sert a NE PAS rejeter `T` comme
+ * "type inconnu" quand il apparait en position de type (membre, parametre,
+ * retour, element de collection) : par effacement, `T` n'a pas de reification
+ * runtime, c'est une etiquette resolue a l'usage.
+ *
+ * Il n'y a PAS de registre persistant className->type-parametre : le controle
+ * d'homogeneite au site d'appel (generic_homogeneity_check) identifie un slot de
+ * type-parametre par le fait que le type declare du parametre n'est PAS un type
+ * concret, info disponible depuis la signature de methode (table compilateur ou
+ * prescan) sans avoir a plein-compiler la classe generique. */
+#define MAX_ACTIVE_TYPE_PARAMS 4
+static char g_active_type_params[MAX_ACTIVE_TYPE_PARAMS][32];
+static int  g_active_type_param_count = 0;
+
+static bool is_active_type_param(const char* name, int len) {
+    if (name == NULL || len <= 0 || len >= 32) return false;
+    for (int i = 0; i < g_active_type_param_count; i++) {
+        /* Casse-insensible (invariant 1) : `de T` puis `est un t` designent
+         * le meme type-parametre. */
+        if ((int)strlen(g_active_type_params[i]) == len &&
+            strncasecmp(g_active_type_params[i], name, (size_t)len) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/*  — contraintes d'interface sur les type-parametres actifs (,
+ * point 3). Parallele a g_active_type_params : chaque type-parametre porte la
+ * liste des interfaces qui le contraignent (`T implemente iA, iB`). Sert, dans
+ * le corps de la classe, a DEBLOQUER les methodes garanties par la contrainte
+ * sur une valeur de type T (et a refuser les autres). Portee = la classe, vide
+ * a sa fermeture (active_type_params_clear). */
+#define MAX_CONSTRAINTS_PER_TYPE_PARAM 4
+static char g_active_tp_constraints[MAX_ACTIVE_TYPE_PARAMS]
+                                   [MAX_CONSTRAINTS_PER_TYPE_PARAM][64];
+static int  g_active_tp_constraint_count[MAX_ACTIVE_TYPE_PARAMS];
+
+/*  — membres de la classe courante dont le type declare EST un
+ * type-parametre (`v_contenu est un T`). Permet a this_field de reconnaitre
+ * `:v_contenu` comme une valeur de type T et d'appliquer la restriction
+ * d'operations. Portee = la classe, vide a sa fermeture. */
+#define MAX_TYPE_PARAM_MEMBERS 64
+static struct {
+    char field[64];
+    int  fieldLen;
+    char tparam[32];
+} g_type_param_members[MAX_TYPE_PARAM_MEMBERS];
+static int g_type_param_member_count = 0;
+
+static void active_type_params_clear(void) {
+    g_active_type_param_count = 0;
+    for (int i = 0; i < MAX_ACTIVE_TYPE_PARAMS; i++)
+        g_active_tp_constraint_count[i] = 0;
+    g_type_param_member_count = 0;
+}
+
+static void active_type_param_add(const char* name, int len) {
+    if (len <= 0 || len >= 32) return;
+    if (is_active_type_param(name, len)) return;
+    if (g_active_type_param_count >= MAX_ACTIVE_TYPE_PARAMS) return;
+    memcpy(g_active_type_params[g_active_type_param_count], name, (size_t)len);
+    g_active_type_params[g_active_type_param_count][len] = '\0';
+    g_active_tp_constraint_count[g_active_type_param_count] = 0;
+    g_active_type_param_count++;
+}
+
+/* Index d'un type-parametre actif par nom (casse-insensible), -1 si absent. */
+static int active_type_param_index(const char* name, int len) {
+    if (name == NULL || len <= 0 || len >= 32) return -1;
+    for (int i = 0; i < g_active_type_param_count; i++) {
+        if ((int)strlen(g_active_type_params[i]) == len &&
+            strncasecmp(g_active_type_params[i], name, (size_t)len) == 0)
+            return i;
+    }
+    return -1;
+}
+
+/* Ajoute une contrainte d'interface `iface` au type-parametre d'index `tpIdx`. */
+static void active_type_param_add_constraint(int tpIdx, const char* iface,
+                                             int ifaceLen) {
+    if (tpIdx < 0 || tpIdx >= g_active_type_param_count) return;
+    if (ifaceLen <= 0 || ifaceLen >= 64) return;
+    int* n = &g_active_tp_constraint_count[tpIdx];
+    if (*n >= MAX_CONSTRAINTS_PER_TYPE_PARAM) return;
+    memcpy(g_active_tp_constraints[tpIdx][*n], iface, (size_t)ifaceLen);
+    g_active_tp_constraints[tpIdx][*n][ifaceLen] = '\0';
+    (*n)++;
+}
+
+/* Enregistre un membre de classe dont le type est le type-parametre `tparam`. */
+static void type_param_member_add(const char* field, int fieldLen,
+                                  const char* tparam, int tparamLen) {
+    if (fieldLen <= 0 || fieldLen >= 64 || tparamLen <= 0 || tparamLen >= 32)
+        return;
+    if (g_type_param_member_count >= MAX_TYPE_PARAM_MEMBERS) return;
+    int i = g_type_param_member_count++;
+    memcpy(g_type_param_members[i].field, field, (size_t)fieldLen);
+    g_type_param_members[i].field[fieldLen] = '\0';
+    g_type_param_members[i].fieldLen = fieldLen;
+    memcpy(g_type_param_members[i].tparam, tparam, (size_t)tparamLen);
+    g_type_param_members[i].tparam[tparamLen] = '\0';
+}
+
+/* Nom du type-parametre d'un membre `field` de la classe courante, ou NULL. */
+static const char* type_param_member_lookup(const char* field, int fieldLen) {
+    for (int i = 0; i < g_type_param_member_count; i++) {
+        if (g_type_param_members[i].fieldLen == fieldLen &&
+            strncasecmp(g_type_param_members[i].field, field,
+                        (size_t)fieldLen) == 0)
+            return g_type_param_members[i].tparam;
+    }
+    return NULL;
 }
 
 /*  : registre compile-time des methodes GLOBALE par classe. Sert
@@ -2145,6 +2288,25 @@ static bool g_custom_props_scan_done = false;
  * du builder de l'index. */
 static void proj_scan_caches_invalidate(void);
 
+/*  — remet a zero le tracker de type de chaine de membres
+ * (g_last_field_type & co). Ces globals sont declares ~8000 lignes plus bas ;
+ * le reset passe par ce helper forward-declare, defini a cote d'eux. Sans ce
+ * reset entre fixtures du self-test compile-error (VM fraiche + reset POO mais
+ * pas ce tracker), une valeur de type residuelle (ex "Couleur") survit et le
+ * 1er acces membre de la fixture suivante (MoiMême..X) la prend pour recepteur,
+ * produisant une erreur "Membre inexistant sur <type fuite>" en trop. Expose
+ * par l'ordre readdir ext4 sur Linux ; invisible dans l'ordre NTFS Windows. */
+static void compiler_reset_chain_type_tracker(void);
+
+/*  — meme famille que  : les trackers de chaine d'indirection
+ * (g_last_var_token / g_last_field_name) ne sont pas remis a zero a la frontiere
+ * d'une compilation independante. Deja forward-declare ~l.7826 (defini a cote de
+ * ses statics), mais cette decl-la est APRES compiler_reset_poo_state ; on la
+ * re-declare ici pour pouvoir l'appeler. Non reproduit comme bug aujourd'hui
+ * (978 fixtures compile-error passent), fermeture de symetrie par defense en
+ * profondeur. */
+static void reset_indirection_chain_trackers(void);
+
 /*  — lookup de l'index build-once nom->type d'element `tableau de
  * <Struct>`. Definition plus bas, a cote du builder (meme schema que l'index
  * nom->type declare). Declare ici car appele par
@@ -2181,6 +2343,7 @@ void compiler_reset_poo_state(void) {
     g_pending_colon_refs_count    = 0;
     g_class_globale_methods_count = 0;
     g_class_constructor_arity_count = 0;
+    active_type_params_clear();
     /*  — tables compile-time non-POO qui debordent cross-fichier. */
     user_procs_reset();
     /*  — registre des blocs ServiceREST collectes. Reset ici (entre
@@ -2211,6 +2374,14 @@ void compiler_reset_poo_state(void) {
      * dereference des pointeurs dangling -> segfault au setup du test
      * runner (avant tout output stdout). */
     g_control_decl_top            = 0;
+    /*  — tracker de type de chaine de membres (g_last_field_type & co).
+     * Residuel d'une compilation precedente, sinon pris pour recepteur du 1er
+     * acces membre de la compilation suivante (cf. forward decl plus haut). */
+    compiler_reset_chain_type_tracker();
+    /*  — meme famille : trackers de chaine d'indirection
+     * (g_last_var_token / g_last_field_name), residuels d'une compilation
+     * precedente. Fermeture de symetrie (cf. forward decl plus haut). */
+    reset_indirection_chain_trackers();
 }
 
 static void interface_method_register(const char* ifaceName, int ifaceLen,
@@ -2965,6 +3136,11 @@ static bool is_any_known_type(const char* name, int length);
 static bool is_collection_qualified_type(const char* name, int length);
 
 static void record_pending_type_ref(Token tok) {
+    /*  — un type-parametre de la classe en cours (`T`) n'est pas un
+     * type reifie : par effacement il ne resout vers rien au runtime. Ne pas
+     * l'enregistrer comme reference de type a valider, sinon validate_pending_
+     * type_refs le rejette en "type inconnu". */
+    if (is_active_type_param(tok.start, tok.length)) return;
     if (pendingTypeRefCount >= MAX_PENDING_TYPE_REFS) {
         error_capacity_exceeded("MAX_PENDING_TYPE_REFS", MAX_PENDING_TYPE_REFS);
         return;
@@ -5547,7 +5723,7 @@ static void emit_byte(uint8_t byte) {
 static bool owl_check_bytecode_enabled(void) {
     static int cached = -1;
     if (cached < 0) {
-        const char* v = getenv("OWL_CHECK_BYTECODE");
+        const char* v = owl_getenv("OWL_CHECK_BYTECODE");
         cached = (v != NULL && v[0] != '\0' && v[0] != '0') ? 1 : 0;
     }
     return cached == 1;
@@ -5838,6 +6014,7 @@ static void init_compiler(Compiler* compiler, FunctionType type) {
     local->structTypeName[0] = '\0';
     local->arrayElemStructType[0] = '\0';
     local->arrayElemType = TOKEN_EOF;
+    local->genericArg[0] = '\0';
     local->icone_catalog_name = NULL;
     if (type == TYPE_METHOD || type == TYPE_CONSTRUCTOR) {
         local->name.start = "this";
@@ -6178,6 +6355,7 @@ static void add_local(Token name) {
     local->structTypeName[0] = '\0';
     local->arrayElemStructType[0] = '\0';
     local->arrayElemType = TOKEN_EOF;
+    local->genericArg[0] = '\0';
     local->icone_catalog_name = NULL;
     local->isErrorPlaceholder = false;  /*  : set true par declare_variable apres
                                          * shadow erreur ; init false sinon. */
@@ -6654,6 +6832,44 @@ static void record_array_elem_type(Token varName, int elemToken) {
     } else if (current->scopeDepth == 0) {
         typed_globals_set_array_elem_type(varName.start, varName.length, elemToken);
     }
+}
+
+/*  — pose le type-argument (`de <Type>`) sur la variable instance de
+ * classe parametree JUSTE declaree. Meme routage local/confine/global que
+ * record_declared_type. A appeler APRES declare_variable. */
+static void record_generic_arg(Token varName, const char* ta, int taLen) {
+    if (ta == NULL || taLen <= 0) return;
+    if ((current->scopeDepth > 0 || g_last_declare_confined) && current->localCount > 0) {
+        Local* lc = &current->locals[current->localCount - 1];
+        int n = taLen < 31 ? taLen : 31;
+        memcpy(lc->genericArg, ta, (size_t)n);
+        lc->genericArg[n] = '\0';
+    } else if (current->scopeDepth == 0) {
+        typed_globals_set_generic_arg(varName.start, varName.length, ta, taLen);
+    }
+}
+
+/*  — type-argument lie a une variable instance de classe parametree,
+ * ou NULL. Meme ordre de resolution que resolve_var_declared_type (locals du
+ * compiler courant d'abord, puis globals types). */
+static const char* resolve_var_generic_arg(const char* name, int length) {
+    if (name == NULL || length <= 0) return NULL;
+    if (current) {
+        for (int i = current->localCount - 1; i >= 0; i--) {
+            Local* lc = &current->locals[i];
+            if (lc->name.length == length &&
+                memcmp(lc->name.start, name, (size_t)length) == 0) {
+                return lc->genericArg[0] != '\0' ? lc->genericArg : NULL;
+            }
+        }
+    }
+    for (int i = 0; i < g_typed_globals_count; i++) {
+        TypedGlobal* g = &g_typed_globals[i];
+        if (g->length == length && memcmp(g->name, name, (size_t)length) == 0) {
+            return g->genericArg[0] != '\0' ? g->genericArg : NULL;
+        }
+    }
+    return NULL;
 }
 
 /*  — pose l'opt-out unused (attribut <utile>/<useful>) sur le support
@@ -7482,9 +7698,16 @@ static void check_div_by_zero_const(Chunk* rhsChunk, int rhsStart) {
     }
 }
 
+static void check_typeparam_operator_in_binary(Token opTok);
+
 static void binary(bool canAssign) {
     (void)canAssign;
     TokenType operatorType = parser.previous.type;
+    /*  — refus compile d'un operateur (comparaison/arithmetique) sur un
+     * operande nu de type-parametre non garanti. Inerte hors corps de classe
+     * generique. Capture AVANT parse_precedence : g_last_var_token designe encore
+     * l'operande gauche, parser.current le 1er token du RHS. */
+    check_typeparam_operator_in_binary(parser.previous);
     ParseRule* rule = get_rule(operatorType);
     /* Frontiere d'instruction certaine : rien n'est a moitie emis au moment
      * d'attaquer l'operande droite. C'est le point de depart de la marche qui
@@ -7730,6 +7953,60 @@ static bool registry_field_is_color(const char* targetType, int targetTypeLen,
     if (match->allowedBase && match->allowedBase->name
         && strcasecmp(match->allowedBase->name, "couleur") == 0) return true;
     return false;
+}
+
+/*  — résout l'OwlField d'un type composé réifié (registry) par nom de
+ * champ (casse/accent/bilingue-insensible, avec fallback EN->canon). Retourne
+ * NULL si le type n'est pas un type registry ou si le champ est inconnu. */
+static const OwlField* registry_field_lookup(const char* targetType,
+                                             int targetTypeLen, Token fieldName) {
+    char typeC[128];
+    int tcl = targetTypeLen < (int)sizeof(typeC) - 1
+                  ? targetTypeLen : (int)sizeof(typeC) - 1;
+    memcpy(typeC, targetType, (size_t)tcl);
+    typeC[tcl] = '\0';
+    const OwlTypeDef* td = owl_registry_type_find(typeC);
+    if (td == NULL) return NULL;
+
+    char qStrip[64];
+    int ql = scanner_strip_accents(fieldName.start, fieldName.length,
+                                   qStrip, sizeof(qStrip));
+    if (ql <= 0) {
+        ql = fieldName.length < 63 ? fieldName.length : 63;
+        memcpy(qStrip, fieldName.start, (size_t)ql);
+        qStrip[ql] = '\0';
+    }
+    for (const OwlField* f = td->fields; f && f->name; f++) {
+        if (f->name[0] == '_') continue;
+        if (inline_field_name_matches(qStrip, ql, f->name)
+            || (f->nameAccented
+                && inline_field_name_matches(qStrip, ql, f->nameAccented))
+            || (f->nameEN
+                && inline_field_name_matches(qStrip, ql, f->nameEN))) {
+            return f;
+        }
+    }
+    const char* canon = owl_registry_resolve_field_en_to_canon(typeC, qStrip);
+    if (canon != NULL) {
+        for (const OwlField* f = td->fields; f && f->name; f++) {
+            if (strcmp(f->name, canon) == 0) return f;
+        }
+    }
+    return NULL;
+}
+
+/*  +  — une propriété de type composé est-elle lecture seule au
+ * compile-time ? Déterminant systémique :
+ *   readonly = (flag explicite) OU (computeGetter != NULL ET NON writable).
+ * Un champ calculé est readonly par défaut (sa valeur reflète un état interne) ;
+ * la seule exception est le flag `writable`, posé quand l'affectation a un effet
+ * légitime via write-handler (FichierDisque.Position déplace le curseur). Un
+ * futur champ calculé est ainsi auto-protégé sans dépendre d'un flag oublié —
+ * supersède le modèle soft-error runtime  pour ces champs. */
+static bool registry_field_is_readonly(const OwlField* f) {
+    if (f == NULL) return false;
+    if (f->readonly) return true;
+    return f->computeGetter != NULL && !f->writable;
 }
 
 /* Resout le type d'un sous-champ compose pour la cascade. Deux sources :
@@ -10363,6 +10640,21 @@ static void reset_indirection_chain_trackers(void) {
     g_last_field_name_len   = 0;
 }
 
+/*  — reset du tracker de type de chaine de membres a la frontiere d'une
+ * compilation (appele par compiler_reset_poo_state, forward-declare ~l.2146).
+ * g_last_field_type porte le type du dernier membre resolu pour valider la
+ * cascade `a..b..c` ; il est cense etre pose/remis a zero DANS une chaine, mais
+ * une compilation qui se termine en l'ayant laisse non vide le fait fuiter vers
+ * la compilation suivante, qui le prend alors pour type-recepteur de son 1er
+ * acces membre. On remet aussi le flag de chaine rompue et le flag d'origine UI,
+ * qui gouvernent la meme validation. */
+static void compiler_reset_chain_type_tracker(void) {
+    g_last_field_type[0]        = '\0';
+    g_last_field_type_len       = 0;
+    g_chain_broken              = false;
+    g_last_field_from_ui_object = false;
+}
+
 /* Resolve a variable name to its struct type name (e.g. "req" → "httpRequête")
  * using the compiler's Local + global type-metadata tables. Returns NULL
  * if the variable isn't declared with a struct type. */
@@ -12662,6 +12954,580 @@ static int overload_resolve_call(const char* recvType, Token methodTok,
     return 1;
 }
 
+/*  — un type de parametre est-il "concret" (resoluble a un type reel) ?
+ * Primitif (chaine/entier/...), type registry, ou type user declare. Sinon
+ * (ex. `T`), c'est un SLOT de type-parametre dans une classe generique. */
+static bool ghom_param_is_concrete(const char* pt) {
+    if (pt == NULL || pt[0] == '\0') return true;     /* param non type -> non slot */
+    int len = (int)strlen(pt);
+    if (field_type_token(pt, len) != TOKEN_EOF) return true;  /* primitif */
+    if (is_any_known_type(pt, len)) return true;              /* user / registry */
+    return false;
+}
+
+/*  — types declares des parametres de (classe, methode). Essaie la
+ * table compilateur (classe full-compilee) puis, a defaut, la table prescan
+ * (projectSymbols, seule disponible en `owl --check` quand les voisins ne sont
+ * que prescannes). Remplit outTypes[] et retourne le nombre de parametres, -1 si
+ * la methode est introuvable. */
+#define GHOM_MAX_PARAMS 16
+static int generic_method_param_types(const char* className, int classLen,
+                                      const char* methodName, int methodLen,
+                                      char outTypes[GHOM_MAX_PARAMS][32]) {
+    const DeclaredMethodSigEntry* sig =
+        declared_method_sig_lookup_inherited(className, classLen,
+                                             methodName, methodLen);
+    if (sig != NULL) {
+        int n = sig->paramCount < GHOM_MAX_PARAMS ? sig->paramCount : GHOM_MAX_PARAMS;
+        for (int i = 0; i < n; i++)
+            snprintf(outTypes[i], 32, "%s", sig->paramTypes[i]);
+        return n;
+    }
+    if (projectSymbols != NULL) {
+        for (int i = 0; i < projectSymbols->classMethodCount; i++) {
+            const char* cn = projectSymbols->classMethods[i].className;
+            const char* mn = projectSymbols->classMethods[i].sig.name;
+            if ((int)strlen(cn) != classLen || (int)strlen(mn) != methodLen) continue;
+            if (strncasecmp(cn, className, (size_t)classLen) != 0) continue;
+            if (strncasecmp(mn, methodName, (size_t)methodLen) != 0) continue;
+            const PrescanMethodSig* ps = &projectSymbols->classMethods[i].sig;
+            int n = ps->paramCount < GHOM_MAX_PARAMS ? ps->paramCount : GHOM_MAX_PARAMS;
+            for (int k = 0; k < n; k++)
+                snprintf(outTypes[k], 32, "%s", ps->paramTypes[k]);
+            return n;
+        }
+    }
+    return -1;
+}
+
+/*  — controle compile-time d'homogeneite d'un appel de methode sur une
+ * instance de classe parametree. `parser.current` pointe le 1er token d'argument
+ * (juste apres `(`). N'altere RIEN (scan sur copie du scanner), n'emet que
+ * l'erreur d'homogeneite le cas echeant.
+ *
+ * Principe : l'instance `recv` (`cDepot de Client`) fige le type-parametre sur
+ * son type-argument ("Client"). Tout argument passe la ou la signature attend un
+ * SLOT de type-parametre (parametre dont le type n'est pas un type concret, p.ex.
+ * `T`) doit avoir un type compatible avec ce type-argument. Par effacement
+ *, le controle est purement statique. Conservateur : un argument de
+ * type indeterminable (appel, expression composee) ne declenche rien (pas de
+ * faux positif). Fonctionne en --check (voisins prescannes) comme en
+ * full-compile : les types de parametres viennent de la table compilateur ou, a
+ * defaut, de la table prescan. */
+static void generic_homogeneity_check(const Token* recvTok, const char* recvType,
+                                      Token methodTok) {
+    if (recvTok == NULL || recvType == NULL) return;
+    const char* binding = resolve_var_generic_arg(recvTok->start, recvTok->length);
+    if (binding == NULL) return;              /* instance non parametree / inconnue */
+
+    char ptypes[GHOM_MAX_PARAMS][32];
+    int pcount = generic_method_param_types(recvType, (int)strlen(recvType),
+                                            methodTok.start, methodTok.length,
+                                            ptypes);
+    if (pcount <= 0) return;                  /* methode inconnue : aucun check */
+
+    /* Scan des arguments (copie du scanner), split sur virgules de profondeur 0.
+     * On ne classe que les arguments d'UN SEUL token (variable ou litteral) ;
+     * tout argument composite reste "inconnu" -> ignore. */
+    Scanner sc = parser.scanner;
+    Token cur = parser.current;
+    int depth = 0;
+    int argIndex = 0;
+    while (cur.type != TOKEN_RIGHT_PAREN && cur.type != TOKEN_EOF) {
+        Token first = cur;
+        int tokCount = 0;
+        for (;;) {
+            if (cur.type == TOKEN_EOF) break;
+            if (depth == 0 && (cur.type == TOKEN_RIGHT_PAREN
+                               || cur.type == TOKEN_COMMA)) break;
+            TokenType tt = cur.type;
+            if (tt == TOKEN_LEFT_PAREN || tt == TOKEN_LEFT_BRACKET
+                || tt == TOKEN_LEFT_BRACE) depth++;
+            else if (tt == TOKEN_RIGHT_PAREN || tt == TOKEN_RIGHT_BRACKET
+                     || tt == TOKEN_RIGHT_BRACE) depth--;
+            do { cur = scanner_scan_token(&sc); }
+            while (cur.type == TOKEN_NEWLINE || cur.type == TOKEN_SEMICOLON);
+            tokCount++;
+        }
+
+        /* Ce parametre est-il un slot de type-parametre (type non concret) ? */
+        bool paramIsT = (argIndex < pcount
+                         && !ghom_param_is_concrete(ptypes[argIndex]));
+        if (paramIsT && tokCount == 1) {
+            /* Type logique de l'argument (un seul token). */
+            char argType[64];
+            argType[0] = '\0';
+            if (first.type == TOKEN_INTEGER)      snprintf(argType, sizeof(argType), "entier");
+            else if (first.type == TOKEN_REAL)    snprintf(argType, sizeof(argType), "reel");
+            else if (first.type == TOKEN_STRING
+                     || first.type == TOKEN_STRING_INTERP) snprintf(argType, sizeof(argType), "chaine");
+            else if (first.type == TOKEN_VRAI
+                     || first.type == TOKEN_FAUX) snprintf(argType, sizeof(argType), "booleen");
+            else if (first.type == TOKEN_IDENTIFIER) {
+                const char* st = resolve_var_struct_type(first.start, first.length);
+                if (st != NULL) {
+                    snprintf(argType, sizeof(argType), "%s", st);
+                } else {
+                    int dt = resolve_var_declared_type(first.start, first.length);
+                    switch (dt) {
+                        case TOKEN_ENTIER:    snprintf(argType, sizeof(argType), "entier");    break;
+                        case TOKEN_REEL:      snprintf(argType, sizeof(argType), "reel");      break;
+                        case TOKEN_CHAINE:    snprintf(argType, sizeof(argType), "chaine");    break;
+                        case TOKEN_BOOLEEN:   snprintf(argType, sizeof(argType), "booleen");   break;
+                        case TOKEN_MONETAIRE: snprintf(argType, sizeof(argType), "monetaire"); break;
+                        case TOKEN_NUMERIQUE: snprintf(argType, sizeof(argType), "numerique"); break;
+                        case TOKEN_CARACTERE: snprintf(argType, sizeof(argType), "caractere"); break;
+                        default: break;   /* inconnu -> pas de check */
+                    }
+                }
+            }
+            if (argType[0] != '\0') {
+                /* Lot 1 : identite de type EXACTE (pas de sous-typage, lot 2).
+                 * On reutilise la primitive canonique d'egalite de types
+                 * (overload_types_equal : accent/casse-insensible via
+                 * overload_type_norm, bilingue), celle de l'assignabilite
+                 * `x est un cClient = ...`. L'instance a fige T sur `binding` ;
+                 * l'argument passe sur un slot T doit etre de ce type exact. */
+                bool match = overload_types_equal(argType, binding);
+                if (!match) {
+                    char container[128];
+                    snprintf(container, sizeof(container), "%s %s %s",
+                             recvType,
+                             owl_error_render_lang_is_en() ? "of" : "de",
+                             binding);
+                    char gotBuf[64], tpBuf[48], expBuf[48];
+                    snprintf(gotBuf, sizeof(gotBuf), "%s", argType);
+                    snprintf(tpBuf, sizeof(tpBuf), "%s", ptypes[argIndex]);
+                    snprintf(expBuf, sizeof(expBuf), "%s", binding);
+                    Token at = first;
+                    owl_emit_error_at(&at, E_SEM_GENERIC_TYPE_HOMOGENEITY,
+                                      "got", gotBuf,
+                                      "container", container,
+                                      "tparam", tpBuf,
+                                      "expected", expBuf,
+                                      NULL);
+                }
+            }
+        }
+
+        if (cur.type == TOKEN_COMMA) {
+            do { cur = scanner_scan_token(&sc); }
+            while (cur.type == TOKEN_NEWLINE || cur.type == TOKEN_SEMICOLON);
+            argIndex++;
+            continue;
+        }
+        break;
+    }
+}
+
+/*  — l'interface `ifaceName` declare-t-elle une methode `method` ?
+ * Source cross-fichier : table prescan projet (projectSymbols->interfaces), qui
+ * couvre une interface declaree chez un voisin seulement prescanne. Repli sur la
+ * table compilateur du fichier courant. Casse-insensible (invariant 1). */
+static bool interface_declares_method(const char* ifaceName, int ifaceLen,
+                                      const char* method, int methodLen) {
+    if (projectSymbols != NULL) {
+        for (int i = 0; i < projectSymbols->interfaceCount; i++) {
+            const char* in = projectSymbols->interfaces[i].name;
+            if ((int)strlen(in) != ifaceLen ||
+                strncasecmp(in, ifaceName, (size_t)ifaceLen) != 0) continue;
+            for (int m = 0; m < projectSymbols->interfaces[i].methodCount; m++) {
+                const char* mn = projectSymbols->interfaces[i].methods[m].name;
+                if ((int)strlen(mn) == methodLen &&
+                    strncasecmp(mn, method, (size_t)methodLen) == 0)
+                    return true;
+            }
+        }
+    }
+    for (int i = 0; i < g_interface_methods_count; i++) {
+        InterfaceMethodEntry* e = &g_interface_methods[i];
+        if (e->interfaceLen == ifaceLen && e->methodLen == methodLen &&
+            strncasecmp(e->interfaceName, ifaceName, (size_t)ifaceLen) == 0 &&
+            strncasecmp(e->methodName, method, (size_t)methodLen) == 0)
+            return true;
+    }
+    return false;
+}
+
+/*  — construit la clause de contrainte lisible d'un type-parametre actif
+ * d'index `tpIdx` : `T implemente iA, iB`. Vide si aucune contrainte. */
+static void typeparam_constraint_clause(int tpIdx, char* out, int outSize) {
+    out[0] = '\0';
+    if (tpIdx < 0 || tpIdx >= g_active_type_param_count) return;
+    int o = snprintf(out, (size_t)outSize, "%s %s ",
+                     g_active_type_params[tpIdx],
+                     owl_error_render_lang_is_en() ? "implements" : "implemente");
+    if (o < 0 || o >= outSize) return;
+    for (int c = 0; c < g_active_tp_constraint_count[tpIdx]; c++) {
+        o += snprintf(out + o, (size_t)(outSize - o), "%s%s",
+                      c ? ", " : "", g_active_tp_constraints[tpIdx][c]);
+        if (o >= outSize) break;
+    }
+}
+
+/*  — restriction d'operations sur une valeur de type-parametre `tpName`
+ * (, point 3). Un appel de methode `methodTok` sur une telle valeur
+ * n'est legal que si une contrainte d'interface du type-parametre la garantit ;
+ * sinon erreur compile. T opaque (aucune contrainte) et T contraint produisent
+ * deux diagnostics distincts. Emet l'erreur et retourne true si refus. */
+static bool check_typeparam_method_access(const char* tpName, int tpLen,
+                                          Token methodTok) {
+    int tpIdx = active_type_param_index(tpName, tpLen);
+    if (tpIdx < 0) return false;    /* pas un type-parametre actif : rien */
+
+    /* Une methode garantie par l'une des contraintes resout : aucune erreur. */
+    for (int c = 0; c < g_active_tp_constraint_count[tpIdx]; c++) {
+        if (interface_declares_method(g_active_tp_constraints[tpIdx][c],
+                                      (int)strlen(g_active_tp_constraints[tpIdx][c]),
+                                      methodTok.start, methodTok.length))
+            return false;
+    }
+
+    char methodBuf[64];
+    int ml = methodTok.length < (int)sizeof(methodBuf) - 1
+             ? methodTok.length : (int)sizeof(methodBuf) - 1;
+    memcpy(methodBuf, methodTok.start, (size_t)ml);
+    methodBuf[ml] = '\0';
+    char tpBuf[32];
+    int tl = tpLen < (int)sizeof(tpBuf) - 1 ? tpLen : (int)sizeof(tpBuf) - 1;
+    memcpy(tpBuf, tpName, (size_t)tl);
+    tpBuf[tl] = '\0';
+
+    if (g_active_tp_constraint_count[tpIdx] == 0) {
+        /* T opaque : seules les operations universelles sont permises. */
+        owl_emit_error_at(&methodTok, E_SEM_GENERIC_T_OPAQUE_METHOD,
+                          "method", methodBuf,
+                          "tparam", tpBuf,
+                          NULL);
+    } else {
+        char clause[160];
+        typeparam_constraint_clause(tpIdx, clause, sizeof(clause));
+        char classBuf[128];
+        classBuf[0] = '\0';
+        if (currentClass != NULL) {
+            int cl = currentClass->name.length < (int)sizeof(classBuf) - 1
+                     ? currentClass->name.length : (int)sizeof(classBuf) - 1;
+            memcpy(classBuf, currentClass->name.start, (size_t)cl);
+            classBuf[cl] = '\0';
+        }
+        owl_emit_error_at(&methodTok, E_SEM_GENERIC_T_METHOD_NOT_GUARANTEED,
+                          "method", methodBuf,
+                          "tparam", tpBuf,
+                          "clause", clause,
+                          "class", classBuf,
+                          NULL);
+    }
+    return true;
+}
+
+/*  — premiere methode declaree par l'une des contraintes d'interface
+ * du type-parametre d'index `tpIdx`. Sert au message de refus d'operateur sur T
+ * contraint : nommer la methode effectivement garantie (p.ex. Rang()) oriente
+ * l'utilisateur vers la voie legitime. Retourne false si aucune contrainte /
+ * aucune methode trouvee. */
+static bool typeparam_first_constraint_method(int tpIdx, char* out, int outSize) {
+    if (tpIdx < 0 || tpIdx >= g_active_type_param_count) return false;
+    for (int c = 0; c < g_active_tp_constraint_count[tpIdx]; c++) {
+        const char* iface = g_active_tp_constraints[tpIdx][c];
+        int ifaceLen = (int)strlen(iface);
+        if (projectSymbols != NULL) {
+            for (int i = 0; i < projectSymbols->interfaceCount; i++) {
+                const char* in = projectSymbols->interfaces[i].name;
+                if ((int)strlen(in) == ifaceLen &&
+                    strncasecmp(in, iface, (size_t)ifaceLen) == 0 &&
+                    projectSymbols->interfaces[i].methodCount > 0) {
+                    snprintf(out, (size_t)outSize, "%s",
+                             projectSymbols->interfaces[i].methods[0].name);
+                    return true;
+                }
+            }
+        }
+        for (int i = 0; i < g_interface_methods_count; i++) {
+            InterfaceMethodEntry* e = &g_interface_methods[i];
+            if (e->interfaceLen == ifaceLen &&
+                strncasecmp(e->interfaceName, iface, (size_t)ifaceLen) == 0) {
+                int ml = e->methodLen < outSize - 1 ? e->methodLen : outSize - 1;
+                memcpy(out, e->methodName, (size_t)ml);
+                out[ml] = '\0';
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/*  — `name` est-il le token source immediatement avant `op` (seuls des
+ * espaces/tabs entre les deux) ? Discrimine l'operande gauche reel d'un token
+ * `g_last_var_token` perime par une instruction anterieure : seul l'operande
+ * directement colle a l'operateur (`oA <`) est pris en compte. */
+static bool token_text_adjacent_before(Token name, Token op) {
+    if (name.start == NULL || name.length <= 0 || op.start == NULL) return false;
+    const char* end = name.start + name.length;
+    if (end > op.start) return false;
+    for (const char* p = end; p < op.start; p++) {
+        if (*p != ' ' && *p != '\t') return false;
+    }
+    return true;
+}
+
+/*  — copie le texte d'un token dans `out` (null-termine), ou `fallback`
+ * si le token est vide. Sert a nommer les operandes dans le message de refus. */
+static void token_name_or_default(Token t, const char* fallback,
+                                  char* out, int outSize) {
+    if (t.start != NULL && t.length > 0) {
+        int n = t.length < outSize - 1 ? t.length : outSize - 1;
+        memcpy(out, t.start, (size_t)n);
+        out[n] = '\0';
+    } else {
+        snprintf(out, (size_t)outSize, "%s", fallback);
+    }
+}
+
+/*  — restriction d'operateur (comparaison / arithmetique) sur une
+ * valeur de type-parametre `tpName` (, prolongement du controle methode
+ * du lot 2b). Un operateur natif n'est garanti par aucune contrainte d'interface
+ * (celles-ci couvrent des methodes, pas les operateurs) : T opaque comme T
+ * contraint refusent, avec deux diagnostics distincts guidant vers `.Rang()`.
+ * `opSym` est le symbole affiche ('<', '+', ...), `leftName`/`rightName` nomment
+ * les operandes dans la suggestion, `anchor` porte la position. Emet et retourne
+ * true si refus. */
+static bool check_typeparam_operator_access(const char* tpName, int tpLen,
+                                            const char* opSym,
+                                            Token leftName, Token rightName,
+                                            Token anchor) {
+    int tpIdx = active_type_param_index(tpName, tpLen);
+    if (tpIdx < 0) return false;
+
+    char tpBuf[32];
+    int tl = tpLen < (int)sizeof(tpBuf) - 1 ? tpLen : (int)sizeof(tpBuf) - 1;
+    memcpy(tpBuf, tpName, (size_t)tl);
+    tpBuf[tl] = '\0';
+    char leftBuf[32], rightBuf[32];
+    token_name_or_default(leftName, "a", leftBuf, sizeof(leftBuf));
+    token_name_or_default(rightName, "b", rightBuf, sizeof(rightBuf));
+
+    if (g_active_tp_constraint_count[tpIdx] == 0) {
+        owl_emit_error_at(&anchor, E_SEM_GENERIC_T_OPAQUE_OPERATOR,
+                          "op", opSym,
+                          "tparam", tpBuf,
+                          "left", leftBuf,
+                          "right", rightBuf,
+                          NULL);
+    } else {
+        char clause[160];
+        typeparam_constraint_clause(tpIdx, clause, sizeof(clause));
+        char classBuf[128];
+        classBuf[0] = '\0';
+        if (currentClass != NULL) {
+            int cl = currentClass->name.length < (int)sizeof(classBuf) - 1
+                     ? currentClass->name.length : (int)sizeof(classBuf) - 1;
+            memcpy(classBuf, currentClass->name.start, (size_t)cl);
+            classBuf[cl] = '\0';
+        }
+        char method[64];
+        if (!typeparam_first_constraint_method(tpIdx, method, sizeof(method))) {
+            snprintf(method, sizeof(method), "Rang");
+        }
+        owl_emit_error_at(&anchor, E_SEM_GENERIC_T_OPERATOR_NOT_GUARANTEED,
+                          "op", opSym,
+                          "tparam", tpBuf,
+                          "clause", clause,
+                          "class", classBuf,
+                          "method", method,
+                          "left", leftBuf,
+                          "right", rightBuf,
+                          NULL);
+    }
+    return true;
+}
+
+/*  — restriction d'acces a un CHAMP d'une valeur de type-parametre
+ * `tpName` (`:v.Nom` ou `valeurT.champ`). T opaque ne garantit aucune structure
+ * interne ; une contrainte d'interface ne garantit que des methodes, jamais des
+ * champs. Deux diagnostics distincts, miroir du controle methode. `fieldTok`
+ * porte le nom du champ et la position. Emet et retourne true si refus. */
+static bool check_typeparam_field_access(const char* tpName, int tpLen,
+                                         Token fieldTok) {
+    int tpIdx = active_type_param_index(tpName, tpLen);
+    if (tpIdx < 0) return false;
+
+    char fieldBuf[64];
+    int fl = fieldTok.length < (int)sizeof(fieldBuf) - 1
+             ? fieldTok.length : (int)sizeof(fieldBuf) - 1;
+    memcpy(fieldBuf, fieldTok.start, (size_t)fl);
+    fieldBuf[fl] = '\0';
+    char tpBuf[32];
+    int tl = tpLen < (int)sizeof(tpBuf) - 1 ? tpLen : (int)sizeof(tpBuf) - 1;
+    memcpy(tpBuf, tpName, (size_t)tl);
+    tpBuf[tl] = '\0';
+
+    if (g_active_tp_constraint_count[tpIdx] == 0) {
+        owl_emit_error_at(&fieldTok, E_SEM_GENERIC_T_OPAQUE_FIELD,
+                          "field", fieldBuf,
+                          "tparam", tpBuf,
+                          NULL);
+    } else {
+        char clause[160];
+        typeparam_constraint_clause(tpIdx, clause, sizeof(clause));
+        char classBuf[128];
+        classBuf[0] = '\0';
+        if (currentClass != NULL) {
+            int cl = currentClass->name.length < (int)sizeof(classBuf) - 1
+                     ? currentClass->name.length : (int)sizeof(classBuf) - 1;
+            memcpy(classBuf, currentClass->name.start, (size_t)cl);
+            classBuf[cl] = '\0';
+        }
+        owl_emit_error_at(&fieldTok, E_SEM_GENERIC_T_FIELD_NOT_GUARANTEED,
+                          "field", fieldBuf,
+                          "tparam", tpBuf,
+                          "clause", clause,
+                          "class", classBuf,
+                          NULL);
+    }
+    return true;
+}
+
+/*  — symbole affichable d'un operateur binaire garde (comparaison
+ * d'ordre + arithmetique). NULL pour tout operateur hors perimetre (egalite,
+ * bits...) : ceux-la restent des operations universelles sur T. */
+static const char* guarded_operator_symbol(TokenType op) {
+    switch (op) {
+        case TOKEN_PLUS:          return "+";
+        case TOKEN_MINUS:         return "-";
+        case TOKEN_STAR:          return "*";
+        case TOKEN_SLASH:         return "/";
+        case TOKEN_MODULO:
+        case TOKEN_PERCENT:       return "%";
+        case TOKEN_CARET:         return "^";
+        case TOKEN_LESS:          return "<";
+        case TOKEN_LESS_EQUAL:    return "<=";
+        case TOKEN_GREATER:       return ">";
+        case TOKEN_GREATER_EQUAL: return ">=";
+        default:                  return NULL;
+    }
+}
+
+/*  — point d'entree appele par binary() au moment d'attaquer un
+ * operateur garde. Identifie un operande nu de type-parametre et refuse :
+ *  - gauche : `g_last_var_token`, retenu seulement s'il colle a l'operateur
+ *    (anti-staleness) — un appel de methode (`oA.Rang() <`) l'a deja vide ;
+ *  - droite : `parser.current`, retenu seulement si identifiant nu non suivi
+ *    d'un acces membre / appel / index (`oB.Rang()` n'est donc PAS un operande
+ *    nu). Un seul diagnostic est emis (premier operande fautif). */
+static void check_typeparam_operator_in_binary(Token opTok) {
+    const char* sym = guarded_operator_symbol(opTok.type);
+    if (sym == NULL) return;
+    if (g_active_type_param_count == 0) return;  /* hors classe generique : inerte */
+
+    Token leftName = g_last_var_token;
+    Token rightName = {0};
+
+    /* Operande droit : parser.current est le 1er token du RHS. Nu seulement s'il
+     * n'est pas suivi d'un `.` / `..` / `(` / `[`. */
+    bool rightIsBareVar = false;
+    if (parser.current.type == TOKEN_IDENTIFIER) {
+        Scanner sc = parser.scanner;
+        Token nxt = scanner_scan_token(&sc);
+        if (nxt.type != TOKEN_DOT && nxt.type != TOKEN_DOUBLE_DOT &&
+            nxt.type != TOKEN_LEFT_PAREN && nxt.type != TOKEN_LEFT_BRACKET) {
+            rightName = parser.current;
+            rightIsBareVar = true;
+        }
+    }
+
+    /* Gauche d'abord. */
+    if (token_text_adjacent_before(leftName, opTok)) {
+        const char* lt = resolve_var_struct_type(leftName.start, leftName.length);
+        if (lt != NULL && is_active_type_param(lt, (int)strlen(lt))) {
+            (void)check_typeparam_operator_access(lt, (int)strlen(lt), sym,
+                                                  leftName, rightName, opTok);
+            return;
+        }
+    }
+    /* Sinon droite. */
+    if (rightIsBareVar) {
+        const char* rt = resolve_var_struct_type(rightName.start, rightName.length);
+        if (rt != NULL && is_active_type_param(rt, (int)strlen(rt))) {
+            (void)check_typeparam_operator_access(rt, (int)strlen(rt), sym,
+                                                  leftName, rightName, opTok);
+        }
+    }
+}
+
+/*  — la classe `className` honore-t-elle l'interface `ifaceName` ?
+ * Conformite explicite, resolue cross-fichier sur la table prescan
+ * projet : lien direct `implemente` OU herite (transitif) d'une classe qui
+ * l'honore. Jamais structurel (pas de duck typing). Casse-insensible. */
+static bool class_implements_interface_xfile(const char* className, int classLen,
+                                             const char* ifaceName, int ifaceLen) {
+    if (projectSymbols == NULL) return false;
+    /* Parcours en largeur de la chaine d'heritage (borne : profondeur projet). */
+    char cur[128];
+    int cl = classLen < (int)sizeof(cur) - 1 ? classLen : (int)sizeof(cur) - 1;
+    memcpy(cur, className, (size_t)cl);
+    cur[cl] = '\0';
+    for (int guard = 0; guard < 64; guard++) {
+        for (int i = 0; i < projectSymbols->implementationCount; i++) {
+            if (strcasecmp(projectSymbols->implementations[i].className, cur) != 0)
+                continue;
+            if ((int)strlen(projectSymbols->implementations[i].interfaceName)
+                    == ifaceLen &&
+                strncasecmp(projectSymbols->implementations[i].interfaceName,
+                            ifaceName, (size_t)ifaceLen) == 0)
+                return true;
+        }
+        /* Remonte au parent, s'il existe. */
+        const char* parent = NULL;
+        for (int i = 0; i < projectSymbols->inheritanceCount; i++) {
+            if (strcasecmp(projectSymbols->inheritances[i].className, cur) == 0) {
+                parent = projectSymbols->inheritances[i].parentName;
+                break;
+            }
+        }
+        if (parent == NULL || parent[0] == '\0') break;
+        snprintf(cur, sizeof(cur), "%s", parent);
+    }
+    return false;
+}
+
+/*  — controle de conformite au site d'instanciation d'une classe
+ * generique contrainte (`oTrieur est un cTrieur de cProduit`). Pour chaque
+ * contrainte `T implemente iXxx` declaree par `className` (table prescan projet),
+ * le type-argument concret `typeArg` doit honorer iXxx, sinon erreur compile.
+ * `anchor` porte la position du diagnostic. */
+static void generic_instantiation_conformance_check(const char* className,
+                                                     int classLen,
+                                                     const char* typeArg,
+                                                     int typeArgLen,
+                                                     Token anchor) {
+    if (projectSymbols == NULL || className == NULL || typeArg == NULL) return;
+    for (int i = 0; i < projectSymbols->genericConstraintCount; i++) {
+        const char* cn = projectSymbols->genericConstraints[i].className;
+        if ((int)strlen(cn) != classLen ||
+            strncasecmp(cn, className, (size_t)classLen) != 0) continue;
+        const char* iface = projectSymbols->genericConstraints[i].interfaceName;
+        int ifaceLen = (int)strlen(iface);
+        if (class_implements_interface_xfile(typeArg, typeArgLen, iface, ifaceLen))
+            continue;
+        char concrete[128], container[256], clause[160];
+        int tz = typeArgLen < (int)sizeof(concrete) - 1
+                 ? typeArgLen : (int)sizeof(concrete) - 1;
+        memcpy(concrete, typeArg, (size_t)tz); concrete[tz] = '\0';
+        bool en = owl_error_render_lang_is_en();
+        snprintf(container, sizeof(container), "%.*s %s %s",
+                 classLen, className, en ? "of" : "de", concrete);
+        snprintf(clause, sizeof(clause), "%s %s %s",
+                 projectSymbols->genericConstraints[i].typeParam,
+                 en ? "implements" : "implemente", iface);
+        owl_emit_error_at(&anchor, E_SEM_GENERIC_CONSTRAINT_NOT_SATISFIED,
+                          "concrete", concrete,
+                          "container", container,
+                          "tparam", projectSymbols->genericConstraints[i].typeParam,
+                          "clause", clause,
+                          NULL);
+    }
+}
+
 /* Dot access for struct fields and method calls: expr.fieldName or expr.method(args) */
 static void dot(bool canAssign) {
     /* Capture which dot variant triggered this infix call BEFORE we
@@ -14039,6 +14905,37 @@ static void dot(bool canAssign) {
         }
     }
 
+    /*  — propriété lecture seule d'un type composé réifié :
+     * `recv..prop = val` où prop est un champ registry read-only (calculé via
+     * computeGetter, ou flaggé readonly par contrat) est refusé au
+     * compile-time au lieu d'être un no-op muet. La LECTURE reste autorisée :
+     * on ne gate que l'écriture (check(TOKEN_EQUAL)). Garde
+     * prev_field_name_len == 0 : uniquement l'accès direct `var..prop`, pas un
+     * sous-accès de cascade (cohérent avec les gardes readonly UI plus haut).
+     * is_known_user_type exclu : les Structures/Classes user ont leur propre
+     * voie (constantes de classe, champs user writable). */
+    if (isDoubleDot && recvType != NULL && prev_field_name_len == 0
+        && canAssign && check(TOKEN_EQUAL)
+        && !is_known_user_type(recvType, (int)strlen(recvType))) {
+        const OwlField* rof = registry_field_lookup(recvType,
+                                                    (int)strlen(recvType), fieldTok);
+        if (registry_field_is_readonly(rof)) {
+            char fieldBuf[128];
+            const char* show = rof->nameAccented ? rof->nameAccented : rof->name;
+            snprintf(fieldBuf, sizeof(fieldBuf), "%s", show);
+            const char* reason = owl_error_render_lang_is_en()
+                ? (rof->readonlyReasonEN ? rof->readonlyReasonEN
+                   : "this property is computed or set internally and cannot be assigned.")
+                : (rof->readonlyReasonFR ? rof->readonlyReasonFR
+                   : "cette propriété est calculée ou fixée en interne et ne peut pas être affectée.");
+            owl_emit_error_at(&fieldTok, E_SEM_OBJECT_PROP_READONLY,
+                              "field", fieldBuf,
+                              "type", recvType,
+                              "reason", reason,
+                              NULL);
+        }
+    }
+
     if (canAssign && match_token(TOKEN_EQUAL)) {
         /*  — membre droit absent en fin de ligne (crossedNewline pose
          * par advance_token qui a skippe le NEWLINE significatif apres `=`). On
@@ -14612,6 +15509,21 @@ static void dot(bool canAssign) {
                 recvType, (int)strlen(recvType),
                 fieldTok.start, fieldTok.length);
         }
+        /*  — homogeneite d'un appel sur une instance de classe
+         * parametree : parser.current pointe le 1er argument. Uniquement quand
+         * le type du receveur vient de la VARIABLE (pas d'une chaine propagee),
+         * pour fiabiliser la resolution de la liaison `T`. */
+        if (recvType != NULL && !recvTypeFromChain && receiverTok.length > 0) {
+            generic_homogeneity_check(&receiverTok, recvType, fieldTok);
+        }
+        /*  — restriction d'operations sur une valeur de type-parametre :
+         * un receveur dont le type statique EST un type-parametre actif (`a est
+         * un T`) n'accepte un appel de methode que si une contrainte d'interface
+         * la garantit. Sinon erreur compile (T opaque, ou methode non garantie). */
+        if (recvType != NULL) {
+            (void)check_typeparam_method_access(recvType, (int)strlen(recvType),
+                                                fieldTok);
+        }
         /*  — surcharge : resout la forme ciblee AVANT de compiler les
          * arguments (parser.current = 1er token d'argument). invokeKey reste la
          * cle plate `name` sauf si une forme secondaire est selectionnee. */
@@ -14642,6 +15554,15 @@ static void dot(bool canAssign) {
         g_last_var_token.start = NULL;
         g_last_var_token.length = 0;
     } else {
+        /*  — `valeurT.champ` : acces simple a un champ sur un receveur
+         * DIRECT de type type-parametre (`a est un T` -> `a.Nom`). T ne garantit
+         * aucune structure interne : refus, miroir de `:v.Nom`. Restreint au `.`
+         * simple et au receveur non-propage (recvType designe bien la variable). */
+        if (!isDoubleDot && !recvTypeFromChain && recvType != NULL &&
+            is_active_type_param(recvType, (int)strlen(recvType))) {
+            (void)check_typeparam_field_access(recvType, (int)strlen(recvType),
+                                               fieldTok);
+        }
         /*  — `MonApp..Thème` SUIVI d'un acces membre (`.X` / `..X`)
          * navigue l'instance de theme vivante au lieu de lire la metadonnee
          * chaine. `MonApp..Thème` SEUL reste le NOM (cascade metadonnee, cf
@@ -14770,6 +15691,47 @@ static void this_field(bool canAssign) {
     colon_ref_pending_register(currentClass->name.start, currentClass->name.length,
                                memberTok.start, memberTok.length,
                                colonTok.line, colonTok.column);
+
+    /*  — restriction d'operations sur un membre de type-parametre :
+     * `:v_contenu.Methode(...)` ou v_contenu est declare `est un T`. Le membre
+     * est lu puis l'appel de methode est compile par le dot infix qui suit ;
+     * mais ce dot ne connait pas le type T du membre (les champs de classe ne
+     * reifient pas leur type, ). On applique donc ici le meme controle
+     * que dans dot() : methode garantie par une contrainte -> ok, sinon erreur. */
+    {
+        const char* memberTp = type_param_member_lookup(memberTok.start,
+                                                         memberTok.length);
+        if (memberTp != NULL && check(TOKEN_DOT)) {
+            Scanner peekSc = parser.scanner;
+            Token mtok;
+            for (;;) {
+                mtok = scanner_scan_token(&peekSc);
+                if (mtok.type != TOKEN_NEWLINE) break;
+            }
+            /* Un nom de methode accepte apres `.` est n'importe quel mot : un
+             * identifiant OU un mot-cle (Libellé, Type, Etat...). Meme critere
+             * que dot() (TOKEN_IDENTIFIER..<TOKEN_NEWLINE). Restreindre a
+             * TOKEN_IDENTIFIER laissait passer `:champ.Libellé()` sans controle,
+             * Libellé etant scanne en token widget dedie. */
+            if (mtok.type >= TOKEN_IDENTIFIER && mtok.type < TOKEN_NEWLINE) {
+                Token lp;
+                for (;;) {
+                    lp = scanner_scan_token(&peekSc);
+                    if (lp.type != TOKEN_NEWLINE) break;
+                }
+                if (lp.type == TOKEN_LEFT_PAREN) {
+                    (void)check_typeparam_method_access(memberTp,
+                        (int)strlen(memberTp), mtok);
+                } else {
+                    /*  — `:v.Nom` sans `(` : acces a un CHAMP de la
+                     * valeur de type T. T ne garantit aucune structure interne
+                     * (contrainte ou pas) : refus, miroir du controle methode. */
+                    (void)check_typeparam_field_access(memberTp,
+                        (int)strlen(memberTp), mtok);
+                }
+            }
+        }
+    }
 
     /*  : ':methode(args)' est un appel de methode sur 'this' —
      * symetrique a `dot_access` quand un IDENT est suivi de '(' (cf. 5099+)
@@ -17119,7 +18081,8 @@ static const char* current_scalar_literal_name_fr(void) {
  *   - types a coerce scalaire enregistre (Couleur, Icone, UUID... via
  *     owl_has_instance_coerce) : acceptent legitimement un scalaire nomme.
  *   - enums (integer-backed) : `e est un MonEnum = 3` reste valide. */
-static void check_object_struct_mismatch_static(const char* lhsStructName) {
+static void check_object_struct_mismatch_static(const char* lhsStructName,
+                                                const char* lhsGenericArg) {
     if (lhsStructName == NULL || lhsStructName[0] == '\0') return;
     if (struct_name_is_multilingue(lhsStructName)) return;
     /* Types a coerce scalaire enregistre (Couleur, Icone, UUID, Image...).
@@ -17173,6 +18136,31 @@ static void check_object_struct_mismatch_static(const char* lhsStructName) {
         /* Sous-type -> super-type autorise : rhs doit etre le LHS ou en deriver. */
         if (class_is_same_or_derived(rhsStruct, (int)strlen(rhsStruct),
                                      lhsStructName, (int)strlen(lhsStructName))) {
+            /*  — meme moule generique mais type-argument fige
+             * differemment (`cBoite de chaîne = <cBoite de entier>`) : deux
+             * instanciations distinctes, incompatibles entre elles. On ne
+             * compare que si la base est identique (pas une derivee) et que les
+             * deux cotes portent un type-argument. */
+            if (lhsGenericArg != NULL && lhsGenericArg[0] != '\0' &&
+                strcasecmp(rhsStruct, lhsStructName) == 0) {
+                const char* rhsArg = resolve_var_generic_arg(parser.current.start,
+                                                             parser.current.length);
+                if (rhsArg != NULL && rhsArg[0] != '\0' &&
+                    strcasecmp(rhsArg, lhsGenericArg) != 0) {
+                    char got[160], container[160];
+                    const char* ofKw = owl_error_render_lang_is_en()
+                                       ? "of" : "de";
+                    snprintf(got, sizeof(got), "%s %s %s",
+                             lhsStructName, ofKw, lhsGenericArg);
+                    snprintf(container, sizeof(container), "%s %s %s",
+                             rhsStruct, ofKw, rhsArg);
+                    owl_emit_error_at(&parser.current,
+                                      E_SEM_GENERIC_INSTANTIATION_MISMATCH,
+                                      "got", got,
+                                      "container", container,
+                                      NULL);
+                }
+            }
             return;
         }
         owl_emit_error_at(&parser.current, E_SEM_OBJECT_ASSIGN_TYPE_MISMATCH,
@@ -18282,7 +19270,11 @@ static void named_variable(Token name, bool canAssign) {
         /*  — rejet coercion structurelle tableau <-> scalaire (reassign). */
         check_array_scalar_mismatch_static(lhsDeclaredType);
         /*  — typage strict objet/struct a la reaffectation. */
-        check_object_struct_mismatch_static(lhsStructTypeName);
+        /*  — type-argument de l'instanciation LHS (variable reaffectee)
+         * pour le refus d'affectation entre instanciations distinctes. */
+        check_object_struct_mismatch_static(lhsStructTypeName,
+                                            resolve_var_generic_arg(name.start,
+                                                                    name.length));
 
         /*  Lot 2e-2 — Reassignation polymorphique d'une variable
          * de type Icone : `ICN = icones.X` est un sucre vers
@@ -19309,14 +20301,20 @@ static bool is_return_type_colon(void) {
 }
 
 /* Skip tokens of a type declaration: entier, chaine, reel, etc. */
+/* Predicat sur une valeur TokenType (peek / scan de copie), pendant de
+ * is_type_token() qui n'inspecte que parser.current. */
+static bool is_type_token_type(TokenType t) {
+    return t == TOKEN_ENTIER || t == TOKEN_REEL || t == TOKEN_CHAINE ||
+           t == TOKEN_BOOLEEN || t == TOKEN_MONETAIRE || t == TOKEN_NUMERIQUE ||
+           t == TOKEN_CARACTERE || t == TOKEN_DATE || t == TOKEN_HEURE ||
+           t == TOKEN_DATEHEURE || t == TOKEN_DUREE || t == TOKEN_BUFFER ||
+           t == TOKEN_UUID || t == TOKEN_JSON_KW ||
+           t == TOKEN_PROCEDURE || t == TOKEN_FONCTION ||
+           t == TOKEN_TABLEAU || t == TOKEN_STRUCTURE || t == TOKEN_IDENTIFIER;
+}
+
 static bool is_type_token(void) {
-    return check(TOKEN_ENTIER) || check(TOKEN_REEL) || check(TOKEN_CHAINE) ||
-           check(TOKEN_BOOLEEN) || check(TOKEN_MONETAIRE) || check(TOKEN_NUMERIQUE) ||
-           check(TOKEN_CARACTERE) || check(TOKEN_DATE) || check(TOKEN_HEURE) ||
-           check(TOKEN_DATEHEURE) || check(TOKEN_DUREE) || check(TOKEN_BUFFER) ||
-           check(TOKEN_UUID) || check(TOKEN_JSON_KW) ||
-           check(TOKEN_PROCEDURE) || check(TOKEN_FONCTION) ||
-           check(TOKEN_TABLEAU) || check(TOKEN_STRUCTURE) || check(TOKEN_IDENTIFIER);
+    return is_type_token_type(parser.current.type);
 }
 
 /* After a type has been parsed, consume an optional nullability/attribute
@@ -24638,6 +25636,14 @@ static void var_declaration_after_est(Token varName) {
     structTypeName.line = 0;
     structTypeName.column = 0;
     structTypeName.type = TOKEN_ERROR;
+    /*  — type-argument d'une instance de classe parametree
+     * (`d est un cDepot de Client`). Capture par peek au moment ou le nom de
+     * classe est lu (parser.scanner est alors positionne juste apres), pose sur
+     * la variable apres sa declaration. */
+    bool  hasGenericArg = false;
+    char  genericArgBuf[32];
+    int   genericArgLen = 0;
+    genericArgBuf[0] = '\0';
     /*  — buffer du nom mangle `COL$Type` quand le type est un membre
      * de collection (qualifie ou nom nu). Portée fonction : structTypeName y
      * pointe jusqu'à la fin (tous les consommateurs recopient). */
@@ -25465,6 +26471,35 @@ static void var_declaration_after_est(Token varName) {
         }
         isStruct = true;
         structTypeName = parser.current;
+        /*  — instance de classe parametree `d est un cDepot de Client` :
+         * capture le type-argument par peek (parser.scanner est positionne juste
+         * apres le nom de classe = parser.current). On ne gate PAS sur le
+         * registre generique (vide en --check ou les voisins ne sont que
+         * prescannes) : des qu'un type connu est suivi de `de <TypeArg>`, on lie
+         * ce type-arg a l'instance. Le `de <TypeArg>` sera consomme normalement
+         * par skip_type_spec plus bas ; ici lecture seule. Le type-arg n'est PAS
+         * valide comme type reel (effacement, lot 1). La liaison est inerte si la
+         * classe n'est pas reellement generique (aucun parametre en `T`). */
+        if (is_any_known_type(structTypeName.start, structTypeName.length)) {
+            Scanner sc = parser.scanner;
+            Token t = scanner_scan_token(&sc);
+            while (t.type == TOKEN_NEWLINE || t.type == TOKEN_SEMICOLON)
+                t = scanner_scan_token(&sc);
+            if (t.type == TOKEN_DE) {
+                Token a = scanner_scan_token(&sc);
+                while (a.type == TOKEN_NEWLINE || a.type == TOKEN_SEMICOLON)
+                    a = scanner_scan_token(&sc);
+                /* Type-arg : un identifiant (classe/struct) OU un type primitif
+                 * (cBoite de entier). Tout token de type est accepte. */
+                if ((a.type == TOKEN_IDENTIFIER || is_type_token_type(a.type))
+                    && a.length > 0 && a.length < (int)sizeof(genericArgBuf)) {
+                    memcpy(genericArgBuf, a.start, (size_t)a.length);
+                    genericArgBuf[a.length] = '\0';
+                    genericArgLen = a.length;
+                    hasGenericArg = true;
+                }
+            }
+        }
         /*  : canonicalise le nom du type pour fixer le dispatch
          * case-insensible en annotation. `r est un HTTPREQUÊTE` strippait
          * en `HTTPREQUETE` (majuscules), clef absente de vm.globals (le
@@ -25593,6 +26628,19 @@ static void var_declaration_after_est(Token varName) {
     record_declared_type(varName, (int)declaredType, isNullable, isUndetectable,
                          hasStructName ? structTypeName.start : NULL,
                          hasStructName ? structTypeName.length : 0);
+    /*  — lie le type-argument (`de Client`) a l'instance de classe
+     * parametree, pour le controle d'homogeneite au site d'appel. */
+    if (hasGenericArg && hasStructName) {
+        record_generic_arg(varName, genericArgBuf, genericArgLen);
+        /*  — conformite au site d'instanciation (`cTrieur de cProduit`) :
+         * si cTrieur contraint son type-parametre par `T implemente iXxx`, le
+         * type-argument concret doit honorer iXxx, sinon erreur compile. Ancre le
+         * diagnostic sur le nom de variable (debut de la declaration). */
+        generic_instantiation_conformance_check(structTypeName.start,
+                                                 structTypeName.length,
+                                                 genericArgBuf, genericArgLen,
+                                                 varName);
+    }
     /*  — pour un `tableau de <TypeUser>`, memorise le type d'element
      * (structure/classe utilisateur uniquement) sur la variable. Le subscript
      * le propagera comme type de receveur pour que `t[i]..prop` du registre
@@ -25968,7 +27016,11 @@ static void var_declaration_after_est(Token varName) {
                      ? structTypeName.length : (int)sizeof(lhsTypeZ) - 1;
             memcpy(lhsTypeZ, structTypeName.start, (size_t)nz);
             lhsTypeZ[nz] = '\0';
-            check_object_struct_mismatch_static(lhsTypeZ);
+            /*  — passe le type-argument de l'instanciation LHS (`de
+             * chaîne`) pour detecter une affectation entre instanciations
+             * distinctes du meme moule generique. */
+            check_object_struct_mismatch_static(lhsTypeZ,
+                                                hasGenericArg ? genericArgBuf : NULL);
         }
         /* Si target = Icone et RHS = literal `icones.X` pur, tag la slot
          * locale fraichement creee avec le nom catalogue X via
@@ -29207,6 +30259,22 @@ static void compile_inline_class_method(InlineMethodKind kind,
                                               sigParamTypes[sigParamCount],
                                               32);
                 }
+                /*  — parametre dont le type est le type-parametre de la
+                 * classe (`a est un T`). Les params de methode ne peuplent pas la
+                 * side-table de type (contrairement aux variables) : on pose le
+                 * type-parametre sur le slot local pour que resolve_var_struct_type
+                 * le rende comme type statique du receveur (dot -> restriction). */
+                if (sigParamCount < MAX_METHOD_PARAMS && current->localCount > 0 &&
+                    is_active_type_param(sigParamTypes[sigParamCount],
+                                         (int)strlen(sigParamTypes[sigParamCount]))) {
+                    Local* lc = &current->locals[current->localCount - 1];
+                    int n = (int)strlen(sigParamTypes[sigParamCount]);
+                    if (n < (int)sizeof(lc->structTypeName)) {
+                        memcpy(lc->structTypeName, sigParamTypes[sigParamCount],
+                               (size_t)n);
+                        lc->structTypeName[n] = '\0';
+                    }
+                }
             }
             /*  — attribut de declaration <utile>/<useful> pose apres le
              * type d'un parametre de METHODE (2e des trois copies du parseur de
@@ -29457,6 +30525,24 @@ static void class_declaration(Token className) {
      * le mode est reinitialise par fichier. */
     g_toplevel_confine = false;
 
+    /*  — classe parametree `cXxx est une Classe de T`.
+     * Le `de <T>` introduit un type-parametre de portee la classe. Par
+     * effacement de type (decision ADR), `T` n'est PAS reifie : il sert
+     * uniquement d'etiquette a la compilation (ne pas rejeter comme type
+     * inconnu dans le corps) et de support au controle d'homogeneite au site
+     * d'appel. Les type-params actifs sont vides a la fermeture de la classe.
+     * Lot 1 : un seul `T`, non contraint (contraintes = lot 2). */
+    active_type_params_clear();
+    if (match_token(TOKEN_DE)) {
+        if (check(TOKEN_IDENTIFIER)) {
+            Token tparam = parser.current;
+            advance_token();
+            active_type_param_add(tparam.start, tparam.length);
+        } else {
+            owl_emit_error_current(E_SYNTAX_EXP_TYPE_PARAM_NAME);
+        }
+    }
+
     /* Convention OWL "1 classe = 1 fichier" : un fichier ne peut declarer
      * qu'UNE seule Classe, et ne peut la melanger avec aucune autre Fenetre/
      * Etat ni code runtime top-level. Ce mapping fichier <-> classe simplifie
@@ -29628,6 +30714,43 @@ static void class_declaration(Token className) {
             advance_token();
             inGlobalBlock = false;
             continue;
+        }
+
+        /*  : ligne de contrainte a sujet nomme `T implemente iX[, iY]`
+         * (, point 2). Reconnue a son sujet = un type-parametre actif de
+         * la classe, elle DEBLOQUE dans le corps les methodes des interfaces
+         * citees sur une valeur de type T. A NE PAS confondre avec la ligne de
+         * classe `implemente iX` (= la classe honore iX, branche suivante). */
+        if (check(TOKEN_IDENTIFIER) &&
+            is_active_type_param(parser.current.start, parser.current.length)) {
+            Scanner peekScan = parser.scanner;
+            Token   peekCur  = parser.current;
+            Token   peekPrev = parser.previous;
+            bool    peekXNL  = crossedNewline;
+            Token tparam = parser.current;
+            advance_token();  /* consume le type-parametre sujet */
+            if (check(TOKEN_IMPLEMENTE)) {
+                advance_token();  /* consume IMPLEMENTE */
+                int tpIdx = active_type_param_index(tparam.start, tparam.length);
+                for (;;) {
+                    if (!check(TOKEN_IDENTIFIER)) {
+                        owl_emit_error_current(E_SYNTAX_EXP_SUPERCLASS_NAME);
+                        break;
+                    }
+                    active_type_param_add_constraint(tpIdx,
+                        parser.current.start, parser.current.length);
+                    advance_token();  /* consume le nom d'interface */
+                    if (!check(TOKEN_COMMA)) break;
+                    advance_token();  /* consume ',' */
+                }
+                continue;
+            }
+            /* Pas une ligne de contrainte : rollback, le parse normal reprend
+             * (un membre nomme comme le type-parametre reste possible). */
+            parser.scanner  = peekScan;
+            parser.current  = peekCur;
+            parser.previous = peekPrev;
+            crossedNewline  = peekXNL;
         }
 
         /*  : `implemente iX` enregistre le contrat. Le check
@@ -30058,6 +31181,17 @@ static void class_declaration(Token className) {
                         fieldTypeTok.type == TOKEN_IDENTIFIER &&
                         type_name_is_structure(fieldTypeTok.start,
                                                fieldTypeTok.length);
+                    /*  : membre dont le type est le type-parametre de la
+                     * classe (`v_contenu est un T`). Memorise pour que `:v_contenu`
+                     * soit reconnu comme valeur de type T (restriction d'ops). */
+                    if (!fieldIsAssoc && !fieldIsArray &&
+                        fieldTypeTok.type == TOKEN_IDENTIFIER &&
+                        is_active_type_param(fieldTypeTok.start,
+                                             fieldTypeTok.length)) {
+                        type_param_member_add(fieldName.start, fieldName.length,
+                                              fieldTypeTok.start,
+                                              fieldTypeTok.length);
+                    }
                     if (!fieldIsAssoc) skip_type_spec();
                     /*  — attribut <Sérialise=...> inline sur un membre
                      * de CLASSE, parité avec les structures. Le corps de classe
@@ -30193,6 +31327,10 @@ static void class_declaration(Token className) {
 
     currentClass = classCompiler.enclosing;
     consume(TOKEN_FIN, E_SYNTAX_EXP_FIN_CLASSE);
+
+    /*  — portee du type-parametre refermee avec la classe : l'ensemble
+     * "actif" ne vaut que pendant le parse du corps. */
+    active_type_params_clear();
 }
 
 /* ================================================================
@@ -36585,7 +37723,7 @@ static void window_declaration(Token windowName, int line) {
      * Env var OWL_DISABLE_PREPASS=1 desactive la pre-passe (utile pour
      * benchmark perf single-pass vs double-passe). Garde-fou silencieux,
      * pas de doc utilisateur — usage interne dev. */
-    if (decl != NULL && getenv("OWL_DISABLE_PREPASS") == NULL) {
+    if (decl != NULL && owl_getenv("OWL_DISABLE_PREPASS") == NULL) {
         Scanner pre = parser.scanner;
         if (parser.current.start != NULL) {
             pre.current = parser.current.start;
@@ -39250,7 +40388,7 @@ static void etat_declaration(Token etatName, int line, bool is_template) {
      * qualifie d'une proc d'Etat (fermeture externe). */
     dsl_aliases_push_scope();
 
-    if (decl != NULL && getenv("OWL_DISABLE_PREPASS") == NULL) {
+    if (decl != NULL && owl_getenv("OWL_DISABLE_PREPASS") == NULL) {
         Scanner pre = parser.scanner;
         if (parser.current.start != NULL) {
             pre.current = parser.current.start;

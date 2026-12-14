@@ -8,9 +8,9 @@
 // Cas nominal (sanity) : toutes les images du lot ont la même taille -> le
 // Tenseur est produit sans erreur, avec la forme attendue.
 PROCEDURE PUBLIQUE scenario_lot_homogene_reste_valide()
-	racine est une chaîne = fRepTemp() + "\owl_test_1693_dataset_homogene"
-	fRepCree(racine + "\chat")
-	fRepCree(racine + "\chien")
+	racine est une chaîne = fRépertoireTemp() + "\owl_test_1693_dataset_homogene"
+	fRépertoireCrée(racine + "\chat")
+	fRépertoireCrée(racine + "\chien")
 	dSauveImagePNG(dCréeImage(4, 4, RVB(0, 255, 0)), racine + "\chat\c1.png")
 	dSauveImagePNG(dCréeImage(4, 4, RVB(0, 255, 0)), racine + "\chat\c2.png")
 	dSauveImagePNG(dCréeImage(4, 4, RVB(255, 255, 0)), racine + "\chien\d1.png")
@@ -23,7 +23,7 @@ PROCEDURE PUBLIQUE scenario_lot_homogene_reste_valide()
 	dbgVérifieEgalité(tX..Forme[3], 4, "H = 4 px (dimensions communes)")
 	dbgVérifieEgalité(tX..Forme[4], 4, "W = 4 px (dimensions communes)")
 
-	fRepSupprime(racine, frRécursif)
+	fRépertoireSupprime(racine, frRécursif)
 FIN
 
 
@@ -31,8 +31,8 @@ FIN
 // première -> .LotEntrées lève une exception rattrapable (plus d'étirement
 // silencieux). Le message cite les dimensions attendues et reçues.
 PROCEDURE PRIVÉE scenario_edge_lot_heterogene_leve_exception()
-	racine est une chaîne = fRepTemp() + "\owl_test_1693_dataset_heterogene"
-	fRepCree(racine + "\classeA")
+	racine est une chaîne = fRépertoireTemp() + "\owl_test_1693_dataset_heterogene"
+	fRépertoireCrée(racine + "\classeA")
 	// Première image du lot : 4×4. Seconde : 8×6 (dimensions différentes).
 	dSauveImagePNG(dCréeImage(4, 4, RVB(0, 255, 0)), racine + "\classeA\a1.png")
 	dSauveImagePNG(dCréeImage(8, 6, RVB(0, 0, 255)), racine + "\classeA\a2.png")
@@ -40,7 +40,7 @@ PROCEDURE PRIVÉE scenario_edge_lot_heterogene_leve_exception()
 	ds est un Dataset de ImageÉtiquetée = ChargeImagesÉtiquetéesDepuisDossier(racine)
 	dbgVérifieEgalité(ds..Taille, 2, "précondition : 2 exemples dans le lot")
 
-	bLevée est un booléen = Faux
+	bLevée   est un booléen = Faux
 	sMessage est une chaîne = ""
 	QUAND EXCEPTION DANS
 		tX est un Tenseur = ds.LotEntrées(2, 1)
@@ -55,5 +55,5 @@ PROCEDURE PRIVÉE scenario_edge_lot_heterogene_leve_exception()
 	dbgVérifieVrai(Position(sMessage, "4x4") > 0, "le message cite les dimensions attendues (4x4)")
 	dbgVérifieVrai(Position(sMessage, "6x8") > 0, "le message cite les dimensions reçues (6x8)")
 
-	fRepSupprime(racine, frRécursif)
+	fRépertoireSupprime(racine, frRécursif)
 FIN

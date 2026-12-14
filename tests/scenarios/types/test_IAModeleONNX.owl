@@ -85,7 +85,7 @@ FIN
 // pas de crash) — même contrat que .Charge (JSON) sur fichier absent, cf.
 // test_IAModeleCheminsErreur.owl.
 PROCEDURE PRIVÉE scenario_edge_charge_onnx_fichier_absent()
-	chemin est une chaîne = fRepTemp() + "owl_test_onnx_absent_xyzzy.onnx"
+	chemin est une chaîne = fRépertoireTemp() + "owl_test_onnx_absent_xyzzy.onnx"
 	dbgVérifieEgalité(fFichierExiste(chemin), Faux, "précondition : le fichier n'existe pas")
 
 	mon est un IAModèle
@@ -101,7 +101,7 @@ FIN
 // "fichier hostile". Même remarque que ci-dessus : si l'import n'est pas
 // disponible, l'erreur porte sur la "méthode absente".
 PROCEDURE PRIVÉE scenario_edge_charge_onnx_fichier_malforme()
-	chemin est une chaîne = fRepTemp() + "owl_test_onnx_malforme.onnx"
+	chemin est une chaîne = fRépertoireTemp() + "owl_test_onnx_malforme.onnx"
 	fSauveTexte(chemin, "ceci n'est pas un protobuf ONNX")
 
 	mon est un IAModèle

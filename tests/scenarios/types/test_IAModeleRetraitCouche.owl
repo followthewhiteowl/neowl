@@ -27,9 +27,9 @@ PROCEDURE PUBLIQUE scenario_retrait_effectif_diminue_nbcouches_et_change_la_sort
 
 	dbgVérifieEgalité(mon..NbCouches, 3, "précondition : 3 couches empilées")
 
-	x est un Tenseur = Tenseur([[1.0, -1.0]])
+	x           est un Tenseur = Tenseur([[1.0, -1.0]])
 	sortieAvant est un Tenseur = mon.Infère(x)
-	formeAvant est un Vecteur = sortieAvant..Forme
+	formeAvant  est un Vecteur = sortieAvant..Forme
 	dbgVérifieEgalité(formeAvant[2], 3, "avant retrait : sortie à 3 colonnes (dernière couche dense 4→3)")
 
 	mon.RetireDernièreCouche()
@@ -37,7 +37,7 @@ PROCEDURE PUBLIQUE scenario_retrait_effectif_diminue_nbcouches_et_change_la_sort
 	dbgVérifieEgalité(mon..NbCouches, 2, ".RetireDernièreCouche() décrémente ..NbCouches de 1")
 
 	sortieApres est un Tenseur = mon.Infère(x)
-	formeApres est un Vecteur = sortieApres..Forme
+	formeApres  est un Vecteur = sortieApres..Forme
 	dbgVérifieEgalité(formeApres[2], 4, "après retrait : la sortie est celle de l'avant-dernière couche (ReLU, 4 colonnes)")
 
 	// Un second retrait enlève la couche ReLU : il ne reste que la couche
@@ -45,7 +45,7 @@ PROCEDURE PUBLIQUE scenario_retrait_effectif_diminue_nbcouches_et_change_la_sort
 	mon.RetireDernièreCouche()
 	dbgVérifieEgalité(mon..NbCouches, 1, "un second retrait enlève la couche ReLU restante")
 	sortieFinale est un Tenseur = mon.Infère(x)
-	formeFinale est un Vecteur = sortieFinale..Forme
+	formeFinale  est un Vecteur = sortieFinale..Forme
 	dbgVérifieEgalité(formeFinale[2], 4, "il ne reste que la couche dense 2→4 : sortie toujours à 4 colonnes")
 FIN
 
@@ -62,7 +62,7 @@ PROCEDURE PUBLIQUE scenario_idiome_transfert_socle_gele_tete_remplacee_apprend()
 	mon.AjouteCoucheDense(8, 5)
 
 	valSocleWavant est une Matrice = mon.Poids(1)..Valeur
-	valSocleBavant est un Vecteur = mon.Biais(1)..Valeur
+	valSocleBavant est un Vecteur  = mon.Biais(1)..Valeur
 
 	mon.Gèle()
 	mon.RetireDernièreCouche()
@@ -72,12 +72,12 @@ PROCEDURE PUBLIQUE scenario_idiome_transfert_socle_gele_tete_remplacee_apprend()
 	dbgVérifieEgalité(mon..NbCouches, 3, "nouvelle tête ajoutée après le retrait")
 
 	valTeteWavant est une Matrice = mon.Poids(2)..Valeur
-	valTeteBavant est un Vecteur = mon.Biais(2)..Valeur
+	valTeteBavant est un Vecteur  = mon.Biais(2)..Valeur
 
 	matX est une Matrice = [[1.0, -1.0, 2.0, 0.5], [0.5, 2.0, -1.0, 1.0], [-1.0, 1.0, 0.5, -2.0], [2.0, -0.5, 1.0, 1.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[1.0, 0.0], [0.0, 1.0], [1.0, 0.0], [0.0, 1.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	opts est un OptionsEntraînement
 	opts..Époques           = 5
@@ -89,9 +89,9 @@ PROCEDURE PUBLIQUE scenario_idiome_transfert_socle_gele_tete_remplacee_apprend()
 	mon.Entraîne(tX, tY, opts)
 
 	valSocleWapres est une Matrice = mon.Poids(1)..Valeur
-	valSocleBapres est un Vecteur = mon.Biais(1)..Valeur
-	valTeteWapres est une Matrice = mon.Poids(2)..Valeur
-	valTeteBapres est un Vecteur = mon.Biais(2)..Valeur
+	valSocleBapres est un Vecteur  = mon.Biais(1)..Valeur
+	valTeteWapres  est une Matrice = mon.Poids(2)..Valeur
+	valTeteBapres  est un Vecteur  = mon.Biais(2)..Valeur
 
 	POUR iLigne = 1 À 4
 		POUR iCol = 1 À 8
@@ -118,16 +118,16 @@ PROCEDURE PUBLIQUE scenario_formes_anglaises_removelastlayer()
 
 	dbgCheckEqual(mon..LayerCount, 3, "precondition: 3 layers stacked")
 
-	x is a Tensor = Tensor([[1.0, -1.0, 0.5]])
+	x            is a Tensor = Tensor([[1.0, -1.0, 0.5]])
 	outputBefore is a Tensor = mon.Infer(x)
-	shapeBefore is a Vector = outputBefore..Shape
+	shapeBefore  is a Vector = outputBefore..Shape
 	dbgCheckEqual(shapeBefore[2], 4, "before removal: output has 4 columns (last dense layer 6->4)")
 
 	mon.RemoveLastLayer()
 	dbgCheckEqual(mon..LayerCount, 2, ".RemoveLastLayer() decrements ..LayerCount by 1")
 
 	outputAfter is a Tensor = mon.Infer(x)
-	shapeAfter is a Vector = outputAfter..Shape
+	shapeAfter  is a Vector = outputAfter..Shape
 	dbgCheckEqual(shapeAfter[2], 6, "after removal: output is the second-to-last layer's (ReLU, 6 columns)")
 FIN
 
@@ -141,19 +141,19 @@ PROCEDURE PUBLIQUE scenario_formes_anglaises_idiome_transfert()
 	base.AddDenseLayer(8, 5)
 
 	baseWeightsBefore is a Matrix = base.Weights(1)..Value
-	baseBiasBefore is a Vector = base.Bias(1)..Value
+	baseBiasBefore    is a Vector = base.Bias(1)..Value
 
 	base.Freeze()
 	base.RemoveLastLayer()
 	base.AddDenseLayer(8, 2)
 
 	headWeightsBefore is a Matrix = base.Weights(2)..Value
-	headBiasBefore is a Vector = base.Bias(2)..Value
+	headBiasBefore    is a Vector = base.Bias(2)..Value
 
 	matX is a Matrix = [[1.0, -1.0, 2.0, 0.5], [0.5, 2.0, -1.0, 1.0], [-1.0, 1.0, 0.5, -2.0], [2.0, -0.5, 1.0, 1.0]]
-	tX is a Tensor = Tensor(matX)
+	tX   is a Tensor = Tensor(matX)
 	matY is a Matrix = [[1.0, 0.0], [0.0, 1.0], [1.0, 0.0], [0.0, 1.0]]
-	tY is a Tensor = Tensor(matY)
+	tY   is a Tensor = Tensor(matY)
 
 	opts is a TrainingOptions
 	opts..Epochs       = 5
@@ -165,9 +165,9 @@ PROCEDURE PUBLIQUE scenario_formes_anglaises_idiome_transfert()
 	base.Train(tX, tY, opts)
 
 	baseWeightsAfter is a Matrix = base.Weights(1)..Value
-	baseBiasAfter is a Vector = base.Bias(1)..Value
+	baseBiasAfter    is a Vector = base.Bias(1)..Value
 	headWeightsAfter is a Matrix = base.Weights(2)..Value
-	headBiasAfter is a Vector = base.Bias(2)..Value
+	headBiasAfter    is a Vector = base.Bias(2)..Value
 
 	POUR iLigne = 1 À 4
 		POUR iCol = 1 À 8
@@ -196,21 +196,21 @@ PROCEDURE PUBLIQUE scenario_round_trip_persistance_preserve_structure_reduite()
 
 	dbgVérifieEgalité(mon..NbCouches, 3, "précondition : socle (dense+ReLU) + nouvelle tête à 2 sorties")
 
-	x est un Tenseur = Tenseur([1.0,-0.5, 2.0])
+	x                est un Tenseur = Tenseur([1.0,-0.5, 2.0])
 	sortieAvantSauve est un Tenseur = mon.Infère(x)
-	valSortieAvant est un Vecteur = sortieAvantSauve..Valeur
+	valSortieAvant   est un Vecteur = sortieAvantSauve..Valeur
 
-	chemin est une chaîne = fRepTemp() + "owl_test_iamodele_1816_retrait_roundtrip.json"
+	chemin      est une chaîne = fRépertoireTemp() + "owl_test_iamodele_1816_retrait_roundtrip.json"
 	succèsSauve est un booléen = mon.Sauve(chemin)
 	dbgVérifieEgalité(succèsSauve, Vrai, ".Sauve d'un modèle avec tête retirée/remplacée réussit")
 
-	frais est un IAModèle
-	succèsCharge est un booléen = frais.Charge(chemin)
+	frais        est un IAModèle
+	succèsCharge est un booléen  = frais.Charge(chemin)
 	dbgVérifieEgalité(succèsCharge, Vrai, ".Charge dans un modèle frais réussit")
 	dbgVérifieEgalité(frais..NbCouches, 3, "rechargement : la structure réduite (3 couches) est préservée")
 
 	sortieApresCharge est un Tenseur = frais.Infère(x)
-	valSortieApres est un Vecteur = sortieApresCharge..Valeur
+	valSortieApres    est un Vecteur = sortieApresCharge..Valeur
 
 	dbgVérifieEgalité(valSortieApres[1], valSortieAvant[1], "rechargement : même prédiction qu'avant sauvegarde (colonne 1), AU BIT PRÈS")
 	dbgVérifieEgalité(valSortieApres[2], valSortieAvant[2], "rechargement : même prédiction qu'avant sauvegarde (colonne 2), AU BIT PRÈS")

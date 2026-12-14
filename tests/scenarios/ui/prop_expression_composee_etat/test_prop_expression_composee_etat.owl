@@ -13,7 +13,7 @@ PROCEDURE scenario_etat_expression_composee_rend_une_fois()
 	TestModeHeadless(Vrai)
 
 	iDestination(iPDFGénérique,
-	fRepTemp() + "\owl_test_prop_etat.pdf")
+	fRépertoireTemp() + "\owl_test_prop_etat.pdf")
 	iImprimeEtat(ETAT_ProprieteExprComposee)
 	iFinImprime()
 

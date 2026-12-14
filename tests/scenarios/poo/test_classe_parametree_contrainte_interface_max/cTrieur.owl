@@ -1,0 +1,12 @@
+// Classe cTrieur de T : la contrainte T implemente iComparable débloque,
+// dans le corps, l'appel de la méthode Rang() sur une valeur de type T.
+cTrieur est une Classe de T
+	T implemente iComparable
+PUBLIC
+	PROCEDURE Max(oA est un T, oB est un T) : T
+		SI oA.Rang() > oB.Rang() ALORS
+			RENVOYER oA
+		FIN
+		RENVOYER oB
+	FIN
+FIN

@@ -78,7 +78,7 @@ PROCEDURE PRIVÉE scenario_edge_chemin_utf8_accents()
 	// La police doit se charger depuis un chemin contenant des accents
 	// (ouverture du vrai nom disque, pas une relecture narrow mojibake).
 	img          est une Image  = dCréeImage(400, 300)
-	cheminPolice est une chaîne = fRepTemp() + fSep() + "police_éàü.ttf"
+	cheminPolice est une chaîne = fRépertoireTemp() + fSep() + "police_éàü.ttf"
 	copie        est un booléen
 	bOk          est un booléen
 

@@ -37,17 +37,16 @@
 #include "http_service_runtime.h"
 #include "http_openapi.h"
 #include "startup_window.h"
+#include "owl_os.h"
 
 #include <errno.h>
 #include <sys/stat.h>
-#include <dirent.h>
 
+/* owl_chdir / owl_getcwd viennent d'owl_os (variantes larges UTF-8). Ne restent
+ * locaux ici que les wrappers de descripteurs de fichiers (fd, pas chemin OS). */
 #ifdef _WIN32
-#  include <direct.h>
 #  include <io.h>
 #  include <fcntl.h>          /* _O_BINARY (bascule de mode sur fd 1) */
-#  define owl_getcwd(buf, sz)  _getcwd((buf), (sz))
-#  define owl_chdir(path)      _chdir((path))
 #  define owl_fileno           _fileno
 #  define owl_dup              _dup
 #  define owl_dup2             _dup2
@@ -55,8 +54,6 @@
 #else
 #  include <unistd.h>
 #  include <sys/select.h>
-#  define owl_getcwd(buf, sz)  getcwd((buf), (sz))
-#  define owl_chdir(path)      chdir((path))
 #  define owl_fileno           fileno
 #  define owl_dup              dup
 #  define owl_dup2             dup2
@@ -76,13 +73,12 @@
  * non trouvé. Si plusieurs matches, prend le PREMIER trouvé (DFS) — c'est
  * un raccourci CLI, on n'essaie pas d'être exhaustif. */
 static char* find_owl_file_recursive(const char* root, const char* name) {
-    DIR* dir = opendir(root);
+    OwlDir* dir = owl_opendir(root);
     if (dir == NULL) return NULL;
     char* result = NULL;
     int nameLen = (int)strlen(name);
-    struct dirent* entry;
-    while ((entry = readdir(dir)) != NULL) {
-        const char* en = entry->d_name;
+    const char* en;
+    while ((en = owl_readdir(dir)) != NULL) {
         if (en[0] == '.') continue;
         size_t rootLen = strlen(root);
         size_t enLen = strlen(en);
@@ -111,7 +107,7 @@ static char* find_owl_file_recursive(const char* root, const char* name) {
             free(fullPath);
         }
     }
-    closedir(dir);
+    owl_closedir(dir);
     return result;
 }
 
@@ -3186,7 +3182,7 @@ static void doc_baseline_load(const char* tplPath, DocBaseline* bl) {
     if (path[0]) snprintf(full, sizeof(full), "%s/tools/doc_fiches_baseline.tsv", path);
     else         snprintf(full, sizeof(full), "tools/doc_fiches_baseline.tsv");
 
-    FILE* f = fopen(full, "rb");
+    FILE* f = owl_fopen(full, "rb");
     if (!f) return;   /* bootstrap : pas de baseline */
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);
@@ -3289,7 +3285,7 @@ static void dump_doc_fiches(void) {
 }
 
 static void dump_doc_html(const char* tplPath) {
-    FILE* tf = fopen(tplPath, "rb");
+    FILE* tf = owl_fopen(tplPath, "rb");
     if (!tf) {
         fprintf(stderr, "owl --dump-doc-html: template introuvable: %s\n", tplPath);
         return;
@@ -3666,8 +3662,19 @@ static void dump_doc_html(const char* tplPath) {
         printf("{\"kind\":\"widget\",\"name\":"); json_escape(stdout, key);
         printf(",\"ascii\":"); json_escape(stdout, key);
         if (k->nameEN) { printf(",\"en\":"); json_escape(stdout, k->nameEN); }
-        printf(",\"cat\":\"Interface\",\"widgetkind\":\"bloc\"");
-        doc_emit_cat_en("Interface");
+        /* ServiceREST / OperationHTTP ne sont pas des champs d'interface : ce
+         * sont des constructions de service web. On les sort sous la catégorie
+         * "Service web" (EN "Web service") avec un marqueur `badge` qui écarte
+         * le libellé "Control" côté viewer. Le `kind` reste "widget" (filtrage
+         * / grouping / coloration de la liste inchangés). Le reste du lot
+         * (CelluleTable, sous-blocs d'État) reste légitimement en Interface. */
+        if (strcmp(key, "ServiceREST") == 0 || strcmp(key, "OperationHTTP") == 0) {
+            printf(",\"cat\":\"Service web\",\"widgetkind\":\"bloc\",\"badge\":\"service\"");
+            printf(",\"catEN\":\"Web service\"");
+        } else {
+            printf(",\"cat\":\"Interface\",\"widgetkind\":\"bloc\"");
+            doc_emit_cat_en("Interface");
+        }
         doc_emit_desc(k->descFR, k->descEN);
         doc_emit_member_xref(k->nameFR);
         printf("}");
@@ -4585,7 +4592,7 @@ static void print_json_escaped(const char* s) {
 static char* path_canonicalize(const char* in, char* out, size_t outSize) {
     char resolved[1024];
 #ifdef _WIN32
-    if (_fullpath(resolved, in, sizeof(resolved)) == NULL) {
+    if (owl_fullpath(resolved, in, sizeof(resolved)) != 0) {
         snprintf(resolved, sizeof(resolved), "%s", in);
     }
 #else
@@ -5555,9 +5562,9 @@ int handle_check_server_command(void) {
      * se remplit (~64 Ko) et, comme le serveur est mono-thread, il se
      * bloquerait lui-meme sur un gros projet. Meme recette que le self-test
      * compile-error. */
-    const char* tmpDir = getenv("TMP");
-    if (tmpDir == NULL || tmpDir[0] == '\0') tmpDir = getenv("TEMP");
-    if (tmpDir == NULL || tmpDir[0] == '\0') tmpDir = getenv("TMPDIR");
+    const char* tmpDir = owl_getenv("TMP");
+    if (tmpDir == NULL || tmpDir[0] == '\0') tmpDir = owl_getenv("TEMP");
+    if (tmpDir == NULL || tmpDir[0] == '\0') tmpDir = owl_getenv("TMPDIR");
     if (tmpDir == NULL || tmpDir[0] == '\0') tmpDir = ".";
     char capturePath[1024];
     snprintf(capturePath, sizeof(capturePath), "%s/owl_check_server_%lu.out",
@@ -5632,7 +5639,7 @@ int handle_check_server_command(void) {
 
         long capLen = 0;
         char* verdict = NULL;
-        FILE* capFile = fopen(capturePath, "rb");
+        FILE* capFile = owl_fopen(capturePath, "rb");
         if (capFile != NULL) {
             fseek(capFile, 0, SEEK_END);
             capLen = ftell(capFile);
@@ -7112,7 +7119,7 @@ static void owl_new_projet_sanitize_ident(const char* raw, char* out, size_t out
 
 /*  — vrai si `name` (dans le dossier courant) existe deja. */
 static bool owl_new_cwd_has_file(const char* name) {
-    FILE* f = fopen(name, "rb");
+    FILE* f = owl_fopen(name, "rb");
     if (f == NULL) return false;
     fclose(f);
     return true;
@@ -7640,7 +7647,7 @@ int handle_translate_command(int argc, char* argv[]) {
     }
 
     if (outPath != NULL) {
-        FILE* f = fopen(outPath, "wb");
+        FILE* f = owl_fopen(outPath, "wb");
         if (f == NULL) {
             fprintf(stderr, "owl translate: impossible d'ecrire '%s'.\n", outPath);
             free(translated);
@@ -8597,7 +8604,19 @@ int main(int argc, char* argv[]) {
     }
 
     /* Build command : la commande a ete deplacee dans owl-build (binaire
-     * dedie au packaging). owl.exe reste runtime-only. */
+     * dedie au packaging). owl.exe reste runtime-only. On intercepte `owl
+     * build` AVANT le fallback « lance le dossier/fichier » : sans ca il
+     * tombait sur « aucun point d'entree ... dans 'build' » (EXIT 0),
+     * trompeur pour qui cherche a packager. Renvoi vers l'outil dedie et la
+     * fiche packaging ; EXIT 64 (usage-error CLI). */
+    if (argc >= 2 && strcmp(argv[1], "build") == 0) {
+        fprintf(stderr,
+                "owl build : la creation d'un executable se fait avec l'outil "
+                "dedie owl-build.\n"
+                "Voir `owl learn packaging` pour la marche a suivre.\n");
+        return 64;
+    }
+
     /* Format command : handle_fmt_command fait son propre vm_init + pose le
      * provider de canon registry (le formatter canonise contre le registre
      * vivant). Pas le vm_init global ci-dessous. */

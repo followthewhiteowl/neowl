@@ -1,15 +1,15 @@
 Trace("=== ErreurDetectee wired ===")
 
-okDir est une chaîne = fRepTemp() + "/owl_err_test"
-fRepCree(okDir)
+okDir est une chaîne = fRépertoireTemp() + "/owl_err_test"
+fRépertoireCrée(okDir)
 
 // Happy path: no error
 fSauveTexte(okDir + "/ok.txt", "hello")
 dbgVérifieFaux(ErreurDétectée, "Sauvegarde reussie: pas d'erreur")
 
 // Failure: open non-existent
-h est un entier = fOuvre("/chemin/vraiment/inexistant/zzz.txt", foLecture)
-dbgVérifieEgalité(h,-1, "fOuvre fail: retour -1")
+h est un FichierDisque = fOuvre("/chemin/vraiment/inexistant/zzz.txt", foLecture)
+dbgVérifieEgalité(h, Null, "fOuvre fail: retour Null")
 dbgVérifieVrai(ErreurInfo() <> "", "ErreurInfo capture erreur apres fail")
 dbgVérifieVrai(Position(ErreurInfo(errMessage), "fOuvre") > 0, "Message contient 'fOuvre'")
 
@@ -30,6 +30,6 @@ dbgVérifieVrai(Position(ErreurInfo(errMessage), "source") > 0, "Message mention
 fSauveTexte(okDir + "/ok2.txt", "data")
 dbgVérifieFaux(ErreurDétectée, "Reset apres reussite")
 
-fRepSupprime(okDir, Vrai)
+fRépertoireSupprime(okDir, Vrai)
 
 dbgBilanTest()

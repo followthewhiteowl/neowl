@@ -28,7 +28,7 @@ static int csprng_bytes(unsigned char* buf, size_t len) {
     NTSTATUS s = BCryptGenRandom(NULL, buf, (ULONG)len, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
     return (s == 0) ? 0 : -1;
 #else
-    FILE* f = fopen("/dev/urandom", "rb");
+    FILE* f = fopen("/dev/urandom", "rb");   /* narrow-ok */
     if (!f) return -1;
     size_t n = fread(buf, 1, len, f);
     fclose(f);

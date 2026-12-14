@@ -17,7 +17,7 @@ FEN_RenduImageChampPng est une Fenêtre
 			Hauteur                            = 100
 			Cadrage                            = cadEtire
 			Style..CadreExtérieur..CouleurFond = RVB(255, 0, 255)
-			Image                              = fRepTemp() + fSep() + "owl_test_2501_champ_image.png"
+			Image                              = fRépertoireTemp() + fSep() + "owl_test_2501_champ_image.png"
 		FIN
 	FIN
 FIN

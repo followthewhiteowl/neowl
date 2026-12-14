@@ -3,7 +3,7 @@
 // erreur bloquante.
 
 PROCEDURE PUBLIQUE test_cle_absente_avec_defaut()
-	chemin est une chaîne = fRepTemp() + "test_regr_parametres_absente_avecdefaut.json"
+	chemin est une chaîne = fRépertoireTemp() + "test_regr_parametres_absente_avecdefaut.json"
 	ParamètreInitialise(paramJSON, chemin)
 
 	valeur est une chaîne = ParamètreCharge("N'existe pas", "repli")
@@ -12,7 +12,7 @@ PROCEDURE PUBLIQUE test_cle_absente_avec_defaut()
 FIN
 
 PROCEDURE PUBLIQUE test_cle_absente_sans_defaut()
-	chemin est une chaîne = fRepTemp() + "test_regr_parametres_absente_sansdefaut.json"
+	chemin est une chaîne = fRépertoireTemp() + "test_regr_parametres_absente_sansdefaut.json"
 	ParamètreInitialise(paramJSON, chemin)
 
 	valeur est une chaîne = ParamètreCharge("N'existe pas non plus")

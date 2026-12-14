@@ -15,7 +15,7 @@ PROCEDURE callback_fin(nPages est un entier)
 FIN
 
 PROCEDURE PUBLIQUE scenario_saut_manuel_et_propriete_restent_inchanges()
-	sChemin est une chaîne = fRepTemp() + "\owl_test_etat_pagination_manuel.pdf"
+	sChemin est une chaîne = fRépertoireTemp() + "\owl_test_etat_pagination_manuel.pdf"
 	iDestination(iPDFGénérique, sChemin)
 	iImprimeEtat(ETAT_PaginationManuel)
 	iFinImprime()

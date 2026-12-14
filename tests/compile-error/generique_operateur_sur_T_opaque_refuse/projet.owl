@@ -1,0 +1,8 @@
+// Marker projet — expose cCalc.owl comme voisin de main.owl (mode projet,
+// scan recursif : le corps de cCalc.PlusGrand() est compilé).
+
+AppFixture est un Projet
+	PROPRIETES
+		Langues = [langueFrançais]
+	FIN
+FIN

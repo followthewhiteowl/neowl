@@ -15,7 +15,7 @@ PROCEDURE callback_observe(sEvenement est une chaîne)
 FIN
 
 PROCEDURE PUBLIQUE scenario_affectation_nue_lecture_ecrit_la_propriete()
-	iDestination(iPDFGénérique, fRepTemp() + "\owl_test_etat_lecture_affectation_nue_bare.pdf")
+	iDestination(iPDFGénérique, fRépertoireTemp() + "\owl_test_etat_lecture_affectation_nue_bare.pdf")
 	iImprimeEtat(ETAT_LectureAffectationNueBare)
 	iFinImprime()
 

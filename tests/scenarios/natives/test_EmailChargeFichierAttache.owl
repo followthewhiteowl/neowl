@@ -11,7 +11,7 @@ PROCEDURE PUBLIQUE scenario_ecfa_fichier_absent()
 	e..Expéditeur   = "alice@example.org"
 	e..Destinataire = ["bob@example.org"]
 
-	ok est un booléen = EmailChargeFichierAttaché(e, fRepTemp() + "\_2084_inexistant_9f3k2.dat")
+	ok      est un booléen = EmailChargeFichierAttaché(e, fRépertoireTemp() + "\_2084_inexistant_9f3k2.dat")
 	bErreur est un booléen = ErreurDétectée
 	dbgVérifieFaux(ok, "EmailChargeFichierAttaché renvoie Faux sur un chemin inexistant")
 	dbgVérifieVrai(bErreur, "une erreur est détectée sur un chemin inexistant")
@@ -22,7 +22,7 @@ FIN
 // Cas B : fichier réellement présent sur disque — une emailAttache est ajoutée à
 // e..Attache, avec un contenu non vide et le nom du fichier chargé.
 PROCEDURE PUBLIQUE scenario_ecfa_fichier_existant()
-	chemin est une chaîne = fRepTemp() + "\_2084_attache_ok.txt"
+	chemin est une chaîne = fRépertoireTemp() + "\_2084_attache_ok.txt"
 	fSupprime(chemin)
 	fSauveTexte(chemin, "contenu de la pièce jointe de test")
 

@@ -1,0 +1,8 @@
+// Marker projet — expose cBoite.owl comme voisin de main.owl (mode projet,
+// scan recursif : le corps de cBoite.Decrit() est compile).
+
+AppFixture est un Projet
+	PROPRIETES
+		Langues = [langueFrançais]
+	FIN
+FIN

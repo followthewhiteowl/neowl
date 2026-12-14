@@ -22,6 +22,7 @@
 #include "owl_stdlib.h"
 #include "owl_errors.h"
 #include "owl_registry.h"
+#include "owl_os.h"   /* owl_getenv — frontiere UTF-8 */
 #include "owl_pdf.h"
 #include "owl_image.h"     /* render_etat_image : owl_image_save_png pour ObjImage */
 #include "pdf_postprocess.h"
@@ -1381,8 +1382,8 @@ static void render_etat_image(OwlPdfDoc* d, const OwlControlDecl* ctrl) {
         OwlImage* handle = stdlib_image_get_handle(iv);
         if (!handle) { render_etat_cadre(d, ctrl, x, y, cx2, cy2); return; }
         /* Tempfile PNG : nom unique base sur le pointeur instance + pid. */
-        const char* tmpDir = getenv("TEMP");
-        if (!tmpDir) tmpDir = getenv("TMP");
+        const char* tmpDir = owl_getenv("TEMP");
+        if (!tmpDir) tmpDir = owl_getenv("TMP");
         if (!tmpDir) tmpDir = "/tmp";
         snprintf(tmpPath, sizeof(tmpPath), "%s/owl_etat_img_%p_%d.png",
                  tmpDir, (void*)AS_INSTANCE(iv), (int)getpid());
@@ -1406,7 +1407,7 @@ static void render_etat_image(OwlPdfDoc* d, const OwlControlDecl* ctrl) {
     render_etat_cadre(d, ctrl, x, y, cx2, cy2);
 
     /* Cleanup tempfile. */
-    if (tmpPath[0]) remove(tmpPath);
+    if (tmpPath[0]) owl_remove(tmpPath);
 }
 
 /*  — Champ CodeBarres dans un Etat : parite avec le Champ Image.
@@ -1472,8 +1473,8 @@ static void render_etat_codebarre(OwlPdfDoc* d, const OwlControlDecl* ctrl) {
     OwlImage* handle = stdlib_image_get_handle(imgV);
     char tmpPath[512] = {0};
     if (handle) {
-        const char* tmpDir = getenv("TEMP");
-        if (!tmpDir) tmpDir = getenv("TMP");
+        const char* tmpDir = owl_getenv("TEMP");
+        if (!tmpDir) tmpDir = owl_getenv("TMP");
         if (!tmpDir) tmpDir = "/tmp";
         snprintf(tmpPath, sizeof(tmpPath), "%s/owl_etat_cb_%p_%d.png",
                  tmpDir, (void*)AS_INSTANCE(imgV), (int)getpid());
@@ -1489,7 +1490,7 @@ static void render_etat_codebarre(OwlPdfDoc* d, const OwlControlDecl* ctrl) {
 
     /* Cadre PAR-DESSUS l'image (decoration de zone, comme le Champ Image). */
     render_etat_cadre(d, ctrl, x, y, cx2, cy2);
-    if (tmpPath[0]) remove(tmpPath);
+    if (tmpPath[0]) owl_remove(tmpPath);
 }
 
 /* Trigger l'event 'AvantImpression' (canon) sur un sous-control Etat

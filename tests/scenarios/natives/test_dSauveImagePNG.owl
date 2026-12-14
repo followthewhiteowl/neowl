@@ -12,7 +12,7 @@ PROCEDURE PUBLIQUE scenario_sauvegarde_nominal()
 
 	// Créer une image 50x50 pixels avec fond bleu
 	img    = dCréeImage(50, 50, RVB(0, 0, 255))
-	chemin = fRepTemp() + "test_nominal.png"
+	chemin = fRépertoireTemp() + "test_nominal.png"
 
 	// Sauvegarder l'image au format PNG
 	succès = dSauveImagePNG(img, chemin)
@@ -30,7 +30,7 @@ PROCEDURE PUBLIQUE scenario_round_trip_dimensions_preservees()
 
 	// Créer une image avec une couleur spécifique
 	imgSource = dCréeImage(100, 100, RVB(128, 64, 32))
-	chemin    = fRepTemp() + "test_round_trip.png"
+	chemin    = fRépertoireTemp() + "test_round_trip.png"
 
 	// Sauvegarder puis recharger
 	dSauveImagePNG(imgSource, chemin)
@@ -54,7 +54,7 @@ PROCEDURE PUBLIQUE scenario_transparence_optionnelle()
 
 	// Créer une image avec fond magenta
 	img    = dCréeImage(40, 40, couleurTransparente)
-	chemin = fRepTemp() + "test_transparence.png"
+	chemin = fRépertoireTemp() + "test_transparence.png"
 
 	// Sauvegarder avec couleur de transparence (magenta devient transparent)
 	succès      = dSauveImagePNG(img, chemin, couleurTransparente)
@@ -73,7 +73,7 @@ PROCEDURE PUBLIQUE scenario_canal_alpha_preserve()
 
 	// Créer une image avec canal alpha (défaut de dCréeImage)
 	img    = dCréeImage(30, 30, RVB(100, 150, 200))
-	chemin = fRepTemp() + "test_alpha.png"
+	chemin = fRépertoireTemp() + "test_alpha.png"
 
 	// Sauvegarder l'image
 	succès      = dSauveImagePNG(img, chemin)
@@ -96,8 +96,8 @@ PROCEDURE PUBLIQUE scenario_dimensions_variees()
 	imgPetite = dCréeImage(10, 10, RVB(100, 100, 100))
 	imgGrande = dCréeImage(200, 150, RVB(200, 200, 200))
 
-	cheminPetite = fRepTemp() + "test_petite.png"
-	cheminGrande = fRepTemp() + "test_grande.png"
+	cheminPetite = fRépertoireTemp() + "test_petite.png"
+	cheminGrande = fRépertoireTemp() + "test_grande.png"
 
 	// Sauvegarder les deux
 	succèsPetite = dSauveImagePNG(imgPetite, cheminPetite)
@@ -119,7 +119,7 @@ PROCEDURE PRIVÉE scenario_edge_dimension_minimale()
 
 	// Image 1x1 pixel (dimension minimale)
 	img    = dCréeImage(1, 1, Blanc)
-	chemin = fRepTemp() + "test_1x1.png"
+	chemin = fRépertoireTemp() + "test_1x1.png"
 
 	succès = dSauveImagePNG(img, chemin)
 
@@ -138,7 +138,7 @@ PROCEDURE PRIVÉE scenario_edge_ecrasement_fichier_existant()
 	img1 = dCréeImage(20, 20, RVB(255, 0, 0))
 	img2 = dCréeImage(20, 20, RVB(0, 255, 0))
 
-	chemin = fRepTemp() + "test_ecrase.png"
+	chemin = fRépertoireTemp() + "test_ecrase.png"
 
 	// Sauvegarder la première, puis écraser avec la seconde
 	succès1 = dSauveImagePNG(img1, chemin)
@@ -174,7 +174,7 @@ PROCEDURE PRIVÉE scenario_edge_sans_extension()
 
 	// La doc indique que l'extension n'est pas obligatoire
 	img    = dCréeImage(15, 15, RVB(111, 111, 111))
-	chemin = fRepTemp() + "test_sans_ext"
+	chemin = fRépertoireTemp() + "test_sans_ext"
 
 	succès = dSauveImagePNG(img, chemin)
 
@@ -184,7 +184,7 @@ FIN
 
 PROCEDURE PRIVÉE scenario_edge_chemin_utf8_accents()
 	couleurMagenta est un entier  = RVB(255, 0, 255)
-	cheminUTF8     est une chaîne = fRepTemp() + fSep() + "test_éàü_ñ_png.png"
+	cheminUTF8     est une chaîne = fRépertoireTemp() + fSep() + "test_éàü_ñ_png.png"
 	img            est une Image
 	res            est un booléen
 
@@ -211,7 +211,7 @@ PROCEDURE PRIVÉE scenario_edge_couleur_noire_transparente()
 
 	// Créer une image noire et la rendre transparente
 	img    = dCréeImage(30, 30, couleurNoir)
-	chemin = fRepTemp() + "test_noir_transparent.png"
+	chemin = fRépertoireTemp() + "test_noir_transparent.png"
 
 	dSauveImagePNG(img, chemin, couleurNoir)
 

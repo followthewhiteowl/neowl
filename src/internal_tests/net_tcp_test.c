@@ -252,6 +252,146 @@ static void test_loopback(void) {
     owl_tcp_global_shutdown();
 }
 
+/* ================================================================
+ * Regression SIGPIPE/EPIPE.
+ *
+ * Un write() sur une socket dont le pair a disparu leve SIGPIPE sous
+ * POSIX. Sans ignore global (owl_install_interrupt_handler, branche
+ * POSIX), le process entier MEURT (rc 141 = 128+SIGPIPE) des la premiere
+ * ecriture sur pipe casse. Avec l'ignore, send() renvoie -1/EPIPE et la
+ * couche net doit le traiter comme une fin de connexion propre.
+ *
+ * Ce test force un RST (SO_LINGER a 0 cote serveur avant close) puis
+ * ecrit en boucle : il PROUVE deux choses d'un coup :
+ *   1. le process SURVIT a l'ecriture sur pipe casse (sans l'ignore, il
+ *      serait tue avant meme d'imprimer le bilan de la famille) ;
+ *   2. owl_tcp_send rend une erreur propre (pas de boucle, pas de hang).
+ *
+ * Windows n'a pas SIGPIPE : send rend WSAECONNRESET, meme issue (erreur
+ * propre), donc le test reste vert sans changer de comportement. */
+
+typedef struct {
+    int port;
+    int ready;
+} ResetCtx;
+
+#ifdef _WIN32
+static DWORD WINAPI reset_server_thread(LPVOID arg) {
+#else
+static void* reset_server_thread(void* arg) {
+#endif
+    ResetCtx* ctx = (ResetCtx*)arg;
+    ctx->ready = 0;
+
+#ifdef _WIN32
+    SOCKET srv = socket(AF_INET, SOCK_STREAM, 0);
+    if (srv == INVALID_SOCKET) return 0;
+#else
+    int srv = socket(AF_INET, SOCK_STREAM, 0);
+    if (srv < 0) return NULL;
+#endif
+    int one = 1;
+    setsockopt(srv, SOL_SOCKET, SO_REUSEADDR, (const char*)&one, sizeof(one));
+
+    struct sockaddr_in addr = {0};
+    addr.sin_family      = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port        = htons(0);
+    if (bind(srv, (struct sockaddr*)&addr, sizeof(addr)) != 0) goto ferme_srv;
+
+    socklen_t addrLen = sizeof(addr);
+    if (getsockname(srv, (struct sockaddr*)&addr, &addrLen) != 0) goto ferme_srv;
+    ctx->port = ntohs(addr.sin_port);
+    if (listen(srv, 1) != 0) goto ferme_srv;
+    ctx->ready = 1;
+
+#ifdef _WIN32
+    SOCKET cli = accept(srv, NULL, NULL);
+    closesocket(srv);
+    if (cli == INVALID_SOCKET) return 0;
+#else
+    int cli = accept(srv, NULL, NULL);
+    close(srv);
+    if (cli < 0) return NULL;
+#endif
+    /* SO_LINGER timeout 0 -> close() envoie un RST, pas un FIN propre :
+     * garantit que la prochaine ecriture du client tombe sur EPIPE/ECONNRESET
+     * de maniere deterministe (pas de demi-close qui laisserait le write
+     * reussir en buffer). */
+    struct linger lg; lg.l_onoff = 1; lg.l_linger = 0;
+    setsockopt(cli, SOL_SOCKET, SO_LINGER, (const char*)&lg, sizeof(lg));
+#ifdef _WIN32
+    closesocket(cli);
+    return 0;
+#else
+    close(cli);
+    return NULL;
+#endif
+
+ferme_srv:
+#ifdef _WIN32
+    closesocket(srv);
+    return 0;
+#else
+    close(srv);
+    return NULL;
+#endif
+}
+
+static void test_epipe_broken_peer(void) {
+    TCP_CHECK(owl_tcp_global_init(), "global_init pre test_epipe");
+
+    ResetCtx ctx = {0, 0};
+    tcp_thread_t th;
+#ifdef _WIN32
+    th = CreateThread(NULL, 0, reset_server_thread, &ctx, 0, NULL);
+    int rc = (th != NULL) ? 0 : -1;
+#else
+    int rc = pthread_create(&th, NULL, reset_server_thread, &ctx);
+#endif
+    TCP_CHECK(rc == 0, "spawn reset server thread");
+    if (rc != 0) { owl_tcp_global_shutdown(); return; }
+
+    int ready = 0, waited = 0;
+    while (!ctx.ready && waited < 2000) {
+#ifdef _WIN32
+        Sleep(10);
+#else
+        struct timespec ts = { 0, 10 * 1000 * 1000 }; nanosleep(&ts, NULL);
+#endif
+        waited += 10;
+    }
+    ready = ctx.ready;
+    TCP_CHECK(ready, "reset server ready in 2s");
+    if (!ready) { join_server(th); owl_tcp_global_shutdown(); return; }
+
+    OwlTcpSocket s;
+    owl_tcp_init(&s);
+    bool connected = owl_tcp_connect(&s, "127.0.0.1", ctx.port, 2000);
+    TCP_CHECK(connected, "client connect au reset server");
+    if (!connected) { join_server(th); owl_tcp_global_shutdown(); return; }
+
+    /* Le serveur a accepte puis close(RST). Laisse le RST arriver. */
+    join_server(th);
+
+    /* Ecrit en boucle sur le pair disparu : sans l'ignore SIGPIPE global,
+     * le process serait TUE ici (jamais atteindre les asserts ci-dessous
+     * -> self-test net en rc 141). Avec l'ignore, send rend -1 au plus
+     * tard au 2e envoi (le 1er peut encore partir en buffer avant le RST). */
+    char gros[8192];
+    memset(gros, 'X', sizeof(gros));
+    int echec_vu = 0;
+    for (int i = 0; i < 64 && !echec_vu; i++) {
+        int n = owl_tcp_send(&s, gros, sizeof(gros));
+        if (n < 0) echec_vu = 1;
+    }
+    TCP_CHECK(echec_vu, "ecriture sur pair RST rend une erreur (pas de mort SIGPIPE)");
+    TCP_CHECK(s.last_error[0] != '\0', "last_error rempli apres EPIPE");
+
+    owl_tcp_close(&s);
+    owl_tcp_global_shutdown();
+}
+
 int net_tcp_self_test_run(void) {
     g_pass = 0;
     g_fail = 0;
@@ -259,6 +399,7 @@ int net_tcp_self_test_run(void) {
     test_global_init();
     test_connect_refused();
     test_loopback();
+    test_epipe_broken_peer();
 
     printf("net_tcp self-test: %d pass, %d fail\n", g_pass, g_fail);
     return g_fail;

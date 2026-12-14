@@ -30,7 +30,7 @@ dbgVérifieVrai(ErreurInfo(errCode) <> "", "T2: errCode non vide (ChaineVersJSON
 
 // ----- T3 : fOuvre sur chemin invalide -----
 ErreurRAZ()
-h est un entier = fOuvre("////chemin/qui/n/existe/pas", foLecture)
+h est un FichierDisque = fOuvre("////chemin/qui/n/existe/pas", foLecture)
 dbgVérifieVrai(ErreurInfo() <> "", "T3: errMessage non vide (fOuvre)")
 dbgVérifieVrai(ErreurInfo(errCode) <> "", "T3: errCode non vide (fOuvre)")
 

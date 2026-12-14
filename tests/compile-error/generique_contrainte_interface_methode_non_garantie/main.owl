@@ -1,0 +1,7 @@
+// Génériques (, lot 2b) : dans un générique contraint par
+// « T implemente iComparable », un appel de méthode sur un CHAMP de type T qui
+// n'est PAS garanti par la contrainte doit être refusé à la compilation.
+unTrieur est un cTrieurBuggy de cClient
+unClient est un cClient("Alice", 30)
+unTrieur.Pose(unClient)
+Trace(unTrieur.Decrit())

@@ -9,7 +9,7 @@ TestModeHeadless(Vrai)
 
 // Cas nominal : orientation du premier modèle (paysage) appliquée, pas celle du second (portrait)
 PROCEDURE PUBLIQUE scenario_modele_principal_gouverne_orientation()
-	sChemin est une chaîne = fRepTemp() + "\owl_test_etat_multi_principal.pdf"
+	sChemin est une chaîne = fRépertoireTemp() + "\owl_test_etat_multi_principal.pdf"
 	iDestination(iPDFGénérique, sChemin)
 	iImprimeEtat(ETAT_MultiPrincipal)
 	iFinImprime()

@@ -80,7 +80,7 @@ static bool random_bytes(uint8_t* buf, size_t len) {
     return BCryptGenRandom(NULL, buf, (ULONG)len,
                             BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0;
 #else
-    FILE* f = fopen("/dev/urandom", "rb");
+    FILE* f = fopen("/dev/urandom", "rb");   /* narrow-ok */
     if (!f) return false;
     size_t n = fread(buf, 1, len, f);
     fclose(f);

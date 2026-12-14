@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-OWL-Runtime-Exception
 #include "owl_readline.h"
 #include "memory.h"
+#include "owl_os.h"   /* owl_fopen — frontiere UTF-8 */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,7 +38,7 @@ void owl_history_add(const char* line) {
 }
 
 void owl_history_load(const char* path) {
-    FILE* f = fopen(path, "r");
+    FILE* f = owl_fopen(path, "r");
     if (!f) return;
     char line[MAX_LINE];
     while (fgets(line, sizeof(line), f)) {
@@ -49,7 +50,7 @@ void owl_history_load(const char* path) {
 }
 
 void owl_history_save(const char* path) {
-    FILE* f = fopen(path, "w");
+    FILE* f = owl_fopen(path, "w");
     if (!f) return;
     for (int i = 0; i < historyCount; i++) {
         fprintf(f, "%s\n", history[i]);

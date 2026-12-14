@@ -21,7 +21,7 @@ FEN_CadrageCoverChampImage est une Fenêtre
 			Hauteur                            = 300
 			Cadrage                            = cadRempli
 			Style..CadreExtérieur..CouleurFond = RVB(255, 0, 255)
-			Image                              = fRepTemp() + fSep() + "owl_test_2502_champ_image_cover.webp"
+			Image                              = fRépertoireTemp() + fSep() + "owl_test_2502_champ_image_cover.webp"
 		FIN
 	FIN
 FIN

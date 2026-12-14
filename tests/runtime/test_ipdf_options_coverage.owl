@@ -6,7 +6,7 @@ Trace("=== Couverture effet reel des options iParametrePDF / iDestination ===")
 // no-op et les destinations non honorees ont ete retirees (cf ) ;
 // on ne teste donc plus que des constantes a effet observable.
 
-base est une chaîne = fRepTemp() + "/owl_ipdf_cov"
+base est une chaîne = fRépertoireTemp() + "/owl_ipdf_cov"
 
 // --- iPDFNiveauGris (grayscale, effet Qt6 interne) ---
 pGris est une chaîne = base + "_gris.pdf"

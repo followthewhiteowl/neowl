@@ -678,10 +678,10 @@ static const OwlKeywordSense SENSES_ENFIN[] = {
         "SORTIR, CONTINUER, EXCEPTION (re-raise), ExceptionDéclenche "
         "— cleanup must not interrupt the flow.",
         "QUAND EXCEPTION DANS\n"
-        "    f = fOuvre(\"data.txt\", foLecture)\n"
-        "    Trace(fLisLigne(f))\n"
+        "    f est un FichierDisque = fOuvre(\"data.txt\", foLecture)\n"
+        "    Trace(f.LitLigne())\n"
         "ENFIN\n"
-        "    fFerme(f)\n"
+        "    f.Ferme()\n"
         "FIN"
     }
 };

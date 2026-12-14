@@ -13,6 +13,7 @@
 #include "object.h"
 #include "owl_errors.h"
 #include "owl_stdlib.h"
+#include "owl_os.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,7 +40,7 @@ static Value fn_ocr_extrait_texte(int argCount, Value* args) {
 
     /* Existence verifiee cote C pour un message explicite (le moteur ne
      * distinguerait qu'un decode rate generique). */
-    FILE* f = fopen(chemin, "rb");
+    FILE* f = owl_fopen(chemin, "rb");
     if (f == NULL) {
         owl_emit_native_error(E_NATIVE_IO_OPEN_FAILURE, "OCRExtraitTexte",
                               "native", "OCRExtraitTexte",

@@ -15,7 +15,7 @@ FIN
 
 // Cas nominal : champs des deux niveaux de modèles + le champ propre de l'état
 PROCEDURE PUBLIQUE scenario_etat_herite_modele_de_modele()
-	iDestination(iPDFGénérique, fRepTemp() + "\owl_test_etat_multi_niveaux.pdf")
+	iDestination(iPDFGénérique, fRépertoireTemp() + "\owl_test_etat_multi_niveaux.pdf")
 	iImprimeEtat(ETAT_MultiNiveaux)
 	iFinImprime()
 

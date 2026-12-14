@@ -9,7 +9,7 @@
 
 // Un PDF d'une seule page renvoie 1.
 PROCEDURE PUBLIQUE scenario_compte_une_page()
-	chemin est une chaîne = fRepTemp() + "test_pdfnombredepages_1page.pdf"
+	chemin est une chaîne = fRépertoireTemp() + "test_pdfnombredepages_1page.pdf"
 	iDestination(iPDFGénérique, chemin)
 	iImprime("Page unique.")
 	iFinImprime()
@@ -21,7 +21,7 @@ FIN
 
 // Un PDF découpé par trois sauts de page compte quatre pages.
 PROCEDURE PUBLIQUE scenario_compte_plusieurs_pages()
-	chemin est une chaîne = fRepTemp() + "test_pdfnombredepages_4pages.pdf"
+	chemin est une chaîne = fRépertoireTemp() + "test_pdfnombredepages_4pages.pdf"
 	iDestination(iPDFGénérique, chemin)
 	iImprime("Première page.")
 	iSautePage()
@@ -40,7 +40,7 @@ FIN
 // Un PDF protégé par un mot de passe d'ouverture se compte correctement dès
 // lors que le mot de passe est fourni en second argument.
 PROCEDURE PUBLIQUE scenario_compte_les_pages_avec_mot_de_passe_ouverture()
-	chemin est une chaîne      = fRepTemp() + "test_pdfnombredepages_protege.pdf"
+	chemin est une chaîne      = fRépertoireTemp() + "test_pdfnombredepages_protege.pdf"
 	param  est un pdfParamètre
 	param..MotDePasseOuverture = "ouvrepdf123"
 	iParamètrePDF(param)
@@ -58,7 +58,7 @@ FIN
 // La forme anglaise PDFNumberOfPages renvoie exactement la même valeur que la
 // forme française sur le même fichier.
 PROCEDURE PUBLIQUE scenario_alias_anglais_equivalent()
-	chemin est une chaîne = fRepTemp() + "test_pdfnombredepages_alias.pdf"
+	chemin est une chaîne = fRépertoireTemp() + "test_pdfnombredepages_alias.pdf"
 	iDestination(iPDFGénérique, chemin)
 	iImprime("Page A.")
 	iSautePage()
@@ -78,7 +78,7 @@ FIN
 // Un fichier absent ne doit jamais faire planter l'exécution : l'erreur est
 // posée proprement, vérifiée AVANT toute autre instruction (sentinelle g_err_fresh).
 PROCEDURE PRIVÉE scenario_edge_fichier_absent()
-	chemin est une chaîne = fRepTemp() + "test_pdfnombredepages_jamais_cree.pdf"
+	chemin est une chaîne = fRépertoireTemp() + "test_pdfnombredepages_jamais_cree.pdf"
 	fSupprime(chemin)
 
 	nPages  est un entier  = PDFNombreDePages(chemin)
@@ -90,7 +90,7 @@ FIN
 // Un fichier existant mais qui n'est pas un PDF valide (en-tête absente, octets
 // arbitraires) ne doit pas faire planter l'exécution non plus.
 PROCEDURE PRIVÉE scenario_edge_fichier_corrompu()
-	chemin est une chaîne = fRepTemp() + "test_pdfnombredepages_corrompu.pdf"
+	chemin est une chaîne = fRépertoireTemp() + "test_pdfnombredepages_corrompu.pdf"
 	fSauveTexte(chemin, "Ceci n'est pas un contenu PDF valide.")
 
 	nPages  est un entier  = PDFNombreDePages(chemin)
@@ -102,7 +102,7 @@ FIN
 // Un PDF chiffré interrogé sans le bon mot de passe (ou sans mot de passe du
 // tout) ne doit pas planter : l'erreur est posée proprement.
 PROCEDURE PRIVÉE scenario_edge_mot_de_passe_incorrect()
-	chemin est une chaîne      = fRepTemp() + "test_pdfnombredepages_mdp_incorrect.pdf"
+	chemin est une chaîne      = fRépertoireTemp() + "test_pdfnombredepages_mdp_incorrect.pdf"
 	param  est un pdfParamètre
 	param..MotDePasseOuverture = "lebonmdp"
 	iParamètrePDF(param)

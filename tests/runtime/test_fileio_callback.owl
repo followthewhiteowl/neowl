@@ -3,12 +3,12 @@
 
 Trace("=== FS CALLBACK ===")
 
-// --- Setup (dans fRepTemp pour ne pas polluer le cwd) ---
-S est une chaîne = fSep()
-base est une chaîne = fRepTemp() + S + "owl_test_fileio_callback"
-fRepSupprime(base, frRécursif)
-fRepCree(base)
-fRepCree(base + S + "sub1")
+// --- Setup (dans fRepertoireTemp pour ne pas polluer le cwd) ---
+S    est une chaîne = fSep()
+base est une chaîne = fRépertoireTemp() + S + "owl_test_fileio_callback"
+fRépertoireSupprime(base, frRécursif)
+fRépertoireCrée(base)
+fRépertoireCrée(base + S + "sub1")
 fSauveTexte(base + S + "a.txt", "")
 fSauveTexte(base + S + "b.txt", "")
 fSauveTexte(base + S + "sub1" + S + "c.txt", "")
@@ -56,6 +56,6 @@ k est un entier = fListeRépertoire(base, OnDossier)
 dbgVérifieEgalité(k, 1, "1 sous-dossier listé via callback")
 
 // --- Cleanup recursif ---
-fRepSupprime(base, frRécursif)
+fRépertoireSupprime(base, frRécursif)
 
 dbgBilanTest()

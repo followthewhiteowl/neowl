@@ -53,7 +53,7 @@ FIN
 // Cas limite : une Image invalide (jamais chargée/créée avec succès) est
 // refusée proprement, signalée par une exception attrapable.
 PROCEDURE PRIVÉE scenario_edge_image_invalide_leve_exception()
-	imgInvalide est une Image = dChargeImage(fRepTemp() + "\owl_test_1675_image_absente_xyzzy.png")
+	imgInvalide est une Image = dChargeImage(fRépertoireTemp() + "\owl_test_1675_image_absente_xyzzy.png")
 	dbgVérifieEgalité(imgInvalide..Valide, Faux, "précondition : le chargement a échoué")
 
 	capturé est une chaîne = "no-throw"

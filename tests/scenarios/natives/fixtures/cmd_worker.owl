@@ -21,6 +21,10 @@
 //   env          -> échoue "TEMP=<valeur>|CLE=<valeur>" : la variable TEMP
 //                   héritée du parent et une clé d'environnement injectée
 //                   par le test (absente si non injectée).
+//   envaccent    -> échoue la seule valeur de OWL_TEST_VAL_ACCENT, telle que
+//                   relue par SysVariableEnvironnement. Sert à prouver
+//                   qu'une valeur d'environnement contenant des accents
+//                   revient intacte, sans mojibake.
 //   envlong      -> échoue la seule valeur de OWL_TEST_ENV_LONGUE, telle que
 //                   relue par SysVariableEnvironnement. Sert à prouver qu'une
 //                   valeur d'environnement longue (> 1023 octets) revient
@@ -62,13 +66,18 @@ SI mode = "env" ALORS
 	RENVOYER 0
 FIN
 
+SI mode = "envaccent" ALORS
+	ConsoleEcrit(SysVariableEnvironnement("OWL_TEST_VAL_ACCENT", ""))
+	RENVOYER 0
+FIN
+
 SI mode = "envlong" ALORS
 	ConsoleEcrit(SysVariableEnvironnement("OWL_TEST_ENV_LONGUE", ""))
 	RENVOYER 0
 FIN
 
 SI mode = "cwd" ALORS
-	ConsoleEcrit("CWD=" + fRepEnCours())
+	ConsoleEcrit("CWD=" + fRépertoireEnCours())
 	RENVOYER 0
 FIN
 

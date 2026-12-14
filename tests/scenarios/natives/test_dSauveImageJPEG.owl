@@ -7,7 +7,7 @@
 
 PROCEDURE PUBLIQUE scenario_sauvegarde_qualite_defaut()
 	couleurVert est un entier  = RVB(0, 255, 0)
-	cheminJPEG  est une chaîne = fRepTemp() + fSep() + "test_jpeg_defaut.jpg"
+	cheminJPEG  est une chaîne = fRépertoireTemp() + fSep() + "test_jpeg_defaut.jpg"
 	img         est une Image
 	res         est un booléen
 
@@ -28,8 +28,8 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_qualite_personnalisee()
 	couleurBleu        est un entier  = RVB(0, 0, 255)
-	cheminHauteQualite est une chaîne = fRepTemp() + fSep() + "test_jpeg_qualite_100.jpg"
-	cheminBasseQualite est une chaîne = fRepTemp() + fSep() + "test_jpeg_qualite_10.jpg"
+	cheminHauteQualite est une chaîne = fRépertoireTemp() + fSep() + "test_jpeg_qualite_100.jpg"
+	cheminBasseQualite est une chaîne = fRépertoireTemp() + fSep() + "test_jpeg_qualite_10.jpg"
 	img                est une Image
 	resHaute           est un booléen
 	resBasse           est un booléen
@@ -64,7 +64,7 @@ FIN
 PROCEDURE PUBLIQUE scenario_ecrase_fichier_existant()
 	couleurJaune est un entier  = RVB(255, 255, 0)
 	couleurCyan  est un entier  = RVB(0, 255, 255)
-	cheminJPEG   est une chaîne = fRepTemp() + fSep() + "test_jpeg_ecrase.jpg"
+	cheminJPEG   est une chaîne = fRépertoireTemp() + fSep() + "test_jpeg_ecrase.jpg"
 	img1         est une Image
 	img2         est une Image
 	res1         est un booléen
@@ -99,8 +99,8 @@ FIN
 
 PROCEDURE PRIVÉE scenario_edge_qualite_limite_0_et_100()
 	couleurGris est un entier  = RVB(128, 128, 128)
-	cheminQ0    est une chaîne = fRepTemp() + fSep() + "test_jpeg_q0.jpg"
-	cheminQ100  est une chaîne = fRepTemp() + fSep() + "test_jpeg_q100.jpg"
+	cheminQ0    est une chaîne = fRépertoireTemp() + fSep() + "test_jpeg_q0.jpg"
+	cheminQ100  est une chaîne = fRépertoireTemp() + fSep() + "test_jpeg_q100.jpg"
 	img         est une Image
 	res0        est un booléen
 	res100      est un booléen
@@ -125,7 +125,7 @@ FIN
 
 PROCEDURE PRIVÉE scenario_edge_chemin_utf8_accents()
 	couleurMagenta est un entier  = RVB(255, 0, 255)
-	cheminUTF8     est une chaîne = fRepTemp() + fSep() + "test_éàü_jpeg.jpg"
+	cheminUTF8     est une chaîne = fRépertoireTemp() + fSep() + "test_éàü_jpeg.jpg"
 	img            est une Image
 	res            est un booléen
 
@@ -141,7 +141,7 @@ FIN
 
 PROCEDURE PRIVÉE scenario_edge_image_1x1_pixel()
 	couleurNoir est un entier  = RVB(0, 0, 0)
-	cheminJPEG  est une chaîne = fRepTemp() + fSep() + "test_jpeg_1x1.jpg"
+	cheminJPEG  est une chaîne = fRépertoireTemp() + fSep() + "test_jpeg_1x1.jpg"
 	img         est une Image
 	res         est un booléen
 

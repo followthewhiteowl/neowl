@@ -65,7 +65,14 @@ int main(int argc, char** argv) {
     const char* owlBin = (argc > 1) ? argv[1] : "../../build/owl.exe";
 
     char cmdline[512];
+#ifdef _WIN32
+    /* cmd.exe : double-guillemets externes pour tolerer un chemin avec espaces. */
     snprintf(cmdline, sizeof(cmdline), "\"\"%s\" --dump-doc-fiches 2>NUL\"", owlBin);
+#else
+    /* sh (POSIX) : les guillemets externes du hack cmd.exe font traiter toute la
+     * commande comme UN mot ("not found"). On quote juste le programme. */
+    snprintf(cmdline, sizeof(cmdline), "\"%s\" --dump-doc-fiches 2>/dev/null", owlBin);
+#endif
     char* out = run_capture(cmdline);
     if (!out || !*out) {
         fprintf(stderr, "ERREUR: sortie vide (dump-doc-fiches non execute) : %s\n", cmdline);

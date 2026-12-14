@@ -961,6 +961,139 @@ static Value fn_dRectangle(int argCount, Value* args) {
     return NIL_VAL;
 }
 
+/* dRectangleArrondi([<Image>,] <X1>, <Y1>, <X2>, <Y2>, <Diamètre coin>
+ *                   [, <Fond> [, <Trait>]]).
+ *
+ * Rectangle à coins arrondis. <Diamètre coin> est le DIAMÈTRE des coins ;
+ * le rayon utilisé vaut diamètre / 2, clampé à la moitié du plus petit
+ * côté. Diamètre ≤ 0 ⇒ coins droits (rectangle classique). Fond + contour
+ * suivent les mêmes conventions que dRectangle (fond courant,
+ * FondTransparent, stylo opt-in, stylo invisible).
+ *
+ * Remplissage : scanline, chaque ligne peinte une seule fois (pas de
+ * double-blend aux jonctions → fond semi-transparent correct). */
+static Value fn_dRectangleArrondi(int argCount, Value* args) {
+    int shift = 0;
+    OwlImage* img = resolve_target_image(argCount, args, &shift);
+    if (!img || !owl_image_valid(img)) {
+        owl_emit_native_error(E_NATIVE_IMAGE_NO_CANVAS, "dRectangleArrondi",
+                              "native", "dRectangleArrondi", NULL);
+        return NIL_VAL;
+    }
+    int needArgs = shift + 5;
+    if (argCount < needArgs ||
+        !is_coord_num(args[shift])     || !is_coord_num(args[shift + 1]) ||
+        !is_coord_num(args[shift + 2]) || !is_coord_num(args[shift + 3]) ||
+        !is_coord_num(args[shift + 4])) {
+        owl_emit_native_error(E_NATIVE_ARG_MISSING, "dRectangleArrondi",
+                              "native", "dRectangleArrondi", "arg",
+                              "x1,y1,x2,y2,diametre", NULL);
+        return NIL_VAL;
+    }
+    long x1 = lround(coord_as_double(args[shift]));
+    long y1 = lround(coord_as_double(args[shift + 1]));
+    long x2 = lround(coord_as_double(args[shift + 2]));
+    long y2 = lround(coord_as_double(args[shift + 3]));
+    long diam = lround(coord_as_double(args[shift + 4]));
+
+    /* Normalise les coins (robuste si bas-droit avant haut-gauche). */
+    if (x2 < x1) { long t = x1; x1 = x2; x2 = t; }
+    if (y2 < y1) { long t = y1; y1 = y2; y2 = t; }
+    long w = x2 - x1;
+    long h = y2 - y1;
+
+    /* Fond : couleur explicite ou fond courant. FondTransparent = pas de peinture. */
+    OwlImageColor fillColor;
+    if (argCount > shift + 5 && IS_INTEGER(args[shift + 5])) {
+        int64_t bgr = AS_INTEGER(args[shift + 5]) & 0x00FFFFFFu;
+        int alpha = owl_image_fond_opacity(img);
+        fillColor = ((OwlImageColor)alpha << 24) | (OwlImageColor)bgr;
+    } else {
+        fillColor = owl_image_fond_color(img);
+    }
+    bool fillEnabled = (owl_image_fond_style(img) != OWL_FOND_TRANSPARENT);
+
+    /* Trait : opt-in canon — arg <Trait> explicite, ou dStylo déjà appelé.
+     * Stylo style 5 (invisible) : pas de contour quand on hérite du pen. */
+    bool traitExplicite = (argCount > shift + 6 && IS_INTEGER(args[shift + 6]));
+    bool penHerite      = !traitExplicite && owl_image_pen_is_set(img);
+    bool penInvisible   = penHerite && owl_image_pen_style(img) == OWL_PEN_STYLE_INVISIBLE;
+    bool traceContour   = (traitExplicite || penHerite) && !penInvisible;
+    OwlImageColor strokeColor = 0;
+    int strokeWidth = owl_image_pen_width(img);
+    if (traceContour) {
+        if (traitExplicite) {
+            int64_t bgr = AS_INTEGER(args[shift + 6]) & 0x00FFFFFFu;
+            int alpha = owl_image_pen_opacity(img);
+            strokeColor = ((OwlImageColor)alpha << 24) | (OwlImageColor)bgr;
+        } else {
+            strokeColor = owl_image_pen_color(img);
+        }
+    }
+
+    /* Rayon depuis le diamètre, clampé à la moitié du plus petit côté. */
+    long r = (diam > 0) ? diam / 2 : 0;
+    long rmax = (w < h ? w : h) / 2;
+    if (r > rmax) r = rmax;
+
+    /* Rectangle dégénéré (côté nul) ou coins droits : rectangle classique. */
+    if (w <= 0 || h <= 0 || r <= 0) {
+        if (fillEnabled)
+            owl_image_fill_rect(img, (int)x1, (int)y1, (int)x2, (int)y2, fillColor);
+        if (traceContour)
+            owl_image_draw_rect_outline(img, (int)x1, (int)y1, (int)x2, (int)y2,
+                                        strokeColor, strokeWidth);
+        owl_clear_error();
+        return NIL_VAL;
+    }
+
+    if (fillEnabled) {
+        for (long y = y1; y <= y2; y++) {
+            long dyc = 0;
+            if (y < y1 + r)      dyc = (y1 + r) - y;   /* bande haute : 1..r */
+            else if (y > y2 - r) dyc = y - (y2 - r);   /* bande basse : 1..r */
+            long inset = 0;
+            if (dyc > 0) {
+                double span = sqrt((double)(r * r - dyc * dyc));
+                inset = r - (long)floor(span);
+            }
+            owl_image_fill_rect(img, (int)(x1 + inset), (int)y,
+                                     (int)(x2 - inset), (int)y, fillColor);
+        }
+    }
+
+    /* Contour : 4 segments droits + 4 arcs de coin (sens CCW du primitif). */
+    if (traceContour) {
+        long d2 = 2 * r;
+        owl_image_draw_line(img, (int)(x1 + r), (int)y1, (int)(x2 - r), (int)y1,
+                            strokeColor, strokeWidth);
+        owl_image_draw_line(img, (int)(x1 + r), (int)y2, (int)(x2 - r), (int)y2,
+                            strokeColor, strokeWidth);
+        owl_image_draw_line(img, (int)x1, (int)(y1 + r), (int)x1, (int)(y2 - r),
+                            strokeColor, strokeWidth);
+        owl_image_draw_line(img, (int)x2, (int)(y1 + r), (int)x2, (int)(y2 - r),
+                            strokeColor, strokeWidth);
+        /* Haut-gauche : bbox (x1,y1)..(x1+2r,y1+2r), du haut vers la gauche. */
+        owl_image_draw_arc(img, (int)x1, (int)y1, (int)(x1 + d2), (int)(y1 + d2),
+                           (int)(x1 + r), (int)y1, (int)x1, (int)(y1 + r),
+                           strokeColor, strokeWidth);
+        /* Haut-droit : bbox (x2-2r,y1)..(x2,y1+2r), de la droite vers le haut. */
+        owl_image_draw_arc(img, (int)(x2 - d2), (int)y1, (int)x2, (int)(y1 + d2),
+                           (int)x2, (int)(y1 + r), (int)(x2 - r), (int)y1,
+                           strokeColor, strokeWidth);
+        /* Bas-droit : bbox (x2-2r,y2-2r)..(x2,y2), du bas vers la droite. */
+        owl_image_draw_arc(img, (int)(x2 - d2), (int)(y2 - d2), (int)x2, (int)y2,
+                           (int)(x2 - r), (int)y2, (int)x2, (int)(y2 - r),
+                           strokeColor, strokeWidth);
+        /* Bas-gauche : bbox (x1,y2-2r)..(x1+2r,y2), de la gauche vers le bas. */
+        owl_image_draw_arc(img, (int)x1, (int)(y2 - d2), (int)(x1 + d2), (int)y2,
+                           (int)x1, (int)(y2 - r), (int)(x1 + r), (int)y2,
+                           strokeColor, strokeWidth);
+    }
+    owl_clear_error();
+    return NIL_VAL;
+}
+
 /* dCercle([<Image>,] <X1>, <Y1>, <X2>, <Y2> [, <Fond> [, <Trait>]]).
  *
  * Dessine un cercle (ou une ellipse si la bbox n'est pas carrée)
@@ -2722,6 +2855,17 @@ void stdlib_image_init(void) {
         {"trait", "couleur", "couleur du contour (défaut : stylo courant)"},
         {0}
     };
+    static const OwlParam p_rect_arrondi[] = {
+        {"image",    "Image",   "image cible (optionnel si dDébutDessin)"},
+        {"x1",       "entier",  "abscisse du coin haut-gauche"},
+        {"y1",       "entier",  "ordonnée du coin haut-gauche"},
+        {"x2",       "entier",  "abscisse du coin bas-droit"},
+        {"y2",       "entier",  "ordonnée du coin bas-droit"},
+        {"diametre", "entier",  "diamètre des coins (rayon = diamètre / 2, clampé à la moitié du plus petit côté ; ≤ 0 = coins droits)"},
+        {"fond",     "couleur", "couleur de remplissage (défaut : fond courant ; FondTransparent ne peint pas l'intérieur)"},
+        {"trait",    "couleur", "couleur du contour (défaut : stylo courant)"},
+        {0}
+    };
     /* Lot I.3c — formes courbes (cercle, arc, corde, portion). */
     static const OwlParam p_cercle[] = {
         {"image", "Image",   "image cible (optionnel si dDébutDessin)"},
@@ -2989,6 +3133,14 @@ void stdlib_image_init(void) {
         { 5, p_rectangle, "rien", "dessine un rectangle (avec fond)"},
         { 6, p_rectangle, "rien", "dessine un rectangle (fond + contour ; ou image explicite)"},
         { 7, p_rectangle, "rien", "dessine un rectangle de l'image explicite (fond + contour)"},
+        {0} };
+    /* dRectangleArrondi([img,] x1, y1, x2, y2, diametre [, fond [, trait]]) —
+     * session 5..7, image explicite 6..8. */
+    static const OwlSignature sig_rect_arrondi[] = {
+        { 5, p_rect_arrondi, "rien", "dessine un rectangle à coins arrondis (fond + stylo courants)"},
+        { 6, p_rect_arrondi, "rien", "dessine un rectangle arrondi (avec fond)"},
+        { 7, p_rect_arrondi, "rien", "dessine un rectangle arrondi (fond + contour ; ou image explicite)"},
+        { 8, p_rect_arrondi, "rien", "dessine un rectangle arrondi de l'image explicite (fond + contour)"},
         {0} };
     /* dRectangleDégradé([img,] x1, y1, x2, y2, c1, c2 [, angle [, c3, d3 [, c4, d4]]]) —
      * session 6..11, image explicite 7..12. Les couleurs 3/4 (dégradés
@@ -3268,6 +3420,15 @@ void stdlib_image_init(void) {
             .descEN         = "Draw a rectangle between (x1, y1) and (x2, y2). The interior is filled with the given color or the current background; if the current background is FondTransparent, the interior is not painted. The outline uses the current pen, or the color passed as 7th argument.",
             .signatures     = sig_rectangle,
             .impl           = fn_dRectangle,
+        },
+        {
+            .canonical      = "dRectangleArrondi",
+            .nameEN         = "dRoundedRectangle",
+            .category       = "Image",
+            .descFR         = "Dessine un rectangle à coins arrondis entre (x1, y1) et (x2, y2). Le diamètre des coins fixe la courbure (rayon = diamètre / 2), clampé à la moitié du plus petit côté ; un diamètre nul ou négatif produit des coins droits. Le fond est rempli avec la couleur passée ou le fond courant (FondTransparent ne peint pas l'intérieur) ; le contour suit le stylo courant ou la couleur passée en dernier argument.",
+            .descEN         = "Draw a rounded-corner rectangle between (x1, y1) and (x2, y2). The corner diameter sets the curvature (radius = diameter / 2), clamped to half of the shorter side; a zero or negative diameter yields square corners. The interior is filled with the given color or the current background (FondTransparent leaves it unpainted); the outline uses the current pen or the color passed as the last argument.",
+            .signatures     = sig_rect_arrondi,
+            .impl           = fn_dRectangleArrondi,
         },
         {
             .canonical      = "dRectangleD\xc3\xa9" "grad\xc3\xa9",   /* dRectangleDégradé */

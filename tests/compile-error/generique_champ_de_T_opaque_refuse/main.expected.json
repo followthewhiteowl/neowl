@@ -1,0 +1,1 @@
+{"errors":[{"file":"cLecteur.owl","line":1,"column":1,"message":"cLecteur.owl:11 : Champ 'Nom' introuvable sur T : aucune contrainte ne garantit sa structure interne (T est opaque sans clause « T implemente »)."}],"warnings":[]}

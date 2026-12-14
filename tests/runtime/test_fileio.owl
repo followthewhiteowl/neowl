@@ -13,24 +13,24 @@ dbgVérifieVrai(PAS fFichierExiste("nexiste_pas.xyz"), "fFichierExiste sur fichi
 nTaille est un entier = fTailleFichier("test_output.txt")
 dbgVérifieVrai(nTaille > 0, "fTailleFichier > 0")
 
-// fOuvre / fEcritLigne / fFerme
-nHandle est un entier = fOuvre("test_lines.txt", foCréation)
-dbgVérifieVrai(nHandle > 0, "fOuvre retourne handle valide")
-fEcritLigne(nHandle, "Alpha")
-fEcritLigne(nHandle, "Beta")
-fEcritLigne(nHandle, "Gamma")
-fFerme(nHandle)
+// fOuvre / .ÉcritLigne / .Ferme
+fh est un FichierDisque = fOuvre("test_lines.txt", foCréation)
+dbgVérifieVrai(fh..Handle > 0, "fOuvre retourne un fichier ouvert")
+fh.ÉcritLigne("Alpha")
+fh.ÉcritLigne("Beta")
+fh.ÉcritLigne("Gamma")
+fh.Ferme()
 
-// fOuvre en lecture / fLitLigne / fFinFichier
-nHandle = fOuvre("test_lines.txt", foLecture)
-dbgVérifieVrai(nHandle > 0, "fOuvre lecture retourne handle")
-sLigne est une chaîne = fLitLigne(nHandle)
-dbgVérifieEgalité(sLigne, "Alpha", "fLitLigne premiere ligne")
-sLigne = fLitLigne(nHandle)
-dbgVérifieEgalité(sLigne, "Beta", "fLitLigne deuxieme ligne")
-sLigne = fLitLigne(nHandle)
-dbgVérifieEgalité(sLigne, "Gamma", "fLitLigne troisieme ligne")
-fFerme(nHandle)
+// fOuvre en lecture / .LitLigne / ..FinDeFichier
+fh = fOuvre("test_lines.txt", foLecture)
+dbgVérifieVrai(fh..Handle > 0, "fOuvre lecture retourne un fichier ouvert")
+sLigne est une chaîne = fh.LitLigne()
+dbgVérifieEgalité(sLigne, "Alpha", "LitLigne premiere ligne")
+sLigne = fh.LitLigne()
+dbgVérifieEgalité(sLigne, "Beta", "LitLigne deuxieme ligne")
+sLigne = fh.LitLigne()
+dbgVérifieEgalité(sLigne, "Gamma", "LitLigne troisieme ligne")
+fh.Ferme()
 
 // Cleanup
 fSupprime("test_output.txt")

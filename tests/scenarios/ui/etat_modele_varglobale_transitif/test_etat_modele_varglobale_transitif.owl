@@ -16,7 +16,7 @@ FIN
 
 // Cas nominal : la globale du grand-parent reste lisible à travers le modèle-de-modèle
 PROCEDURE PUBLIQUE scenario_lit_globale_transitive_modele_de_modele()
-	iDestination(iPDFGénérique, fRepTemp() + "\owl_test_etat_varglobale_transitif.pdf")
+	iDestination(iPDFGénérique, fRépertoireTemp() + "\owl_test_etat_varglobale_transitif.pdf")
 	iImprimeEtat(ETAT_GlobTransitif)
 	iFinImprime()
 

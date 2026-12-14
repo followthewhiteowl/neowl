@@ -67,22 +67,18 @@ PROCEDURE PUBLIQUE scenario_texte_stocke_tel_quel()
 FIN
 
 
-// Indice et NomListe sont des propriétés en lecture seule : une tentative
-// d'écriture lève un signalement d'erreur et laisse la valeur courante
-// strictement inchangée (jamais de valeur codée en dur ici, on compare
-// uniquement avant/après la tentative).
+// Indice et NomListe sont des propriétés en lecture seule, fixées par le
+// champ Kanban qui porte la carte : une carte fraîchement déclarée, hors de
+// tout Kanban, n'a encore ni position ni liste.
+// NB : la tentative d'écriture de ces propriétés calculées est
+// désormais refusée à la COMPILATION (cf.
+// tests/compile-error/kanbancarte_indice_lecture_seule.owl), plus par un
+// signalement d'erreur au runtime — un tel essai ne compilerait plus ici.
 PROCEDURE PUBLIQUE scenario_indice_nomliste_lecture_seule()
-	c             est un kanbanCarte
-	indiceAvant   est un entier      = c..Indice
-	nomListeAvant est une chaîne     = c..NomListe
+	c est un kanbanCarte
 
-	c..Indice = indiceAvant + 1
-	dbgVérifieVrai(ErreurDétectée, "l'écriture de ..Indice est signalée en erreur")
-	dbgVérifieEgalité(c..Indice, indiceAvant, "..Indice strictement inchangé après la tentative")
-
-	c..NomListe = nomListeAvant + "-Autre"
-	dbgVérifieVrai(ErreurDétectée, "l'écriture de ..NomListe est signalée en erreur")
-	dbgVérifieEgalité(c..NomListe, nomListeAvant, "..NomListe strictement inchangée après la tentative")
+	dbgVérifieEgalité(c..Indice, 0, "..Indice par défaut hors de tout Kanban")
+	dbgVérifieEgalité(c..NomListe, "", "..NomListe par défaut hors de tout Kanban")
 FIN
 
 

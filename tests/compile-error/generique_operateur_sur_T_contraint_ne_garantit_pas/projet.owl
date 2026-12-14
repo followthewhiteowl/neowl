@@ -1,0 +1,9 @@
+// Marker projet — expose cClient.owl et cTriDirect.owl comme voisins de
+// main.owl (mode projet, scan recursif : le corps de
+// cTriDirect.PlusGrand() est compilé).
+
+AppFixture est un Projet
+	PROPRIETES
+		Langues = [langueFrançais]
+	FIN
+FIN

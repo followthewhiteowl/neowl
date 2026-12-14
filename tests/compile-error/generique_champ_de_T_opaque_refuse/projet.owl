@@ -1,0 +1,8 @@
+// Marker projet — expose cLecteur.owl comme voisin de main.owl (mode
+// projet, scan recursif : le corps de cLecteur.Nom() est compilé).
+
+AppFixture est un Projet
+	PROPRIETES
+		Langues = [langueFrançais]
+	FIN
+FIN

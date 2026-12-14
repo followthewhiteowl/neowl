@@ -13,9 +13,9 @@
 // les exemples ; quand la taille du lot ne divise pas exactement la taille
 // du Dataset, le dernier lot est partiel mais compte tout autant.
 PROCEDURE PUBLIQUE scenario_nombre_lots_division_exacte_et_partielle()
-	racine est une chaîne = fRepTemp() + "\owl_test_1675_dataset_nblots"
-	fRepCree(racine + "\chat")
-	fRepCree(racine + "\chien")
+	racine est une chaîne = fRépertoireTemp() + "\owl_test_1675_dataset_nblots"
+	fRépertoireCrée(racine + "\chat")
+	fRépertoireCrée(racine + "\chien")
 	dSauveImagePNG(dCréeImage(2, 2, RVB(0, 255, 0)), racine + "\chat\c1.png")
 	dSauveImagePNG(dCréeImage(2, 2, RVB(0, 255, 0)), racine + "\chat\c2.png")
 	dSauveImagePNG(dCréeImage(2, 2, RVB(255, 255, 0)), racine + "\chien\d1.png")
@@ -28,7 +28,7 @@ PROCEDURE PUBLIQUE scenario_nombre_lots_division_exacte_et_partielle()
 	dbgVérifieEgalité(ds.NombreLots(3), 2, "4 exemples / lot de 3 = 2 lots (1 lot plein + 1 lot partiel)")
 	dbgVérifieEgalité(ds.NombreLots(4), 1, "4 exemples / lot de 4 = 1 lot")
 
-	fRepSupprime(racine, frRécursif)
+	fRépertoireSupprime(racine, frRécursif)
 FIN
 
 
@@ -36,9 +36,9 @@ FIN
 // demandée, C×H×W = la forme de ImageVersTenseur appliquée à chaque
 // exemple du lot.
 PROCEDURE PUBLIQUE scenario_lot_entrees_forme_bxcxhxw()
-	racine est une chaîne = fRepTemp() + "\owl_test_1675_dataset_lotentrees"
-	fRepCree(racine + "\chat")
-	fRepCree(racine + "\chien")
+	racine est une chaîne = fRépertoireTemp() + "\owl_test_1675_dataset_lotentrees"
+	fRépertoireCrée(racine + "\chat")
+	fRépertoireCrée(racine + "\chien")
 	dSauveImagePNG(dCréeImage(2, 2, RVB(0, 255, 0)), racine + "\chat\c1.png")
 	dSauveImagePNG(dCréeImage(2, 2, RVB(0, 255, 0)), racine + "\chat\c2.png")
 	dSauveImagePNG(dCréeImage(2, 2, RVB(255, 255, 0)), racine + "\chien\d1.png")
@@ -57,7 +57,7 @@ PROCEDURE PUBLIQUE scenario_lot_entrees_forme_bxcxhxw()
 	dbgVérifieVrai(Abs(tX..Valeur[1][2][1][1] - 1.0) < 0.0001, "exemple 1 du lot : canal Vert (chat) à 1.0")
 	dbgVérifieVrai(Abs(tX..Valeur[2][2][1][1] - 1.0) < 0.0001, "exemple 2 du lot : canal Vert (chat) à 1.0")
 
-	fRepSupprime(racine, frRécursif)
+	fRépertoireSupprime(racine, frRécursif)
 FIN
 
 
@@ -65,9 +65,9 @@ FIN
 // même taille de lot que .LotEntrées, valeurs = l'indice (0..NbClasses-1)
 // de la classe de chaque exemple, dans l'ordre des classes énumérées.
 PROCEDURE PUBLIQUE scenario_lot_cibles_indices_de_classe()
-	racine est une chaîne = fRepTemp() + "\owl_test_1675_dataset_lotcibles"
-	fRepCree(racine + "\chat")
-	fRepCree(racine + "\chien")
+	racine est une chaîne = fRépertoireTemp() + "\owl_test_1675_dataset_lotcibles"
+	fRépertoireCrée(racine + "\chat")
+	fRépertoireCrée(racine + "\chien")
 	dSauveImagePNG(dCréeImage(2, 2, RVB(0, 255, 0)), racine + "\chat\c1.png")
 	dSauveImagePNG(dCréeImage(2, 2, RVB(0, 255, 0)), racine + "\chat\c2.png")
 	dSauveImagePNG(dCréeImage(2, 2, RVB(255, 255, 0)), racine + "\chien\d1.png")
@@ -84,7 +84,7 @@ PROCEDURE PUBLIQUE scenario_lot_cibles_indices_de_classe()
 	dbgVérifieVrai(Abs(tYChien..Valeur[1] - 1.0) < 0.0001, "lot 2, exemple 1 : classe 'chien' -> indice 1")
 	dbgVérifieVrai(Abs(tYChien..Valeur[2] - 1.0) < 0.0001, "lot 2, exemple 2 : classe 'chien' -> indice 1")
 
-	fRepSupprime(racine, frRécursif)
+	fRépertoireSupprime(racine, frRécursif)
 FIN
 
 
@@ -93,16 +93,16 @@ FIN
 // doublon) — on ne teste pas un ordre précis, seulement la préservation de
 // l'ensemble.
 PROCEDURE PUBLIQUE scenario_melange_preserve_taille_et_ensemble_des_exemples()
-	racine est une chaîne = fRepTemp() + "\owl_test_1675_dataset_melange"
-	fRepCree(racine + "\chat")
-	fRepCree(racine + "\chien")
+	racine est une chaîne = fRépertoireTemp() + "\owl_test_1675_dataset_melange"
+	fRépertoireCrée(racine + "\chat")
+	fRépertoireCrée(racine + "\chien")
 	dSauveImagePNG(dCréeImage(2, 2, RVB(0, 255, 0)), racine + "\chat\c1.png")
 	dSauveImagePNG(dCréeImage(2, 2, RVB(0, 255, 0)), racine + "\chat\c2.png")
 	dSauveImagePNG(dCréeImage(2, 2, RVB(255, 255, 0)), racine + "\chien\d1.png")
 	dSauveImagePNG(dCréeImage(2, 2, RVB(255, 255, 0)), racine + "\chien\d2.png")
 
-	ds est un Dataset de ImageÉtiquetée = ChargeImagesÉtiquetéesDepuisDossier(racine)
-	tailleAvant est un entier = ds..Taille
+	ds          est un Dataset de ImageÉtiquetée = ChargeImagesÉtiquetéesDepuisDossier(racine)
+	tailleAvant est un entier                    = ds..Taille
 
 	cheminsAvant est un tableau de chaînes
 	POUR i = 1 À ds..Taille
@@ -128,16 +128,16 @@ PROCEDURE PUBLIQUE scenario_melange_preserve_taille_et_ensemble_des_exemples()
 	FIN
 	dbgVérifieEgalité(sApres, sAvant, ".Mélange() préserve l'ensemble des chemins (même multi-ensemble trié)")
 
-	fRepSupprime(racine, frRécursif)
+	fRépertoireSupprime(racine, frRécursif)
 FIN
 
 
 // Les formes anglaises .Shuffle() / .BatchCount / .BatchInputs /
 // .BatchTargets désignent les mêmes opérations.
 PROCEDURE PUBLIQUE scenario_formes_anglaises()
-	root est a string = fRepTemp() + "\owl_test_1675_dataset_english"
-	fRepCree(root + "\cat")
-	fRepCree(root + "\dog")
+	root est a string = fRépertoireTemp() + "\owl_test_1675_dataset_english"
+	fRépertoireCrée(root + "\cat")
+	fRépertoireCrée(root + "\dog")
 	dSauveImagePNG(dCréeImage(2, 2, RVB(0, 255, 0)), root + "\cat\c1.png")
 	dSauveImagePNG(dCréeImage(2, 2, RVB(255, 255, 0)), root + "\dog\d1.png")
 
@@ -154,5 +154,5 @@ PROCEDURE PUBLIQUE scenario_formes_anglaises()
 	ds.Shuffle()
 	dbgVérifieEgalité(ds..Count, 2, "Shuffle() ne change pas ..Count")
 
-	fRepSupprime(root, frRécursif)
+	fRépertoireSupprime(root, frRécursif)
 FIN

@@ -1,14 +1,19 @@
 // test_timer_erreurs.owl — 
 // Verrouille les cas d'erreur runtime du type Timer :
 //   1. Démarre sans procédure assignée -> erreur runtime claire
-//   2. Écriture de ..Actif -> refusée avec erreur
-//   3. Deux timers indépendants
-//   4. Réassignation procédure à chaud
-//   5. Alias méthodes EN t.Start() / t.Stop()
+//   2. Deux timers indépendants
+//   3. Réassignation procédure à chaud
+//   4. Alias méthodes EN t.Start() / t.Stop()
 //
 // NB : le cas "procédure avec paramètres obligatoires -> erreur à
 // l'assignation" a été retiré : ce contrat est désormais vérifié
 // à la COMPILATION (cf. tests/compile-error/callback_sig_timer_*), plus au
+// runtime. Un tel fichier ne compilerait plus.
+//
+// NB : le cas "écriture de ..Actif refusée" a été retiré : la
+// généralisation de l'enforcement lecture seule compile-time aux propriétés
+// calculées transforme ce refus en erreur de COMPILATION (cf.
+// tests/compile-error/timer_actif_lecture_seule.owl), plus en soft-error
 // runtime. Un tel fichier ne compilerait plus.
 
 // -----------------------------------------------------------------
@@ -25,20 +30,7 @@ PROCEDURE test_demarre_sans_procedure()
 FIN
 
 // -----------------------------------------------------------------
-// 2. Écriture de ..Actif refusée
-// -----------------------------------------------------------------
-PROCEDURE test_actif_lecture_seule()
-	PROCEDURE Tick()
-	FIN
-	t est un Timer
-	t..Procédure = Tick
-	t..Actif     = Vrai
-	bErr est un booléen = ErreurDétectée
-	dbgVérifieVrai(bErr, "Écriture ..Actif -> ErreurDetectée = Vrai")
-FIN
-
-// -----------------------------------------------------------------
-// 3. Deux timers indépendants : états séparés
+// 2. Deux timers indépendants : états séparés
 // -----------------------------------------------------------------
 PROCEDURE test_deux_timers_independants()
 	PROCEDURE Tick()
@@ -60,7 +52,7 @@ PROCEDURE test_deux_timers_independants()
 FIN
 
 // -----------------------------------------------------------------
-// 4. Réassignation procédure à chaud (avant Démarre)
+// 3. Réassignation procédure à chaud (avant Démarre)
 // -----------------------------------------------------------------
 PROCEDURE test_reassignation_procedure()
 	PROCEDURE ProcA()
@@ -77,7 +69,7 @@ PROCEDURE test_reassignation_procedure()
 FIN
 
 // -----------------------------------------------------------------
-// 5. Alias EN t.Start() / t.Stop() — méthodes jumelles
+// 4. Alias EN t.Start() / t.Stop() — méthodes jumelles
 // -----------------------------------------------------------------
 PROCEDURE test_alias_methodes_en()
 	PROCEDURE Tick()
@@ -92,7 +84,7 @@ PROCEDURE test_alias_methodes_en()
 FIN
 
 // -----------------------------------------------------------------
-// 6. ..Intervalle / ..Répète modifiés à chaud sur un timer ACTIF
+// 5. ..Intervalle / ..Répète modifiés à chaud sur un timer ACTIF
 //    (la prop relue reflète la nouvelle valeur, sans erreur ; la prise
 //    en compte réelle au tic suivant côté QTimer = re-validation GUI)
 // -----------------------------------------------------------------
@@ -120,7 +112,6 @@ PROCEDURE test_intervalle_a_chaud()
 FIN
 
 test_demarre_sans_procedure()
-test_actif_lecture_seule()
 test_deux_timers_independants()
 test_reassignation_procedure()
 test_alias_methodes_en()

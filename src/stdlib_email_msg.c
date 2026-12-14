@@ -28,6 +28,7 @@
 
 #include "owl_registry.h"
 #include "owl_stdlib.h"
+#include "owl_os.h"   /* owl_fopen — frontiere UTF-8 */
 #define OWL_ERRORS_SKIP_COMPILE_AWARE
 #include "owl_errors.h"
 #include "vm.h"
@@ -837,7 +838,7 @@ static Value fn_email_importe_msg(int argCount, Value* args) {
     const char* chemin = AS_CSTRING(args[1]);
 
     /* Ouverture + garde-fous magic / taille avant de confier a libxls. */
-    FILE* f = fopen(chemin, "rb");
+    FILE* f = owl_fopen(chemin, "rb");
     if (f == NULL) {
         owl_emit_native_error(E_NATIVE_IO_OPEN_FAILURE, "EmailImporteMSG",
                               "native", "EmailImporteMSG",

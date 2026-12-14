@@ -34,7 +34,7 @@ FEN_StyleImageFondErreur est une Fenêtre
 			Hauteur                                  = 100
 			Disposition                              = dispLibre
 			Style..CadreExtérieur..CouleurFond       = RVB(80, 80, 80)
-			Style..CadreExtérieur..ImageFond..Source = fRepTemp() + "/owl_test_2471_image_fond_format_invalide.png"
+			Style..CadreExtérieur..ImageFond..Source = fRépertoireTemp() + "/owl_test_2471_image_fond_format_invalide.png"
 		FIN
 	FIN
 FIN

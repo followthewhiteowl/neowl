@@ -39,6 +39,8 @@
 #   - owl_doc_html_script_safe_scan.c : l'aide HTML generee ne contient qu'UN `</script` (region injectee script-safe, '<'-><) ; empeche qu'une chaine du registry (ex. exemple HTMLVersTexte) ferme le <script> inline et vide la liste de symboles
 #   - canevas_surrendu_event_scan.c : l'evenement surRendu/onRender du Champ Canevas est present dans la section events_widget de --vscode-data (kind Canevas itere par l'export, completion/coloration plugin)
 #   - dslprop_explain_resolvable_scan.c : les 7 kinds DSL EXTRA (ServiceREST/OperationHTTP/CelluleTable/blocEtat/LibelleEtat/ImageEtat/CodeBarresEtat) resolvent par `owl explain` (cle ASCII) avec fiche utile, affichent leur forme canon accentuee dans la sortie, et portent une entree ancree dans DATA[] (index F1), pas seulement de la prose DSLPROPS (support #453 ; couverture argument accentue via cmd.exe hors scope, cf. )
+#   - rename_verbeux_repertoire_scan.c (, ) : verrou RED->GREEN du rename verbeux famille repertoire — les 15 formes FR/EN cibles (fRepertoire*/fXxxDirectory*, fDeplaceFichier/fMoveFile) resolvent par `owl explain` avec leur forme canon accentuee, et les 15 anciennes formes courtes (fRep*/fXxxDir*, fDeplace/fMove) ont disparu
+#   - type_methods_explain_scan.c : `owl explain <Type composé>` liste les METHODES du type (methodes pures via owl_register_method, invisibles de print_methods_for_type) en plus des proprietes — section « Methodes » + formes .Ouvre/.Cherche/.Lit/.Ferme en texte, cle "methods" en --json (FichierDisque)
 #
 # Usage:
 #   ./run.sh                 # utilise ./build/owl.exe (racine repo)
@@ -56,14 +58,43 @@ if [ ! -f "$OWL" ]; then
     exit 2
 fi
 
+SCANS="leak_scan internal_native_scan keyword_en_scan projet_prop_scan projet_prop_descen_scan enum_dup_scan enum_accent_dup_scan date_returntype_scan explain_json_lang_scan type_field_nav_scan collision_crossref_scan widget_prop_regression_scan doc_fiches_baseline_stable_scan list_scroll_reset_scan widget_style_descen_scan table_seealso_scan crossref_pin_scan crossref_heuristic_regression_scan crossref_viewer_parity_scan search_doc_first_scan crossref_pin_st3_sql_scan crossref_dslprop_scan projet_naming_backlink_scan projet_example_scan widget_member_sort_lang_scan category_filter_lang_scan guide_lang_scan cli_learn_lang_scan guide_nav_en_scan examples_en_translate_scan displaymask_saisie_desc_scan search_exact_match_rank_scan table_html_colonne_scan novelties_property_plan_scan owl_doc_html_script_safe_scan canevas_surrendu_event_scan dslprop_explain_resolvable_scan rename_verbeux_repertoire_scan type_methods_explain_scan"
+
+TMPD="$(mktemp -d "${TMPDIR:-/tmp}/owl_doclang.XXXXXX")"
+trap 'rm -rf "$TMPD"' EXIT
+
+# --- Cache du rendu --dump-doc-html -----------------------------------------
+# 18 des 37 scanners reclament `owl --dump-doc-html <template>` sur le MEME
+# template, chacun reconstruisant un output identique (~7 Mo deterministes dont
+# la traduction EN de tous les exemples, le poste dominant du rendu). On le
+# genere UNE fois ici et on le sert via un shim compile (owl_doc_cache_wrap) :
+# un .exe, pas un script, pour que le _popen des scanners le lance aussi bien
+# sous cmd.exe que sous sh. Le shim relaie toute autre commande au vrai owl.
+# NB : on ne parallelise PAS les scanners — la batterie (run_all_checks) tourne
+# deja ses checks en -j6 ; un second etage de parallelisme ici oversouscrirait
+# coeurs et memoire (N owl concurrents) et ferait flaker les voisins sensibles
+# au timing (OOM). Le gain vient de la suppression des rendus redondants.
+SCANOWL="$OWL"
+export OWL_DOC_CACHE_REAL="$OWL"
+if gcc -O0 -o "$TMPD/owlwrap.exe" "$ROOT/owl_doc_cache_wrap.c" 2>/dev/null \
+   && "$OWL" --dump-doc-html "$OWL_ROOT/docs/reference/_owl-doc-template.html" \
+        > "$TMPD/doc.cache" 2>/dev/null \
+   && [ -s "$TMPD/doc.cache" ]; then
+    export OWL_DOC_CACHE_FILE="$TMPD/doc.cache"
+    SCANOWL="$TMPD/owlwrap.exe"
+fi
+# Repli transparent : si compilation du shim ou generation du cache echoue,
+# SCANOWL reste le vrai owl (sans OWL_DOC_CACHE_FILE -> aucun rendu economise,
+# mais le check reste correct).
+
 rc=0
-for scan in leak_scan internal_native_scan keyword_en_scan projet_prop_scan projet_prop_descen_scan enum_dup_scan enum_accent_dup_scan date_returntype_scan explain_json_lang_scan type_field_nav_scan collision_crossref_scan widget_prop_regression_scan doc_fiches_baseline_stable_scan list_scroll_reset_scan widget_style_descen_scan table_seealso_scan crossref_pin_scan crossref_heuristic_regression_scan crossref_viewer_parity_scan search_doc_first_scan crossref_pin_st3_sql_scan crossref_dslprop_scan projet_naming_backlink_scan projet_example_scan widget_member_sort_lang_scan category_filter_lang_scan guide_lang_scan cli_learn_lang_scan guide_nav_en_scan examples_en_translate_scan displaymask_saisie_desc_scan search_exact_match_rank_scan table_html_colonne_scan novelties_property_plan_scan owl_doc_html_script_safe_scan canevas_surrendu_event_scan dslprop_explain_resolvable_scan; do
+for scan in $SCANS; do
     BIN="$ROOT/$scan.exe"
     gcc -O0 -Wall -o "$BIN" "$ROOT/$scan.c" || {
         echo "cli_doc_lang: echec compilation $scan.c"
         exit 2
     }
-    "$BIN" "$OWL" || rc=1
+    "$BIN" "$SCANOWL" || rc=1
     rm -f "$BIN"
 done
 

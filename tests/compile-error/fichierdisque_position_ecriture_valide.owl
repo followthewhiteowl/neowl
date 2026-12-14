@@ -1,0 +1,9 @@
+// ..Position d'un FichierDisque reste lecture/écriture (seek) : contrôle
+// négatif du verrou lecture seule — ne doit JAMAIS produire d'erreur.
+// Distinct de ..Taille/..FinDeFichier (calculées) et ..Handle/..NomFichier
+// (fixées à l'ouverture).
+
+f est un FichierDisque
+f.Ouvre(fRépertoireTemp() + "owl_ce_fichierdisque_position.txt", foCréation + foEcriture)
+f..Position = 10
+f.Ferme()

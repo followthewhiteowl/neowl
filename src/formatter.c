@@ -8,6 +8,7 @@
 #include "ui_decl.h"
 #include "owl_event_catalog.h"
 #include "html_tag_vocab.h"   /* OWL_HTML_TAG_VOCAB — canon valeur Balise/Tag */
+#include "owl_os.h"           /* owl_fopen — frontiere UTF-8 */
 
 #include <string.h>
 #include <stdlib.h>
@@ -822,6 +823,22 @@ static bool fmt_prev_word_is_coll_noun(const char* w, int len) {
            strcmp(norm, "liste")    == 0 || strcmp(norm, "array")    == 0 ||
            strcmp(norm, "queue")    == 0 || strcmp(norm, "stack")    == 0 ||
            strcmp(norm, "list")     == 0;
+}
+
+/*  — le mot `w` gouverne-t-il un connecteur de type `de`/`of` de
+ * CONTENEUR NATIF ? Vrai pour un nom de collection (tableau/pile/file/liste +
+ * EN) ou l'adjectif `associatif`/`associative` (`tableau associatif de X`).
+ * Faux pour un nom de classe utilisateur (`cBoite de entier`) : la, `de X`
+ * n'est PAS un element de collection a pluraliser, c'est le type-argument d'une
+ * classe parametree, rendu verbatim. */
+static bool fmt_de_governed_by_collection(const char* w, int len) {
+    if (fmt_prev_word_is_coll_noun(w, len)) return true;
+    if (!w || len <= 0 || len >= 60) return false;
+    char buf[64], norm[64];
+    memcpy(buf, w, (size_t)len);
+    buf[len] = '\0';
+    owl_normalize_name(buf, norm, sizeof norm);
+    return strcmp(norm, "associatif") == 0 || strcmp(norm, "associative") == 0;
 }
 
 /*  — vrai si la forme FR de sortie du type d'element de collection `w`
@@ -2526,6 +2543,12 @@ static void user_symbols_collect(const char* src) {
             bool inConst = false;
             while (*p && depth > 0) {
                 while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+                /* Fin de source : stop net. Sans ce garde, un corps de classe
+                 * mal apparie (depth jamais ramene a 0) ferait avancer le `p++`
+                 * du cas non-mot ci-dessous AU-DELA du terminateur, et la boucle
+                 * relirait le heap adjacent (contenu du fichier precedemment
+                 * formate) en membres fantomes. */
+                if (*p == '\0') break;
                 if (*p == '/' && p[1] == '/') { while (*p && *p != '\n') p++; continue; }
                 if (*p == '"') { /* skip string */
                     fmt_skip_string_literal(&p, NULL, false); continue;
@@ -2549,7 +2572,19 @@ static void user_symbols_collect(const char* src) {
                     continue;
                 }
                 if (strcmp(kw, "constante") == 0 || strcmp(kw, "constant") == 0) {
-                    inConst = true;
+                    /* Distingue la forme mono-ligne `CONSTANTE Nom = valeur` du
+                     * bloc `CONSTANTE` (membres sur les lignes suivantes, ferme
+                     * par son propre FIN). Seul le bloc ouvre un niveau implicite
+                     * qu'un FIN vient refermer : traiter une constante mono-ligne
+                     * comme un bloc fait avaler le FIN de la classe, depth ne
+                     * retombe jamais a 0 et le harvest sur-lit le buffer. Un `=`
+                     * avant le saut de ligne signe la forme mono-ligne (la ligne
+                     * d'ouverture d'un bloc ne porte que le mot-cle). */
+                    bool blockForm = true;
+                    for (const char* q = p; *q && *q != '\n'; q++) {
+                        if (*q == '=') { blockForm = false; break; }
+                    }
+                    if (blockForm) inConst = true;
                     while (*p && *p != '\n') p++;
                     continue;
                 }
@@ -4865,6 +4900,22 @@ static const char* format_line_content(const char* p, Buffer* out,
      * property normalisation when the field name exists in both worlds. */
     const char* lastWord = NULL;
     int lastWordLen = 0;
+    /*  — mot gouvernant le dernier connecteur de type `de`/`of`
+     * rencontre (mot qui le PRECEDE). Distingue `tableau de X` (conteneur) de
+     * `cBoite de X` (instanciation de classe parametree) pour n'appliquer la
+     * pluralisation du type d'element qu'aux conteneurs natifs. */
+    const char* govWordBeforeDe = NULL;
+    int govWordBeforeDeLen = 0;
+    /*  (fix round-trip) — en traduction, le couple de collection natif
+     * (`tableau associatif` <-> `associative array`) remet lastWord a NULL apres
+     * emission (anti-elision du connecteur). Ce reset privait le `de`/`of` suivant
+     * de son mot gouvernant -> l'element perdait son pluriel en round-trip
+     * (`de entier` au lieu de `de entiers`). On propage la gouvernance par un
+     * drapeau dedie SANS retablir lastWord : laisser lastWord NULL evite de
+     * reintroduire l'elision `d'` (hors canon pour la forme composite, qui reste
+     * `de entiers`). */
+    bool collPairPendingDe = false;  /* couple natif emis : le prochain de/of gouverne */
+    bool deByNativeCollPair = false; /* le de/of courant est gouverne par un couple natif */
     /*  : type du dernier membre resolu apres un `.`, pour chainer
      * a.b.c (b est un membre de type T -> c se cherche dans T). Pointe dans
      * une table statique (class_members) donc reste valide. Reset des qu'un
@@ -5211,6 +5262,20 @@ static const char* format_line_content(const char* p, Buffer* out,
             }
             normBuf[normLen] = '\0';
 
+            /*  — capture du mot gouvernant un connecteur `de`/`of`
+             * AVANT que lastWord ne soit ecrase par le mot courant : ici lastWord
+             * est encore le mot qui PRECEDE ce `de`/`of`. Sert a ne pluraliser le
+             * type d'element (`de entiers`) que derriere un conteneur natif. */
+            if (normLen == 2 && (strcmp(normBuf, "de") == 0 ||
+                                 strcmp(normBuf, "of") == 0)) {
+                govWordBeforeDe = lastWord;
+                govWordBeforeDeLen = lastWordLen;
+                /* couple natif juste emis -> ce de/of est gouverne par lui, meme
+                 * si lastWord a ete remis a NULL (anti-elision). */
+                deByNativeCollPair = collPairPendingDe;
+            }
+            collPairPendingDe = false;  /* le drapeau ne porte que sur le mot suivant */
+
             /*  — valeur d'un champ Balise/Tag dans un litteral
              * HtmlNœud : canon vers la forme baliseHTML (minuscule literale),
              * jamais vers un symbole homonyme du registre (style->Style type,
@@ -5370,6 +5435,39 @@ static const char* format_line_content(const char* p, Buffer* out,
             }
 
             if (!afterDot && !afterDoubleDot) {
+                /*  — TETE d'une cascade de propriete `Head..sous-prop`.
+                 * Si `Head` nomme un type compose bilingue du registre (Police/
+                 * Font...), il suit la langue cible comme tout symbole bilingue.
+                 * Les sous-champs etaient deja traduits (scan a plat de
+                 * find_property_norm) ; seule la tete restait verbatim
+                 * (support #455 : `Police..Nom` -> `Police..Name` au lieu de
+                 * `Font..Name`).
+                 *
+                 * Discrimination par l'operateur `..` (invariant 6 : propriete de
+                 * type compose) ET par la resolution registre du type : un
+                 * receveur UTILISATEUR (variable, widget `SAI_Nom`, champ de
+                 * structure en `.`) ne matche aucun type compose -> reste
+                 * verbatim. On arme cascadeType pour que le `..<sous-prop>`
+                 * suivant resolve via le chemin type-aware (Nom->Name) en tete de
+                 * boucle, cle de la bascule complete de la cascade.
+                 *
+                 * Gate translate uniquement : le gatekeeper (NONE) a son propre
+                 * chemin de casse/accents, parite dual-backend preservee. */
+                if (g_fmt_target_lang != OWL_TRANSLATE_NONE &&
+                    *p == '.' && *(p + 1) == '.') {
+                    int ti = fmt_composite_type_index(wordStart, wordLen);
+                    if (ti >= 0) {
+                        const char* tf =
+                            fmt_composite_type_lang_form(wordStart, wordLen);
+                        if (tf != NULL) {
+                            buf_puts(out, tf);
+                            cascadeType = ti;
+                            lastWord = wordStart; lastWordLen = wordLen;
+                            continue;
+                        }
+                    }
+                }
+
                 /* (a) type compose en POSITION DE TYPE, avec ou sans `= {`.
                  *
                  *  — la garde etait `followedByBrace`, donc seule la
@@ -6305,11 +6403,19 @@ static const char* format_line_content(const char* p, Buffer* out,
                         while (*p == ' ' || *p == '\t') p++;
                         p += nrl;            /* consomme le 2nd mot du couple */
                         lastWord = NULL; lastWordLen = 0;
+                        /* conteneur natif : le `de`/`of` qui suit gouverne un
+                         * element a pluraliser en FR (`de entiers`). lastWord
+                         * reste NULL (pas d'elision `d'`), la gouvernance passe
+                         * par ce drapeau. */
+                        collPairPendingDe = true;
                         continue;
                     }
                     buf_puts(out, fmt_kw_emit_form(kw));   /* mot seul : normal */
                 } else if (kw->category == CAT_TYPE &&
                            fmt_prev_word_is_de_of(lastWord, lastWordLen) &&
+                           (fmt_de_governed_by_collection(govWordBeforeDe,
+                                                          govWordBeforeDeLen) ||
+                            deByNativeCollPair) &&
                            (g_fmt_target_lang == OWL_TRANSLATE_FR ||
                             (g_fmt_target_lang == OWL_TRANSLATE_NONE &&
                              kw->lang == KW_FR)) &&
@@ -6319,7 +6425,10 @@ static const char* format_line_content(const char* p, Buffer* out,
                      * `tableau de entiers`) ET canonicalisation `owl fmt` d'une
                      * source FR (`de entier` -> `de entiers`). En sortie EN, le
                      * singulier (canon EN `array of integer`) reste emis par la
-                     * branche standard ci-dessous. */
+                     * branche standard ci-dessous.
+                     *  — gate sur le mot gouvernant le `de` : seul un
+                     * conteneur natif pluralise. `cBoite de entier` (classe
+                     * parametree) garde `entier` verbatim. */
                     buf_puts(out, fmt_coll_elem_fr_plural(kw));
                 } else {
                     buf_puts(out, fmt_kw_emit_form(kw));
@@ -8286,7 +8395,7 @@ int owl_format_file(const char* path, bool dryRun) {
 
 int owl_format_file_ctx(const char* path, bool dryRun,
                         const OwlFormatContext* ctx) {
-    FILE* f = fopen(path, "rb");
+    FILE* f = owl_fopen(path, "rb");
     if (f == NULL) {
         fprintf(stderr, "owl fmt: cannot open '%s'\n", path);
         return 1;
@@ -8318,7 +8427,7 @@ int owl_format_file_ctx(const char* path, bool dryRun,
         return 2;
     }
 
-    f = fopen(path, "wb");
+    f = owl_fopen(path, "wb");
     if (f == NULL) {
         fprintf(stderr, "owl fmt: cannot write '%s'\n", path);
         free(source);

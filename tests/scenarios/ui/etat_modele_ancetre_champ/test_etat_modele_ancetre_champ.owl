@@ -15,7 +15,7 @@ FIN
 // Cas nominal : Ancêtre() exécute le code du modèle avant celui de l'état
 PROCEDURE PUBLIQUE scenario_ancetre_present_execute_code_modele()
 	seqObserve = ""
-	iDestination(iPDFGénérique, fRepTemp() + "\owl_test_etat_ancetre_present.pdf")
+	iDestination(iPDFGénérique, fRépertoireTemp() + "\owl_test_etat_ancetre_present.pdf")
 	iImprimeEtat(ETAT_AncetrePresent)
 	iFinImprime()
 
@@ -26,7 +26,7 @@ FIN
 // Cas nominal : omettre Ancêtre() ignore le code du modèle
 PROCEDURE PUBLIQUE scenario_ancetre_omis_ignore_code_modele()
 	seqObserve = ""
-	iDestination(iPDFGénérique, fRepTemp() + "\owl_test_etat_ancetre_omis.pdf")
+	iDestination(iPDFGénérique, fRépertoireTemp() + "\owl_test_etat_ancetre_omis.pdf")
 	iImprimeEtat(ETAT_AncetreOmis)
 	iFinImprime()
 

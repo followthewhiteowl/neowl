@@ -5,7 +5,7 @@ ETAT_FondImprime est un État
 	PROPRIETES
 		Format            = formatA4
 		Orientation       = orientPortrait
-		ImageFond         = fRepTemp() + "\owl_test_fond_imprime.png"
+		ImageFond         = fRépertoireTemp() + "\owl_test_fond_imprime.png"
 		ImageFondImprimée = Vrai
 	FIN
 

@@ -33,7 +33,7 @@ FIN
 // relecture restitue exactement les deux paragraphes, séparés par un saut de
 // ligne, diacritiques comprises.
 PROCEDURE PUBLIQUE scenario_generation_et_relecture_round_trip()
-	chemin est une chaîne = fRepTemp() + "test_docdocument_generation_roundtrip.docx"
+	chemin est une chaîne = fRépertoireTemp() + "test_docdocument_generation_roundtrip.docx"
 	docgen_construit_deux_paragraphes(chemin, "Bonjour le monde.", "Été à Zürich")
 
 	relu  est un docDocument = DocOuvre(chemin)
@@ -45,7 +45,7 @@ FIN
 // Les formes anglaises DocAdd / DocSave produisent un résultat identique aux
 // formes françaises DocAjoute / DocSauve, vérifié par le même round-trip.
 PROCEDURE PUBLIQUE scenario_formes_bilingues()
-	chemin est une chaîne = fRepTemp() + "test_docdocument_generation_bilingue.docx"
+	chemin est une chaîne = fRépertoireTemp() + "test_docdocument_generation_bilingue.docx"
 
 	doc est un docDocument
 	DocAdd(doc, "Hello")
@@ -66,7 +66,7 @@ FIN
 // Sauvegarder vers un chemin dont le répertoire n'existe pas échoue
 // proprement (pas de crash), avec ErreurDétectée posée.
 PROCEDURE PRIVÉE scenario_edge_sauvegarde_chemin_non_ecrivable()
-	chemin est une chaîne = fRepTemp() + "test_docdocument_generation_dossier_inexistant_xyz/sortie.docx"
+	chemin est une chaîne = fRépertoireTemp() + "test_docdocument_generation_dossier_inexistant_xyz/sortie.docx"
 
 	doc est un docDocument
 	DocAjoute(doc, "para 1")

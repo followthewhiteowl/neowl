@@ -21,7 +21,7 @@ PROCEDURE callback_resultat_chaine(ok est un booléen)
 FIN
 
 PROCEDURE PUBLIQUE scenario_bande_canon_nue_identique_a_la_forme_chaine()
-	iDestination(iPDFGénérique, fRepTemp() + "\owl_test_imprimebloc_canon_nu.pdf")
+	iDestination(iPDFGénérique, fRépertoireTemp() + "\owl_test_imprimebloc_canon_nu.pdf")
 	iImprimeEtat(ETAT_ImprimeBlocCanonNu)
 	iFinImprime()
 

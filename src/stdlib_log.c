@@ -29,6 +29,7 @@
 #include "owl_stdlib.h"
 #include "owl_registry.h"
 #include "owl_methods.h"
+#include "owl_os.h"
 #include "vm.h"
 #include "sentinels.h"
 
@@ -259,7 +260,7 @@ static void logger_write_destination(ObjInstance* self, const char* text, int le
         path = AS_STRING(dest)->chars;   /* dest rooted via self->fields */
     }
     if (path) {
-        FILE* f = fopen(path, "ab");
+        FILE* f = owl_fopen(path, "ab");
         if (f) {
             if (len > 0) fwrite(text, 1, (size_t)len, f);
             fputc('\n', f);

@@ -1,0 +1,1 @@
+{"errors":[{"file":"cTriDirect.owl","line":1,"column":1,"message":"cTriDirect.owl:10 : Opérateur '<' indisponible sur T : la contrainte « T implemente iComparable » de cTriDirect garantit la méthode Rang(), pas les opérateurs. Comparer avec oA.Rang() > oB.Rang()."}],"warnings":[]}

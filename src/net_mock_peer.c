@@ -17,6 +17,7 @@
 #else
   #include <pthread.h>
   #include <sys/socket.h>
+  #include <sys/select.h>
   #include <netinet/in.h>
   #include <netinet/tcp.h>
   #include <arpa/inet.h>
@@ -234,7 +235,21 @@ static void mp_boucle_ecoute(OwlMockPeer* p) {
     if (listen(srv, 1) != 0) { MP_CLOSE(srv); return; }
     p->pret = 1;
 
-    mp_socket_t cli = accept(srv, NULL, NULL);
+    /* accept BORNE par un timeout. Un scenario dont le client sous test
+     * n'etablit jamais la connexion (p.ex. requete rejetee a l'analyse avant
+     * tout connect) laisserait sinon ce thread bloque pour toujours dans
+     * accept(), et owl_mock_peer_joint (pthread_join POSIX, sans timeout)
+     * figerait toute la campagne self-test. On borne la SOURCE pour que le
+     * thread se termine TOUJOURS. Masque auparavant sur Linux : le process
+     * mourait d'un SIGPIPE anterieur (desormais ignore) avant d'atteindre un
+     * tel creux. */
+    mp_socket_t cli = MP_INVALID;
+    {
+        fd_set rd; FD_ZERO(&rd); FD_SET(srv, &rd);
+        struct timeval tv; tv.tv_sec = 10; tv.tv_usec = 0;
+        if (select((int)srv + 1, &rd, NULL, NULL, &tv) > 0)
+            cli = accept(srv, NULL, NULL);
+    }
     MP_CLOSE(srv);
     if (cli == MP_INVALID) return;
 

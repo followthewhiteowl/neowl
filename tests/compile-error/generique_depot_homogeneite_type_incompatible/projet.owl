@@ -1,0 +1,7 @@
+// Marker projet — expose cClient.owl, cProduit.owl et cDepot.owl comme voisins de main.owl.
+
+AppFixture est un Projet
+	PROPRIETES
+		Langues = [langueFrançais]
+	FIN
+FIN

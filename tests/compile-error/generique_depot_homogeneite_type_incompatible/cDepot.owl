@@ -1,0 +1,9 @@
+cDepot est une Classe de T
+PUBLIC
+	PROCEDURE Range(clé est une chaîne, valeur est un T)
+		:tStockage[clé] = valeur
+	FIN
+
+PRIVÉ
+	tStockage est un tableau associatif de T
+FIN

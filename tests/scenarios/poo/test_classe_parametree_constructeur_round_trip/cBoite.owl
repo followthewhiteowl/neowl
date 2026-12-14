@@ -1,0 +1,16 @@
+// Classe cBoite de T : conteneur générique à un seul élément, déposé via
+// son CONSTRUCTEUR (plutôt qu'un Depose() distinct). Le paramètre `v` du
+// constructeur est de type T comme n'importe quel membre/paramètre : une
+// opération universelle (ranger), jamais une opération spécifique à T.
+cBoite est une Classe de T
+PUBLIC
+	v_contenu est un T
+
+	PROCEDURE Constructeur(v est un T)
+		:v_contenu = v
+	FIN
+
+	PROCEDURE Donne() : T
+		RENVOYER :v_contenu
+	FIN
+FIN

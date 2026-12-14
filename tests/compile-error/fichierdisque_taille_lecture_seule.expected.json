@@ -1,0 +1,1 @@
+{"errors":[{"line":8,"column":4,"message":"Propriété 'Taille' en lecture seule sur FichierDisque : elle reflète la taille réelle du fichier sur disque et ne peut pas être affectée."}],"warnings":[]}

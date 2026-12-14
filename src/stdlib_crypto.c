@@ -41,6 +41,7 @@
 #define OWL_ERRORS_SKIP_COMPILE_AWARE
 #include "owl_errors.h"
 #include "owl_registry.h"
+#include "owl_os.h"
 #include "memory.h"
 #include "sentinels.h"
 #include "vm.h"
@@ -204,7 +205,7 @@ int owl_random_bytes(unsigned char* buf, size_t len) {
     NTSTATUS s = BCryptGenRandom(NULL, buf, (ULONG)len, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
     return (s == 0) ? 0 : -1;
 #else
-    FILE* f = fopen("/dev/urandom", "rb");
+    FILE* f = fopen("/dev/urandom", "rb");   /* narrow-ok */
     if (!f) return -1;
     size_t n = fread(buf, 1, len, f);
     fclose(f);
@@ -506,7 +507,7 @@ static Value hash_fichier_impl(int argCount, Value* args, const char* nativeName
     }
     ObjString* path = AS_STRING(args[pathIdx]);
 
-    FILE* f = fopen(path->chars, "rb");
+    FILE* f = owl_fopen(path->chars, "rb");
     if (!f) {
         owl_emit_native_error(E_NATIVE_IO_OPEN_FAILURE, nativeName,
                               "path", path->chars,

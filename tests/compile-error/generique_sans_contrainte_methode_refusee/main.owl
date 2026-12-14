@@ -1,0 +1,8 @@
+// Régression lot 1 : sans aucune ligne de contrainte, le
+// type-paramètre T d'un « Classe de T » reste opaque. Appeler une méthode
+// sur T (cf. cBoite.owl) doit rester refusé à la compilation, que le lot 2
+// introduise ou non les contraintes d'interface.
+
+uneBoite est un cBoite de entier
+uneBoite.Depose(42)
+Trace(uneBoite.Decrit())

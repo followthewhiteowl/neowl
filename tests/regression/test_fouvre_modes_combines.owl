@@ -3,83 +3,83 @@
 // Bug historique : les constantes fo* étaient des sentinelles INT32_MIN
 // séquentielles, donc `foCréation + foEcriture` donnait une somme
 // arbitraire qui tombait en `default` du switch → mode "r+b" sur fichier
-// inexistant → -1.
+// inexistant → échec.
 //
 // Fix : refonte des fo* en bit-flags combinables (sentinels.h),
-// fn_fopen décompose les familles (accès, création, blocage)
+// l'ouverture décompose les familles (accès, création, blocage)
 // et map vers les modes fopen() C correspondants.
 
 Trace("=== fOuvre modes combinés ===")
 
-sF est une chaîne = fRepTemp() + "/owl_test_fouvre_combines.txt"
+sF est une chaîne = fRépertoireTemp() + "/owl_test_fouvre_combines.txt"
 fSupprime(sF)
 
 // === foCréation + foEcriture : crée et ouvre en écriture seule ===
-n1 est un entier = fOuvre(sF, foCréation + foEcriture)
-dbgVérifieVrai(n1 <> -1, "foCréation + foEcriture : ouvre OK")
-fEcritLigne(n1, "ligne1")
-fFerme(n1)
+n1 est un FichierDisque = fOuvre(sF, foCréation + foEcriture)
+dbgVérifieVrai(n1 <> Null, "foCréation + foEcriture : ouvre OK")
+n1.ÉcritLigne("ligne1")
+n1.Ferme()
 
 dbgVérifieVrai(fFichierExiste(sF), "fichier créé sur disque")
 
 // === foLecture seule sur existant ===
-n2 est un entier = fOuvre(sF, foLecture)
-dbgVérifieVrai(n2 <> -1, "foLecture seule sur existant")
-dbgVérifieEgalité(fLitLigne(n2), "ligne1", "lecture confirme contenu")
-fFerme(n2)
+n2 est un FichierDisque = fOuvre(sF, foLecture)
+dbgVérifieVrai(n2 <> Null, "foLecture seule sur existant")
+dbgVérifieEgalité(n2.LitLigne(), "ligne1", "lecture confirme contenu")
+n2.Ferme()
 
 // === foCréation + foLectureEcriture : crée pour R+W ===
-n3 est un entier = fOuvre(sF, foCréation + foLectureEcriture)
-dbgVérifieVrai(n3 <> -1, "foCréation + foLectureEcriture")
-fEcritLigne(n3, "réécrit")
-fFerme(n3)
+n3 est un FichierDisque = fOuvre(sF, foCréation + foLectureEcriture)
+dbgVérifieVrai(n3 <> Null, "foCréation + foLectureEcriture")
+n3.ÉcritLigne("réécrit")
+n3.Ferme()
 
 // === foCréationSiInexistant échoue si le fichier existe (canon de référence) ===
-n4 est un entier = fOuvre(sF, foCréationSiInexistant + foEcriture)
-dbgVérifieEgalité(n4,-1, "foCréationSiInexistant : refus si existe")
+n4 est un FichierDisque = fOuvre(sF, foCréationSiInexistant + foEcriture)
+dbgVérifieEgalité(n4, Null, "foCréationSiInexistant : refus si existe")
 
 // === foCréationSiInexistant accepte si absent ===
 fSupprime(sF)
-n5 est un entier = fOuvre(sF, foCréationSiInexistant + foEcriture)
-dbgVérifieVrai(n5 <> -1, "foCréationSiInexistant : accepte si absent")
-fFerme(n5)
+n5 est un FichierDisque = fOuvre(sF, foCréationSiInexistant + foEcriture)
+dbgVérifieVrai(n5 <> Null, "foCréationSiInexistant : accepte si absent")
+n5.Ferme()
 
 // === foAjout : crée si absent, position en fin ===
 fSupprime(sF)
-n6 est un entier = fOuvre(sF, foAjout)
-dbgVérifieVrai(n6 <> -1, "foAjout sur absent : crée")
-fEcritLigne(n6, "premier ajout")
-fFerme(n6)
+n6 est un FichierDisque = fOuvre(sF, foAjout)
+dbgVérifieVrai(n6 <> Null, "foAjout sur absent : crée")
+n6.ÉcritLigne("premier ajout")
+n6.Ferme()
 
-n7 est un entier = fOuvre(sF, foAjout)
-fEcritLigne(n7, "deuxième ajout")
-fFerme(n7)
+n7 est un FichierDisque = fOuvre(sF, foAjout)
+n7.ÉcritLigne("deuxième ajout")
+n7.Ferme()
 
 // Vérifier les 2 lignes présentes
-n8 est un entier = fOuvre(sF, foLecture)
-dbgVérifieEgalité(fLitLigne(n8), "premier ajout", "1ère ligne après 2 ajouts")
-dbgVérifieEgalité(fLitLigne(n8), "deuxième ajout", "2ème ligne après ajout")
-fFerme(n8)
+n8 est un FichierDisque = fOuvre(sF, foLecture)
+dbgVérifieEgalité(n8.LitLigne(), "premier ajout", "1ère ligne après 2 ajouts")
+dbgVérifieEgalité(n8.LitLigne(), "deuxième ajout", "2ème ligne après ajout")
+n8.Ferme()
 
 // === Combinaison avec flags no-op (accès séquentiel) ===
-n9 est un entier = fOuvre(sF, foLecture + foAccèsSéquentiel)
-dbgVérifieVrai(n9 <> -1, "foLecture + foAccèsSéquentiel : flags no-op acceptés")
-fFerme(n9)
+n9 est un FichierDisque = fOuvre(sF, foLecture + foAccèsSéquentiel)
+dbgVérifieVrai(n9 <> Null, "foLecture + foAccèsSéquentiel : flags no-op acceptés")
+n9.Ferme()
 
-n10 est un entier = fOuvre(sF, foLecture + foBloqueLecture)
-dbgVérifieVrai(n10 <> -1, "foLecture + foBloqueLecture : combinaison libre")
-fFerme(n10)
+n10 est un FichierDisque = fOuvre(sF, foLecture + foBloqueLecture)
+dbgVérifieVrai(n10 <> Null, "foLecture + foBloqueLecture : combinaison libre")
+n10.Ferme()
 
 fSupprime(sF)
 
 // === Mode 0 (rien) : défaut de référence = lectureEcriture sur existant ===
-n11 est un entier = fOuvre(sF, foCréation)
-fEcritLigne(n11, "test default")
-fFerme(n11)
+n11 est un FichierDisque = fOuvre(sF, foCréation)
+n11.ÉcritLigne("test default")
+n11.Ferme()
 
-n12 est un entier = fOuvre(sF)
-dbgVérifieVrai(n12 <> -1, "fOuvre sans mode = défaut de référence (lectureEcriture)")
-fFerme(n12)
+n12 est un FichierDisque = fOuvre(sF)
+dbgVérifieVrai(n12 <> Null, "fOuvre sans mode = défaut de référence (lectureEcriture)")
+n12.Ferme()
 
 fSupprime(sF)
 

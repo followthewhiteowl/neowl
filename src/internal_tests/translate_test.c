@@ -2697,6 +2697,76 @@ static void test_fix1648_composed_type_props(void) {
                              "1648 non-reg : Value -> Valeur");
 }
 
+/*  — TETE d'une cascade de propriete `Head..sous-prop` dans un bloc
+ * PROPRIETES. Les sous-champs (`..Nom`/`..Taille`...) etaient deja traduits via
+ * le scan a plat de find_property_norm, mais la TETE du type compose bilingue
+ * (`Police`/`Font`) restait verbatim : `Police..Nom` -> `Police..Name` au lieu
+ * de `Font..Name` (support #455). Contrat : la tete suit la langue cible comme
+ * tout symbole bilingue, round-trip identite, et garde-fou — une tete qui est
+ * un receveur UTILISATEUR (variable/widget, non nom de type) reste intacte. */
+static void test_fix2717_cascade_head(void) {
+    static const char* FR =
+        "FEN_X est une Fen\xc3\xaatre\n"
+        "\tPROPRIETES\n"
+        "\t\tTitre = \"Demo\"\n"
+        "\tFIN\n"
+        "\tBTN_Connect est un Champ Bouton\n"
+        "\t\tPROPRIETES\n"
+        "\t\t\tPolice..Nom    = \"Segoe UI\"\n"
+        "\t\t\tPolice..Taille = 10\n"
+        "\t\t\tPolice..Gras   = Faux\n"
+        "\t\tFIN\n"
+        "\tFIN\n"
+        "FIN\n";
+    /* FR -> EN : tete ET sous-champ traduits. */
+    check_translate_contains(FR, OWL_TRANSLATE_EN, "Font..Name",
+                             "2717 tete+sous-champ : Police..Nom -> Font..Name");
+    check_translate_contains(FR, OWL_TRANSLATE_EN, "Font..Size",
+                             "2717 Police..Taille -> Font..Size");
+    check_translate_contains(FR, OWL_TRANSLATE_EN, "Font..Bold",
+                             "2717 Police..Gras -> Font..Bold");
+    /* Volet negatif : la tete FR ne survit pas en EN (le bug : restait Police). */
+    check_translate_absent(FR, OWL_TRANSLATE_EN, "Police..Name",
+                           "2717 plus de tete Police verbatim en EN");
+    check_translate_absent(FR, OWL_TRANSLATE_EN, "Police",
+                           "2717 aucune occurrence de Police en EN");
+
+    /* EN -> FR : bascule reciproque, tete comprise. */
+    static const char* EN =
+        "FEN_X is a Window\n"
+        "\tBTN_Connect is a Control Button\n"
+        "\t\tPROPERTIES\n"
+        "\t\t\tFont..Name = \"Segoe UI\"\n"
+        "\t\t\tFont..Size = 10\n"
+        "\t\tEND\n"
+        "\tEND\n"
+        "END\n";
+    check_translate_contains(EN, OWL_TRANSLATE_FR, "Police..Nom",
+                             "2717 Font..Name -> Police..Nom");
+    check_translate_contains(EN, OWL_TRANSLATE_FR, "Police..Taille",
+                             "2717 Font..Size -> Police..Taille");
+    check_translate_absent(EN, OWL_TRANSLATE_FR, "Font..Name",
+                           "2717 plus de tete Font verbatim en FR");
+    check_translate_absent(EN, OWL_TRANSLATE_FR, "Font",
+                           "2717 aucune occurrence de Font en FR");
+
+    /* Round-trip idempotent FR->EN->FR == fmt(FR), tete incluse. */
+    check_round_trip_identity(FR, "2717 cascade tete RT");
+    en_compiles(FR, "2717 cascade tete EN compile");
+
+    /* Garde-fou : une TETE qui est un receveur UTILISATEUR (variable typee) et
+     * NON un nom de type compose reste verbatim. `mp` (variable de type Police)
+     * ne doit PAS se faire traduire comme le type ; seuls le TYPE en position de
+     * declaration et le sous-champ basculent. */
+    static const char* GUARD =
+        "mp est une Police\n"
+        "mp..Nom = \"Arial\"\n";
+    check_translate_contains(GUARD, OWL_TRANSLATE_EN, "mp..Name",
+                             "2717 garde-fou : tete variable mp intacte + sous-champ traduit");
+    check_translate_contains(GUARD, OWL_TRANSLATE_EN, "mp is a Font",
+                             "2717 garde-fou : le TYPE en declaration bascule, pas la variable");
+}
+
 /* Invalide : owl_translate(NONE) doit retourner NULL (garde-fou). */
 static void test_invalid_target_null(void) {
     char* out = owl_translate("SI x ALORS\nFIN\n", OWL_TRANSLATE_NONE);
@@ -2746,6 +2816,7 @@ int translate_self_test_run(void) {
     test_fix1349_canon_accentue_famille_etat();
     test_fix1536_declaration_multiple();
     test_fix1648_composed_type_props();
+    test_fix2717_cascade_head();
     test_invalid_target_null();
     test_stdout_eol_crlf();
     test_stdout_eol_lf();

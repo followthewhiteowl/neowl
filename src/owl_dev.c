@@ -33,6 +33,7 @@
 #include "owl_serve.h"
 #include "service_decl.h"
 #include "vm.h"
+#include "owl_os.h"   /* owl_opendir / owl_stat — frontiere UTF-8 */
 
 #include <dirent.h>
 #include <stdlib.h>
@@ -208,16 +209,16 @@ static unsigned long long signature_owl(const OwlDevServeur* d) {
 /* Signature du sous-arbre `static/` : recursion dirent, somme des mtimes. Zero
  * si le dossier n'existe pas (cas nominal des services sans statiques). */
 static unsigned long long signature_dir(const char* dir) {
-    DIR* dp = opendir(dir);
+    OwlDir* dp = owl_opendir(dir);
     if (!dp) return 0ULL;
     unsigned long long s = 0;
-    struct dirent* e;
-    while ((e = readdir(dp)) != NULL) {
-        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+    const char* name;
+    while ((name = owl_readdir(dp)) != NULL) {
+        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
         char chemin[1024];
-        snprintf(chemin, sizeof(chemin), "%s/%s", dir, e->d_name);
+        snprintf(chemin, sizeof(chemin), "%s/%s", dir, name);
         struct stat st;
-        if (stat(chemin, &st) != 0) continue;
+        if (owl_stat(chemin, &st) != 0) continue;
         if (S_ISDIR(st.st_mode)) {
             s = s * 1000003ULL + signature_dir(chemin);
         } else {
@@ -225,7 +226,7 @@ static unsigned long long signature_dir(const char* dir) {
               + (unsigned long long)st.st_size;
         }
     }
-    closedir(dp);
+    owl_closedir(dp);
     return s;
 }
 

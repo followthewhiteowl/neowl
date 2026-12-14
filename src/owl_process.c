@@ -55,6 +55,12 @@ static int bb_push(ByteBuf* b, char c) { return bb_append(b, &c, 1); }
 #ifdef _WIN32
 
 #include <windows.h>
+#include <wchar.h>
+
+/* OWL manipule de l'UTF-8 : tout passage a l'API Win32 doit transiter par
+ * l'UTF-16 (API *W). Le backend ANSI (CreateProcessA, GetEnvironmentStringsA,
+ * CreateFileA) relisait les octets UTF-8 en code page locale -> mojibake sur
+ * chemin/cwd/env accentues, et lancement introuvable. */
 
 static int ci_equal(const char* a, size_t alen, const char* b, size_t blen) {
     if (alen != blen) return 0;
@@ -65,6 +71,73 @@ static int ci_equal(const char* a, size_t alen, const char* b, size_t blen) {
         if (ca != cb) return 0;
     }
     return 1;
+}
+
+/* Compare insensible a la casse sur la plage ASCII, en wide (noms de variables
+ * d'environnement : ASCII par convention). */
+static int ci_equal_w(const wchar_t* a, size_t alen, const wchar_t* b, size_t blen) {
+    if (alen != blen) return 0;
+    for (size_t i = 0; i < alen; i++) {
+        wchar_t ca = a[i], cb = b[i];
+        if (ca >= L'a' && ca <= L'z') ca = (wchar_t)(ca - 32);
+        if (cb >= L'a' && cb <= L'z') cb = (wchar_t)(cb - 32);
+        if (ca != cb) return 0;
+    }
+    return 1;
+}
+
+/* UTF-8 -> UTF-16 fraichement alloue (free a la charge du caller). NULL si
+ * entree NULL ou conversion impossible. */
+static wchar_t* utf8_to_wide(const char* s) {
+    if (!s) return NULL;
+    int n = MultiByteToWideChar(CP_UTF8, 0, s, -1, NULL, 0);
+    if (n <= 0) return NULL;
+    wchar_t* w = (wchar_t*)malloc((size_t)n * sizeof(wchar_t));
+    if (!w) return NULL;
+    if (MultiByteToWideChar(CP_UTF8, 0, s, -1, w, n) <= 0) { free(w); return NULL; }
+    return w;
+}
+
+/* Buffer wide croissant (construction du bloc d'environnement, qui contient des
+ * NUL integres et ne peut donc pas se traiter comme une C-string unique). */
+typedef struct {
+    wchar_t* data;
+    size_t   len;
+    size_t   cap;
+} WideBuf;
+
+static void wb_init(WideBuf* b) { b->data = NULL; b->len = 0; b->cap = 0; }
+
+static int wb_reserve(WideBuf* b, size_t extra) {
+    if (b->len + extra <= b->cap) return 0;
+    size_t ncap = b->cap ? b->cap * 2 : 256;
+    while (ncap < b->len + extra) ncap *= 2;
+    wchar_t* nd = (wchar_t*)realloc(b->data, ncap * sizeof(wchar_t));
+    if (!nd) return -1;
+    b->data = nd;
+    b->cap = ncap;
+    return 0;
+}
+
+static int wb_append(WideBuf* b, const wchar_t* src, size_t n) {
+    if (n == 0) return 0;
+    if (wb_reserve(b, n) != 0) return -1;
+    memcpy(b->data + b->len, src, n * sizeof(wchar_t));
+    b->len += n;
+    return 0;
+}
+
+static int wb_push(WideBuf* b, wchar_t c) { return wb_append(b, &c, 1); }
+
+/* Le programme designe-t-il un chemin (vs un simple nom a resoudre via PATH) ?
+ * Presence d'un separateur de chemin ou d'une lettre de lecteur "X:". */
+static int program_is_path(const char* p) {
+    if (!p || !p[0]) return 0;
+    for (const char* c = p; *c; c++) {
+        if (*c == '/' || *c == '\\') return 1;
+    }
+    if (((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) && p[1] == ':') return 1;
+    return 0;
 }
 
 /* Quote d'un argument pour CommandLineToArgvW (regles MSVCRT). */
@@ -97,44 +170,91 @@ static void append_quoted(ByteBuf* b, const char* arg) {
     bb_push(b, '"');
 }
 
-/* Bloc d'environnement en overlay (parent + cles fournies). NULL si envCount==0
- * (CreateProcess herite alors tel quel). Le resultat doit etre libere par free. */
-static char* build_env_block(const OwlProcSpec* spec) {
+/* Bloc d'environnement wide en overlay (parent + cles fournies). NULL si
+ * envCount==0 (CreateProcess herite alors tel quel). Le bloc wide impose
+ * CREATE_UNICODE_ENVIRONMENT cote CreateProcessW. Resultat libere par free. */
+static wchar_t* build_env_block_w(const OwlProcSpec* spec) {
     if (spec->envCount <= 0) return NULL;
 
-    ByteBuf b; bb_init(&b);
-    char* parent = GetEnvironmentStringsA();
+    /* Cles/valeurs overlay converties une fois en UTF-16. */
+    wchar_t** keysW = (wchar_t**)calloc((size_t)spec->envCount, sizeof(wchar_t*));
+    wchar_t** valsW = (wchar_t**)calloc((size_t)spec->envCount, sizeof(wchar_t*));
+    if (!keysW || !valsW) { free(keysW); free(valsW); return NULL; }
+    for (int i = 0; i < spec->envCount; i++) {
+        keysW[i] = utf8_to_wide(spec->envKeys[i]);
+        valsW[i] = utf8_to_wide(spec->envVals[i] ? spec->envVals[i] : "");
+    }
+
+    WideBuf b; wb_init(&b);
+    wchar_t* parent = GetEnvironmentStringsW();
     if (parent) {
-        const char* p = parent;
+        const wchar_t* p = parent;
         while (*p) {
-            size_t entryLen = strlen(p);
+            size_t entryLen = wcslen(p);
             /* nom = avant le premier '='. Les entrees Windows "=C:=..." (nom
              * commencant par '=') ne matchent aucune cle overlay : conservees. */
-            const char* eq = memchr(p, '=', entryLen);
+            const wchar_t* eq = wmemchr(p, L'=', entryLen);
             size_t nameLen = eq ? (size_t)(eq - p) : entryLen;
             int overridden = 0;
             for (int i = 0; i < spec->envCount && !overridden; i++) {
-                const char* k = spec->envKeys[i];
-                if (ci_equal(p, nameLen, k, strlen(k))) overridden = 1;
+                if (keysW[i] && ci_equal_w(p, nameLen, keysW[i], wcslen(keysW[i]))) overridden = 1;
             }
             if (!overridden) {
-                bb_append(&b, p, entryLen);
-                bb_push(&b, '\0');
+                wb_append(&b, p, entryLen);
+                wb_push(&b, L'\0');
             }
             p += entryLen + 1;
         }
-        FreeEnvironmentStringsA(parent);
+        FreeEnvironmentStringsW(parent);
     }
     for (int i = 0; i < spec->envCount; i++) {
-        const char* k = spec->envKeys[i];
-        const char* v = spec->envVals[i] ? spec->envVals[i] : "";
-        bb_append(&b, k, strlen(k));
-        bb_push(&b, '=');
-        bb_append(&b, v, strlen(v));
-        bb_push(&b, '\0');
+        if (!keysW[i]) continue;
+        wb_append(&b, keysW[i], wcslen(keysW[i]));
+        wb_push(&b, L'=');
+        if (valsW[i]) wb_append(&b, valsW[i], wcslen(valsW[i]));
+        wb_push(&b, L'\0');
     }
-    bb_push(&b, '\0');  /* terminateur du bloc */
-    return b.data;      /* peut etre NULL si tout vide + OOM ; gere par caller */
+    wb_push(&b, L'\0');  /* double NUL terminateur du bloc */
+
+    for (int i = 0; i < spec->envCount; i++) { free(keysW[i]); free(valsW[i]); }
+    free(keysW); free(valsW);
+    return b.data;       /* peut etre NULL si tout vide + OOM ; gere par caller */
+}
+
+/* Resout le programme en chemin absolu wide.
+ *   - chemin explicite (sep ou lettre de lecteur) : converti tel quel, pas de
+ *     recherche PATH (CreateProcessW echouera proprement s'il n'existe pas).
+ *   - nom seul : SearchPathW avec le PATH EFFECTIF = valeur PATH de l'overlay
+ *     si fournie, sinon le PATH du parent (lpPath NULL). Extension par defaut
+ *     ".exe" pour les noms sans extension. Symetrie avec execvp cote Unix, ou
+ *     l'overlay env est applique avant l'exec dans l'enfant.
+ * Retour : wchar_t* alloue (free par caller), NULL si introuvable. */
+static wchar_t* resolve_program_w(const OwlProcSpec* spec) {
+    const char* prog = spec->program;
+    if (program_is_path(prog)) return utf8_to_wide(prog);
+
+    wchar_t* fileW = utf8_to_wide(prog);
+    if (!fileW) return NULL;
+
+    const char* pathOverlay = NULL;
+    for (int i = 0; i < spec->envCount; i++) {
+        const char* k = spec->envKeys[i];
+        if (ci_equal(k, strlen(k), "PATH", 4)) { pathOverlay = spec->envVals[i]; break; }
+    }
+    wchar_t* pathW = pathOverlay ? utf8_to_wide(pathOverlay) : NULL;
+
+    wchar_t* resolved = NULL;
+    DWORD need = SearchPathW(pathW, fileW, L".exe", 0, NULL, NULL);
+    if (need > 0) {
+        resolved = (wchar_t*)malloc((size_t)need * sizeof(wchar_t));
+        if (resolved) {
+            DWORD got = SearchPathW(pathW, fileW, L".exe", need, resolved, NULL);
+            if (got == 0) { free(resolved); resolved = NULL; }
+        }
+    }
+    free(fileW);
+    free(pathW);
+    return resolved;
 }
 
 typedef struct {
@@ -158,7 +278,7 @@ static HANDLE open_null_handle(void) {
     sa.nLength = sizeof(sa);
     sa.lpSecurityDescriptor = NULL;
     sa.bInheritHandle = TRUE;
-    return CreateFileA("NUL", GENERIC_READ | GENERIC_WRITE,
+    return CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE,
                        FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
                        OPEN_EXISTING, 0, NULL);
 }
@@ -176,6 +296,12 @@ int owl_process_run(const OwlProcSpec* spec, OwlProcResult* res) {
     HANDLE inRd  = NULL, inWr  = NULL;   /* stdin pipe */
     HANDLE nullOut = NULL, nullErr = NULL, nullIn = NULL;
     int rc = -1;
+
+    /* Surfaces chaine portees en UTF-16 (liberees au cleanup). */
+    wchar_t* cmdW      = NULL;   /* ligne de commande */
+    wchar_t* appW      = NULL;   /* lpApplicationName resolu */
+    wchar_t* envBlockW = NULL;   /* bloc d'environnement overlay */
+    wchar_t* cwdW      = NULL;   /* dossier de travail */
 
     /* --- stdout --- */
     HANDLE childOut;
@@ -218,7 +344,14 @@ int owl_process_run(const OwlProcSpec* spec, OwlProcResult* res) {
         childIn = nullIn;
     }
 
-    /* --- ligne de commande --- */
+    /* --- resolution du programme (chemin direct ou recherche PATH) --- */
+    appW = resolve_program_w(spec);
+    if (!appW) {
+        /* Programme introuvable (nom absent du PATH effectif) : echec propre. */
+        goto cleanup;
+    }
+
+    /* --- ligne de commande (construite en UTF-8 puis convertie en UTF-16) --- */
     ByteBuf cmd; bb_init(&cmd);
     append_quoted(&cmd, spec->program);
     for (int i = 0; i < spec->argc; i++) {
@@ -227,10 +360,14 @@ int owl_process_run(const OwlProcSpec* spec, OwlProcResult* res) {
     }
     bb_push(&cmd, '\0');
     if (!cmd.data) goto cleanup;
+    cmdW = utf8_to_wide(cmd.data);   /* CreateProcessW exige un buffer modifiable */
+    free(cmd.data);
+    if (!cmdW) goto cleanup;
 
-    char* envBlock = build_env_block(spec);
+    envBlockW = build_env_block_w(spec);
+    cwdW = utf8_to_wide(spec->cwd);  /* NULL si spec->cwd NULL -> herite */
 
-    STARTUPINFOA si;
+    STARTUPINFOW si;
     memset(&si, 0, sizeof(si));
     si.cb = sizeof(si);
     si.dwFlags = STARTF_USESTDHANDLES;
@@ -241,18 +378,16 @@ int owl_process_run(const OwlProcSpec* spec, OwlProcResult* res) {
     PROCESS_INFORMATION pi;
     memset(&pi, 0, sizeof(pi));
 
-    BOOL ok = CreateProcessA(
-        spec->program,       /* lpApplicationName : exe exact */
-        cmd.data,            /* lpCommandLine (argv[0] = program par convention) */
+    DWORD creationFlags = envBlockW ? CREATE_UNICODE_ENVIRONMENT : 0;
+    BOOL ok = CreateProcessW(
+        appW,                /* lpApplicationName : exe resolu */
+        cmdW,                /* lpCommandLine (argv[0] = program par convention) */
         NULL, NULL,
         TRUE,                /* heritage des handles */
-        0,
-        envBlock,            /* NULL = herite */
-        spec->cwd,           /* NULL = herite */
+        creationFlags,       /* CREATE_UNICODE_ENVIRONMENT si bloc env wide */
+        envBlockW,           /* NULL = herite */
+        cwdW,                /* NULL = herite */
         &si, &pi);
-
-    free(cmd.data);
-    free(envBlock);
 
     if (!ok) {
         /* Programme introuvable / lancement impossible : echec propre. */
@@ -322,6 +457,10 @@ cleanup:
     if (nullOut) CloseHandle(nullOut);
     if (nullErr) CloseHandle(nullErr);
     if (nullIn)  CloseHandle(nullIn);
+    free(cmdW);
+    free(appW);
+    free(envBlockW);
+    free(cwdW);
     return rc;
 }
 

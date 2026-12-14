@@ -5,7 +5,7 @@ Trace("=== Arites valides des natives PDF (formes discretes fix/0583) ===")
 // desormais toute arite hors plage ; ce test garantit que les arites
 // canon a l'interieur des bornes restent acceptees.
 
-chemin est une chaîne = fRepTemp() + "/owl_pdf_arity.pdf"
+chemin est une chaîne = fRépertoireTemp() + "/owl_pdf_arity.pdf"
 iDestination(iPDFGénérique, chemin)
 
 // --- iLigne : 4 (min) a 7 (max) ---

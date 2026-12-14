@@ -1,0 +1,9 @@
+// Marker projet — expose cTrieurBuggy.owl et iComparable.owl comme voisins
+// de main.owl (mode projet, scan recursif : le corps de
+// cTrieurBuggy.Decrit() est compile).
+
+AppFixture est un Projet
+	PROPRIETES
+		Langues = [langueFrançais]
+	FIN
+FIN

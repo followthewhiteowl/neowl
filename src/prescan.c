@@ -51,6 +51,7 @@ void symtable_init(SymbolTable* t) {
     t->classMethodCount = 0;
     t->classMethodVisCount = 0;  /*  */
     t->implementationCount = 0;
+    t->genericConstraintCount = 0;  /*  */
     t->inheritanceCount = 0;
     t->abstractClassCount = 0;  /*  */
     t->members = NULL;
@@ -980,6 +981,55 @@ bool prescan_file(SymbolTable* t, const char* source, int fileIndex) {
                         symtable_add_element(t, identTok.start, identTok.length,
                                              fileIndex, identTok.line,
                                              identTok.column);  /*  */
+                        /*  : classe generique `Classe de T`.
+                         * Capture le nom du type-parametre et CONSOMME `de T`
+                         * du scanner reel, pour que (a) le corps parse plus bas
+                         * ne prenne pas `de`/`T` pour des membres et (b) la ligne
+                         * de contrainte `T implemente iX` soit reconnue par son
+                         * sujet. Un seul type-parametre couvert ici (lot 2) ;
+                         * d'eventuels `, U` additionnels sont consommes sans
+                         * capture pour ne pas desynchroniser le corps. */
+                        char typeParamName[32];
+                        int  typeParamLen = 0;
+                        {
+                            Scanner peekDe = scanner;
+                            Token d;
+                            for (;;) {
+                                d = scanner_scan_token(&peekDe);
+                                if (d.type != TOKEN_NEWLINE) break;
+                            }
+                            if (d.type == TOKEN_DE) {
+                                Token tp;
+                                for (;;) {
+                                    tp = scanner_scan_token(&peekDe);
+                                    if (tp.type != TOKEN_NEWLINE) break;
+                                }
+                                if (tp.type == TOKEN_IDENTIFIER && tp.length < 32) {
+                                    memcpy(typeParamName, tp.start,
+                                           (size_t)tp.length);
+                                    typeParamName[tp.length] = '\0';
+                                    typeParamLen = tp.length;
+                                    scanner = peekDe;  /* consomme `de T` */
+                                    /* `, U` additionnels (multi-param) : consomme. */
+                                    for (;;) {
+                                        Scanner peekMore = scanner;
+                                        Token cm;
+                                        for (;;) {
+                                            cm = scanner_scan_token(&peekMore);
+                                            if (cm.type != TOKEN_NEWLINE) break;
+                                        }
+                                        if (cm.type != TOKEN_COMMA) break;
+                                        Token more;
+                                        for (;;) {
+                                            more = scanner_scan_token(&peekMore);
+                                            if (more.type != TOKEN_NEWLINE) break;
+                                        }
+                                        if (more.type != TOKEN_IDENTIFIER) break;
+                                        scanner = peekMore;
+                                    }
+                                }
+                            }
+                        }
                         /*  : modificateur `, abstraite` (canon
                          * `<NomClasse> est une Classe [, abstraite]`). Le prescan
                          * ne suivait pas l'abstraction : sur `owl --check <file>
@@ -1153,6 +1203,14 @@ bool prescan_file(SymbolTable* t, const char* source, int fileIndex) {
                                                    sizeof(csig->paramTypes));
                                             csig->returnType[0] = '\0';
                                             int minArity = 0;
+                                            /*  : index de position du
+                                             * parametre pour remplir paramTypes[]
+                                             * (miroir du chemin methode externe).
+                                             * Distinct de minArity (arite mini,
+                                             * sans defaults) qui alimente
+                                             * paramCount : paramTypes est indexe
+                                             * par POSITION, defaults compris. */
+                                            int paramSlot = 0;
                                             /* Avale LEFT_PAREN si present puis
                                              * parcourt les params, comptant ceux
                                              * sans `= <default>`. */
@@ -1178,12 +1236,17 @@ bool prescan_file(SymbolTable* t, const char* source, int fileIndex) {
                                                             est = scanner_scan_token(&peekProc);
                                                             if (est.type != TOKEN_NEWLINE) break;
                                                         }
+                                                        char* slot =
+                                                            (paramSlot < PRESCAN_MAX_METHOD_PARAMS)
+                                                            ? csig->paramTypes[paramSlot]
+                                                            : NULL;
                                                         if (est.type == TOKEN_EST) {
                                                             prescan_capture_type_spec(
-                                                                &peekProc, NULL);
+                                                                &peekProc, slot);
                                                         } else {
                                                             peekProc = saveP;
                                                         }
+                                                        paramSlot++;
                                                         /* Lookahead pour EQUAL
                                                          * (valeur par defaut). */
                                                         Scanner saveEq = peekProc;
@@ -1316,6 +1379,60 @@ bool prescan_file(SymbolTable* t, const char* source, int fileIndex) {
                                         NULL, 0, fileIndex,
                                         ctok.line, ctok.column, 0 /*PUBLIC*/);
                                     continue;
+                                }
+                                /*  : ligne de contrainte a sujet nomme
+                                 * `T implemente iX[, iY]`. Reconnue a
+                                 * son sujet (le type-parametre de la classe), elle
+                                 * N'est PAS un `cClasse implemente iX` : la classe
+                                 * n'honore pas l'interface, c'est son T qui est
+                                 * contraint. On enregistre les contraintes et on
+                                 * CONSOMME la ligne pour que la branche IMPLEMENTE
+                                 * plus bas ne la prenne pas pour une conformance
+                                 * de classe (qui faux-positiverait le contrat). */
+                                if (cdepth == 1 && !inConstBlock && typeParamLen > 0 &&
+                                    ctok.type == TOKEN_IDENTIFIER &&
+                                    ctok.length == typeParamLen &&
+                                    strncasecmp(ctok.start, typeParamName,
+                                                (size_t)typeParamLen) == 0) {
+                                    Scanner peekc = savedScan;
+                                    Token kw;
+                                    for (;;) {
+                                        kw = scanner_scan_token(&peekc);
+                                        if (kw.type != TOKEN_NEWLINE) break;
+                                    }
+                                    if (kw.type == TOKEN_IMPLEMENTE) {
+                                        for (;;) {
+                                            Token ifaceTok;
+                                            for (;;) {
+                                                ifaceTok = scanner_scan_token(&peekc);
+                                                if (ifaceTok.type != TOKEN_NEWLINE) break;
+                                            }
+                                            if (ifaceTok.type != TOKEN_IDENTIFIER) break;
+                                            if (t->genericConstraintCount < 64) {
+                                                int gi = t->genericConstraintCount;
+                                                int cl2 = identTok.length < 127 ? identTok.length : 127;
+                                                memcpy(t->genericConstraints[gi].className, identTok.start, cl2);
+                                                t->genericConstraints[gi].className[cl2] = '\0';
+                                                int tpl = typeParamLen < 31 ? typeParamLen : 31;
+                                                memcpy(t->genericConstraints[gi].typeParam, typeParamName, tpl);
+                                                t->genericConstraints[gi].typeParam[tpl] = '\0';
+                                                int il = ifaceTok.length < 127 ? ifaceTok.length : 127;
+                                                memcpy(t->genericConstraints[gi].interfaceName, ifaceTok.start, il);
+                                                t->genericConstraints[gi].interfaceName[il] = '\0';
+                                                t->genericConstraintCount++;
+                                            }
+                                            savedScan = peekc;  /* consomme jusqu'a l'interface */
+                                            Scanner peekComma = peekc;
+                                            Token comma;
+                                            for (;;) {
+                                                comma = scanner_scan_token(&peekComma);
+                                                if (comma.type != TOKEN_NEWLINE) break;
+                                            }
+                                            if (comma.type != TOKEN_COMMA) break;
+                                            peekc = peekComma;  /* saute la virgule, boucle */
+                                        }
+                                        continue;
+                                    }
                                 }
                                 /* Champ : IDENT EST <type>. */
                                 if (cdepth == 1 && !inConstBlock &&

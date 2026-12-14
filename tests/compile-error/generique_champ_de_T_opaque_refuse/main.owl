@@ -1,0 +1,6 @@
+// Génériques (, lot 2d) : accéder à un CHAMP d'une valeur de type T
+// (`:v.Nom`) doit être refusé à la COMPILATION -- T opaque ne garantit
+// aucune structure interne, contrainte ou pas. Seuls les membres PROPRES de
+// la classe générique (le `v` lui-même, ranger/rendre) restent autorisés.
+oLecteur est un cLecteur de entier
+Trace(oLecteur.Nom())

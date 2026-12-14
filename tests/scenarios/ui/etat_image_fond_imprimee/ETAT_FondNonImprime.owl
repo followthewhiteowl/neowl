@@ -7,7 +7,7 @@ ETAT_FondNonImprime est un État
 	PROPRIETES
 		Format      = formatA4
 		Orientation = orientPortrait
-		ImageFond   = fRepTemp() + "\owl_test_fond_non_imprime.png"
+		ImageFond   = fRépertoireTemp() + "\owl_test_fond_non_imprime.png"
 	FIN
 
 	Corps est un Corps

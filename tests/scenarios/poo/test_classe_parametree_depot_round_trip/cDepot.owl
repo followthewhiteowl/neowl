@@ -1,0 +1,15 @@
+// Classe cDepot de T : dépôt générique clé/valeur, réutilisable pour tout
+// type T. Le moule cDepot est écrit une seule fois ; chaque instanciation
+// (cDepot de Client, cDepot de Produit, ...) fige T sur un type concret.
+cDepot est une Classe de T
+PUBLIC
+	m_stock est un tableau associatif de T
+
+	PROCEDURE Range(clé est une chaîne, valeur est un T)
+		:m_stock[clé] = valeur
+	FIN
+
+	PROCEDURE Donne(clé est une chaîne) : T
+		RENVOYER :m_stock[clé]
+	FIN
+FIN

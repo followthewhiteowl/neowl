@@ -362,7 +362,7 @@ cat > "$WORK/f_kw/a.owl" <<'EOF'
 n est un entier
 POUR i = 1 A 3
 	SI n > 0 ALORS
-		Trace(fLitLigne(1))
+		Trace(fChargeTexte("x"))
 	FIN
 FIN
 t est un Tenseur
@@ -375,8 +375,8 @@ if contains "$out" "IF " && absent "$out" "SI "; then ok "F/SI -> IF"
 else ko "F/SI -> IF — sortie : $(cat "$out" | tr '\n' '|')"; fi
 if contains "$out" "END"; then ok "F/FIN -> END"
 else ko "F/FIN -> END — sortie : $(cat "$out" | tr '\n' '|')"; fi
-if contains "$out" "fReadLine(" && absent "$out" "fLitLigne("; then ok "F/fLitLigne -> fReadLine"
-else ko "F/fLitLigne -> fReadLine — sortie : $(cat "$out" | tr '\n' '|')"; fi
+if contains "$out" "fLoadText(" && absent "$out" "fChargeTexte("; then ok "F/fChargeTexte -> fLoadText"
+else ko "F/fChargeTexte -> fLoadText — sortie : $(cat "$out" | tr '\n' '|')"; fi
 if contains "$out" "integer" && absent "$out" "entier"; then ok "F/entier -> integer"
 else ko "F/entier -> integer — sortie : $(cat "$out" | tr '\n' '|')"; fi
 if contains "$out" "Tensor" && absent "$out" "Tenseur"; then ok "F/Tenseur -> Tensor"

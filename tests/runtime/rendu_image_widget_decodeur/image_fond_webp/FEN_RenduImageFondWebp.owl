@@ -22,7 +22,7 @@ FEN_RenduImageFondWebp est une Fenêtre
 			Hauteur                                   = 100
 			Disposition                               = dispLibre
 			Style..CadreExtérieur..CouleurFond        = RVB(255, 0, 255)
-			Style..CadreExtérieur..ImageFond..Source  = fRepTemp() + fSep() + "owl_test_2501_image_fond.webp"
+			Style..CadreExtérieur..ImageFond..Source  = fRépertoireTemp() + fSep() + "owl_test_2501_image_fond.webp"
 			Style..CadreExtérieur..ImageFond..Cadrage = cadEtire
 		FIN
 	FIN

@@ -28,8 +28,8 @@ FIN
 // chacune restituant [classe, cx, cy, l, h] telles que lues dans le fichier
 // (pas de conversion pixels).
 PROCEDURE PUBLIQUE scenario_charge_yolo_boites_multiples_coordonnees_normalisees()
-	ds est un Dataset de ImageAnnotée = ChargeImagesAnnotéesDepuisYOLO("tests/scenarios/natives/fixtures/yolo_mini")
-	exempleA est un ImageAnnotée = ds[1]
+	ds       est un Dataset de ImageAnnotée = ChargeImagesAnnotéesDepuisYOLO("tests/scenarios/natives/fixtures/yolo_mini")
+	exempleA est un ImageAnnotée            = ds[1]
 
 	dbgVérifieEgalité(exempleA..Boîtes..Occurrence, 2, "img_a.txt a 2 lignes -> 2 boîtes")
 
@@ -50,8 +50,8 @@ FIN
 
 // img_b.txt a une seule ligne -> 1 boîte.
 PROCEDURE PUBLIQUE scenario_charge_yolo_une_seule_boite()
-	ds est un Dataset de ImageAnnotée = ChargeImagesAnnotéesDepuisYOLO("tests/scenarios/natives/fixtures/yolo_mini")
-	exempleB est un ImageAnnotée = ds[2]
+	ds       est un Dataset de ImageAnnotée = ChargeImagesAnnotéesDepuisYOLO("tests/scenarios/natives/fixtures/yolo_mini")
+	exempleB est un ImageAnnotée            = ds[2]
 
 	dbgVérifieEgalité(exempleB..Boîtes..Occurrence, 1, "img_b.txt a 1 ligne -> 1 boîte")
 	boite est un tableau de réels = exempleB..Boîtes[1]
@@ -65,23 +65,23 @@ FIN
 // img_c.png n'a pas de fichier .txt du tout -> exemple valide, 0 boîte
 // (image de fond).
 PROCEDURE PUBLIQUE scenario_charge_yolo_image_sans_txt_zero_boite()
-	ds est un Dataset de ImageAnnotée = ChargeImagesAnnotéesDepuisYOLO("tests/scenarios/natives/fixtures/yolo_mini")
-	exempleC est un ImageAnnotée = ds[3]
+	ds       est un Dataset de ImageAnnotée = ChargeImagesAnnotéesDepuisYOLO("tests/scenarios/natives/fixtures/yolo_mini")
+	exempleC est un ImageAnnotée            = ds[3]
 	dbgVérifieEgalité(exempleC..Boîtes..Occurrence, 0, "img_c sans .txt -> 0 boîte")
 FIN
 
 // img_d.txt existe mais est vide -> exemple valide, 0 boîte également.
 PROCEDURE PUBLIQUE scenario_charge_yolo_txt_vide_zero_boite()
-	ds est un Dataset de ImageAnnotée = ChargeImagesAnnotéesDepuisYOLO("tests/scenarios/natives/fixtures/yolo_mini")
-	exempleD est un ImageAnnotée = ds[4]
+	ds       est un Dataset de ImageAnnotée = ChargeImagesAnnotéesDepuisYOLO("tests/scenarios/natives/fixtures/yolo_mini")
+	exempleD est un ImageAnnotée            = ds[4]
 	dbgVérifieEgalité(exempleD..Boîtes..Occurrence, 0, "img_d.txt vide -> 0 boîte")
 FIN
 
 // ..Image reste une matérialisation paresseuse comme pour ImageÉtiquetée :
 // ..Image..Largeur/..Hauteur reflètent les dimensions réelles du PNG lu.
 PROCEDURE PUBLIQUE scenario_charge_yolo_image_materialisation_paresseuse()
-	ds est un Dataset de ImageAnnotée = ChargeImagesAnnotéesDepuisYOLO("tests/scenarios/natives/fixtures/yolo_mini")
-	exempleA est un ImageAnnotée = ds[1]
+	ds       est un Dataset de ImageAnnotée = ChargeImagesAnnotéesDepuisYOLO("tests/scenarios/natives/fixtures/yolo_mini")
+	exempleA est un ImageAnnotée            = ds[1]
 	dbgVérifieEgalité(exempleA..Image..Largeur, 4, "..Image matérialisée : largeur réelle du PNG (4px)")
 	dbgVérifieEgalité(exempleA..Image..Hauteur, 4, "..Image matérialisée : hauteur réelle du PNG (4px)")
 FIN
@@ -107,8 +107,8 @@ FIN
 // Cas limite : un dossier inexistant est refusé proprement, signalé par une
 // exception attrapable (même contrat que ChargeImagesÉtiquetéesDepuisDossier).
 PROCEDURE PRIVÉE scenario_edge_dossier_inexistant_leve_exception()
-	cheminInexistant est une chaîne = fRepTemp() + "\owl_test_1843_yolo_absent_xyzzy"
-	dbgVérifieEgalité(fRepExiste(cheminInexistant), Faux, "précondition : le dossier n'existe pas")
+	cheminInexistant est une chaîne = fRépertoireTemp() + "\owl_test_1843_yolo_absent_xyzzy"
+	dbgVérifieEgalité(fRépertoireExiste(cheminInexistant), Faux, "précondition : le dossier n'existe pas")
 
 	capturé est une chaîne = "no-throw"
 	QUAND EXCEPTION DANS

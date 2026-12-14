@@ -592,19 +592,34 @@ static int local_tz_offset_minutes(int year, int month, int day,
     t.tm_min  = minute;
     t.tm_sec  = second;
     t.tm_isdst = -1;
-    time_t epoch = mktime(&t);
-    if (epoch == (time_t)-1) {
-        /* La CRT (Windows notamment) ne représente pas les time_t négatifs :
-         * mktime échoue pour toute date pré-1970 (et hors plage post-2038).
-         * Renvoyer 0 serait un offset muet, silencieusement faux. On recalcule
-         * l'offset saisonnier sur une année de référence sûre post-1970 de
-         * MÊME mois/jour/heure : capture l'état DST de la saison, résultat
-         * déterministe et poste-agnostique. */
+    time_t epoch;
+    if (year < 1970) {
+        /* Dates historiques : offset déterministe et identique cross-OS
+         * (pilier 2), aligné sur le modèle ahistorique du canon (= règles DST
+         * courantes appliquées à toute année, sans honorer le DST historique).
+         * On NE délègue PAS mktime sur l'année réelle : glibc irait chercher la
+         * base IANA historique (ex. Europe/Zurich sans heure d'été en 1965 →
+         * offset divergent de Windows, dont la CRT échoue déjà sur le pré-1970).
+         * On calcule l'offset sur une année de référence sûre post-1970 de MÊME
+         * mois/jour/heure : capture l'état DST courant de la saison, résultat
+         * poste-agnostique. Réf . */
         struct tm ref = t;
         ref.tm_year = 2019 - 1900;  /* année fixe, hors bascule DST ambiguë */
         ref.tm_isdst = -1;
         epoch = mktime(&ref);
         if (epoch == (time_t)-1) return 0;  /* dernier recours */
+    } else {
+        epoch = mktime(&t);
+        if (epoch == (time_t)-1) {
+            /* La CRT (Windows notamment) ne représente pas les time_t hors
+             * plage (post-2038). Renvoyer 0 serait un offset muet. On retombe
+             * sur la même année de référence que le pré-1970. */
+            struct tm ref = t;
+            ref.tm_year = 2019 - 1900;
+            ref.tm_isdst = -1;
+            epoch = mktime(&ref);
+            if (epoch == (time_t)-1) return 0;  /* dernier recours */
+        }
     }
     struct tm localTm, utcTm;
 #ifdef _WIN32

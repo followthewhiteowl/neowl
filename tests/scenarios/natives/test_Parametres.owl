@@ -10,7 +10,7 @@
 // enregistré. Le support est explicitement redirigé vers un fichier de travail
 // pour ne pas dépendre de l'emplacement par défaut.
 PROCEDURE PUBLIQUE scenario_sauve_puis_charge()
-	chemin est une chaîne = fRepTemp() + "test_parametres_rt.json"
+	chemin est une chaîne = fRépertoireTemp() + "test_parametres_rt.json"
 	ParamètreInitialise(paramJSON, chemin)
 
 	ParamètreEnregistre("Serveur", "prod-01")
@@ -21,7 +21,7 @@ FIN
 
 // Une clé jamais sauvée renvoie la valeur par défaut fournie en second argument.
 PROCEDURE PUBLIQUE scenario_cle_absente_valeur_par_defaut()
-	chemin est une chaîne = fRepTemp() + "test_parametres_defaut.json"
+	chemin est une chaîne = fRépertoireTemp() + "test_parametres_defaut.json"
 	ParamètreInitialise(paramJSON, chemin)
 
 	valeur est une chaîne = ParamètreCharge("JamaisEcrite", "valeur-repli")
@@ -32,7 +32,7 @@ FIN
 // Sans valeur de repli fournie, une clé absente renvoie la chaîne vide plutôt
 // qu'une valeur nulle ou une erreur.
 PROCEDURE PUBLIQUE scenario_cle_absente_sans_defaut()
-	chemin est une chaîne = fRepTemp() + "test_parametres_sansdefaut.json"
+	chemin est une chaîne = fRépertoireTemp() + "test_parametres_sansdefaut.json"
 	ParamètreInitialise(paramJSON, chemin)
 
 	valeur est une chaîne = ParamètreCharge("EncoreJamaisEcrite")
@@ -44,8 +44,8 @@ FIN
 // changement de support laisse une trace exploitable pour restaurer l'ancien
 // contexte si besoin.
 PROCEDURE PUBLIQUE scenario_init_retourne_etat_anterieur()
-	cheminInitial est une chaîne = fRepTemp() + "test_parametres_etat1.json"
-	cheminSuivant est une chaîne = fRepTemp() + "test_parametres_etat2.xml"
+	cheminInitial est une chaîne = fRépertoireTemp() + "test_parametres_etat1.json"
+	cheminSuivant est une chaîne = fRépertoireTemp() + "test_parametres_etat2.xml"
 
 	ParamètreInitialise(paramJSON, cheminInitial)
 	étatAvant est une chaîne = ParamètreInitialise(paramXML, cheminSuivant)
@@ -56,7 +56,7 @@ FIN
 // Le support XML produit un fichier texte relisible, avec la clé et la valeur
 // retrouvables dans son contenu brut.
 PROCEDURE PUBLIQUE scenario_support_xml_relisible()
-	chemin est une chaîne = fRepTemp() + "test_parametres_support.xml"
+	chemin est une chaîne = fRépertoireTemp() + "test_parametres_support.xml"
 	ParamètreInitialise(paramXML, chemin)
 
 	ParamètreEnregistre("Langue", "fr")
@@ -70,7 +70,7 @@ FIN
 // Le support fichier ini produit un fichier texte relisible dans son format
 // habituel section/clé=valeur.
 PROCEDURE PUBLIQUE scenario_support_ini_relisible()
-	chemin est une chaîne = fRepTemp() + "test_parametres_support.ini"
+	chemin est une chaîne = fRépertoireTemp() + "test_parametres_support.ini"
 	ParamètreInitialise(paramIni, chemin)
 
 	ParamètreEnregistre("Version", "3")
@@ -91,7 +91,7 @@ PROCEDURE PUBLIQUE scenario_support_chaine_en_memoire()
 	valeur est une chaîne = ParamètreCharge("Thème")
 	dbgVérifieEgalité(valeur, "sombre", "relecture immédiate depuis le support en mémoire")
 
-	chemin est une chaîne = fRepTemp() + "test_parametres_apres_memoire.json"
+	chemin    est une chaîne = fRépertoireTemp() + "test_parametres_apres_memoire.json"
 	étatAvant est une chaîne = ParamètreInitialise(paramJSON, chemin)
 	dbgVérifieVrai(Contient(étatAvant, "sombre"), "le contenu accumulé en mémoire est restitué par l'état antérieur")
 FIN
@@ -99,7 +99,7 @@ FIN
 // Une clé nommée peut être supprimée individuellement, sans toucher aux autres
 // clés du même support.
 PROCEDURE PUBLIQUE scenario_supprime_cle_nommee()
-	chemin est une chaîne = fRepTemp() + "test_parametres_suppr_cle.json"
+	chemin est une chaîne = fRépertoireTemp() + "test_parametres_suppr_cle.json"
 	ParamètreInitialise(paramJSON, chemin)
 
 	ParamètreEnregistre("Alpha", "1")
@@ -113,7 +113,7 @@ FIN
 // Appeler ParamètreSupprime sans argument efface la totalité des paramètres du
 // support actif.
 PROCEDURE PUBLIQUE scenario_supprime_totalite()
-	chemin est une chaîne = fRepTemp() + "test_parametres_suppr_tout.json"
+	chemin est une chaîne = fRépertoireTemp() + "test_parametres_suppr_tout.json"
 	ParamètreInitialise(paramJSON, chemin)
 
 	ParamètreEnregistre("Un", "a")
@@ -137,7 +137,7 @@ FIN
 // préfixe commun revient donc à leur donner un espace de noms, effaçable d'un
 // seul appel, sans risque d'emporter un élément au nom simplement voisin.
 PROCEDURE PUBLIQUE scenario_supprime_element_hierarchique()
-	chemin est une chaîne = fRepTemp() + "test_parametres_suppr_prefixe.json"
+	chemin est une chaîne = fRépertoireTemp() + "test_parametres_suppr_prefixe.json"
 	ParamètreInitialise(paramJSON, chemin)
 
 	ParamètreEnregistre("FEN_Client.Nom", "Dupont")
@@ -160,7 +160,7 @@ FIN
 // ParamètreEnregistre accepte aussi bien un entier qu'une chaîne : la valeur est
 // stockée sous sa forme texte, et ParamètreCharge renvoie toujours une chaîne.
 PROCEDURE PRIVÉE scenario_edge_sauve_valeur_entiere()
-	chemin est une chaîne = fRepTemp() + "test_parametres_entier.json"
+	chemin est une chaîne = fRépertoireTemp() + "test_parametres_entier.json"
 	ParamètreInitialise(paramJSON, chemin)
 
 	ParamètreEnregistre("Port", 8080)
@@ -172,7 +172,7 @@ FIN
 // Deux clés distinctes ne se recouvrent pas : chaque nom garde sa propre
 // valeur, y compris quand les valeurs se ressemblent.
 PROCEDURE PRIVÉE scenario_edge_ecrasement_meme_cle()
-	chemin est une chaîne = fRepTemp() + "test_parametres_ecrase.json"
+	chemin est une chaîne = fRépertoireTemp() + "test_parametres_ecrase.json"
 	ParamètreInitialise(paramJSON, chemin)
 
 	ParamètreEnregistre("Compteur", "1")

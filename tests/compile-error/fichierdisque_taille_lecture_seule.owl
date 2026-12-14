@@ -1,0 +1,9 @@
+// ..Taille d'un FichierDisque est calculée (lecture seule) : elle reflète
+// la taille réelle du fichier sur disque, pas une valeur réassignable.
+//  : aujourd'hui aucune erreur n'est émise, l'affectation est
+// un no-op muet.
+
+f est un FichierDisque
+f.Ouvre(fRépertoireTemp() + "owl_ce_fichierdisque_taille.txt", foCréation + foEcriture)
+f..Taille = 999
+f.Ferme()

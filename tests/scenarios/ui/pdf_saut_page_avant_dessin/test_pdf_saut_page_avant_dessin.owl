@@ -7,7 +7,7 @@ TestModeHeadless(Vrai)
 // ouvre une seconde. Le PDF doit compter deux pages (le saut ne doit pas être
 // avalé faute de contenu préalable).
 PROCEDURE PUBLIQUE scenario_saut_avant_dessin_ouvre_deux_pages()
-	sChemin est une chaîne = fRepTemp() + "\owl_test_pdf_saut_avant_dessin.pdf"
+	sChemin est une chaîne = fRépertoireTemp() + "\owl_test_pdf_saut_avant_dessin.pdf"
 	iDestination(iPDFGénérique, sChemin)
 	iSautePage()
 	iImprime("Contenu de la seconde page.")
@@ -25,7 +25,7 @@ FIN
 // Contrôle : dessin puis saut puis dessin produit lui aussi deux pages. Garantit
 // que l'assertion "/Count 2" est atteignable et non triviale.
 PROCEDURE PUBLIQUE scenario_dessin_puis_saut_ouvre_deux_pages()
-	sChemin est une chaîne = fRepTemp() + "\owl_test_pdf_dessin_puis_saut.pdf"
+	sChemin est une chaîne = fRépertoireTemp() + "\owl_test_pdf_dessin_puis_saut.pdf"
 	iDestination(iPDFGénérique, sChemin)
 	iImprime("Première page.")
 	iSautePage()

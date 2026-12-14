@@ -1,0 +1,15 @@
+// Classe cBoite de T : conteneur générique à un seul élément. Ce moule ne
+// sait rien du type concret qui remplira T -- y compris quand ce type
+// concret est lui-même un type composé (`tableau de entiers`).
+cBoite est une Classe de T
+PUBLIC
+	v_contenu est un T
+
+	PROCEDURE Depose(v est un T)
+		:v_contenu = v
+	FIN
+
+	PROCEDURE Valeur() : T
+		RENVOYER :v_contenu
+	FIN
+FIN

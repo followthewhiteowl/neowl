@@ -14,7 +14,7 @@ FIN
 
 // Cas nominal : ReportTemplate + Inherits fusionnent les champs comme en FR
 PROCEDURE PUBLIQUE scenario_report_herite_champs_template_en()
-	iDestination(iPDFGénérique, fRepTemp() + "\owl_test_etat_bilingue.pdf")
+	iDestination(iPDFGénérique, fRépertoireTemp() + "\owl_test_etat_bilingue.pdf")
 	iImprimeEtat(ETAT_ChildEN)
 	iFinImprime()
 

@@ -1,0 +1,11 @@
+// Constante mono-ligne dans une classe : le FIN ferme bien la classe, et le
+// code top-level qui suit n'est pas aspire dans le corps de la classe.
+cConfig est une Classe
+PUBLIC
+	CONSTANTE MaxConnexions = 100
+FIN
+
+PROCEDURE ConfigurerServeur()
+	cfg est un cConfig
+	Trace(cfg)
+FIN

@@ -169,6 +169,25 @@ release-linux:
 release-all: release release-linux
 
 # ----------------------------------------------------------
+# Batterie de controles Linux, orchestree depuis Windows via WSL2 (hors taxe
+# process-scan de l'EDN : 8+ s par lancement owl). Tourne depuis une copie native
+# ext4 (sous $HOME WSL). Deux modes :
+#   make quick-linux  -> ITERATION : ~50 s (guarde en plus cli-doc-lang + fmt* qui
+#                        saturent les coeurs). L'equivalent Linux de `make quick`.
+#   make all-linux    -> COMPLET : ~4 min, 119 checks (vs 1h40 sur Windows). Geste
+#                        de fin de lot. 7 checks guardes (net/dap/residus) tournent
+#                        sur le gate Windows.
+# Args relayes : make all-linux ARGS="--only=errors". Distro via WSL_DISTRO.
+# ----------------------------------------------------------
+all-linux:
+	@wsl_dir=$$(wsl.exe -d $(WSL_DISTRO) -e wslpath -u "$$(pwd -W)"); \
+	wsl.exe -d $(WSL_DISTRO) -e bash -lc "cd \"$$wsl_dir\" && bash scripts/run_linux_battery.sh $(ARGS)"
+
+quick-linux:
+	@wsl_dir=$$(wsl.exe -d $(WSL_DISTRO) -e wslpath -u "$$(pwd -W)"); \
+	wsl.exe -d $(WSL_DISTRO) -e bash -lc "cd \"$$wsl_dir\" && OWL_LINUX_QUICK=1 bash scripts/run_linux_battery.sh $(ARGS)"
+
+# ----------------------------------------------------------
 # Verif rapide de portabilite musl (compile SEULE, NON-destructif : n'ecrit PAS
 # dans release/linux-musl/). A lancer apres avoir touche du bas-niveau POSIX
 # (net/http/pthread/time) : le chemin Linux/musl n'est pas dans le CI, il rote

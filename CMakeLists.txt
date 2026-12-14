@@ -1408,6 +1408,7 @@ set(OWL_CORE_SRCS
     # mode C (http_exec) et le seam C VM-free du moteur (stdlib_llm.h). Aucune
     # native ni surface de langage : un handler C au-dessus du transport.
     src/serve_llm.c
+    src/owl_os.c
     src/stdlib_file.c
     src/project.c
     src/project_run.c
@@ -3277,6 +3278,12 @@ if(OWL_BUILD_LSP)
         src/owl_name_normalize.c
         src/prescan.c
         src/project.c
+        # owl_os : couche-frontiere OS. Le LSP fait de l'I/O fichier
+        # (owl fmt --check, discover projet) et doit etre accent-safe comme
+        # owl.exe. Module Win32-wrapper autonome (aucune dep compiler/VM), donc
+        # linkable tel quel ici ; debloque la migration de formatter.c sur
+        # owl_fopen (sinon symbole undefined au link LSP).
+        src/owl_os.c
         #  — completion `icones.<prefix>` cote LSP : besoin du
         # catalogue Iconify (OWL_ICONS_CATALOG / OWL_ICONS_SET_NAMES)
         # pour generer les items. Le fichier est genere au build par

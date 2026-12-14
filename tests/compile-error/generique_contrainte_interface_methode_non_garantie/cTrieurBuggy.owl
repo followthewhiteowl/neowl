@@ -1,0 +1,17 @@
+// Classe cTrieurBuggy de T : contrainte T implemente iComparable, mais le corps
+// appelle Libellé() sur un CHAMP de type T -- une méthode que la contrainte
+// iComparable ne garantit PAS (seule Rang() l'est). Doit être refusé à la
+// COMPILATION (accès via champ `:v_contenu`, le chemin encore ouvert après lot 2).
+cTrieurBuggy est une Classe de T
+	T implemente iComparable
+PUBLIC
+	v_contenu est un T
+
+	PROCEDURE Pose(oA est un T)
+		:v_contenu = oA
+	FIN
+
+	PROCEDURE Decrit() : chaîne
+		RENVOYER :v_contenu.Libellé()
+	FIN
+FIN

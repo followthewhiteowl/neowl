@@ -7,6 +7,7 @@
 #include "scanner.h"
 #include <ctype.h>
 #include <errno.h>   /* strtoll ERANGE -> montée numérique sur entier > int64 */
+#include "mbedtls/base64.h"  /*  : buffer -> chaîne Base64 en JSON */
 
 /* ================================================================
  * JSON PARSER -- recursive descent, allocates ObjJson via GC
@@ -780,6 +781,9 @@ static Value fn_json_ajoute(int argCount, Value* args) {
     else if (IS_NUMERIC(v))    n = obj_new_json_numeric(v);
     else if (IS_BOOL(v))       n = obj_new_json_bool(AS_BOOL(v));
     else if (IS_STRING(v))     n = obj_new_json_string(AS_STRING(v));
+    else if (IS_BUFFER(v))     n = obj_new_json_string(
+                                     owl_base64_of_bytes(AS_BUFFER(v)->bytes,
+                                                         AS_BUFFER(v)->length));
     else                       n = obj_new_json(JSON_T_NULL);
 
     vm_push(OBJ_VAL(n));   /* root n pendant la croissance du tableau */
@@ -801,6 +805,26 @@ static Value fn_json_ajoute(int argCount, Value* args) {
  * ================================================================ */
 
 #define PSD_JSON OWL_PSD_JSON
+
+/*  — un buffer binaire n'a pas de représentation JSON native : on
+ * l'encode en chaîne Base64 standard à la sérialisation (sortie uniquement ;
+ * le parse ne retype jamais une chaîne vers un buffer). Buffer vide -> "". */
+ObjString* owl_base64_of_bytes(const unsigned char* bytes, int length) {
+    if (length <= 0) return obj_copy_string("", 0);
+    size_t need = 0;
+    mbedtls_base64_encode(NULL, 0, &need, bytes, (size_t)length);  /* dimensionne */
+    char* tmp = malloc(need);
+    if (tmp == NULL) return obj_copy_string("", 0);
+    size_t olen = 0;
+    if (mbedtls_base64_encode((unsigned char*)tmp, need, &olen,
+                              bytes, (size_t)length) != 0) {
+        free(tmp);
+        return obj_copy_string("", 0);
+    }
+    ObjString* s = obj_copy_string(tmp, (int)olen);
+    free(tmp);
+    return s;
+}
 
 /* Récursif : sérialise une Value OWL en JSON dans le buffer `b`. */
 static void value_to_json(JBuf* b, Value v, int depth, bool compact) {
@@ -825,6 +849,11 @@ static void value_to_json(JBuf* b, Value v, int depth, bool compact) {
         return;
     }
     if (IS_STRING(v))   { jb_json_string(b, AS_STRING(v)->chars); return; }
+    if (IS_BUFFER(v))   {
+        ObjBuffer* buf = AS_BUFFER(v);
+        ObjString* b64 = owl_base64_of_bytes(buf->bytes, buf->length);
+        jb_json_string(b, b64->chars); return;
+    }
     if (IS_JSON(v))     { jb_serialize(b, AS_JSON(v), depth, compact); return; }
     if (IS_DATE(v))     {
         ObjDate* d = AS_DATE(v);

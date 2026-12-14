@@ -27,6 +27,7 @@
 
 #include "owl_stdlib.h"
 #include "owl_registry.h"
+#include "owl_os.h"   /* owl_opendir / owl_fopen — frontiere UTF-8 */
 #include "owl_methods.h"
 #include "owl_errors.h"
 #include "owl_image.h"
@@ -221,31 +222,31 @@ static char* ds_strdup(const char* s) {
  * NULL si le repertoire est illisible. `*outCount` recoit le nombre d'entrees.
  * `wantDir` : true = sous-dossiers, false = fichiers a extension image. */
 static char** ds_list_dir(const char* dirPath, bool wantDir, int* outCount) {
-    DIR* d = opendir(dirPath);
+    OwlDir* d = owl_opendir(dirPath);
     if (d == NULL) { *outCount = 0; return NULL; }
     char** names = NULL;
     int count = 0, cap = 0;
-    struct dirent* e;
-    while ((e = readdir(d)) != NULL) {
-        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0)
+    const char* name;
+    while ((name = owl_readdir(d)) != NULL) {
+        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
             continue;
         char full[4096];
         int n = snprintf(full, sizeof(full), "%s%c%s",
-                         dirPath, OWL_DS_SEP, e->d_name);
+                         dirPath, OWL_DS_SEP, name);
         if (n <= 0 || n >= (int)sizeof(full)) continue;
         if (wantDir) {
             if (!ds_is_dir(full)) continue;
         } else {
             if (ds_is_dir(full)) continue;
-            if (!ds_has_image_ext(e->d_name)) continue;
+            if (!ds_has_image_ext(name)) continue;
         }
         if (count >= cap) {
             cap = (cap == 0) ? 16 : cap * 2;
             names = (char**)realloc(names, (size_t)cap * sizeof(char*));
         }
-        names[count++] = ds_strdup(e->d_name);
+        names[count++] = ds_strdup(name);
     }
-    closedir(d);
+    owl_closedir(d);
     if (names != NULL) qsort(names, (size_t)count, sizeof(char*), ds_cmp_cstr);
     *outCount = count;
     return names;
@@ -372,7 +373,7 @@ static Value fn_charge_csv(int argCount, Value* args) {
         sep = AS_STRING(args[1])->chars[0];
     }
 
-    FILE* f = fopen(csvPath, "rb");
+    FILE* f = owl_fopen(csvPath, "rb");
     if (f == NULL) {
         ds_raise(E_NATIVE_IO_FAILURE,
                  "ChargeImages\xc3\x89tiquet\xc3\xa9""esDepuisCSV",
@@ -498,7 +499,7 @@ static Value fn_charge_yolo(int argCount, Value* args) {
         ObjArray* boxes = obj_new_array();
         vm_push(OBJ_VAL(boxes));        /* root pendant le remplissage */
 
-        FILE* tf = txtOk ? fopen(txt, "rb") : NULL;
+        FILE* tf = txtOk ? owl_fopen(txt, "rb") : NULL;
         if (tf != NULL) {
             fseek(tf, 0, SEEK_END);
             long sz = ftell(tf);

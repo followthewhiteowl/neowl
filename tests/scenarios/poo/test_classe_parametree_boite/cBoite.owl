@@ -1,0 +1,14 @@
+// Classe cBoite de T : conteneur générique à un seul élément. Démontre que T
+// n'est pas réservé aux collections : une boîte peut contenir un scalaire.
+cBoite est une Classe de T
+PUBLIC
+	v_contenu est un T
+
+	PROCEDURE Depose(v est un T)
+		:v_contenu = v
+	FIN
+
+	PROCEDURE Valeur() : T
+		RENVOYER :v_contenu
+	FIN
+FIN

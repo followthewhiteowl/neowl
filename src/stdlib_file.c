@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-OWL-Runtime-Exception
 #include "owl_stdlib.h"
 #include "owl_registry.h"
+#include "owl_os.h"
 #include "vm.h"
 #include "memory.h"
 #include "owl_errors.h"
@@ -11,214 +12,24 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <dirent.h>
 #include <time.h>
 #include <errno.h>
 #include <ctype.h>
 
+/* La couche-frontière OS (wrappers UTF-8 <-> Win32 larges) vit dans owl_os.
+ * Ce fichier n'inclut que les en-têtes des symboles plateforme encore utilisés
+ * DANS son propre corps (partage _SH_DENY* sous Windows, flock sous POSIX). */
 #ifdef _WIN32
   #include <direct.h>
   #include <io.h>
-  #include <share.h>      /* _fsopen, _SH_DENY* */
-  #include <wchar.h>      /* _wfopen, _wstat64, _wremove, ... */
-  /* windows.h redéfinit TokenType, qui collide avec scanner.h OWL. On déclare
-   * donc à la main les seules fonctions kernel32 nécessaires (les variantes
-   * larges des API fichier restent fournies par la CRT via les en-têtes
-   * standard, sans tirer windows.h). */
-  #ifndef FILE_ATTRIBUTE_HIDDEN
-    #define FILE_ATTRIBUTE_HIDDEN 0x00000002
-  #endif
-  #ifndef INVALID_FILE_ATTRIBUTES
-    #define INVALID_FILE_ATTRIBUTES ((unsigned long)-1)
-  #endif
-  #ifndef CP_UTF8
-    #define CP_UTF8 65001
-  #endif
-  __declspec(dllimport) unsigned long __stdcall GetFileAttributesW(const wchar_t* lpFileName);
-  __declspec(dllimport) unsigned long __stdcall GetModuleFileNameA(void* hModule, char* lpFilename, unsigned long nSize);
-  __declspec(dllimport) int __stdcall MultiByteToWideChar(unsigned int cp, unsigned long flags, const char* in, int inLen, wchar_t* out, int outLen);
-  __declspec(dllimport) int __stdcall WideCharToMultiByte(unsigned int cp, unsigned long flags, const wchar_t* in, int inLen, char* out, int outLen, const char* def, int* usedDef);
+  #include <share.h>      /* _SH_DENY* */
   #define PATH_SEP_CHAR        '\\'
   #define PATH_SEP_ALT         '/'
-
-  /* OWL stocke les chemins en UTF-8 ; les API fichier larges de Windows
-   * attendent de l'UTF-16. Sans conversion, un chemin accentué est relu via la
-   * code page ANSI et le fichier devient introuvable. Ces wrappers convertissent
-   * au dernier moment pour que le vrai nom disque soit touché. Linux/macOS :
-   * pass-through (narrow déjà UTF-8), zéro changement de comportement. */
-  static wchar_t* owl_utf8_to_wide(const char* s) {
-      int n = MultiByteToWideChar(CP_UTF8, 0, s, -1, NULL, 0);
-      if (n <= 0) return NULL;
-      wchar_t* w = (wchar_t*)malloc((size_t)n * sizeof(wchar_t));
-      if (w == NULL) return NULL;
-      if (MultiByteToWideChar(CP_UTF8, 0, s, -1, w, n) <= 0) { free(w); return NULL; }
-      return w;
-  }
-  static void owl_ascii_to_wmode(const char* mode, wchar_t* out, int cap) {
-      int i = 0;
-      for (; mode[i] != '\0' && i < cap - 1; i++) out[i] = (wchar_t)(unsigned char)mode[i];
-      out[i] = L'\0';
-  }
-  static FILE* owl_fopen(const char* path, const char* mode) {
-      wchar_t* wp = owl_utf8_to_wide(path);
-      if (wp == NULL) return NULL;
-      wchar_t wm[16]; owl_ascii_to_wmode(mode, wm, 16);
-      FILE* f = _wfopen(wp, wm);
-      free(wp);
-      return f;
-  }
-  static FILE* owl_fsopen(const char* path, const char* mode, int shflag) {
-      wchar_t* wp = owl_utf8_to_wide(path);
-      if (wp == NULL) return NULL;
-      wchar_t wm[16]; owl_ascii_to_wmode(mode, wm, 16);
-      FILE* f = _wfsopen(wp, wm, shflag);
-      free(wp);
-      return f;
-  }
-  static int owl_remove(const char* path) {
-      wchar_t* wp = owl_utf8_to_wide(path);
-      if (wp == NULL) { errno = ENOENT; return -1; }
-      int r = _wremove(wp); int e = errno; free(wp); errno = e; return r;
-  }
-  static int owl_rename(const char* a, const char* b) {
-      wchar_t* wa = owl_utf8_to_wide(a);
-      wchar_t* wb = owl_utf8_to_wide(b);
-      int r = -1;
-      if (wa != NULL && wb != NULL) r = _wrename(wa, wb);
-      else errno = ENOENT;
-      int e = errno; free(wa); free(wb); errno = e; return r;
-  }
-  /* _wstat64 remplit un struct _stat64 ; on recopie les champs lus ailleurs
-   * dans le struct stat du caller (layout CRT différent, pas de cast brut). */
-  static int owl_stat(const char* path, struct stat* out) {
-      wchar_t* wp = owl_utf8_to_wide(path);
-      if (wp == NULL) { errno = ENOENT; return -1; }
-      struct _stat64 ws;
-      int r = _wstat64(wp, &ws);
-      int e = errno; free(wp); errno = e;
-      if (r != 0) return r;
-      memset(out, 0, sizeof(*out));
-      out->st_mode  = ws.st_mode;
-      out->st_size  = (off_t)ws.st_size;
-      out->st_mtime = (time_t)ws.st_mtime;
-      out->st_atime = (time_t)ws.st_atime;
-      out->st_ctime = (time_t)ws.st_ctime;
-      out->st_nlink = (short)ws.st_nlink;
-      out->st_dev   = ws.st_dev;
-      return 0;
-  }
-  static unsigned long owl_file_attributes(const char* path) {
-      wchar_t* wp = owl_utf8_to_wide(path);
-      if (wp == NULL) return INVALID_FILE_ATTRIBUTES;
-      unsigned long a = GetFileAttributesW(wp);
-      free(wp);
-      return a;
-  }
-  static int owl_mkdir_one(const char* path) {
-      wchar_t* wp = owl_utf8_to_wide(path);
-      if (wp == NULL) { errno = ENOENT; return -1; }
-      int r = _wmkdir(wp); int e = errno; free(wp); errno = e; return r;
-  }
-  static int owl_rmdir(const char* path) {
-      wchar_t* wp = owl_utf8_to_wide(path);
-      if (wp == NULL) { errno = ENOENT; return -1; }
-      int r = _wrmdir(wp); int e = errno; free(wp); errno = e; return r;
-  }
-  static int owl_chdir(const char* path) {
-      wchar_t* wp = owl_utf8_to_wide(path);
-      if (wp == NULL) { errno = ENOENT; return -1; }
-      int r = _wchdir(wp); int e = errno; free(wp); errno = e; return r;
-  }
-  static char* owl_getcwd(char* buf, size_t sz) {
-      wchar_t wbuf[1024];
-      if (_wgetcwd(wbuf, (int)(sizeof(wbuf) / sizeof(wbuf[0]))) == NULL) return NULL;
-      int n = WideCharToMultiByte(CP_UTF8, 0, wbuf, -1, buf, (int)sz, NULL, NULL);
-      if (n <= 0) return NULL;
-      return buf;
-  }
-  /* getenv() renvoie du narrow (code page ANSI) : une variable d'env contenant
-   * un chemin accentué (profil "Zoé" -> %TEMP%, %APPDATA%) arrive en mojibake.
-   * On lit la valeur en UTF-16 puis on la reconvertit en UTF-8, comme le reste
-   * de la couche fichier. Dimensionnement DYNAMIQUE : première passe (buffer
-   * NULL) pour la taille requise, allocation d'un buffer statique réutilisé
-   * entre appels, seconde passe. Un buffer fixe tronquait silencieusement les
-   * valeurs > 1023 octets (PATH Windows typique), faisant échouer la conversion.
-   * Le buffer statique est recopié immédiatement par l'appelant (dispatch natif
-   * mono-thread) : un seul résultat est vivant à la fois — les appelants qui
-   * enchaînent des lectures court-circuitent sur NULL (owl_getenv("TEMP") sinon
-   * "TMP"…), jamais deux valeurs vivantes en parallèle. Pas d'aliasing. */
-  static const char* owl_getenv(const char* name) {
-      wchar_t wname[128];
-      int i = 0;
-      for (; name[i] != '\0' && i < 127; i++) wname[i] = (wchar_t)(unsigned char)name[i];
-      wname[i] = L'\0';
-      const wchar_t* wv = _wgetenv(wname);
-      if (wv == NULL) return NULL;
-      int need = WideCharToMultiByte(CP_UTF8, 0, wv, -1, NULL, 0, NULL, NULL);
-      if (need <= 0) return NULL;
-      static char* buf = NULL;
-      static int cap = 0;
-      if (need > cap) {
-          char* nb = (char*)realloc(buf, (size_t)need);
-          if (nb == NULL) return NULL;
-          buf = nb;
-          cap = need;
-      }
-      int n = WideCharToMultiByte(CP_UTF8, 0, wv, -1, buf, cap, NULL, NULL);
-      if (n <= 0) return NULL;
-      return buf;
-  }
-  /* Listing : les variantes larges de dirent (_wopendir/_wreaddir) énumèrent
-   * en UTF-16 ; chaque nom est reconverti en UTF-8 avant d'être rendu à OWL. */
-  typedef struct { _WDIR* wd; char name[1024]; } OwlDir;
-  static OwlDir* owl_opendir(const char* path) {
-      wchar_t* wp = owl_utf8_to_wide(path);
-      if (wp == NULL) return NULL;
-      _WDIR* wd = _wopendir(wp);
-      free(wp);
-      if (wd == NULL) return NULL;
-      OwlDir* d = (OwlDir*)malloc(sizeof(OwlDir));
-      if (d == NULL) { _wclosedir(wd); return NULL; }
-      d->wd = wd;
-      return d;
-  }
-  static const char* owl_readdir(OwlDir* d) {
-      struct _wdirent* e = _wreaddir(d->wd);
-      if (e == NULL) return NULL;
-      if (WideCharToMultiByte(CP_UTF8, 0, e->d_name, -1, d->name,
-                              (int)sizeof(d->name), NULL, NULL) <= 0)
-          d->name[0] = '\0';
-      return d->name;
-  }
-  static void owl_closedir(OwlDir* d) {
-      if (d == NULL) return;
-      _wclosedir(d->wd);
-      free(d);
-  }
 #else
   #include <unistd.h>
   #include <sys/file.h>   /* flock */
-  #if defined(__APPLE__)
-    #include <mach-o/dyld.h>  /* _NSGetExecutablePath */
-  #endif
-  #define owl_fopen            fopen
-  #define owl_remove           remove
-  #define owl_rename           rename
-  #define owl_stat             stat
-  #define owl_mkdir_one(path)  mkdir(path, 0755)   /* narrow-ok */
-  #define owl_rmdir(path)      rmdir(path)          /* narrow-ok */
-  #define owl_getcwd(buf, sz)  getcwd(buf, sz)    /* narrow-ok */
-  #define owl_chdir(path)      chdir(path)         /* narrow-ok */
-  #define owl_getenv           getenv
   #define PATH_SEP_CHAR        '/'
   #define PATH_SEP_ALT         '\\'
-  typedef DIR OwlDir;
-  static OwlDir* owl_opendir(const char* path) { return opendir(path); } /* narrow-ok */
-  static const char* owl_readdir(OwlDir* d) {
-      struct dirent* e = readdir(d);                                      /* narrow-ok */
-      return e != NULL ? e->d_name : NULL;
-  }
-  static void owl_closedir(OwlDir* d) { closedir(d); }                   /* narrow-ok */
 #endif
 
 /* Détecte si une entrée de répertoire est "cachée" au sens OWL :
@@ -284,7 +95,7 @@ static int extract_file_handle(Value v) {
     return 0;
 }
 
-/* fOuvre mode constants — defined early so fn_fopen can use them */
+/* fOuvre mode constants — defined early so fopen_internal can use them */
 /* fo* mode constants : centralisees dans sentinels.h, bit-flags combinables */
 #define FO_LECTURE                OWL_FO_LECTURE
 #define FO_ECRITURE               OWL_FO_ECRITURE
@@ -301,11 +112,8 @@ static int extract_file_handle(Value v) {
 #define FO_SUPPRESSION_AUTO       OWL_FO_SUPPRESSION_AUTO
 #define FO_ACCES_SEQUENTIEL       OWL_FO_ACCES_SEQUENTIEL
 
-/* fPositionne origin constants : sentinelles centralisees dans sentinels.h */
+/* Sentinelles des familles fo, fr, fd centralisees dans sentinels.h */
 #include "sentinels.h"
-#define FP_DEBUT    OWL_FP_DEBUT
-#define FP_COURANT  OWL_FP_COURANT
-#define FP_FIN      OWL_FP_FIN
 
 static int alloc_file_slot(void) {
     for (int i = 0; i < MAX_OPEN_FILES; i++) {
@@ -314,14 +122,16 @@ static int alloc_file_slot(void) {
     return -1;
 }
 
-/* fOuvre(path, mode) / fOpen(path, mode) -> handle (1-based) or -1.
+/* Ouverture bas-niveau partagée : retourne un slot 1-based (ou -1).
  * Le mode est une combinaison bitwise de constantes fo* (canon 3036036).
  * On décompose en familles : accès, création, encodage, blocage, divers.
  * Encodage et blocage sont acceptés syntaxiquement mais no-op en OWL
- * (UTF-8 unifié, pas de file locking inter-process). */
-static Value fn_fopen(int argCount, Value* args) {
+ * (UTF-8 unifié, pas de file locking inter-process).
+ * fn_fopen (forme `f = fOuvre(...)`) et fn_fopen_method (forme `.Ouvre`)
+ * s'appuient toutes deux dessus. */
+static int fopen_internal(int argCount, Value* args) {
     (void)argCount;
-    if (!IS_STRING(args[0])) return INTEGER_VAL(-1);
+    if (!IS_STRING(args[0])) return -1;
     const char* path = AS_CSTRING(args[0]);
 
     int mode = 0;
@@ -345,7 +155,7 @@ static Value fn_fopen(int argCount, Value* args) {
         if (check != NULL) {
             fclose(check);
             file_error("fOuvre", path);
-            return INTEGER_VAL(-1);
+            return -1;
         }
     }
 
@@ -372,7 +182,7 @@ static Value fn_fopen(int argCount, Value* args) {
         owl_emit_native_error(E_NATIVE_IO_TOO_MANY_OPEN, "fOuvre",
                               "native", "fOuvre",
                               NULL);
-        return INTEGER_VAL(-1);
+        return -1;
     }
 
     /* foBloqueEcriture / foBloqueLecture : verrou de partage exclusif.
@@ -404,14 +214,14 @@ static Value fn_fopen(int argCount, Value* args) {
 #else
     f = owl_fopen(path, modeStr);
 #endif
-    if (f == NULL) { file_error("fOuvre", path); return INTEGER_VAL(-1); }
+    if (f == NULL) { file_error("fOuvre", path); return -1; }
 
 #ifndef _WIN32
     if (blockWrite || blockRead) {
         if (flock(fileno(f), LOCK_EX | LOCK_NB) != 0) {
             fclose(f);
             file_error("fOuvre", path);
-            return INTEGER_VAL(-1);
+            return -1;
         }
     }
 #endif
@@ -427,7 +237,33 @@ static Value fn_fopen(int argCount, Value* args) {
         openFilePaths[slot][0] = '\0';
     }
     owl_clear_error();
-    return INTEGER_VAL(slot + 1); /* 1-based */
+    return slot + 1; /* 1-based */
+}
+
+/* Méthode .Ouvre(chemin[, mode]) / .Open — ouverture fluente sur une
+ * instance FichierDisque. Délègue l'ouverture réelle à fopen_internal (même
+ * sémantique de modes fo*), puis range le handle obtenu dans l'objet
+ * (_handle + Handle + NomFichier). Retourne l'instance (chaînable). */
+static Value fn_fopen_method(int argCount, Value* args) {
+    if (argCount < 2 || !IS_INSTANCE(args[0])) return NIL_VAL;
+    ObjInstance* inst = AS_INSTANCE(args[0]);
+
+    Value openArgs[2];
+    int openArgc = 1;
+    openArgs[0] = args[1];               /* chemin */
+    if (argCount >= 3) { openArgs[1] = args[2]; openArgc = 2; }  /* mode */
+    int handle = fopen_internal(openArgc, openArgs);
+
+    /* inst_field_set_* allouent (clé + valeur) -> peuvent grow/GC : root
+     * l'instance le temps du stockage. */
+    vm_push(args[0]);
+    inst_field_set_int(inst, "_handle", handle > 0 ? handle : 0);
+    inst_field_set_int(inst, "Handle", handle > 0 ? handle : -1);
+    if (handle > 0 && handle <= MAX_OPEN_FILES) {
+        inst_field_set_str(inst, "NomFichier", openFilePaths[handle - 1]);
+    }
+    vm_pop();
+    return args[0];
 }
 
 /* fFerme(handle) / fClose — doc 3036027.
@@ -497,6 +333,15 @@ static Value parse_to_fichierdisque(Value v) {
     inst_field_set_int(inst, "Handle", handle);
     inst_field_set_str(inst, "NomFichier", openFilePaths[slot]);
     return OBJ_VAL(inst);
+}
+
+/* fOuvre(chemin[, mode]) / fOpen — ouvre un fichier et retourne un
+ * FichierDisque (ou NIL si l'ouverture échoue). L'ouverture réelle est
+ * déléguée à fopen_internal (slot bas-niveau) puis wrappée en instance. */
+static Value fn_fopen(int argCount, Value* args) {
+    int handle = fopen_internal(argCount, args);
+    if (handle < 0) return NIL_VAL;
+    return parse_to_fichierdisque(INTEGER_VAL(handle));
 }
 
 /* fTaille(FichierDisque) / method .Taille() — size of currently open file.
@@ -616,15 +461,84 @@ static Value fn_freadall(int argCount, Value* args) {
     return OBJ_VAL(str);
 }
 
-/* fFinFichier(handle) / fEOF(handle) -> bool */
-static Value fn_feof(int argCount, Value* args) {
+/* ..Taille / ..Size (lecture seule) — octets du fichier ouvert. Getter
+ * computé branché via FIELDS_FichierDisque. Réutilise fn_ftaille_open. */
+Value owl_fichierdisque_taille_prop(int argCount, Value* args) {
+    return fn_ftaille_open(argCount, args);
+}
+
+/* ..Position / ..Position (r) — position de lecture/écriture courante (octets
+ * depuis le début). Le set passe par le hook onFieldSet (seek réel). */
+Value owl_fichierdisque_position_prop(int argCount, Value* args) {
     (void)argCount;
     int handle = extract_file_handle(args[0]);
     int slot = handle - 1;
-    if (slot < 0 || slot >= MAX_OPEN_FILES || !fileSlotUsed[slot]) {
+    if (slot < 0 || slot >= MAX_OPEN_FILES || !fileSlotUsed[slot])
+        return INTEGER_VAL(-1);
+    return INTEGER_VAL((int64_t)ftell(openFiles[slot]));
+}
+
+/* ..FinDeFichier / ..EndOfFile (lecture seule) — LOOK-AHEAD strict : Vrai si
+ * la PROCHAINE lecture serait en fin de fichier. On lit un octet et on le
+ * remet (ungetc) — contrairement à feof() (fFinFichier) qui n'est vrai
+ * qu'APRÈS une lecture ayant buté sur la fin (off-by-one dans une boucle). */
+Value owl_fichierdisque_eof_prop(int argCount, Value* args) {
+    (void)argCount;
+    int handle = extract_file_handle(args[0]);
+    int slot = handle - 1;
+    if (slot < 0 || slot >= MAX_OPEN_FILES || !fileSlotUsed[slot])
         return BOOL_VAL(true);
+    FILE* f = openFiles[slot];
+    int c = fgetc(f);
+    if (c == EOF) return BOOL_VAL(true);
+    ungetc(c, f);
+    return BOOL_VAL(false);
+}
+
+/* Hook onFieldSet du type FichierDisque. ..Position est r/w : le storage vient
+ * d'être posé, on applique le seek réel au FILE*. Le getter computé de
+ * ..Position ignore ensuite le storage et relit ftell (position effective). */
+void owl_fichierdisque_on_field_set(ObjInstance* inst, const char* fieldName) {
+    if (strcasecmp(fieldName, "Position") != 0) return;
+    int handle = extract_file_handle(OBJ_VAL(inst));
+    int slot = handle - 1;
+    if (slot < 0 || slot >= MAX_OPEN_FILES || !fileSlotUsed[slot]) return;
+    Value v;
+    vm_push(OBJ_VAL(inst));
+    ObjString* k = obj_copy_string(fieldName, (int)strlen(fieldName));
+    vm_pop();
+    int64_t pos = 0;
+    if (table_get(&inst->fields, k, &v)) {
+        if (IS_INTEGER(v)) pos = AS_INTEGER(v);
+        else if (IS_REAL(v)) pos = (int64_t)AS_REAL(v);
     }
-    return BOOL_VAL(feof(openFiles[slot]) != 0);
+    fseek(openFiles[slot], (long)pos, SEEK_SET);
+}
+
+/* fPositionne(FichierDisque, position) / fSeek — déplacement ABSOLU du curseur,
+ * compté en octets depuis le début du fichier. Forme fonction, miroir exact de
+ * l'affectation de propriété `f..Position = position`. Pas d'argument d'origine :
+ * la position est toujours absolue. Retour: Vrai si le déplacement a réussi,
+ * Faux sinon (fichier non ouvert ou position invalide). */
+static Value fn_fseek_abs(int argCount, Value* args) {
+    (void)argCount;
+    int handle = extract_file_handle(args[0]);
+    int slot = handle - 1;
+    if (slot < 0 || slot >= MAX_OPEN_FILES || !fileSlotUsed[slot]) return BOOL_VAL(false);
+    int64_t pos = 0;
+    if (IS_INTEGER(args[1])) pos = AS_INTEGER(args[1]);
+    else if (IS_REAL(args[1])) pos = (int64_t)AS_REAL(args[1]);
+    else return BOOL_VAL(false);
+    if (pos < 0) return BOOL_VAL(false);
+    if (fseek(openFiles[slot], (long)pos, SEEK_SET) != 0) return BOOL_VAL(false);
+    return BOOL_VAL(true);
+}
+
+/* fFinFichier(FichierDisque) / fEOF — look-ahead strict : Vrai si la PROCHAINE
+ * lecture serait en fin de fichier. Forme fonction, miroir exact de la lecture
+ * de propriété `f..FinDeFichier`. */
+static Value fn_feof_lookahead(int argCount, Value* args) {
+    return owl_fichierdisque_eof_prop(argCount, args);
 }
 
 /* fFichierExiste(path) / fFileExist(path) -> bool.
@@ -1443,34 +1357,14 @@ static Value fn_path_extract(int argCount, Value* args) {
     return OBJ_VAL(obj_copy_string(out, oi));
 }
 
-/* Remplit `buf` avec le chemin absolu de l'exécutable en cours.
- * Retourne la longueur (>0) en cas de succès, 0 sinon. Portable :
- * Windows GetModuleFileNameA, Linux /proc/self/exe, macOS _NSGetExecutablePath. */
-static int owl_exe_path(char* buf, int size) {
-#if defined(_WIN32)
-    unsigned long n = GetModuleFileNameA(NULL, buf, (unsigned long)size);
-    if (n == 0 || (int)n >= size) return 0;
-    buf[n] = '\0';
-    return (int)n;
-#elif defined(__APPLE__)
-    uint32_t bufsize = (uint32_t)size;
-    if (_NSGetExecutablePath(buf, &bufsize) != 0) return 0;
-    buf[size - 1] = '\0';
-    return (int)strlen(buf);
-#else
-    ssize_t n = readlink("/proc/self/exe", buf, (size_t)size - 1);
-    if (n <= 0) return 0;
-    buf[n] = '\0';
-    return (int)n;
-#endif
-}
-
 /* fRepExe() -> répertoire contenant l'exécutable en cours.
- * Chemin absolu, SANS séparateur final (aligné canon). */
+ * Chemin absolu, SANS séparateur final (aligné canon). Le chemin de l'exécutable
+ * (potentiellement accentué) est résolu par owl_module_path (GetModuleFileNameW
+ * sous Windows), seule frontière OS autorisée. */
 static Value fn_dir_exe(int argCount, Value* args) {
     (void)argCount; (void)args;
     char buf[1024];
-    int n = owl_exe_path(buf, (int)sizeof(buf));
+    int n = owl_module_path(buf, (int)sizeof(buf));
     if (n <= 0) return OBJ_VAL(obj_copy_string("", 0));
     /* Retire le nom de fichier : tronque au dernier séparateur. */
     int cut = -1;
@@ -1482,14 +1376,27 @@ static Value fn_dir_exe(int argCount, Value* args) {
     return OBJ_VAL(obj_copy_string(buf, cut));
 }
 
-/* fRepTemp() -> system temp directory */
+/* fRepTemp() -> répertoire temporaire système, se terminant TOUJOURS par un
+ * séparateur (canon : « ce chemin se termine par le caractère séparateur »).
+ * Un chemin brut sans séparateur casse la concaténation idiomatique
+ * fRepTemp() + "fichier" : sur un FS dont la racine n'est pas inscriptible
+ * (Linux /tmp -> /tmpfichier à la racine), l'écriture échoue. */
 static Value fn_dir_temp(int argCount, Value* args) {
     (void)argCount; (void)args;
     const char* t = owl_getenv("TEMP");
     if (t == NULL) t = owl_getenv("TMP");
     if (t == NULL) t = owl_getenv("TMPDIR");
     if (t == NULL) t = "/tmp";
-    return OBJ_VAL(obj_copy_string(t, (int)strlen(t)));
+    size_t n = strlen(t);
+    /* Garantit exactement un séparateur final (ne double pas si déjà présent,
+     * quelle que soit la graphie du séparateur). */
+    char buf[1024];
+    if (n > 0 && (t[n - 1] == PATH_SEP_CHAR || t[n - 1] == PATH_SEP_ALT)) {
+        snprintf(buf, sizeof buf, "%s", t);
+    } else {
+        snprintf(buf, sizeof buf, "%s%c", t, PATH_SEP_CHAR);
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
 }
 
 /* ================================================================
@@ -1614,56 +1521,30 @@ static Value fn_fread_bytes(int argCount, Value* args) {
     return v;
 }
 
-/* fPositionne(handle, position [, origine]) — seek.
- * origine: 0 = start (default), 1 = current, 2 = end. Returns the new
- * absolute position, -1 on error. */
-static Value fn_fseek(int argCount, Value* args) {
-    int handle = extract_file_handle(args[0]);
-    int64_t pos = 0; int origin = 0;
-    if (IS_INTEGER(args[1])) pos    = AS_INTEGER(args[1]);
-    if (argCount >= 3 && IS_INTEGER(args[2])) origin = (int)AS_INTEGER(args[2]);
-    int slot = handle - 1;
-    if (slot < 0 || slot >= MAX_OPEN_FILES || !fileSlotUsed[slot]) {
-        owl_emit_native_error(E_NATIVE_IO_INVALID_HANDLE, "fPositionne",
-                              "native", "fPositionne",
-                              NULL);
-        return INTEGER_VAL(-1);
-    }
-    int whence = SEEK_SET;
-    if (origin == FP_COURANT) whence = SEEK_CUR;
-    if (origin == FP_FIN)     whence = SEEK_END;
-    if (fseek(openFiles[slot], (long)pos, whence) != 0) {
-        file_error("fPositionne", NULL);
-        return INTEGER_VAL(-1);
-    }
-    owl_clear_error();
-    return INTEGER_VAL((int64_t)ftell(openFiles[slot]));
-}
-
-/* fCree(path) — create an empty file (truncates if exists). Returns bool. */
 /* fCrée(path) — doc 3036042. Crée un fichier externe et l'ouvre en
- * lecture/écriture. Retourne l'identifiant du fichier (-1 si échec).
- * Équivalent à fOuvre(path, foCreation). */
+ * lecture/écriture. Retourne un FichierDisque (ou NIL si échec).
+ * Équivalent à fOuvre(path, foCreation). Miroir de fn_fopen : produit un
+ * slot bas-niveau puis le wrappe en instance FichierDisque. */
 static Value fn_fcreate(int argCount, Value* args) {
     (void)argCount;
-    if (!IS_STRING(args[0])) return INTEGER_VAL(-1);
+    if (!IS_STRING(args[0])) return NIL_VAL;
     const char* path = AS_CSTRING(args[0]);
     int slot = alloc_file_slot();
     if (slot < 0) {
         owl_emit_native_error(E_NATIVE_IO_TOO_MANY_OPEN, "fCrée",
                               "native", "fCrée",
                               NULL);
-        return INTEGER_VAL(-1);
+        return NIL_VAL;
     }
     FILE* f = owl_fopen(path, "w+b");  /* create/truncate + read-write */
-    if (f == NULL) { file_error("fCree", path); return INTEGER_VAL(-1); }
+    if (f == NULL) { file_error("fCree", path); return NIL_VAL; }
     openFiles[slot] = f;
     fileSlotUsed[slot] = true;
     size_t plen = strlen(path);
     if (plen < sizeof(openFilePaths[slot])) memcpy(openFilePaths[slot], path, plen + 1);
     else openFilePaths[slot][0] = '\0';
     owl_clear_error();
-    return INTEGER_VAL(slot + 1);
+    return parse_to_fichierdisque(INTEGER_VAL(slot + 1));
 }
 
 /* fChangeTaille(handle, newSize) — truncate/extend. */
@@ -2230,6 +2111,234 @@ static Value fn_frepcopy(int argCount, Value* args) {
     return BOOL_VAL(true);
 }
 
+/* Déplace une entrée (fichier ou dossier) de src vers dst. Tente un rename
+ * atomique (même système de fichiers), avec repli copie+suppression pour le
+ * cas cross-device. */
+static bool move_entry(const char* src, const char* dst, bool isDir) {
+    if (owl_rename(src, dst) == 0) return true;
+    if (isDir) {
+        if (!copy_dir_recursive(src, dst)) return false;
+        return rmdir_recursive(src);
+    }
+    if (!copy_file_single(src, dst)) return false;
+    return owl_remove(src) == 0;
+}
+
+/* fRépertoireDéplace(source, dest [, flags]) / fMoveDirectory.
+ * Déplace le CONTENU d'un dossier vers une destination.
+ *  - source avec masque (* / ?) sur le dernier segment : seules les entrées
+ *    dont le nom correspond au masque sont déplacées, le reste reste en place.
+ *  - source sans masque : tout le contenu du dossier est déplacé.
+ *  - frRécursif requis pour déplacer effectivement : si le dossier contient
+ *    des éléments à déplacer et que le flag est absent, rien ne bouge (canon).
+ *  - retourne Vrai en cas de succès. */
+static Value fn_dir_move(int argCount, Value* args) {
+    if (!IS_STRING(args[0]) || !IS_STRING(args[1])) return BOOL_VAL(false);
+    const char* srcRaw = AS_CSTRING(args[0]);
+    const char* dstRaw = AS_CSTRING(args[1]);
+    int flags = 0;
+    if (argCount >= 3 && IS_INTEGER(args[2])) flags = (int)AS_INTEGER(args[2]);
+    bool recursive = (flags & FR_RECURSIF) != 0;
+
+    /* Décompose la source en dossier + masque éventuel (dernier segment). */
+    char srcDir[1024];
+    char pattern[256];
+    bool hasPattern = false;
+    if (path_has_wildcard(srcRaw)) {
+        const char* lastSep = NULL;
+        for (const char* p = srcRaw; *p; p++) if (is_path_sep(*p)) lastSep = p;
+        if (lastSep == NULL) {
+            snprintf(srcDir, sizeof(srcDir), ".");
+            snprintf(pattern, sizeof(pattern), "%s", srcRaw);
+        } else {
+            int dl = (int)(lastSep - srcRaw);
+            if (dl == 0) { srcDir[0] = PATH_SEP_CHAR; srcDir[1] = '\0'; }
+            else {
+                if (dl >= (int)sizeof(srcDir)) dl = (int)sizeof(srcDir) - 1;
+                memcpy(srcDir, srcRaw, (size_t)dl); srcDir[dl] = '\0';
+            }
+            snprintf(pattern, sizeof(pattern), "%s", lastSep + 1);
+        }
+        hasPattern = true;
+    } else {
+        int dl = (int)strlen(srcRaw);
+        if (dl >= (int)sizeof(srcDir)) dl = (int)sizeof(srcDir) - 1;
+        memcpy(srcDir, srcRaw, (size_t)dl); srcDir[dl] = '\0';
+        while (dl > 1 && is_path_sep(srcDir[dl - 1])) srcDir[--dl] = '\0';
+    }
+
+    /* Normalise la destination (sans séparateur final superflu). */
+    char dstDir[1024];
+    int ddl = (int)strlen(dstRaw);
+    if (ddl >= (int)sizeof(dstDir)) ddl = (int)sizeof(dstDir) - 1;
+    memcpy(dstDir, dstRaw, (size_t)ddl); dstDir[ddl] = '\0';
+    while (ddl > 1 && is_path_sep(dstDir[ddl - 1])) dstDir[--ddl] = '\0';
+
+    /* Collecte des noms à déplacer (une passe, avant toute mutation :
+     * déplacer pendant l'itération du répertoire n'est pas portable). */
+    OwlDir* d = owl_opendir(srcDir);
+    if (d == NULL) { file_error("fRépertoireDéplace", srcDir); return BOOL_VAL(false); }
+    char** names = NULL;
+    int nc = 0, ncap = 0;
+    const char* name;
+    while ((name = owl_readdir(d)) != NULL) {
+        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
+        if (hasPattern && !glob_match(name, pattern)) continue;
+        if (nc == ncap) {
+            ncap = ncap ? ncap * 2 : 8;
+            names = (char**)realloc(names, (size_t)ncap * sizeof(char*));
+        }
+        names[nc++] = safe_strdup(name);
+    }
+    owl_closedir(d);
+
+    /* Garde frRécursif : du contenu à déplacer mais pas de flag → rien ne bouge. */
+    if (nc > 0 && !recursive) {
+        for (int i = 0; i < nc; i++) free(names[i]);
+        free(names);
+        return BOOL_VAL(false);
+    }
+
+    /* Crée la destination si elle n'existe pas encore. */
+    struct stat dst_st;
+    if (owl_stat(dstDir, &dst_st) != 0) {
+        if (owl_mkdir_one(dstDir) != 0 && errno != EEXIST) {
+            file_error("fRépertoireDéplace (destination)", dstDir);
+            for (int i = 0; i < nc; i++) free(names[i]);
+            free(names);
+            return BOOL_VAL(false);
+        }
+    }
+
+    bool ok = true;
+    for (int i = 0; i < nc; i++) {
+        char from[1024], to[1024];
+        snprintf(from, sizeof(from), "%s%c%s", srcDir, PATH_SEP_CHAR, names[i]);
+        snprintf(to, sizeof(to), "%s%c%s", dstDir, PATH_SEP_CHAR, names[i]);
+        struct stat st;
+        bool isDir = owl_stat(from, &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR;
+        if (!move_entry(from, to, isDir)) ok = false;
+        free(names[i]);
+    }
+    free(names);
+
+    if (!ok) { file_error("fRépertoireDéplace", srcRaw); return BOOL_VAL(false); }
+    owl_clear_error();
+    return BOOL_VAL(true);
+}
+
+/* fDéplaceFichier(source, dest) / fMoveFile — déplace un fichier.
+ *  - source avec masque (* / ?) sur le dernier segment : tous les FICHIERS
+ *    du dossier dont le nom correspond au masque sont déplacés vers dest
+ *    (un dossier, créé au besoin). Les entrées non matchantes et les
+ *    sous-dossiers restent en place (symétrie fCopieFichier).
+ *  - source sans masque : déplace/renomme un fichier unique (rename
+ *    atomique, repli copie+suppression cross-device).
+ *  - retourne Vrai en cas de succès. */
+static Value fn_file_move(int argCount, Value* args) {
+    (void)argCount;
+    if (!IS_STRING(args[0]) || !IS_STRING(args[1])) return BOOL_VAL(false);
+    const char* srcRaw = AS_CSTRING(args[0]);
+    const char* dstRaw = AS_CSTRING(args[1]);
+
+    if (!path_has_wildcard(srcRaw)) {
+        /* Fichier unique : rename atomique, repli copie+suppression cross-device. */
+        if (!move_entry(srcRaw, dstRaw, false)) {
+            file_error("fDéplaceFichier", srcRaw);
+            return BOOL_VAL(false);
+        }
+        owl_clear_error();
+        return BOOL_VAL(true);
+    }
+
+    /* Décompose la source en dossier + masque (dernier segment). */
+    const char* lastSep = NULL;
+    for (const char* p = srcRaw; *p; p++) if (is_path_sep(*p)) lastSep = p;
+    char srcDir[1024];
+    char pattern[256];
+    if (lastSep == NULL) {
+        snprintf(srcDir, sizeof(srcDir), ".");
+        snprintf(pattern, sizeof(pattern), "%s", srcRaw);
+    } else {
+        int dl = (int)(lastSep - srcRaw);
+        if (dl == 0) { srcDir[0] = PATH_SEP_CHAR; srcDir[1] = '\0'; }
+        else {
+            if (dl >= (int)sizeof(srcDir)) dl = (int)sizeof(srcDir) - 1;
+            memcpy(srcDir, srcRaw, (size_t)dl); srcDir[dl] = '\0';
+        }
+        snprintf(pattern, sizeof(pattern), "%s", lastSep + 1);
+    }
+
+    /* Normalise la destination (sans séparateur final superflu). */
+    char dstDir[1024];
+    int ddl = (int)strlen(dstRaw);
+    if (ddl >= (int)sizeof(dstDir)) ddl = (int)sizeof(dstDir) - 1;
+    memcpy(dstDir, dstRaw, (size_t)ddl); dstDir[ddl] = '\0';
+    while (ddl > 1 && is_path_sep(dstDir[ddl - 1])) dstDir[--ddl] = '\0';
+
+    /* Collecte des noms de FICHIERS matchant AVANT toute mutation (déplacer
+     * pendant l'itération du répertoire n'est pas portable). Sous-dossiers
+     * ignorés : fDéplaceFichier ne déplace que des fichiers. */
+    OwlDir* d = owl_opendir(srcDir);
+    if (d == NULL) { file_error("fDéplaceFichier", srcDir); return BOOL_VAL(false); }
+    char** names = NULL;
+    int nc = 0, ncap = 0;
+    const char* name;
+    while ((name = owl_readdir(d)) != NULL) {
+        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
+        if (!glob_match(name, pattern)) continue;
+        char full[1024];
+        snprintf(full, sizeof(full), "%s%c%s", srcDir, PATH_SEP_CHAR, name);
+        struct stat st;
+        if (owl_stat(full, &st) != 0) continue;
+        if ((st.st_mode & S_IFMT) == S_IFDIR) continue;
+        if (nc == ncap) {
+            ncap = ncap ? ncap * 2 : 8;
+            names = (char**)realloc(names, (size_t)ncap * sizeof(char*));
+        }
+        names[nc++] = safe_strdup(name);
+    }
+    owl_closedir(d);
+
+    /* Crée la destination si elle n'existe pas encore. */
+    struct stat dst_st;
+    if (owl_stat(dstDir, &dst_st) != 0) {
+        if (owl_mkdir_one(dstDir) != 0 && errno != EEXIST) {
+            file_error("fDéplaceFichier (destination)", dstDir);
+            for (int i = 0; i < nc; i++) free(names[i]);
+            free(names);
+            return BOOL_VAL(false);
+        }
+    }
+
+    bool ok = true;
+    for (int i = 0; i < nc; i++) {
+        char from[1024], to[1024];
+        snprintf(from, sizeof(from), "%s%c%s", srcDir, PATH_SEP_CHAR, names[i]);
+        snprintf(to, sizeof(to), "%s%c%s", dstDir, PATH_SEP_CHAR, names[i]);
+        if (!move_entry(from, to, false)) ok = false;
+        free(names[i]);
+    }
+    free(names);
+
+    if (!ok) { file_error("fDéplaceFichier (glob)", srcRaw); return BOOL_VAL(false); }
+    owl_clear_error();
+    return BOOL_VAL(true);
+}
+
+/* fRépertoireRenomme(source, dest) / fRenameDirectory — renomme un répertoire.
+ * Retourne Vrai en cas de succès. */
+static Value fn_dir_rename(int argCount, Value* args) {
+    (void)argCount;
+    if (!IS_STRING(args[0]) || !IS_STRING(args[1])) return BOOL_VAL(false);
+    if (owl_rename(AS_CSTRING(args[0]), AS_CSTRING(args[1])) != 0) {
+        file_error("fRépertoireRenomme", AS_CSTRING(args[0]));
+        return BOOL_VAL(false);
+    }
+    owl_clear_error();
+    return BOOL_VAL(true);
+}
+
 /* SysVariableEnvironnement(nom [, defaut]) -> valeur exacte de la variable
  * d'environnement du système, "" (ou defaut) si absente.
  *
@@ -2260,8 +2369,6 @@ static Value fn_sys_env_var(int argCount, Value* args) {
 
 static const OwlParam p_path[]     = { {"chemin", "chaîne", "chemin de fichier"}, {0} };
 static const OwlParam p_path_mode[]= { {"chemin", "chaîne", "chemin"}, {"mode", "entier", "foLecture/foEcriture/…"}, {0} };
-static const OwlParam p_fid[]      = { {"id", "entier", "identifiant fichier"}, {0} };
-static const OwlParam p_fid_n[]    = { {"id", "entier", "identifiant"}, {"n", "entier", "nb octets à lire"}, {0} };
 static const OwlParam p_fid_c[]    = { {"id", "entier", "identifiant"}, {"contenu", "chaîne|buffer", "à écrire"}, {0} };
 static const OwlParam p_pc[]       = { {"chemin", "chaîne", "fichier"}, {"contenu", "chaîne", "texte"}, {0} };
 static const OwlParam p_pb[]       = { {"chemin", "chaîne", "fichier"}, {"buffer", "buffer", "données"}, {0} };
@@ -2274,6 +2381,7 @@ static const OwlParam p_path_mode2[] = {
 
 static const OwlSignature sig_path_bool[]  = { {1, p_path, "booléen", "Vrai/Faux"}, {0} };
 static const OwlSignature sig_path_int[]   = { {1, p_path, "entier", "taille en octets"}, {0} };
+static const OwlSignature sig_create[]      = { {1, p_path, "FichierDisque", "fichier créé et ouvert en lecture/écriture"}, {0} };
 static const OwlParam p_load_text[]        = { {"chemin", "chaîne", "fichier à charger"},
                                                 {"encodage", "owlEncodage", "encodage source du fichier (défaut encUTF8)", &E_owlEncodage},
                                                 {0} };
@@ -2287,13 +2395,8 @@ static const OwlSignature sig_load_buf[]   = { {1, p_path, "buffer", "contenu en
                                                 {2, p_load_buf, "buffer", "contenu depuis offset"},
                                                 {3, p_load_buf, "buffer", "contenu depuis offset (max length)"},
                                                 {0} };
-static const OwlSignature sig_open[]       = { {1, p_path, "entier", "identifiant fichier (mode par défaut foLectureEcriture)"},
-                                                {2, p_path_mode, "entier", "identifiant fichier (mode combinable bit-à-bit)"}, {0} };
-static const OwlSignature sig_fid_void[]   = { {1, p_fid,  "rien", ""}, {0} };
-static const OwlSignature sig_fid_bool[]   = { {1, p_fid,  "booléen", "Vrai si fin de fichier"}, {0} };
-static const OwlSignature sig_fid_str[]    = { {1, p_fid,  "chaîne", "ligne ou contenu"}, {0} };
-static const OwlSignature sig_read[]       = { {2, p_fid_n, "chaîne", "octets lus"}, {0} };
-static const OwlSignature sig_write[]      = { {2, p_fid_c, "rien",   "écriture"}, {0} };
+static const OwlSignature sig_open[]       = { {1, p_path, "FichierDisque", "fichier ouvert (mode par défaut foLectureEcriture)"},
+                                                {2, p_path_mode, "FichierDisque", "fichier ouvert (mode combinable bit-à-bit)"}, {0} };
 static const OwlParam p_save_text_enc[]    = { {"chemin", "chaîne", "fichier"},
                                                 {"contenu", "chaîne", "texte"},
                                                 {"encodage", "owlEncodage", "encodage cible avant écriture (défaut encUTF8)", &E_owlEncodage},
@@ -2307,6 +2410,14 @@ static const OwlParam p_copy_flags[]       = { {"source",      "chaîne", "fichi
                                                 {"flags",       "entier?", "combinaison fr* (frRécursif, …)"}, {0} };
 static const OwlSignature sig_copy_flags[] = { {2, p_pp,         "booléen", "succès"},
                                                 {3, p_copy_flags, "booléen", "succès"}, {0} };
+static const OwlParam p_file_move[]        = { {"source",      "chaîne", "fichier, ou masque (* / ?) sur le dernier segment"},
+                                                {"destination", "chaîne", "fichier cible, ou dossier (cas masque)"}, {0} };
+static const OwlSignature sig_file_move[]   = { {2, p_file_move, "booléen", "succès"}, {0} };
+static const OwlParam p_dir_move[]         = { {"source",      "chaîne", "dossier ou masque (* / ?) appliqué à son contenu"},
+                                                {"destination", "chaîne", "dossier de destination"},
+                                                {"options",     "entier?", "combinaison fr* (frRécursif requis pour déplacer un contenu)"}, {0} };
+static const OwlSignature sig_dir_move[]    = { {2, p_pp,       "booléen", "succès"},
+                                                {3, p_dir_move, "booléen", "succès"}, {0} };
 static const OwlSignature sig_extract[]    = { {2, p_path_mode2, "chaîne", "composant extrait"}, {0} };
 static const OwlSignature sig_dir_bool[]   = { {1, p_path, "booléen", "Vrai/Faux"}, {0} };
 static const OwlSignature sig_dir_create[] = { {1, p_path, "booléen", "Vrai si créé ou déjà existant, sinon Faux"}, {0} };
@@ -2345,16 +2456,11 @@ static const OwlParam p_ftempname[]        = { {"prefixe",   "chaîne?", "préfi
 static const OwlSignature sig_ftempname[]  = { {0, NULL, "chaîne", "chemin temporaire unique"},
                                                 {1, p_ftempname, "chaîne", "avec préfixe"},
                                                 {2, p_ftempname, "chaîne", "avec préfixe et dossier"}, {0} };
-static const OwlParam p_seek[]             = { {"id", "entier", "identifiant fichier"},
-                                                {"deplacement", "entier", "déplacement en octets"},
-                                                {"origine", "entier?", "fpDébut/fpCourant/fpFin (défaut fpDébut)"}, {0} };
-static const OwlSignature sig_seek[]        = { {2, p_seek, "entier", "position résultante"},
-                                                {3, p_seek, "entier", "position résultante (avec origine)"}, {0} };
 static const OwlParam p_trunc[]            = { {"id",     "entier", "identifiant fichier"},
                                                 {"taille", "entier", "nouvelle taille en octets (tronque ou étend le fichier)"},
                                                 {0} };
 static const OwlSignature sig_trunc[]      = { {2, p_trunc, "rien", ""}, {0} };
-static const OwlSignature sig_fsearch[]    = { {2, p_fid_c, "entier", "position base 1 ou 0"}, {0} };
+static const OwlSignature sig_fsearch[]    = { {2, p_fid_c, "entier", "offset en octets (base 0) du début de l'occurrence, -1 si absente"}, {0} };
 static const OwlParam p_fdate[]            = { {"chemin",       "chaîne", "fichier à inspecter"},
                                                 {"nouvelleDate", "chaîne?", "date à positionner (\"\" pour getter)"},
                                                 {"which",        "entier?", "fModification/fCréation/fAccès"},
@@ -2382,6 +2488,27 @@ static const OwlSignature sig_env_var[]    = { {1, p_env_var, "chaîne", "valeur
                                                 {2, p_env_var, "chaîne", "valeur, ou défaut si absente"}, {0} };
 static const OwlSignature sig_complete_rep[] = { {1, p_path, "chaîne", "chemin avec séparateur final"}, {0} };
 
+/* Formes fonction des I/O sur un FichierDisque déjà ouvert : premier argument =
+ * l'objet (jamais un entier). Pendants fonction des méthodes/propriétés fluent. */
+static const OwlParam p_fd[]         = { {"fichier", "FichierDisque", "fichier ouvert"}, {0} };
+static const OwlParam p_fd_taille[]  = { {"fichier", "FichierDisque", "fichier ouvert"},
+                                         {"taille",  "entier", "nombre d'octets à lire"}, {0} };
+static const OwlParam p_fd_contenu[] = { {"fichier",  "FichierDisque", "fichier ouvert"},
+                                         {"contenu",  "chaîne|buffer", "données à écrire"}, {0} };
+static const OwlParam p_fd_texte[]   = { {"fichier", "FichierDisque", "fichier ouvert"},
+                                         {"texte",   "chaîne", "ligne à écrire (un saut de ligne est ajouté)"}, {0} };
+static const OwlParam p_fd_position[]= { {"fichier",  "FichierDisque", "fichier ouvert"},
+                                         {"position", "entier", "position absolue en octets depuis le début"}, {0} };
+
+static const OwlSignature sig_fd_read[]      = { {2, p_fd_taille, "chaîne", "octets lus (\"\" en fin de fichier)"}, {0} };
+static const OwlSignature sig_fd_readline[]  = { {1, p_fd, "chaîne", "ligne lue, sans le saut de ligne"}, {0} };
+static const OwlSignature sig_fd_readall[]   = { {1, p_fd, "chaîne", "contenu restant depuis la position courante"}, {0} };
+static const OwlSignature sig_fd_write[]     = { {2, p_fd_contenu, "entier", "nombre d'octets écrits (-1 sur erreur)"}, {0} };
+static const OwlSignature sig_fd_writeline[] = { {2, p_fd_texte, "booléen", "succès"}, {0} };
+static const OwlSignature sig_fd_close[]     = { {1, p_fd, "entier", "0 si fermé avec succès, -1 sur erreur"}, {0} };
+static const OwlSignature sig_fd_seek[]      = { {2, p_fd_position, "booléen", "succès du déplacement"}, {0} };
+static const OwlSignature sig_fd_eof[]       = { {1, p_fd, "booléen", "Vrai si la prochaine lecture serait en fin de fichier"}, {0} };
+
 #define F_DEF(fr, en, cat, desc_fr, desc_en, sig, fn) \
     { .canonical = (fr), .nameEN = (en), .category = (cat), \
       .descFR = (desc_fr), .descEN = (desc_en), .signatures = (sig), .impl = (fn) }
@@ -2395,25 +2522,8 @@ static const char* const ALIASES_fTaille[] = {
 
 static const OwlNativeDef DEFS_FILE[] = {
     F_DEF("fOuvre", "fOpen", "Fichiers",
-        "Ouvre un fichier, retourne un identifiant.",
-        "Open a file, return an identifier.", sig_open, fn_fopen),
-    F_DEF("fFerme", "fClose", "Fichiers",
-        "Ferme un fichier ouvert.", "Close an opened file.", sig_fid_void, fn_fclose),
-    F_DEF("fEcrit", "fWrite", "Fichiers",
-        "Écrit du texte/buffer dans un fichier ouvert.",
-        "Write text/buffer to an open file.", sig_write, fn_fwrite),
-    F_DEF("fEcritLigne", "fWriteLine", "Fichiers",
-        "Écrit une ligne (avec retour à la ligne).",
-        "Write a line (with trailing newline).", sig_write, fn_fwriteline),
-    F_DEF("fLitLigne", "fReadLine", "Fichiers",
-        "Lit une ligne d'un fichier ouvert.",
-        "Read a line from an open file.", sig_fid_str, fn_freadline),
-    F_DEF("fLitTout", "fReadAll", "Fichiers",
-        "Lit tout le contenu restant d'un fichier.",
-        "Read all remaining content from a file.", sig_fid_str, fn_freadall),
-    F_DEF("fFinFichier", "fEOF", "Fichiers",
-        "Vrai si la fin de fichier est atteinte.",
-        "True if end of file is reached.", sig_fid_bool, fn_feof),
+        "Ouvre un fichier, retourne un FichierDisque.",
+        "Open a file, return a FichierDisque.", sig_open, fn_fopen),
     F_DEF("fFichierExiste", "fFileExist", "Fichiers",
         "Vrai si un fichier existe.", "True if a file exists.",
         sig_path_bool, fn_ffichier_existe),
@@ -2448,14 +2558,18 @@ static const OwlNativeDef DEFS_FILE[] = {
         sig_save_text, fn_fsavetext),
 
     /* Dossiers */
-    F_DEF("fRepExiste", "fDirExist", "Fichiers",
-        "Vrai si un dossier existe.", "True if a directory exists.",
-        sig_dir_bool, fn_dir_exists),
-    F_DEF("fRepCree", "fMakeDir", "Fichiers",
-        "Crée un dossier (et parents si nécessaire).", "Create a directory (with parents).",
-        sig_dir_create, fn_dir_create),
-    F_DEF("fRepSupprime", "fRemoveDir", "Fichiers",
-        "Supprime un dossier.", "Delete a directory.", sig_dir_rm, fn_dir_remove),
+    { .canonical="fR\xc3\xa9pertoireExiste", .canonicalAscii="fRepertoireExiste",
+      .nameEN="fDirectoryExist", .category="Fichiers",
+      .descFR="Vrai si un dossier existe.", .descEN="True if a directory exists.",
+      .signatures=sig_dir_bool, .impl=fn_dir_exists },
+    { .canonical="fR\xc3\xa9pertoireCr\xc3\xa9" "e", .canonicalAscii="fRepertoireCree",
+      .nameEN="fMakeDirectory", .category="Fichiers",
+      .descFR="Crée un dossier (et parents si nécessaire).", .descEN="Create a directory (with parents).",
+      .signatures=sig_dir_create, .impl=fn_dir_create },
+    { .canonical="fR\xc3\xa9pertoireSupprime", .canonicalAscii="fRepertoireSupprime",
+      .nameEN="fRemoveDirectory", .category="Fichiers",
+      .descFR="Supprime un dossier.", .descEN="Delete a directory.",
+      .signatures=sig_dir_rm, .impl=fn_dir_remove },
     { .canonical = "fListeR\xc3\xa9" "pertoire",
       .canonicalAscii = "fListeRepertoire",
       .nameEN = "fListDirectory",
@@ -2467,55 +2581,61 @@ static const OwlNativeDef DEFS_FILE[] = {
         "Liste les fichiers d'un dossier (chemins complets, CRLF-séparés). Récursif par défaut. Pattern avec * et ? supportés.",
         "List files in a directory (full paths, CRLF-separated). Recursive by default. Glob with * and ? supported.",
         sig_file_list, fn_file_list),
-    F_DEF("fRepEnCours", "fCurrentDir", "Fichiers",
-        "Sans arg : retourne le dossier courant. Avec un chemin : change le dossier courant et retourne le nouveau.",
-        "No arg: returns current directory. With a path: changes current directory and returns new one.",
-        sig_cwd, fn_dir_cwd),
+    { .canonical="fR\xc3\xa9pertoireEnCours", .canonicalAscii="fRepertoireEnCours",
+      .nameEN="fCurrentDirectory", .category="Fichiers",
+      .descFR="Sans arg : retourne le dossier courant. Avec un chemin : change le dossier courant et retourne le nouveau.",
+      .descEN="No arg: returns current directory. With a path: changes current directory and returns new one.",
+      .signatures=sig_cwd, .impl=fn_dir_cwd },
     F_DEF("fChangeRepertoire", "fChangeDir", "Fichiers",
         "Change le dossier courant.", "Change the current directory.",
         sig_dir_void, fn_dir_chdir),
-    F_DEF("fRepTemp", "fTempDir", "Fichiers",
-        "Chemin du dossier temporaire système.", "System temp directory path.",
-        sig_no_arg, fn_dir_temp),
-    F_DEF("fRepExe", "fExeDir", "Fichiers",
-        "Répertoire contenant l'exécutable en cours. Chemin absolu, sans séparateur final.",
-        "Directory containing the running executable. Absolute path, no trailing separator.",
-        sig_no_arg, fn_dir_exe),
+    { .canonical="fR\xc3\xa9pertoireTemp", .canonicalAscii="fRepertoireTemp",
+      .nameEN="fTempDirectory", .category="Fichiers",
+      .descFR="Chemin du dossier temporaire système, terminé par un séparateur de répertoire.",
+      .descEN="System temp directory path, ending with a directory separator.",
+      .signatures=sig_no_arg, .impl=fn_dir_temp },
+    { .canonical="fR\xc3\xa9pertoireExe", .canonicalAscii="fRepertoireExe",
+      .nameEN="fExeDirectory", .category="Fichiers",
+      .descFR="Répertoire contenant l'exécutable en cours. Chemin absolu, sans séparateur final.",
+      .descEN="Directory containing the running executable. Absolute path, no trailing separator.",
+      .signatures=sig_no_arg, .impl=fn_dir_exe },
     F_DEF("fDisqueEnCours", "fCurrentDrive", "Fichiers",
         "Identifiant du disque ou de la racine du système de fichiers du répertoire en cours "
         "(lettre de lecteur sous Windows, racine \"/\" ailleurs).",
         "Identifier of the drive or filesystem root of the current directory "
         "(drive letter on Windows, root \"/\" elsewhere).",
         sig_no_arg, fn_current_drive),
-    F_DEF("fRepGlobalUtilisateur", "fGlobalDirUser", "Fichiers",
-        "Répertoire racine des données applicatives propres à l'utilisateur courant, "
-        "partagé par toutes les applications. Chemin absolu, sans séparateur final.",
-        "Root directory of application data specific to the current user, shared by all "
-        "applications. Absolute path, no trailing separator.",
-        sig_no_arg, fn_global_dir_user),
-    F_DEF("fRepGlobalCommun", "fGlobalDirCommon", "Fichiers",
-        "Répertoire racine des données applicatives partagées entre tous les utilisateurs de la "
-        "machine. Chemin absolu, sans séparateur final.",
-        "Root directory of application data shared by all users of the machine. "
-        "Absolute path, no trailing separator.",
-        sig_no_arg, fn_global_dir_common),
-    { .canonical = "fRepDonn\xc3\xa9" "esUtilisateur",
-      .canonicalAscii = "fRepDonneesUtilisateur",
-      .nameEN = "fDataDirUser",
+    { .canonical="fR\xc3\xa9pertoireGlobalUtilisateur", .canonicalAscii="fRepertoireGlobalUtilisateur",
+      .nameEN="fGlobalDirectoryUser", .category="Fichiers",
+      .descFR="Répertoire racine des données applicatives propres à l'utilisateur courant, "
+              "partagé par toutes les applications. Chemin absolu, sans séparateur final.",
+      .descEN="Root directory of application data specific to the current user, shared by all "
+              "applications. Absolute path, no trailing separator.",
+      .signatures=sig_no_arg, .impl=fn_global_dir_user },
+    { .canonical="fR\xc3\xa9pertoireGlobalCommun", .canonicalAscii="fRepertoireGlobalCommun",
+      .nameEN="fGlobalDirectoryCommon", .category="Fichiers",
+      .descFR="Répertoire racine des données applicatives partagées entre tous les utilisateurs de la "
+              "machine. Chemin absolu, sans séparateur final.",
+      .descEN="Root directory of application data shared by all users of the machine. "
+              "Absolute path, no trailing separator.",
+      .signatures=sig_no_arg, .impl=fn_global_dir_common },
+    { .canonical = "fR\xc3\xa9pertoireDonn\xc3\xa9" "esUtilisateur",
+      .canonicalAscii = "fRepertoireDonneesUtilisateur",
+      .nameEN = "fDataDirectoryUser",
       .category = "Fichiers",
       .descFR = "Répertoire de données de l'application courante, propre à l'utilisateur en cours "
-                "(sous-dossier applicatif de fRepGlobalUtilisateur). Chemin absolu, sans séparateur final.",
+                "(sous-dossier applicatif de fRépertoireGlobalUtilisateur). Chemin absolu, sans séparateur final.",
       .descEN = "Data directory of the current application, specific to the current user "
-                "(application subfolder of fGlobalDirUser). Absolute path, no trailing separator.",
+                "(application subfolder of fGlobalDirectoryUser). Absolute path, no trailing separator.",
       .signatures = sig_no_arg, .impl = fn_data_dir_user },
-    { .canonical = "fRepDonn\xc3\xa9" "esCommun",
-      .canonicalAscii = "fRepDonneesCommun",
-      .nameEN = "fDataDirCommon",
+    { .canonical = "fR\xc3\xa9pertoireDonn\xc3\xa9" "esCommun",
+      .canonicalAscii = "fRepertoireDonneesCommun",
+      .nameEN = "fDataDirectoryCommon",
       .category = "Fichiers",
       .descFR = "Répertoire de données de l'application courante, partagé entre tous les utilisateurs "
-                "(sous-dossier applicatif de fRepGlobalCommun). Chemin absolu, sans séparateur final.",
+                "(sous-dossier applicatif de fRépertoireGlobalCommun). Chemin absolu, sans séparateur final.",
       .descEN = "Data directory of the current application, shared by all users "
-                "(application subfolder of fGlobalDirCommon). Absolute path, no trailing separator.",
+                "(application subfolder of fGlobalDirectoryCommon). Absolute path, no trailing separator.",
       .signatures = sig_no_arg, .impl = fn_data_dir_common },
 
     /* Fichier manipulation */
@@ -2525,8 +2645,11 @@ static const OwlNativeDef DEFS_FILE[] = {
     F_DEF("fRenomme", "fRename", "Fichiers",
         "Renomme ou déplace un fichier.", "Rename or move a file.",
         sig_copy, fn_file_rename),
-    F_DEF("fDeplace", "fMove", "Fichiers",
-        "Alias de fRenomme.", "Alias of fRename.", sig_copy, fn_file_rename),
+    { .canonical="fD\xc3\xa9placeFichier", .canonicalAscii="fDeplaceFichier",
+      .nameEN="fMoveFile", .category="Fichiers",
+      .descFR="Déplace un fichier, ou tous les fichiers d'un dossier correspondant à un masque (* / ?) vers une destination.",
+      .descEN="Move a file, or every file in a directory matching a mask (* / ?) to a destination.",
+      .signatures=sig_file_move, .impl=fn_file_move },
 
     /* Chemin */
     F_DEF("fExtraitChemin", "fExtractPath", "Fichiers",
@@ -2534,16 +2657,10 @@ static const OwlNativeDef DEFS_FILE[] = {
         "Extract a component of a path (fDisque, fRepertoire, fFichier, fExtension).",
         sig_extract, fn_path_extract),
 
-    /* I/O binaire + position */
-    F_DEF("fLit", "fRead", "Fichiers",
-        "Lit un nombre d'octets.", "Read bytes from file.", sig_read, fn_fread_bytes),
-    F_DEF("fPositionne", "fSeek", "Fichiers",
-        "Positionne le pointeur dans un fichier.", "Seek to a position in a file.",
-        sig_seek, fn_fseek),
     F_DEF("fCree", "fCreate", "Fichiers",
-        "Crée un fichier externe et l'ouvre en lecture/écriture. Retourne l'ID (-1 si échec).",
-        "Create an external file and open in read/write. Returns file ID (-1 on failure).",
-        sig_path_int, fn_fcreate),
+        "Crée un fichier externe et l'ouvre en lecture/écriture. Retourne un FichierDisque (Null si échec).",
+        "Create an external file and open in read/write. Returns a FichierDisque (Null on failure).",
+        sig_create, fn_fcreate),
     F_DEF("fChangeTaille", "fChangeSize", "Fichiers",
         "Tronque ou étend un fichier.", "Truncate or extend a file.",
         sig_trunc, fn_ftruncate),
@@ -2566,8 +2683,68 @@ static const OwlNativeDef DEFS_FILE[] = {
         "Enregistre un buffer dans un fichier.", "Save a buffer to a file.",
         sig_save_buf, fn_fsave_buffer),
     F_DEF("fCherche", "fFind", "Fichiers",
-        "Cherche une chaîne dans un fichier.", "Search a string in a file.",
+        "Recherche un motif dans le contenu d'un fichier ouvert, à partir de la "
+        "position courante. Retourne l'offset en octets (base 0) du début de la "
+        "première occurrence, -1 si le motif est absent. Le curseur est laissé "
+        "sur l'occurrence trouvée.",
+        "Search a pattern in an open file's content, starting from the current "
+        "position. Returns the byte offset (0-based) of the start of the first "
+        "match, -1 if the pattern is absent. The cursor is left on the match.",
         sig_fsearch, fn_fsearch),
+
+    /* Entrées/sorties sur un FichierDisque ouvert — formes fonction (premier
+     * argument = l'objet). Pendants des méthodes/propriétés fluent : les deux
+     * formes produisent le même résultat. */
+    F_DEF("fLit", "fRead", "Fichiers",
+        "Lit un nombre donné d'octets depuis la position courante d'un fichier "
+        "ouvert et les retourne sous forme de chaîne. Retourne une chaîne vide "
+        "en fin de fichier.",
+        "Read a given number of bytes from the current position of an open file "
+        "and return them as a string. Returns an empty string at end of file.",
+        sig_fd_read, fn_fread_bytes),
+    F_DEF("fLitLigne", "fReadLine", "Fichiers",
+        "Lit la ligne courante d'un fichier ouvert et avance jusqu'à la suivante. "
+        "Le saut de ligne final n'est pas inclus dans la valeur retournée.",
+        "Read the current line of an open file and advance to the next one. The "
+        "trailing line break is not included in the returned value.",
+        sig_fd_readline, fn_freadline),
+    F_DEF("fLitTout", "fReadAll", "Fichiers",
+        "Lit tout le contenu restant d'un fichier ouvert, depuis la position "
+        "courante jusqu'à la fin, et le retourne sous forme de chaîne.",
+        "Read all remaining content of an open file, from the current position to "
+        "the end, and return it as a string.",
+        sig_fd_readall, fn_freadall),
+    F_DEF("fEcrit", "fWrite", "Fichiers",
+        "Écrit une chaîne ou un buffer à la position courante d'un fichier "
+        "ouvert. Retourne le nombre d'octets écrits, ou -1 sur erreur.",
+        "Write a string or a buffer at the current position of an open file. "
+        "Returns the number of bytes written, or -1 on error.",
+        sig_fd_write, fn_fwrite),
+    { .canonical = "f\xc3\x89" "critLigne", .canonicalAscii = "fEcritLigne",
+      .nameEN = "fWriteLine", .category = "Fichiers",
+      .descFR = "Écrit une chaîne suivie d'un saut de ligne à la position courante d'un "
+                "fichier ouvert. Retourne Vrai en cas de succès.",
+      .descEN = "Write a string followed by a line break at the current position of an "
+                "open file. Returns True on success.",
+      .signatures = sig_fd_writeline, .impl = fn_fwriteline },
+    F_DEF("fFerme", "fClose", "Fichiers",
+        "Ferme un fichier ouvert et libère la ressource associée. Retourne 0 si "
+        "la fermeture réussit, -1 sur erreur.",
+        "Close an open file and release the associated resource. Returns 0 when "
+        "the close succeeds, -1 on error.",
+        sig_fd_close, fn_fclose),
+    F_DEF("fPositionne", "fSeek", "Fichiers",
+        "Déplace le curseur d'un fichier ouvert à une position absolue, comptée "
+        "en octets depuis le début. Retourne Vrai si le déplacement a réussi.",
+        "Move the cursor of an open file to an absolute position, counted in "
+        "bytes from the start. Returns True if the move succeeded.",
+        sig_fd_seek, fn_fseek_abs),
+    F_DEF("fFinFichier", "fEOF", "Fichiers",
+        "Indique si la prochaine lecture d'un fichier ouvert atteindrait la fin "
+        "du fichier (évaluation par anticipation, sans consommer d'octet).",
+        "Tell whether the next read of an open file would reach the end of the "
+        "file (look-ahead evaluation, without consuming any byte).",
+        sig_fd_eof, fn_feof_lookahead),
 
     /* Métadonnées */
     /* fTailleFichier / fFileSize sont des aliases legacy : meme
@@ -2608,9 +2785,10 @@ static const OwlNativeDef DEFS_FILE[] = {
       .descFR         = "Ajoute le séparateur de répertoire (\\\\ ou / selon plateforme) si absent.",
       .descEN         = "Append the platform's directory separator to the path if missing.",
       .signatures     = sig_complete_rep, .impl = fn_complete_rep },
-    F_DEF("fRepParent", "fParentDir", "Fichiers",
-        "Dossier parent d'un chemin.", "Parent directory of a path.",
-        sig_basename, fn_fparent),
+    { .canonical="fR\xc3\xa9pertoireParent", .canonicalAscii="fRepertoireParent",
+      .nameEN="fParentDirectory", .category="Fichiers",
+      .descFR="Dossier parent d'un chemin.", .descEN="Parent directory of a path.",
+      .signatures=sig_basename, .impl=fn_fparent },
     F_DEF("fFichierTemp", "fTempFile", "Fichiers",
         "Chemin unique pour un fichier temporaire (préfixe et dossier optionnels).",
         "Unique temp file path (optional prefix and directory).",
@@ -2619,12 +2797,28 @@ static const OwlNativeDef DEFS_FILE[] = {
     F_DEF("fCompare", "fCompare", "Fichiers",
         "Compare le contenu de deux fichiers.", "Compare the content of two files.",
         sig_copy, fn_fcompare),
-    F_DEF("fRepTaille", "fDirSize", "Fichiers",
-        "Taille totale d'un dossier (récursive).", "Total size of a directory (recursive).",
-        sig_path_int, fn_frepsize),
-    F_DEF("fRepCopie", "fCopyDir", "Fichiers",
-        "Copie récursive d'un dossier.", "Recursive directory copy.",
-        sig_copy, fn_frepcopy),
+    { .canonical="fR\xc3\xa9pertoireTaille", .canonicalAscii="fRepertoireTaille",
+      .nameEN="fDirectorySize", .category="Fichiers",
+      .descFR="Taille totale d'un dossier (récursive).", .descEN="Total size of a directory (recursive).",
+      .signatures=sig_path_int, .impl=fn_frepsize },
+    { .canonical="fR\xc3\xa9pertoireCopie", .canonicalAscii="fRepertoireCopie",
+      .nameEN="fCopyDirectory", .category="Fichiers",
+      .descFR="Copie récursive d'un dossier.", .descEN="Recursive directory copy.",
+      .signatures=sig_copy, .impl=fn_frepcopy },
+    { .canonical="fR\xc3\xa9pertoireD\xc3\xa9place", .canonicalAscii="fRepertoireDeplace",
+      .nameEN="fMoveDirectory", .category="Fichiers",
+      .descFR="Déplace le contenu d'un dossier vers une destination. La source peut "
+              "être un masque (* ou ?) : seules les entrées correspondantes sont "
+              "déplacées, les autres restent en place. Le flag frRécursif est requis "
+              "pour déplacer effectivement un contenu présent.",
+      .descEN="Move the content of a directory to a destination. The source may be a "
+              "mask (* or ?): only matching entries are moved, the rest stay in place. "
+              "The frRecursive flag is required to actually move existing content.",
+      .signatures=sig_dir_move, .impl=fn_dir_move },
+    { .canonical="fR\xc3\xa9pertoireRenomme", .canonicalAscii="fRepertoireRenomme",
+      .nameEN="fRenameDirectory", .category="Fichiers",
+      .descFR="Renomme un répertoire.", .descEN="Rename a directory.",
+      .signatures=sig_copy, .impl=fn_dir_rename },
 
     /* Système */
     F_DEF("SysVariableEnvironnement", "SysEnvironmentVariable", "Système",
@@ -2660,12 +2854,6 @@ static const OwlConstDef FO_CONSTS[] = {
     {"foSuppressionAutomatique","Fichiers",INTEGER_VAL(FO_SUPPRESSION_AUTO),     "Supprime le fichier automatiquement à fFerme.",       "Automatically delete the file at fClose.", "foAutomaticDeletion"},
     /* Optim */
     {"foAcc\xc3\xa8" "sS\xc3\xa9" "quentiel", "Fichiers", INTEGER_VAL(FO_ACCES_SEQUENTIEL), "Optimise pour lecture séquentielle (no-op OWL).", "Optimize for sequential read (no-op in OWL).", "foSequentialAccess"},
-};
-
-static const OwlConstDef FP_CONSTS[] = {
-    {"fpDebut",   "Fichiers", INTEGER_VAL(FP_DEBUT),   "Origine = premier octet du fichier (SEEK_SET).", "Origin = start of file (SEEK_SET).", "fpBeginning"},
-    {"fpCourant", "Fichiers", INTEGER_VAL(FP_COURANT), "Origine = position en cours (SEEK_CUR).",        "Origin = current position (SEEK_CUR).", "fpCurrent"},
-    {"fpFin",     "Fichiers", INTEGER_VAL(FP_FIN),     "Origine = dernier octet du fichier (SEEK_END).", "Origin = end of file (SEEK_END).", "fpEnd"},
 };
 
 static const OwlConstDef FR_CONSTS[] = {
@@ -2727,7 +2915,6 @@ void stdlib_file_init(void) {
     owl_registry_register_consts(FEXTRAIT_CONSTS,
         (int)(sizeof(FEXTRAIT_CONSTS)/sizeof(FEXTRAIT_CONSTS[0])));
     owl_registry_register_consts(FO_CONSTS, (int)(sizeof(FO_CONSTS)/sizeof(FO_CONSTS[0])));
-    owl_registry_register_consts(FP_CONSTS, (int)(sizeof(FP_CONSTS)/sizeof(FP_CONSTS[0])));
     owl_registry_register_consts(FR_CONSTS, (int)(sizeof(FR_CONSTS)/sizeof(FR_CONSTS[0])));
     owl_registry_register_consts(FL_CONSTS, (int)(sizeof(FL_CONSTS)/sizeof(FL_CONSTS[0])));
 
@@ -2750,16 +2937,20 @@ void stdlib_file_init(void) {
     owl_register_method(METHOD_TYPE_FICHIERDISQUE, "WriteLine",   fn_fwriteline,   2);
     owl_register_method(METHOD_TYPE_FICHIERDISQUE, "LitLigne",    fn_freadline,    1);
     owl_register_method(METHOD_TYPE_FICHIERDISQUE, "ReadLine",    fn_freadline,    1);
+    owl_register_method(METHOD_TYPE_FICHIERDISQUE, "LitTout",     fn_freadall,     1);
+    owl_register_method(METHOD_TYPE_FICHIERDISQUE, "ReadAll",     fn_freadall,     1);
     owl_register_method(METHOD_TYPE_FICHIERDISQUE, "Lit",         fn_fread_bytes,  2);
     owl_register_method(METHOD_TYPE_FICHIERDISQUE, "Read",        fn_fread_bytes,  2);
-    owl_register_method(METHOD_TYPE_FICHIERDISQUE, "Positionne",  fn_fseek,       -1);
-    owl_register_method(METHOD_TYPE_FICHIERDISQUE, "Seek",        fn_fseek,       -1);
+    owl_register_method(METHOD_TYPE_FICHIERDISQUE, "Ouvre",       fn_fopen_method, -1);
+    owl_register_method(METHOD_TYPE_FICHIERDISQUE, "Open",        fn_fopen_method, -1);
     owl_register_method(METHOD_TYPE_FICHIERDISQUE, "ChangeTaille",fn_ftruncate,    2);
     owl_register_method(METHOD_TYPE_FICHIERDISQUE, "ChangeSize",  fn_ftruncate,    2);
-    owl_register_method(METHOD_TYPE_FICHIERDISQUE, "Cherche",     fn_fsearch,      2);
-    owl_register_method(METHOD_TYPE_FICHIERDISQUE, "Search",      fn_fsearch,      2);
-    owl_register_method(METHOD_TYPE_FICHIERDISQUE, "Taille",      fn_ftaille_open, 1);
-    owl_register_method(METHOD_TYPE_FICHIERDISQUE, "Size",        fn_ftaille_open, 1);
     owl_register_method(METHOD_TYPE_FICHIERDISQUE, "NomFichier",  fn_fnom_fichier, 1);
     owl_register_method(METHOD_TYPE_FICHIERDISQUE, "FileName",    fn_fnom_fichier, 1);
+    /* .Cherche/.Search = content-search (fn_fsearch) : trouve un motif dans le
+     * contenu du fichier. À ne pas confondre avec un seek — .Taille/.Positionne
+     * ont été migrés en propriétés ..Taille / ..Position (cf. FIELDS_FichierDisque),
+     * mais .Cherche reste une méthode (recherche, pas positionnement). */
+    owl_register_method(METHOD_TYPE_FICHIERDISQUE, "Cherche",     fn_fsearch,      2);
+    owl_register_method(METHOD_TYPE_FICHIERDISQUE, "Search",      fn_fsearch,      2);
 }

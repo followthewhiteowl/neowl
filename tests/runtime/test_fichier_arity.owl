@@ -13,37 +13,36 @@ PROCEDURE PUBLIQUE test_construit_chemin_formes()
 FIN
 
 PROCEDURE PUBLIQUE test_ouvre_positionne_formes()
-	sFichier est une chaîne = fConstruitChemin(fRepTemp(), "owl_arity_test.bin")
+	sFichier est une chaîne = fConstruitChemin(fRépertoireTemp(), "owl_arity_test.bin")
 	// fOuvre 2 args : chemin + mode
-	id est un entier = fOuvre(sFichier, foCréation + foEcriture)
+	id est un FichierDisque = fOuvre(sFichier, foCréation + foEcriture)
 	dbgVérifieFaux(ErreurDétectée, "fOuvre 2 args sans erreur")
-	fEcrit(id, "0123456789")
-	fFerme(id)
+	id.Écrit("0123456789")
+	id.Ferme()
 
 	// fOuvre 1 arg : mode par defaut (lecture/ecriture)
-	id2 est un entier = fOuvre(sFichier)
+	id2 est un FichierDisque = fOuvre(sFichier)
 	dbgVérifieFaux(ErreurDétectée, "fOuvre 1 arg sans erreur")
-	// fPositionne 3 args : id + deplacement + origine
-	pos est un entier = fPositionne(id2, 5, fpDebut)
-	dbgVérifieEgalité(pos, 5, "fPositionne 3 args : position 5")
-	// fPositionne 2 args : origine par defaut (fpDébut)
-	pos2 est un entier = fPositionne(id2, 2)
-	dbgVérifieEgalité(pos2, 2, "fPositionne 2 args : position 2")
-	fFerme(id2)
+	// ..Position en écriture : seek absolu
+	id2..Position = 5
+	dbgVérifieEgalité(id2..Position, 5, "..Position = 5 (seek absolu)")
+	id2..Position = 2
+	dbgVérifieEgalité(id2..Position, 2, "..Position = 2 (seek absolu)")
+	id2.Ferme()
 
 	fSupprime(sFichier)
 FIN
 
 PROCEDURE PUBLIQUE test_repsupprime_formes()
-	sDir est une chaîne = fConstruitChemin(fRepTemp(), "owl_arity_dir")
-	fRepCree(sDir)
-	// fRepSupprime 1 arg : dossier vide
-	res est un booléen = fRepSupprime(sDir)
-	dbgVérifieVrai(res, "fRepSupprime 1 arg")
+	sDir est une chaîne = fConstruitChemin(fRépertoireTemp(), "owl_arity_dir")
+	fRépertoireCrée(sDir)
+	// fRepertoireSupprime 1 arg : dossier vide
+	res est un booléen = fRépertoireSupprime(sDir)
+	dbgVérifieVrai(res, "fRepertoireSupprime 1 arg")
 
-	// fRepSupprime 2 args : avec indicateur recursif
-	fRepCree(sDir)
+	// fRepertoireSupprime 2 args : avec indicateur recursif
+	fRépertoireCrée(sDir)
 	fSauveTexte(fConstruitChemin(sDir, "f.txt"), "x")
-	res2 est un booléen = fRepSupprime(sDir, frRécursif)
-	dbgVérifieVrai(res2, "fRepSupprime 2 args (recursif)")
+	res2 est un booléen = fRépertoireSupprime(sDir, frRécursif)
+	dbgVérifieVrai(res2, "fRepertoireSupprime 2 args (recursif)")
 FIN

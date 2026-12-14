@@ -2531,8 +2531,23 @@ static const OwlField FIELDS_Image[] = {
 };
 
 static const OwlField FIELDS_FichierDisque[] = {
-    {"Handle",     NULL, "entier", "0",  "handle système (lecture seule, -1 si non ouvert)", "system handle (read-only, -1 if closed)", .nameEN="Handle"},
-    {"NomFichier", NULL, "chaîne", "\"\"", "chemin du fichier (lecture seule)", "file path (read-only)", .nameEN="FileName"},
+    {"Handle",     NULL, "entier", "0",  "handle système (lecture seule, -1 si non ouvert)", "system handle (read-only, -1 if closed)", .nameEN="Handle", .readonly=true,
+     .readonlyReasonFR="elle est fixée à l'ouverture du fichier et ne peut pas être réassignée.",
+     .readonlyReasonEN="it is set when the file is opened and cannot be reassigned."},
+    {"NomFichier", NULL, "chaîne", "\"\"", "chemin du fichier (lecture seule)", "file path (read-only)", .nameEN="FileName", .readonly=true,
+     .readonlyReasonFR="elle est fixée à l'ouverture du fichier et ne peut pas être réassignée.",
+     .readonlyReasonEN="it is set when the file is opened and cannot be reassigned."},
+    /*  — readonly dérivé du computeGetter (plus de flag explicite) ;
+     * la raison précise reste renseignée pour le message user. */
+    {"Taille",       NULL, "entier",  "0",    "taille du fichier ouvert en octets (lecture seule)", "size of the open file in bytes (read-only)", .nameEN="Size", .computeGetter=owl_fichierdisque_taille_prop,
+     .readonlyReasonFR="elle reflète la taille réelle du fichier sur disque et ne peut pas être affectée.",
+     .readonlyReasonEN="it reflects the actual size of the file on disk and cannot be assigned."},
+    /*  — exception writable : champ calculé mais l'affectation déplace
+     * le curseur via owl_fichierdisque_on_field_set (seek). Reste assignable. */
+    {"Position",     NULL, "entier",  "0",    "position de lecture/écriture courante en octets (lecture/écriture : l'affectation déplace le curseur)", "current read/write position in bytes (read/write: assignment moves the cursor)", .nameEN="Position", .computeGetter=owl_fichierdisque_position_prop, .writable=true},
+    {"FinDeFichier", NULL, "booléen", "Faux", "Vrai si la prochaine lecture atteindrait la fin du fichier (lecture seule)", "true if the next read would reach end of file (read-only)", .nameEN="EndOfFile", .computeGetter=owl_fichierdisque_eof_prop,
+     .readonlyReasonFR="elle reflète l'état de fin de fichier calculé à la lecture et ne peut pas être affectée.",
+     .readonlyReasonEN="it reflects the end-of-file state computed at read time and cannot be assigned."},
     {0},
 };
 
@@ -5091,6 +5106,7 @@ static const OwlTypeDef TYPES[] = {
       .fields     = FIELDS_FichierDisque,
       .coercible  = true,
       .aliases    = ALIAS_FichierDisque,
+      .onFieldSet = owl_fichierdisque_on_field_set,
       .nameEN     = "DiskFile",
       .genre      = OWL_GENRE_M },   /* le fichier disque */
     { .canonical      = "FichierT\xc3\xa9l\xc3\xa9vers\xc3\xa9",   /* FichierTéléversé */

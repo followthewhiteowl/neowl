@@ -21,7 +21,7 @@ sIci est une chaîne = "tests/runtime/chemins_non_ascii"
 
 // --- Partie A1 : fixture accentuée, lue par les natives OWL ---
 sFixtureAccent est une chaîne = sIci + "/fixture_lecture/Modèles accentués"
-dbgVérifieVrai(fRepExiste(sFixtureAccent), "fixture accentuée : fRepExiste retrouve le dossier réellement présent")
+dbgVérifieVrai(fRépertoireExiste(sFixtureAccent), "fixture accentuée : fRepertoireExiste retrouve le dossier réellement présent")
 dbgVérifieVrai(fFichierExiste(sFixtureAccent + "/notes.txt"), "fixture accentuée : fFichierExiste retrouve le fichier réellement présent")
 sLuAccent est une chaîne = fChargeTexte(sFixtureAccent + "/notes.txt")
 dbgVérifieEgalité(sLuAccent, "contenu café", "fixture accentuée : fChargeTexte relit le contenu exact")
@@ -30,7 +30,7 @@ dbgVérifieVrai(Contient(sListingAccent, "notes.txt") > 0, "fixture accentuée :
 
 // --- Partie A2 : témoin ASCII, même structure, doit rester vert ---
 sFixtureAscii est une chaîne = sIci + "/fixture_lecture/Temoin ascii"
-dbgVérifieVrai(fRepExiste(sFixtureAscii), "témoin ASCII : fRepExiste retrouve le dossier réellement présent")
+dbgVérifieVrai(fRépertoireExiste(sFixtureAscii), "témoin ASCII : fRepertoireExiste retrouve le dossier réellement présent")
 dbgVérifieVrai(fFichierExiste(sFixtureAscii + "/notes.txt"), "témoin ASCII : fFichierExiste retrouve le fichier réellement présent")
 sLuAscii est une chaîne = fChargeTexte(sFixtureAscii + "/notes.txt")
 dbgVérifieEgalité(sLuAscii, "contenu café", "témoin ASCII : fChargeTexte relit le contenu exact")
@@ -40,10 +40,10 @@ dbgVérifieVrai(Contient(sListingAscii, "notes.txt") > 0, "témoin ASCII : fList
 // --- Partie B : round-trip écriture via les natives OWL elles-mêmes ---
 PROCEDURE RoundTripEcriture(sDossier est une chaîne, sEtiquette est une chaîne)
 	// Nettoyage défensif en tête, tolérant si rien n'existe (run précédent en échec).
-	fRepSupprime(sDossier, frRécursif)
+	fRépertoireSupprime(sDossier, frRécursif)
 
-	bCree est un booléen = fRepCree(sDossier)
-	dbgVérifieEgalité(bCree, Vrai, sEtiquette + " : fRepCree renvoie Vrai")
+	bCree est un booléen = fRépertoireCrée(sDossier)
+	dbgVérifieEgalité(bCree, Vrai, sEtiquette + " : fRepertoireCree renvoie Vrai")
 
 	sFichier est une chaîne = sDossier + "/notes.txt"
 	bEcrit   est un booléen = fSauveTexte(sFichier, "contenu café")
@@ -55,12 +55,12 @@ PROCEDURE RoundTripEcriture(sDossier est une chaîne, sEtiquette est une chaîne
 	fSupprime(sFichier)
 	dbgVérifieVrai(fFichierExiste(sFichier) = Faux, sEtiquette + " : le fichier n'existe plus après fSupprime")
 
-	fRepSupprime(sDossier, frRécursif)
-	dbgVérifieVrai(fRepExiste(sDossier) = Faux, sEtiquette + " : le dossier n'existe plus après fRepSupprime")
+	fRépertoireSupprime(sDossier, frRécursif)
+	dbgVérifieVrai(fRépertoireExiste(sDossier) = Faux, sEtiquette + " : le dossier n'existe plus après fRepertoireSupprime")
 FIN
 
 nSuffixe est un entier  = Hasard(100000, 999999)
-sBase    est une chaîne = fRepTemp()
+sBase    est une chaîne = fRépertoireTemp()
 
 sDossierAscii est une chaîne = sBase + "/owl_test_2336_ascii_" + nSuffixe
 RoundTripEcriture(sDossierAscii, "round-trip ASCII")

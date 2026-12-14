@@ -1,0 +1,11 @@
+// Classe cCalc de T SANS contrainte : T reste opaque. Comparer deux valeurs
+// de T avec un opérateur natif (`<`) n'est garanti par aucune clause
+// « T implemente » -- doit être refusé à la COMPILATION, au même titre que
+// l'appel de méthode sur T (lot 1/2, ). Seule la voie `.Rang()`
+// via contrainte d'interface reste ouverte (cf. cTriDirect.owl).
+cCalc est une Classe de T
+PUBLIC
+	PROCEDURE PlusGrand(oA est un T, oB est un T) : booléen
+		RENVOYER oA < oB
+	FIN
+FIN

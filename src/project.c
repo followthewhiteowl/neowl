@@ -104,7 +104,7 @@ static wchar_t* proj_utf8_to_wide(const char* s) {
 }
 static FILE* proj_fopen_rb(const char* path) {
     wchar_t* wp = proj_utf8_to_wide(path);
-    if (wp == NULL) return fopen(path, "rb");
+    if (wp == NULL) return NULL;
     FILE* f = _wfopen(wp, L"rb");
     free(wp);
     return f;
@@ -137,17 +137,55 @@ static const char* proj_readdir(ProjDir* pd) {
 static void proj_closedir(ProjDir* pd) {
     if (pd != NULL) { _wclosedir(pd->d); free(pd); }
 }
+/* Resolution de chemin absolu wide : _fullpath narrow relirait un segment de
+ * chemin accentue (dossier courant « dossier_café ») via la code page ANSI ->
+ * '?' en lieu des octets UTF-8, ouverture du dossier ratee. _wfullpath travaille
+ * en UTF-16, on reconvertit en UTF-8. Local (pas owl_fullpath) : project.c est
+ * linke dans owl-lsp SANS owl_os -> les wrappers restent autonomes. */
+static int proj_fullpath(char* out, const char* in, size_t outSize) {
+    wchar_t* win = proj_utf8_to_wide(in);
+    if (win == NULL) return -1;
+    wchar_t wout[1024];
+    wchar_t* r = _wfullpath(wout, win, sizeof(wout) / sizeof(wout[0]));
+    free(win);
+    if (r == NULL) return -1;
+    int m = WideCharToMultiByte(CP_UTF8, 0, wout, -1, out, (int)outSize, NULL, NULL);
+    return m > 0 ? 0 : -1;
+}
+/* stat wide : stat narrow sur un chemin accentue (sous-dossier « sousdossier_été »
+ * decouvert par le scan recursif) echoue -> is_directory le rate -> le compagnon
+ * du sous-dossier n'est jamais compile. _wstat64 lit en UTF-16. On ne recopie que
+ * st_mode : les seuls consommateurs (is_directory/file_exists) n'en veulent pas
+ * plus. */
+static int proj_stat(const char* path, struct stat* out) {
+    wchar_t* wp = proj_utf8_to_wide(path);
+    if (wp == NULL) { errno = ENOENT; return -1; }
+    struct _stat64 ws;
+    int r = _wstat64(wp, &ws);
+    int e = errno; free(wp); errno = e;
+    if (r != 0) return r;
+    memset(out, 0, sizeof(*out));
+    out->st_mode = ws.st_mode;
+    return 0;
+}
 #else
 static FILE* proj_fopen_rb(const char* path) {
-    return fopen(path, "rb");
+    return fopen(path, "rb");   /* narrow-ok */
 }
 typedef DIR ProjDir;
-static ProjDir* proj_opendir(const char* path) { return opendir(path); }
+static ProjDir* proj_opendir(const char* path) { return opendir(path); }   /* narrow-ok */
 static const char* proj_readdir(ProjDir* pd) {
     struct dirent* e = readdir(pd);
     return e ? e->d_name : NULL;
 }
 static void proj_closedir(ProjDir* pd) { closedir(pd); }
+static int proj_fullpath(char* out, const char* in, size_t outSize) {
+    (void)outSize;
+    return realpath(in, out) != NULL ? 0 : -1;   /* narrow-ok */
+}
+static int proj_stat(const char* path, struct stat* out) {
+    return stat(path, out);                       /* narrow-ok */
+}
 #endif
 
 char* read_file(const char* path) {
@@ -198,13 +236,13 @@ char* read_file(const char* path) {
 
 bool is_directory(const char* path) {
     struct stat st;
-    if (stat(path, &st) != 0) return false;
+    if (proj_stat(path, &st) != 0) return false;
     return S_ISDIR(st.st_mode);
 }
 
 bool file_exists(const char* path) {
     struct stat st;
-    return stat(path, &st) == 0;
+    return proj_stat(path, &st) == 0;
 }
 
 /* ================================================================
@@ -223,25 +261,33 @@ bool is_projet_marker_name(const char* name) {
         || strcasecmp(name, "project.owl") == 0;
 }
 
-/* Vrai si le dossier `dir` contient un fichier `marker` (ex: "projet.owl"). */
-static bool dir_has_file(const char* dir, const char* marker) {
-    size_t len = strlen(dir) + 1 + strlen(marker) + 1;
-    char* path = (char*)malloc(len);
-    if (path == NULL) return false;
-    snprintf(path, len, "%s/%s", dir, marker);
-    bool ok = file_exists(path);
-    free(path);
-    return ok;
+/* Vrai si le dossier `dir` contient, A SON TOP-LEVEL (pas en recursif), une
+ * entree dont le basename egale `spelling` CASSE-INSENSIBLE (invariant 6.3 :
+ * le nom reserve `projet.owl`/`project.owl` vaut quelle que soit la casse,
+ * sur disque case-sensitive comme sur NTFS). On scanne le repertoire plutot
+ * que de `stat()` un litteral minuscule : sur un FS case-sensitive (ext4), un
+ * `PROJECT.OWL` physique n'est pas vu par `stat("projet.owl")` -> frontiere
+ * ratee -> mode SCRIPT a tort. */
+bool project_dir_has_marker(const char* dir, const char* spelling) {
+    ProjDir* d = proj_opendir(dir);
+    if (d == NULL) return false;
+    bool found = false;
+    const char* name;
+    while ((name = proj_readdir(d)) != NULL) {
+        if (strcasecmp(name, spelling) == 0) {
+            found = true;
+            break;
+        }
+    }
+    proj_closedir(d);
+    return found;
 }
 
-/* Vrai si le dossier `dir` contient, A SON TOP-LEVEL (pas en recursif), le
- * marqueur de projet de graphie `spelling` ("projet.owl" FR ou "project.owl"
- * EN). Wrap public de dir_has_file : owl-build verifie la frontiere du dossier
- * donne AVANT de lancer le scan recursif, au lieu de recursiver depuis
- * n'importe quel dossier ( : un dossier sans marqueur a sa frontiere
- * n'active pas le scan recursif). */
-bool project_dir_has_marker(const char* dir, const char* spelling) {
-    return dir_has_file(dir, spelling);
+/* Vrai si le dossier contient le marqueur de frontiere sous l'une OU l'autre
+ * de ses deux graphies bilingues (projet.owl FR ou project.owl EN). */
+static bool dir_has_projet_boundary(const char* dir) {
+    return project_dir_has_marker(dir, "projet.owl")
+        || project_dir_has_marker(dir, "project.owl");
 }
 
 /* Extrait le dossier parent de `filepath` dans `dirOut` (separateurs `/`).
@@ -266,13 +312,14 @@ static void parent_dir_of(const char* filepath, char* dirOut, size_t dirSize) {
 /* Vrai si le dossier contenant `filepath` heberge SIMULTANEMENT les deux
  * graphies bilingues du marqueur de projet (projet.owl FR + project.owl EN).
  * Ambiguite de frontiere : on ne sait pas laquelle fait foi. Reutilise
- * dir_has_file / parent_dir_of (memes primitives que la remontee de
+ * project_dir_has_marker / parent_dir_of (memes primitives que la remontee de
  * frontiere), pour que le controle --check soit strictement aligne sur la
  * detection deja faite par le chemin d'execution (project_discover). */
 bool project_dir_has_ambiguous_markers(const char* filepath) {
     char dir[1024];
     parent_dir_of(filepath, dir, sizeof(dir));
-    return dir_has_file(dir, "projet.owl") && dir_has_file(dir, "project.owl");
+    return project_dir_has_marker(dir, "projet.owl")
+        && project_dir_has_marker(dir, "project.owl");
 }
 
 ProjectMode resolve_project_root(const char* filepath,
@@ -284,15 +331,9 @@ ProjectMode resolve_project_root(const char* filepath,
      * `projet.owl` ancetre n'est alors jamais vu -> mode SCRIPT a tort, et le
      * contexte cross-sous-dossier (check ET fmt) est perdu. */
     char absPath[1024];
-#ifdef _WIN32
-    if (_fullpath(absPath, filepath, sizeof(absPath)) == NULL) {
+    if (proj_fullpath(absPath, filepath, sizeof(absPath)) != 0) {
         snprintf(absPath, sizeof(absPath), "%s", filepath);
     }
-#else
-    if (realpath(filepath, absPath) == NULL) {
-        snprintf(absPath, sizeof(absPath), "%s", filepath);
-    }
-#endif
 
     /* Dossier du fichier (point de depart de la remontee). */
     char fileDir[1024];
@@ -302,7 +343,7 @@ ProjectMode resolve_project_root(const char* filepath,
     char cur[1024];
     snprintf(cur, sizeof(cur), "%s", fileDir);
     for (;;) {
-        if (dir_has_file(cur, "projet.owl") || dir_has_file(cur, "project.owl")) {
+        if (dir_has_projet_boundary(cur)) {
             snprintf(rootOut, rootSize, "%s", cur);
             return PROJECT_MODE_PROJECT;
         }
@@ -390,15 +431,9 @@ static void proj_path_canon(const char* in, char* out, size_t outSize) {
     }
 #endif
     char resolved[1024];
-#ifdef _WIN32
-    if (_fullpath(resolved, src, sizeof(resolved)) == NULL) {
+    if (proj_fullpath(resolved, src, sizeof(resolved)) != 0) {
         snprintf(resolved, sizeof(resolved), "%s", src);
     }
-#else
-    if (realpath(src, resolved) == NULL) {
-        snprintf(resolved, sizeof(resolved), "%s", src);
-    }
-#endif
     size_t n = 0;
     for (const char* p = resolved; *p && n + 1 < outSize; p++, n++) {
         char c = *p;

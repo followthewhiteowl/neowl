@@ -10,7 +10,7 @@
 TestModeHeadless(Faux)
 
 // Fichier au mauvais format sous l'extension .png attendue.
-cheminInvalide est une chaîne = fRepTemp() + "/owl_test_2471_image_fond_format_invalide.png"
+cheminInvalide est une chaîne = fRépertoireTemp() + "/owl_test_2471_image_fond_format_invalide.png"
 fSauveTexte(cheminInvalide, "ce n'est pas une image")
 
 OuvreSoeur(FEN_StyleImageFondErreur)

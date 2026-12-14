@@ -128,8 +128,13 @@ int main(int argc, char** argv) {
          * wrapper, un chemin d'exe entre guillemets (forward-slash ou
          * espace) casse le parsing et la commande echoue silencieusement
          * (capture vide -> faux GREEN). */
+#ifdef _WIN32
         snprintf(cmdline, sizeof(cmdline),
                  "\"\"%s\" explain \"%s\" 2>&1\"", owlBin, SYMBOLS[i]);
+#else
+        snprintf(cmdline, sizeof(cmdline),
+                 "\"%s\" explain \"%s\" 2>&1", owlBin, SYMBOLS[i]);
+#endif
         char* out = run_capture(cmdline);
         if (!out) {
             fprintf(stderr, "ERREUR: impossible de lancer: %s\n", cmdline);

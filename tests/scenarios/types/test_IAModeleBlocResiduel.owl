@@ -47,15 +47,15 @@ PROCEDURE PUBLIQUE scenario_forward_bloc_residuel_egal_calcul_manuel()
 
 	x est un Tenseur = Tenseur([1.0,-2.0])
 
-	matX est une Matrice = [[1.0,-2.0]]
-	tX est un Tenseur = Tenseur(matX)
-	tF est un Tenseur = tX.ProduitMatriciel(tW) + tb
-	tManuel est un Tenseur = tF + tX
+	matX    est une Matrice = [[1.0,-2.0]]
+	tX      est un Tenseur  = Tenseur(matX)
+	tF      est un Tenseur  = tX.ProduitMatriciel(tW) + tb
+	tManuel est un Tenseur  = tF + tX
 
 	sortie est un Tenseur = mon.Infère(x)
 
 	valManuel est une Matrice = tManuel..Valeur
-	valSortie est un Vecteur = sortie..Valeur
+	valSortie est un Vecteur  = sortie..Valeur
 
 	dbgVérifieEgalité(valSortie..Taille, 2, "Le bloc préserve les dimensions : sortie de taille 2 comme l'entrée")
 	POUR i = 1 À 2
@@ -90,9 +90,9 @@ PROCEDURE PUBLIQUE scenario_backward_gradient_remonte_par_le_skip()
 	tb2avant est un Tenseur = mon.Biais(2)
 
 	matX est une Matrice = [[1.0,-1.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[0.5,-0.5]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	opts est un OptionsEntraînement
 	opts..Époques           = 1
@@ -110,10 +110,10 @@ PROCEDURE PUBLIQUE scenario_backward_gradient_remonte_par_le_skip()
 	// sortie = F(x1) + x1 (x1 réutilisé deux fois -> deux contributions au
 	// gradient qui remonte, cf. le piège "noeud réutilisé" de
 	// test_TenseurAutograd.owl).
-	tx1 est un Tenseur = tX.ProduitMatriciel(tW1avant) + tb1avant
-	tf est un Tenseur = tx1.ProduitMatriciel(tW2avant) + tb2avant
+	tx1             est un Tenseur = tX.ProduitMatriciel(tW1avant) + tb1avant
+	tf              est un Tenseur = tx1.ProduitMatriciel(tW2avant) + tb2avant
 	tSortieAvecSkip est un Tenseur = tf + tx1
-	tperteAvecSkip est un Tenseur = tSortieAvecSkip.ErreurQuadratique(tY)
+	tperteAvecSkip  est un Tenseur = tSortieAvecSkip.ErreurQuadratique(tY)
 	tperteAvecSkip.Rétropropage()
 
 	// Extraction IMMÉDIATE : DescenteGradient lit le gradient courant sans
@@ -130,11 +130,11 @@ PROCEDURE PUBLIQUE scenario_backward_gradient_remonte_par_le_skip()
 	tperteSansSkip.Rétropropage()
 	tW1attenduSansSkip est un Tenseur = tW1avant.DescenteGradient(0.1)
 
-	valW1apres est une Matrice = tW1apres..Valeur
+	valW1apres    est une Matrice = tW1apres..Valeur
 	valW1avecSkip est une Matrice = tW1attenduAvecSkip..Valeur
 	valW1sansSkip est une Matrice = tW1attenduSansSkip..Valeur
-	valB1apres est un Vecteur = tb1apres..Valeur
-	valB1avecSkip est un Vecteur = tb1attenduAvecSkip..Valeur
+	valB1apres    est un Vecteur  = tb1apres..Valeur
+	valB1avecSkip est un Vecteur  = tb1attenduAvecSkip..Valeur
 
 	// Précondition : les deux hypothèses divergent réellement (sinon le
 	// test ne serait pas décisif).
@@ -233,9 +233,9 @@ PROCEDURE PUBLIQUE scenario_formes_anglaises_bloc_residuel()
 
 	x is a Tensor = Tensor([1.0,-2.0])
 
-	matX is a Matrix = [[1.0,-2.0]]
-	tX is a Tensor = Tensor(matX)
-	tF is a Tensor = tX.ProduitMatriciel(tW) + tb
+	matX    is a Matrix = [[1.0,-2.0]]
+	tX      is a Tensor = Tensor(matX)
+	tF      is a Tensor = tX.ProduitMatriciel(tW) + tb
 	tManuel is a Tensor = tF + tX
 
 	sortie is a Tensor = mon.Infer(x)
@@ -269,14 +269,14 @@ PROCEDURE PUBLIQUE scenario_sans_marqueur_comportement_inchange()
 	tW est un Tenseur = monSansBloc.Poids(1)
 	tb est un Tenseur = monSansBloc.Biais(1)
 
-	x est un Tenseur = Tenseur([1.0, 3.0])
-	matX est une Matrice = [[1.0, 3.0]]
-	tX est un Tenseur = Tenseur(matX)
-	tManuel est un Tenseur = tX.ProduitMatriciel(tW) + tb
+	x       est un Tenseur  = Tenseur([1.0, 3.0])
+	matX    est une Matrice = [[1.0, 3.0]]
+	tX      est un Tenseur  = Tenseur(matX)
+	tManuel est un Tenseur  = tX.ProduitMatriciel(tW) + tb
 
-	sortie est un Tenseur = monSansBloc.Infère(x)
+	sortie    est un Tenseur  = monSansBloc.Infère(x)
 	valManuel est une Matrice = tManuel..Valeur
-	valSortie est un Vecteur = sortie..Valeur
+	valSortie est un Vecteur  = sortie..Valeur
 
 	POUR i = 1 À 2
 		dbgVérifieEgalité(valSortie[i], valManuel[1][i], "Un modèle sans marqueur calcule strictement F(x) (pas de +x), contrat de base inchangé")
@@ -299,13 +299,13 @@ PROCEDURE PUBLIQUE scenario_bloc_residuel_sentraine_perte_diminue()
 	mon.FusionneParAddition()
 
 	matX est une Matrice = [[1.0, 2.0], [2.0, 1.0], [3.0, 0.0], [0.0, 3.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[4.5, 1.0], [5.5, 0.5], [6.5, 0.0], [3.5, 1.5]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
-	sortieAvant est un Tenseur = mon.Infère(tX)
-	tperteAvant est un Tenseur = sortieAvant.ErreurQuadratique(tY)
-	valPerteAvant est un réel = tperteAvant..Valeur[1]
+	sortieAvant   est un Tenseur = mon.Infère(tX)
+	tperteAvant   est un Tenseur = sortieAvant.ErreurQuadratique(tY)
+	valPerteAvant est un réel    = tperteAvant..Valeur[1]
 
 	opts est un OptionsEntraînement
 	opts..Époques           = 300
@@ -316,9 +316,9 @@ PROCEDURE PUBLIQUE scenario_bloc_residuel_sentraine_perte_diminue()
 
 	mon.Entraîne(tX, tY, opts)
 
-	sortieApres est un Tenseur = mon.Infère(tX)
-	tperteApres est un Tenseur = sortieApres.ErreurQuadratique(tY)
-	valPerteApres est un réel = tperteApres..Valeur[1]
+	sortieApres   est un Tenseur = mon.Infère(tX)
+	tperteApres   est un Tenseur = sortieApres.ErreurQuadratique(tY)
+	valPerteApres est un réel    = tperteApres..Valeur[1]
 
 	dbgVérifieVrai(valPerteApres < valPerteAvant * 0.5, "Un réseau avec un bloc résiduel apprend : la perte finale est nettement inférieure à la perte initiale")
 FIN
@@ -332,9 +332,9 @@ PROCEDURE PRIVÉE scenario_edge_bloc_residuel_vide_rend_deux_fois_x()
 	mon.BrancheSuivante()
 	mon.FusionneParAddition()
 
-	x est un Tenseur = Tenseur([1.0,-2.0, 3.0])
+	x      est un Tenseur = Tenseur([1.0,-2.0, 3.0])
 	sortie est un Tenseur = mon.Infère(x)
-	val est un Vecteur = sortie..Valeur
+	val    est un Vecteur = sortie..Valeur
 
 	dbgVérifieEgalité(val[1], 2.0, "Deux branches vides : sortie = x + x = 2*1.0 = 2.0")
 	dbgVérifieEgalité(val[2],-4.0, "Deux branches vides : sortie = x + x = 2*(-2.0) = -4.0")
@@ -356,15 +356,15 @@ PROCEDURE PRIVÉE scenario_edge_bloc_residuel_deux_couches_dans_f()
 	tW est un Tenseur = mon.Poids(1)
 	tb est un Tenseur = mon.Biais(1)
 
-	x est un Tenseur = Tenseur([1.0,-2.0])
-	matX est une Matrice = [[1.0,-2.0]]
-	tX est un Tenseur = Tenseur(matX)
-	tF est un Tenseur = (tX.ProduitMatriciel(tW) + tb).ReLU()
-	tManuel est un Tenseur = tF + tX
+	x       est un Tenseur  = Tenseur([1.0,-2.0])
+	matX    est une Matrice = [[1.0,-2.0]]
+	tX      est un Tenseur  = Tenseur(matX)
+	tF      est un Tenseur  = (tX.ProduitMatriciel(tW) + tb).ReLU()
+	tManuel est un Tenseur  = tF + tX
 
-	sortie est un Tenseur = mon.Infère(x)
+	sortie    est un Tenseur  = mon.Infère(x)
 	valManuel est une Matrice = tManuel..Valeur
-	valSortie est un Vecteur = sortie..Valeur
+	valSortie est un Vecteur  = sortie..Valeur
 
 	POUR i = 1 À 2
 		dbgVérifieEgalité(valSortie[i], valManuel[1][i], "F à deux couches (Dense+ReLU) : sortie du bloc = F(x)+x, calcul manuel AU BIT PRÈS")
@@ -383,22 +383,22 @@ PROCEDURE PUBLIQUE scenario_persistance_bloc_residuel_round_trip()
 	mon.BrancheSuivante()
 	mon.FusionneParAddition()
 
-	x est un Tenseur = Tenseur([1.0, -2.0])
+	x             est un Tenseur = Tenseur([1.0,-2.0])
 	sortieOrigine est un Tenseur = mon.Infère(x)
-	valOrigine est un Vecteur = sortieOrigine..Valeur
+	valOrigine    est un Vecteur = sortieOrigine..Valeur
 
-	chemin est une chaîne = fRepTemp() + "owl_test_1719_residuel_roundtrip.json"
+	chemin      est une chaîne = fRépertoireTemp() + "owl_test_1719_residuel_roundtrip.json"
 	succèsSauve est un booléen = mon.Sauve(chemin)
 	dbgVérifieEgalité(succèsSauve, Vrai, ".Sauve d'un modèle avec bloc à branches réussit")
 
-	frais est un IAModèle
-	succèsCharge est un booléen = frais.Charge(chemin)
+	frais        est un IAModèle
+	succèsCharge est un booléen  = frais.Charge(chemin)
 	dbgVérifieEgalité(succèsCharge, Vrai, ".Charge d'un modèle avec bloc à branches réussit")
 	dbgVérifieEgalité(frais..NbCouches, mon..NbCouches, "NbCouches identique après .Charge (marqueurs inclus)")
 
 	SI succèsCharge ALORS
 		sortieFraiche est un Tenseur = frais.Infère(x)
-		valFraiche est un Vecteur = sortieFraiche..Valeur
+		valFraiche    est un Vecteur = sortieFraiche..Valeur
 		POUR i = 1 À 2
 			dbgVérifieVrai(Abs(valFraiche[i] - valOrigine[i]) < 0.000000001, ".Infère(x) sur le modèle résiduel rechargé égale exactement l'original")
 		FIN

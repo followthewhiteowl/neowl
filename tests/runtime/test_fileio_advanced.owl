@@ -1,12 +1,12 @@
 Trace("=== fxxx new ===")
 
-tmp est une chaîne = fRepTemp() + "/owl_cc_test"
-fRepCree(tmp)
+tmp est une chaîne = fRépertoireTemp() + "/owl_cc_test"
+fRépertoireCrée(tmp)
 
 // fCree + fAjouteTexte + fFichierExiste + fTaille + fDate
-// Note: fCree ouvre le fichier (comportement de référence), on ferme le handle renvoyé.
-idTmp est un entier = fCree(tmp + "/a.txt")
-fFerme(idTmp)
+// Note: fCree crée et ouvre le fichier, on ferme le FichierDisque renvoyé.
+fTmp est un FichierDisque = fCree(tmp + "/a.txt")
+fTmp.Ferme()
 dbgVérifieVrai(fFichierExiste(tmp + "/a.txt"), "fCree + existe")
 dbgVérifieEgalité(fTaille(tmp + "/a.txt"), 0, "fCree = 0 bytes")
 
@@ -29,19 +29,20 @@ dbgVérifieEgalité(Taille(loaded), 11, "Load buffer = 11 bytes")
 dbgVérifieEgalité(BufferVersChaîne(loaded), "binary-data", "Round-trip buffer")
 
 // Positioning + read bytes
-h est un entier = fOuvre(tmp + "/a.txt", 0) // read
-chunk est une chaîne = fLit(h, 5)
-dbgVérifieEgalité(chunk, "hello", "fLit(h, 5)")
-dbgVérifieEgalité(fPositionne(h, 6, 0), 6, "fPositionne seek")
-rest est une chaîne = fLit(h, 5)
-dbgVérifieEgalité(rest, "world", "fLit apres seek")
-fFerme(h)
+h     est un FichierDisque = fOuvre(tmp + "/a.txt", 0) // read
+chunk est une chaîne       = h.Lit(5)
+dbgVérifieEgalité(chunk, "hello", ".Lit(5)")
+h..Position = 6
+dbgVérifieEgalité(h..Position, 6, "..Position seek")
+rest est une chaîne = h.Lit(5)
+dbgVérifieEgalité(rest, "world", ".Lit apres seek")
+h.Ferme()
 
-// fCherche
+// .Cherche
 h = fOuvre(tmp + "/a.txt", 0)
-pos est un entier = fCherche(h, "world")
-dbgVérifieEgalité(pos, 6, "fCherche position")
-fFerme(h)
+pos est un entier = h.Cherche("world")
+dbgVérifieEgalité(pos, 6, ".Cherche position")
+h.Ferme()
 
 // fSep + fConstruitChemin
 sep est une chaîne = fSep()
@@ -49,9 +50,9 @@ dbgVérifieVrai(sep = "/" OU sep = "\", "fSep separator valide")
 p est une chaîne = fConstruitChemin("a", "b", "c")
 dbgVérifieEgalité(Taille(p), 5, "a/b/c ou a\b\c = 5 chars")
 
-// fNomFichier + fRepParent + fChangeExtension
+// fNomFichier + fRepertoireParent + fChangeExtension
 dbgVérifieEgalité(fNomFichier("/tmp/foo/bar.txt"), "bar.txt", "basename")
-dbgVérifieEgalité(fRepParent("/tmp/foo/bar.txt"), "/tmp/foo", "parent")
+dbgVérifieEgalité(fRépertoireParent("/tmp/foo/bar.txt"), "/tmp/foo", "parent")
 dbgVérifieEgalité(fChangeExtension("doc.txt", "pdf"), "doc.pdf", "swap ext")
 dbgVérifieEgalité(fChangeExtension("doc", ".md"), "doc.md", "add ext")
 
@@ -62,16 +63,16 @@ fSauveTexte(tmp + "/c3.txt", "diff")
 dbgVérifieEgalité(fCompare(tmp + "/c1.txt", tmp + "/c2.txt"), 0, "Files identiques")
 dbgVérifieEgalité(fCompare(tmp + "/c1.txt", tmp + "/c3.txt"), 1, "Files differents (référence : 1=diff)")
 
-// fRepTaille + fRepCopie
-sz est un entier = fRepTaille(tmp)
-dbgVérifieVrai(sz > 0, "fRepTaille > 0")
+// fRepertoireTaille + fRepertoireCopie
+sz est un entier = fRépertoireTaille(tmp)
+dbgVérifieVrai(sz > 0, "fRepertoireTaille > 0")
 
-fRepCopie(tmp, tmp + "_copy")
-dbgVérifieVrai(fRepExiste(tmp + "_copy"), "fRepCopie cree le dst")
+fRépertoireCopie(tmp, tmp + "_copy")
+dbgVérifieVrai(fRépertoireExiste(tmp + "_copy"), "fRepertoireCopie cree le dst")
 dbgVérifieVrai(fFichierExiste(tmp + "_copy/a.txt"), "Fichiers copies recursivement")
 
 // Cleanup
-fRepSupprime(tmp, Vrai)
-fRepSupprime(tmp + "_copy", Vrai)
+fRépertoireSupprime(tmp, Vrai)
+fRépertoireSupprime(tmp + "_copy", Vrai)
 
 dbgBilanTest()

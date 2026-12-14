@@ -1,0 +1,48 @@
+// @sujet : fRepertoireTemp
+// @résumé : Renvoie le chemin du dossier temporaire système. Chemin absolu,
+// terminé par un séparateur de répertoire.
+
+// ============================================
+// Cas pedagogiques (publics)
+// ============================================
+
+PROCEDURE PUBLIQUE scenario_non_vide()
+	// Le répertoire temporaire est toujours renseigné.
+	rep est une chaîne = fRépertoireTemp()
+	dbgVérifieVrai(Taille(rep) > 0, "le répertoire temporaire est non vide")
+FIN
+
+PROCEDURE PUBLIQUE scenario_chemin_absolu()
+	// Le résultat contient au moins un séparateur de chemin (chemin absolu).
+	rep est une chaîne = fRépertoireTemp()
+	dbgVérifieVrai(Position(rep, fSep()) > 0, "le chemin contient un séparateur (chemin absolu)")
+FIN
+
+PROCEDURE PUBLIQUE scenario_separateur_final()
+	// Contrat : le chemin se termine par un séparateur de répertoire
+	// (séparateur natif de l'OS, "\" sous Windows / "/" ailleurs).
+	rep     est une chaîne = fRépertoireTemp()
+	dernier est une chaîne = Droite(rep, 1)
+	dbgVérifieEgalité(dernier, fSep(), "fRepertoireTemp se termine par un séparateur")
+FIN
+
+PROCEDURE PUBLIQUE scenario_stable()
+	// Deux appels successifs renvoient la même valeur.
+	rep1 est une chaîne = fRépertoireTemp()
+	rep2 est une chaîne = fRépertoireTemp()
+	dbgVérifieEgalité(rep1, rep2, "appels successifs stables")
+FIN
+
+// ============================================
+// Contrat croisé fRepertoireTemp / fRepertoireExe (anti-uniformisation)
+// ============================================
+
+PROCEDURE PUBLIQUE scenario_contraste_fRepExe()
+	// fRepertoireExe NE se termine PAS par un séparateur, contrairement à fRepertoireTemp.
+	// Verrouille la divergence intentionnelle entre les deux : interdit toute
+	// « uniformisation » régressive dans un sens ou dans l'autre.
+	repTemp est une chaîne = fRépertoireTemp()
+	repExe  est une chaîne = fRépertoireExe()
+	dbgVérifieEgalité(Droite(repTemp, 1), fSep(), "fRepertoireTemp finit par un séparateur")
+	dbgVérifieDifférence(Droite(repExe, 1), fSep(), "fRepertoireExe ne finit pas par un séparateur")
+FIN

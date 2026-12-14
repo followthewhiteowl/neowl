@@ -1,0 +1,7 @@
+// ..Valeur d'un Chrono est calculée (lecture seule) : elle reflète la durée
+// écoulée depuis ChronoDébut, pas une valeur réassignable.
+//  : avant ce ticket aucune erreur n'était émise, l'affectation
+// était un no-op muet (mécanisme dormant depuis ).
+
+c est un Chrono
+c..Valeur = 500

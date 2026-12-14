@@ -15,13 +15,13 @@
 // octet nul, contrairement a une recherche sur chaine : un PDF chiffre est
 // truffe de zeros bien avant le dictionnaire /Encrypt du trailer).
 PROCEDURE BufferContient(buf est un buffer, motif est une chaîne)
-	nBuf est un entier = Taille(buf)
+	nBuf     est un entier = Taille(buf)
 	motifBuf est un buffer = ChaîneVersBuffer(motif)
-	nMotif est un entier = Taille(motifBuf)
-	i est un entier = 1
+	nMotif   est un entier = Taille(motifBuf)
+	i        est un entier = 1
 	TANTQUE i <= nBuf - nMotif + 1
 		bMatch est un booléen = Vrai
-		k est un entier = 0
+		k      est un entier  = 0
 		TANTQUE k < nMotif ET bMatch
 			SI BufferLitOctet(buf, i + k) <> BufferLitOctet(motifBuf, k + 1) ALORS
 				bMatch = Faux
@@ -36,7 +36,7 @@ PROCEDURE BufferContient(buf est un buffer, motif est une chaîne)
 	RENVOYER Faux
 FIN
 
-base est une chaîne = fRepTemp() + "/owl_pdf_hermeticite"
+base est une chaîne = fRépertoireTemp() + "/owl_pdf_hermeticite"
 
 // --- Session 1 : document PROTEGE (pose protection -> post-traitement qpdf) ---
 pProt est un pdfParamètre

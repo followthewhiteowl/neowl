@@ -15,7 +15,7 @@ Trace("=== Couverture comportementale des options de dessin/impression PDF ===")
 // pourtant differentes (coincidence d'entropie) : on compare donc le CONTENU
 // (fChargeTexte) et non la taille pour les differentiels fins (polices, brosses).
 
-base est une chaîne = fRepTemp() + "/owl_idessin_cov"
+base est une chaîne = fRépertoireTemp() + "/owl_idessin_cov"
 
 // Helper : genere un PDF a partir d'un dessin et renvoie son contenu brut.
 // (inline par scenario — pas de PROCEDURE helper : compile capricieuse en
@@ -312,7 +312,7 @@ dbgVérifieVrai(cStyleBarre <> cStyleNorm, "iBarré (barre) != iNormal sur meme 
 //    iAffichageNormal / iAffichageHomothétique / iAffichageHomoCentré
 // ============================================================
 imgPath est une chaîne = base + "_src.png"
-img est une Image = dCréeImage(40, 80, RVB(0, 0, 255))
+img     est une Image  = dCréeImage(40, 80, RVB(0, 0, 255))
 dSauveImagePNG(img, imgPath)
 dbgVérifieVrai(fFichierExiste(imgPath), "image source PNG creee")
 

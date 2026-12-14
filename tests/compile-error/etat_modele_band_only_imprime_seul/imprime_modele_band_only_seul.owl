@@ -4,6 +4,6 @@
 //
 // Ressource voisine : MOD_BandOnlyGarde.owl (modèle, en-tête seul).
 
-iDestination(iPDFGénérique, fRepTemp() + "\owl_test_etat_band_only_imprime_seul.pdf")
+iDestination(iPDFGénérique, fRépertoireTemp() + "\owl_test_etat_band_only_imprime_seul.pdf")
 iImprimeEtat(MOD_BandOnlyGarde)
 iFinImprime()

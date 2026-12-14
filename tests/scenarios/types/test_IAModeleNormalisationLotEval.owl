@@ -20,9 +20,9 @@ PROCEDURE construitEtEntraine()
 
 	// 4 images 2×2×2 (2 canaux, 2×2), valeurs variées pour que les stats
 	// mobiles s'écartent nettement du défaut (moyenne 0 / variance 1).
-	X est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 2.0, 1.0, 4.0, 3.0, 6.0, 5.0, 8.0, 7.0, 0.0, 3.0, 1.0, 2.0, 9.0, 4.0, 7.0, 5.0, 3.0, 0.0, 2.0, 1.0, 4.0, 9.0, 5.0, 7.0]).Redimensionne([4, 2, 2, 2])
+	X    est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 2.0, 1.0, 4.0, 3.0, 6.0, 5.0, 8.0, 7.0, 0.0, 3.0, 1.0, 2.0, 9.0, 4.0, 7.0, 5.0, 3.0, 0.0, 2.0, 1.0, 4.0, 9.0, 5.0, 7.0]).Redimensionne([4, 2, 2, 2])
 	Yidx est un Tenseur = Tenseur([0.0, 1.0, 2.0, 0.0])
-	Y est un Tenseur = TenseurUnParmiN(Yidx, 3)
+	Y    est un Tenseur = TenseurUnParmiN(Yidx, 3)
 
 	opts est un OptionsEntraînement
 	opts..Époques           = 5
@@ -43,14 +43,14 @@ PROCEDURE PUBLIQUE scenario_inference_image_seule_egale_ligne_de_lot()
 	mon est un IAModèle = construitEtEntraine()
 
 	// Le lot d'entraînement entier (mode éval : stats mobiles).
-	X est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 2.0, 1.0, 4.0, 3.0, 6.0, 5.0, 8.0, 7.0, 0.0, 3.0, 1.0, 2.0, 9.0, 4.0, 7.0, 5.0, 3.0, 0.0, 2.0, 1.0, 4.0, 9.0, 5.0, 7.0]).Redimensionne([4, 2, 2, 2])
-	sortieLot est un Tenseur = mon.Infère(X)
-	valLot est une Matrice = sortieLot..Valeur
+	X         est un Tenseur  = Tenseur([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 2.0, 1.0, 4.0, 3.0, 6.0, 5.0, 8.0, 7.0, 0.0, 3.0, 1.0, 2.0, 9.0, 4.0, 7.0, 5.0, 3.0, 0.0, 2.0, 1.0, 4.0, 9.0, 5.0, 7.0]).Redimensionne([4, 2, 2, 2])
+	sortieLot est un Tenseur  = mon.Infère(X)
+	valLot    est une Matrice = sortieLot..Valeur
 
 	// La PREMIÈRE image SEULE (lot de 1) -> sortie 1D (démotion d'un échantillon).
-	img0 est un Tenseur = premièreImageSeule()
+	img0        est un Tenseur = premièreImageSeule()
 	sortieSeule est un Tenseur = mon.Infère(img0)
-	valSeule est un Vecteur = sortieSeule..Valeur
+	valSeule    est un Vecteur = sortieSeule..Valeur
 
 	// En mode éval, la normalisation ne dépend pas de la composition du lot :
 	// la sortie de l'image seule DOIT égaler la ligne 1 du lot. Si la BatchNorm
@@ -64,21 +64,21 @@ FIN
 PROCEDURE PUBLIQUE scenario_stats_mobiles_persistees_round_trip()
 	mon est un IAModèle = construitEtEntraine()
 
-	img0 est un Tenseur = premièreImageSeule()
+	img0        est un Tenseur = premièreImageSeule()
 	sortieAvant est un Tenseur = mon.Infère(img0)
-	valAvant est un Vecteur = sortieAvant..Valeur
+	valAvant    est un Vecteur = sortieAvant..Valeur
 
-	chemin est une chaîne = fRepTemp() + "owl_test_1714_bn_stats_mobiles.json"
+	chemin      est une chaîne = fRépertoireTemp() + "owl_test_1714_bn_stats_mobiles.json"
 	succèsSauve est un booléen = mon.Sauve(chemin)
 	dbgVérifieEgalité(succèsSauve, Vrai, ".Sauve d'un modèle avec normalisation de lot réussit")
 
-	frais est un IAModèle
-	succèsCharge est un booléen = frais.Charge(chemin)
+	frais        est un IAModèle
+	succèsCharge est un booléen  = frais.Charge(chemin)
 	dbgVérifieEgalité(succèsCharge, Vrai, ".Charge dans un modèle frais réussit")
 
 	SI succèsCharge ALORS
 		sortieApres est un Tenseur = frais.Infère(img0)
-		valApres est un Vecteur = sortieApres..Valeur
+		valApres    est un Vecteur = sortieApres..Valeur
 		// Si les stats mobiles n'étaient pas persistées, le modèle rechargé
 		// normaliserait avec le défaut (moyenne 0 / variance 1) et donnerait une
 		// inférence différente. L'égalité exacte prouve leur round-trip.

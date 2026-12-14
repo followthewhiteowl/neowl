@@ -36,6 +36,7 @@
 
 #include "owl_stdlib.h"
 #include "owl_registry.h"
+#include "owl_os.h"
 #define OWL_ERRORS_SKIP_COMPILE_AWARE  /* éviter scanner.h vs windows.h TokenType */
 #include "owl_errors.h"
 #include "vm.h"
@@ -107,7 +108,7 @@ static char* str_replace_all(const char* hay, const char* needle, const char* re
 
 /* Lit `path` integralement en memoire C-heap. Renvoie NULL si illisible. */
 static char* docx_read_file_bytes(const char* path, size_t* out_len) {
-    FILE* f = fopen(path, "rb");
+    FILE* f = owl_fopen(path, "rb");
     if (f == NULL) return NULL;
     if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
     long sz = ftell(f);

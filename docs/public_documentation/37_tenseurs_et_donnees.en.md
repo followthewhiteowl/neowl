@@ -216,9 +216,9 @@ detection.
 | `LoadAnnotatedImagesFromYOLO(folder)` | Images + `.txt` box files (`class cx cy width height`) |
 
 ```owl
-root is a string = fTempDir() + "\doc_ia_ds"
-fMakeDir(root + "\cat")
-fMakeDir(root + "\dog")
+root is a string = fTempDirectory() + "\doc_ia_ds"
+fMakeDirectory(root + "\cat")
+fMakeDirectory(root + "\dog")
 dSaveImage(dCreateImage(4, 4, RGB(0, 200, 0)), root + "\cat\c1.png")
 dSaveImage(dCreateImage(4, 4, RGB(0, 200, 0)), root + "\cat\c2.png")
 dSaveImage(dCreateImage(4, 4, RGB(200, 200, 0)), root + "\dog\d1.png")
@@ -229,7 +229,7 @@ Trace(ds..ClassCount)            // 2
 Trace(ds..Classes[1])            // cat    — alphabetical order
 ex is a LabeledImage = ds[1]
 Trace(ex..Label)                 // cat
-fRemoveDir(root, frRecursive)
+fRemoveDirectory(root, frRecursive)
 ```
 
 A `Dataset` exposes `..Count`, `..ClassCount`, `..Classes` (sorted array)
@@ -263,9 +263,9 @@ materializing the whole set at once:
 | `ds.Subset(start, end)` / `.SousEnsemble` | Slice `[start, end[` in fractions, as a new `Dataset` |
 
 ```owl
-root is a string = fTempDir() + "\doc_ia_lots"
-fMakeDir(root + "\a")
-fMakeDir(root + "\b")
+root is a string = fTempDirectory() + "\doc_ia_lots"
+fMakeDirectory(root + "\a")
+fMakeDirectory(root + "\b")
 FOR n = 1 TO 3
 	dSaveImage(dCreateImage(4, 4, RGB(0, 200, 0)), root + "\a\a" + n + ".png")
 	dSaveImage(dCreateImage(4, 4, RGB(200, 0, 0)), root + "\b\b" + n + ".png")
@@ -278,7 +278,7 @@ Y is a Tensor = ds.BatchTargets(4, 1)
 Trace(Y..Value[1])               // 0    — class index of the 1st example
 sub is a Dataset of LabeledImage = ds.Subset(0.0, 0.5)
 Trace(sub..Count)                // 3    — first half
-fRemoveDir(root, frRecursive)
+fRemoveDirectory(root, frRecursive)
 ```
 
 `.Subset` serves a **deterministic train/test split**: two disjoint
@@ -298,8 +298,8 @@ diversify a training set without growing the disk:
 
 ```owl
 InitRandom(1)
-root is a string = fTempDir() + "\doc_ia_aug"
-fMakeDir(root + "\a")
+root is a string = fTempDirectory() + "\doc_ia_aug"
+fMakeDirectory(root + "\a")
 FOR n = 1 TO 4
 	dSaveImage(dCreateImage(8, 8, RGB(0, 200, 0)), root + "\a\a" + n + ".png")
 END
@@ -309,7 +309,7 @@ ds.RandomHorizontalFlip()
 ds.RandomCrop(4)
 X is a Tensor = ds.BatchInputs(4, 1)          // batch augmented on the fly
 Trace(ds..Count)                 // 4
-fRemoveDir(root, frRecursive)
+fRemoveDirectory(root, frRecursive)
 ```
 
 Augmentation applies only to the training set; the evaluation set stays

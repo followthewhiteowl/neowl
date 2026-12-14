@@ -1,0 +1,99 @@
+// @sujet : fCherche
+// @résumé : Recherche d'un motif dans le contenu d'un fichier ouvert.
+// Retourne l'offset en octets (base 0) du début de la 1re occurrence depuis
+// la position courante, -1 si le motif est absent. L'offset compte les octets
+// UTF-8, pas les caractères.
+
+DOSSIER_TEST est une chaîne = fRépertoireTemp() + "owl_test_fcherche" + fSep()
+
+
+// Cas nominal — motif présent au milieu du contenu : offset base 0 exact.
+PROCEDURE PUBLIQUE scenario_motif_present_offset_base0()
+	fRépertoireCrée(DOSSIER_TEST)
+	chemin est une chaîne = DOSSIER_TEST + "present.txt"
+	fSupprime(chemin)
+	fSauveTexte(chemin, "abcHELLOxyz")
+
+	h        est un FichierDisque = fOuvre(chemin, 0)
+	position est un entier        = fCherche(h, "HELLO")
+	dbgVérifieEgalité(position, 3, "motif trouvé à l'offset 3 (base 0)")
+	h.Ferme()
+
+	fSupprime(chemin)
+FIN
+
+
+// Cas limite — motif absent : -1 (pas 0).
+PROCEDURE PUBLIQUE scenario_motif_absent_moins_un()
+	fRépertoireCrée(DOSSIER_TEST)
+	chemin est une chaîne = DOSSIER_TEST + "absent.txt"
+	fSupprime(chemin)
+	fSauveTexte(chemin, "abcHELLOxyz")
+
+	h        est un FichierDisque = fOuvre(chemin, 0)
+	position est un entier        = fCherche(h, "ZZZ")
+	dbgVérifieEgalité(position,-1, "motif absent : -1 retourné")
+	h.Ferme()
+
+	fSupprime(chemin)
+FIN
+
+
+// Cas limite — motif en tête du contenu : offset 0.
+PROCEDURE PUBLIQUE scenario_motif_en_tete()
+	fRépertoireCrée(DOSSIER_TEST)
+	chemin est une chaîne = DOSSIER_TEST + "tete.txt"
+	fSupprime(chemin)
+	fSauveTexte(chemin, "abcHELLOxyz")
+
+	h        est un FichierDisque = fOuvre(chemin, 0)
+	position est un entier        = fCherche(h, "abc")
+	dbgVérifieEgalité(position, 0, "motif en tête : offset 0")
+	h.Ferme()
+
+	fSupprime(chemin)
+FIN
+
+
+// Cas limite — forme anglaise fFind : même sémantique.
+PROCEDURE PUBLIQUE scenario_forme_anglaise_ffind()
+	fRépertoireCrée(DOSSIER_TEST)
+	chemin est une chaîne = DOSSIER_TEST + "ffind.txt"
+	fSupprime(chemin)
+	fSauveTexte(chemin, "abcHELLOxyz")
+
+	h        est un FichierDisque = fOuvre(chemin, 0)
+	position est un entier        = fFind(h, "xyz")
+	dbgVérifieEgalité(position, 8, "fFind : motif trouvé à l'offset 8 (base 0)")
+	h.Ferme()
+
+	fSupprime(chemin)
+FIN
+
+
+// Edge PRIVÉE — un caractère accentué multi-octets précède la cible :
+// l'offset compte les OCTETS UTF-8, pas les caractères. "é" = 2 octets en
+// UTF-8, donc "abc" qui suit démarre à l'offset 2 (et non 1).
+PROCEDURE PRIVÉE scenario_edge_offset_octets_utf8()
+	fRépertoireCrée(DOSSIER_TEST)
+	chemin est une chaîne = DOSSIER_TEST + "utf8.txt"
+	fSupprime(chemin)
+	fSauveTexte(chemin, "éabc")
+
+	h        est un FichierDisque = fOuvre(chemin, 0)
+	position est un entier        = fCherche(h, "abc")
+	dbgVérifieEgalité(position, 2, "é = 2 octets UTF-8 : abc démarre à l'offset 2")
+	h.Ferme()
+
+	fSupprime(chemin)
+FIN
+
+
+// Nettoyage final du dossier dédié (best-effort).
+PROCEDURE PRIVÉE scenario_edge_zzz_nettoyage_dossier()
+	fRépertoireSupprime(DOSSIER_TEST, Vrai)
+	dbgVérifieVrai(Vrai, "nettoyage dossier dédié effectué")
+FIN
+
+
+dbgBilanTest()

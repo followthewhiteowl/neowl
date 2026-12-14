@@ -1,0 +1,21 @@
+// @sujet : Classe paramétrée — générique imbriqué (T figé sur un type composé)
+// @resume : Le type-paramètre T d'une classe générique n'est pas limité aux
+// scalaires : il peut être figé sur un type composé, par exemple un
+// `tableau de entiers`. cBoite reste la même boîte noire, qu'elle contienne
+// un entier ou tout un tableau d'entiers.
+
+// Cas nominal : T est figé sur un tableau d'entiers
+PROCEDURE scenario_boite_de_tableau_entiers()
+	oBoite   est un cBoite de tableau de entiers
+	tNombres est un tableau de entiers
+	tNombres.Ajoute(10)
+	tNombres.Ajoute(20)
+	oBoite.Depose(tNombres)
+
+	tLu est un tableau de entiers = oBoite.Valeur()
+
+	dbgVérifieEgalité(tLu..Occurrence, 2,
+	"cBoite de tableau de entiers : Valeur() restitue le tableau complet")
+	dbgVérifieEgalité(tLu[2], 20,
+	"cBoite de tableau de entiers : le second élément du tableau restitué est correct")
+FIN

@@ -1,0 +1,94 @@
+// @sujet : fRepertoireDeplace
+// @résumé : Déplace le contenu d'un dossier source vers un dossier destination. La source peut être un masque (* ou ?) : seuls les fichiers correspondants sont déplacés, les autres restent en place. Le flag frRécursif est requis pour que le déplacement ait effectivement lieu quand le dossier source contient des éléments.
+
+
+// Avec un masque sur la source, seuls les fichiers correspondants migrent
+// vers la destination : les autres fichiers du dossier source restent
+// strictement en place. Verrouille le comportement de filtrage, pas
+// seulement le déplacement brut.
+PROCEDURE scenario_masque_filtre_les_fichiers_deplaces()
+	sSource est une chaîne = "_tmp_test_fRepDeplace_masque_src"
+	sDest   est une chaîne = "_tmp_test_fRepDeplace_masque_dst"
+
+	fRépertoireCrée(sSource)
+	fRépertoireCrée(sDest)
+	fSauveTexte(sSource + "/a.pdf", "contenu a")
+	fSauveTexte(sSource + "/b.pdf", "contenu b")
+	fSauveTexte(sSource + "/c.txt", "contenu c")
+
+	ok est un booléen = fRépertoireDéplace(sSource + "/*.pdf", sDest, frRécursif)
+	dbgVérifieEgalité(ok, Vrai, "fRépertoireDéplace sur un masque *.pdf renvoie Vrai")
+
+	dbgVérifieVrai(fFichierExiste(sDest + "/a.pdf"), "a.pdf a bien migré vers la destination")
+	dbgVérifieVrai(fFichierExiste(sDest + "/b.pdf"), "b.pdf a bien migré vers la destination")
+	dbgVérifieVrai(fFichierExiste(sSource + "/c.txt"), "c.txt est resté dans la source (non matché par le masque)")
+	dbgVérifieVrai(fFichierExiste(sSource + "/a.pdf") = Faux, "a.pdf n'est plus présent dans la source")
+
+	fRépertoireSupprime(sSource, frRécursif)
+	fRépertoireSupprime(sDest, frRécursif)
+FIN
+
+
+// Sans le flag frRécursif, un dossier source non vide ne doit rien déplacer :
+// comportement canon qui exige une intention explicite de l'appelant avant
+// de vider un dossier.
+PROCEDURE scenario_sans_frRecursif_rien_ne_bouge()
+	sSource est une chaîne = "_tmp_test_fRepDeplace_sansflag_src"
+	sDest   est une chaîne = "_tmp_test_fRepDeplace_sansflag_dst"
+
+	fRépertoireCrée(sSource)
+	fRépertoireCrée(sDest)
+	fSauveTexte(sSource + "/a.txt", "contenu a")
+
+	fRépertoireDéplace(sSource, sDest)
+
+	dbgVérifieVrai(fFichierExiste(sSource + "/a.txt"), "a.txt reste dans la source quand frRécursif est absent")
+	dbgVérifieVrai(fFichierExiste(sDest + "/a.txt") = Faux, "a.txt n'a pas migré vers la destination sans frRécursif")
+
+	fRépertoireSupprime(sSource, frRécursif)
+	fRépertoireSupprime(sDest, frRécursif)
+FIN
+
+
+// Sans masque sur la source (chemin de dossier nu), tout le contenu du
+// dossier doit migrer vers la destination en un seul appel, flag
+// frRécursif posé.
+PROCEDURE scenario_sans_masque_deplace_tout_le_contenu()
+	sSource est une chaîne = "_tmp_test_fRepDeplace_tout_src"
+	sDest   est une chaîne = "_tmp_test_fRepDeplace_tout_dst"
+
+	fRépertoireCrée(sSource)
+	fRépertoireCrée(sDest)
+	fSauveTexte(sSource + "/a.txt", "contenu a")
+	fSauveTexte(sSource + "/b.dat", "contenu b")
+
+	ok est un booléen = fRépertoireDéplace(sSource, sDest, frRécursif)
+	dbgVérifieEgalité(ok, Vrai, "fRépertoireDéplace sans masque renvoie Vrai")
+
+	dbgVérifieVrai(fFichierExiste(sDest + "/a.txt"), "a.txt a migré vers la destination")
+	dbgVérifieVrai(fFichierExiste(sDest + "/b.dat"), "b.dat a migré vers la destination")
+	dbgVérifieVrai(fFichierExiste(sSource + "/a.txt") = Faux, "a.txt n'est plus présent dans la source")
+	dbgVérifieVrai(fFichierExiste(sSource + "/b.dat") = Faux, "b.dat n'est plus présent dans la source")
+
+	fRépertoireSupprime(sSource, frRécursif)
+	fRépertoireSupprime(sDest, frRécursif)
+FIN
+
+
+// Forme EN de la native (résolution bilingue) : même scénario que le
+// déplacement total, mais invoqué via fMoveDirectory.
+PROCEDURE scenario_forme_EN_fMoveDirectory()
+	sSource est une chaîne = "_tmp_test_fRepDeplace_en_src"
+	sDest   est une chaîne = "_tmp_test_fRepDeplace_en_dst"
+
+	fRépertoireCrée(sSource)
+	fRépertoireCrée(sDest)
+	fSauveTexte(sSource + "/a.txt", "contenu a")
+
+	ok est un booléen = fMoveDirectory(sSource, sDest, frRécursif)
+	dbgVérifieEgalité(ok, Vrai, "fMoveDirectory renvoie Vrai")
+	dbgVérifieVrai(fFichierExiste(sDest + "/a.txt"), "a.txt a migré via fMoveDirectory")
+
+	fRépertoireSupprime(sSource, frRécursif)
+	fRépertoireSupprime(sDest, frRécursif)
+FIN

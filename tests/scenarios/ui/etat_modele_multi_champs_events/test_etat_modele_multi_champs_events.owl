@@ -14,7 +14,7 @@ FIN
 
 // Cas nominal : fusion des champs des deux modèles + le champ propre de l'état
 PROCEDURE PUBLIQUE scenario_etat_herite_champs_deux_modeles()
-	iDestination(iPDFGénérique, fRepTemp() + "\owl_test_etat_multi_champs.pdf")
+	iDestination(iPDFGénérique, fRépertoireTemp() + "\owl_test_etat_multi_champs.pdf")
 	iImprimeEtat(ETAT_MultiChamps)
 	iFinImprime()
 

@@ -5,7 +5,7 @@
  * "Fichiers", type de retour "chaine" — meme en anglais).
  *
  * Repro figee (avant fix) :
- *   owl explain fExeDir --json --lang en  ->  "category": "Fichiers",
+ *   owl explain fExeDirectory --json --lang en  ->  "category": "Fichiers",
  *                                             "return_type": "chaine",
  *                                             "return_desc": "chemin"
  * alors que la sortie plain EN rend deja "Files" / "string".
@@ -57,7 +57,14 @@ static char* run_capture(const char* cmdline) {
 
 static char* run_owl(const char* owlBin, const char* args) {
     char cmdline[1024];
+#ifdef _WIN32
+    /* cmd.exe : double-guillemets externes pour tolerer un chemin avec espaces. */
     snprintf(cmdline, sizeof(cmdline), "\"\"%s\" %s 2>NUL\"", owlBin, args);
+#else
+    /* sh (POSIX) : les guillemets externes du hack cmd.exe font traiter toute la
+     * commande comme UN mot ("not found"). On quote juste le programme. */
+    snprintf(cmdline, sizeof(cmdline), "\"%s\" %s 2>/dev/null", owlBin, args);
+#endif
     return run_capture(cmdline);
 }
 
@@ -79,14 +86,14 @@ int main(int argc, char** argv) {
     const char* owlBin = (argc > 1) ? argv[1] : "../../build/owl.exe";
     int fails = 0;
 
-    /* --- fExeDir --json --lang en : tout doit etre traduit --- */
-    char* en = run_owl(owlBin, "explain fExeDir --json --lang en");
+    /* --- fExeDirectory --json --lang en : tout doit etre traduit --- */
+    char* en = run_owl(owlBin, "explain fExeDirectory --json --lang en");
     if (!en || !*en) {
-        fprintf(stderr, "FAIL: sortie vide pour 'explain fExeDir --json --lang en'\n");
+        fprintf(stderr, "FAIL: sortie vide pour 'explain fExeDirectory --json --lang en'\n");
         free(en);
         return 1;
     }
-    const char* ctxEN = "fExeDir --json --lang en";
+    const char* ctxEN = "fExeDirectory --json --lang en";
     /* categorie traduite */
     fails += must_contain(en,     "\"category\": \"Files\"",      ctxEN);
     fails += must_not_contain(en, "\"category\": \"Fichiers\"",   ctxEN);
@@ -98,17 +105,45 @@ int main(int argc, char** argv) {
     fails += must_not_contain(en, "\"return_desc\": \"chemin\"",  ctxEN);
     free(en);
 
-    /* --- fExeDir --json --lang fr : la forme FR reste intacte --- */
-    char* fr = run_owl(owlBin, "explain fExeDir --json --lang fr");
+    /* --- fExeDirectory --json --lang fr : la forme FR reste intacte --- */
+    char* fr = run_owl(owlBin, "explain fExeDirectory --json --lang fr");
     if (!fr || !*fr) {
-        fprintf(stderr, "FAIL: sortie vide pour 'explain fExeDir --json --lang fr'\n");
+        fprintf(stderr, "FAIL: sortie vide pour 'explain fExeDirectory --json --lang fr'\n");
         free(fr);
         return 1;
     }
-    const char* ctxFR = "fExeDir --json --lang fr";
+    const char* ctxFR = "fExeDirectory --json --lang fr";
     fails += must_contain(fr, "\"category\": \"Fichiers\"",    ctxFR);
     fails += must_contain(fr, "\"return_type\": \"cha",        ctxFR); /* "chaine" accentue */
     free(fr);
+
+    /* ---  : le champ "kind" du JSON reflete is_widget ---
+     * Les sous-blocs DSL (is_widget=false) sortent "sub-block", les vrais
+     * widgets posables "widget". Avant , "kind" etait code en dur a
+     * "widget" pour toute la famille control-kind : ces assertions rougissent
+     * si on remettait le litteral en dur. Oracle non-regression : Bouton
+     * (vrai widget) doit rester "widget".
+     */
+    struct { const char* sym; const char* expectKind; const char* forbidKind; } kindCases[] = {
+        { "ServiceREST",  "\"kind\": \"sub-block\"", "\"kind\": \"widget\"" },
+        { "OperationHTTP","\"kind\": \"sub-block\"", "\"kind\": \"widget\"" },
+        { "Colonne",      "\"kind\": \"sub-block\"", "\"kind\": \"widget\"" },
+        { "Bouton",       "\"kind\": \"widget\"",    "\"kind\": \"sub-block\"" },
+    };
+    for (int i = 0; i < (int)(sizeof(kindCases)/sizeof(kindCases[0])); i++) {
+        char args[128];
+        snprintf(args, sizeof(args), "explain %s --json", kindCases[i].sym);
+        char* out = run_owl(owlBin, args);
+        if (!out || !*out) {
+            fprintf(stderr, "FAIL: sortie vide pour '%s'\n", args);
+            fails++;
+            free(out);
+            continue;
+        }
+        fails += must_contain(out,     kindCases[i].expectKind, kindCases[i].sym);
+        fails += must_not_contain(out, kindCases[i].forbidKind, kindCases[i].sym);
+        free(out);
+    }
 
     printf("=== fix/2022 export JSON de `owl explain` honore --lang ===\n");
     if (fails > 0) {

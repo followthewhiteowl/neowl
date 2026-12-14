@@ -13,14 +13,14 @@
 #include "object.h"
 #include "vm.h"
 #include "gc.h"
+#include "owl_os.h"   /* owl_getenv / owl_fopen — frontiere UTF-8 */
 
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
 
 #ifdef _WIN32
-#include <direct.h>
-#define SESS_MKDIR(p) _mkdir(p)
+#define SESS_MKDIR(p) owl_mkdir_one(p)
 #else
 #include <sys/stat.h>
 #define SESS_MKDIR(p) mkdir((p), 0755)
@@ -129,12 +129,12 @@ bool owl_session_cookie_extract(const char* cookieHeader, const char* name,
 
 bool owl_session_env_present(const char* name) {
     if (!name || !name[0]) return false;
-    return getenv(name) != NULL;
+    return owl_getenv(name) != NULL;
 }
 
 bool owl_session_env_copy(const char* name, char* out, size_t cap) {
     if (!name || !name[0] || !out || cap == 0) return false;
-    const char* v = getenv(name);
+    const char* v = owl_getenv(name);
     if (v == NULL) return false;
     size_t n = strlen(v);
     if (n >= cap) n = cap - 1;
@@ -173,7 +173,7 @@ int owl_session_file_save(const char* id, Value instance) {
     if (json == NULL) return -1;
 
     SESS_MKDIR(OWL_SESSION_DIR);   /* no-op si deja present */
-    FILE* f = fopen(path, "wb");
+    FILE* f = owl_fopen(path, "wb");
     if (f == NULL) { free(json); return -1; }
     size_t wr = fwrite(json, 1, jlen, f);
     int err = (wr != jlen) || ferror(f);
@@ -185,7 +185,7 @@ int owl_session_file_save(const char* id, Value instance) {
 bool owl_session_file_load(const char* id, const char* structName, Value* out) {
     char path[512];
     if (!session_file_path(id, path, sizeof(path))) return false;
-    FILE* f = fopen(path, "rb");
+    FILE* f = owl_fopen(path, "rb");
     if (f == NULL) return false;
     if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return false; }
     long sz = ftell(f);

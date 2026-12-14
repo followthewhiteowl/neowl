@@ -32,6 +32,7 @@
 
 #include "cli_gen_assets.h"
 
+#include "owl_os.h"           /* owl_fopen — frontiere UTF-8 */
 #include "common.h"           /* OWL_VERSION */
 #include "icons_catalog.h"    /* OWL_ICONS_CATALOG, OWL_ICONS_SET_VIEWBOX */
 #include "icons_canon.h"      /* OWL_ICONS_FR_EN_MAPPING */
@@ -43,9 +44,8 @@
 #include <sys/stat.h>
 
 #ifdef _WIN32
-  #include <direct.h>
   #include <io.h>
-  #define MKDIR(p) _mkdir(p)
+  #define MKDIR(p) owl_mkdir_one(p)
 #else
   #include <unistd.h>
   #define MKDIR(p) mkdir(p, 0755)
@@ -157,7 +157,7 @@ static unsigned long long compute_source_hash(void) {
 }
 
 static bool stamp_matches(const char* stamp_path, unsigned long long want_hash) {
-    FILE* f = fopen(stamp_path, "rb");
+    FILE* f = owl_fopen(stamp_path, "rb");
     if (!f) return false;
     unsigned long long got = 0;
     bool ok = (fread(&got, sizeof(got), 1, f) == 1);
@@ -166,7 +166,7 @@ static bool stamp_matches(const char* stamp_path, unsigned long long want_hash) 
 }
 
 static bool stamp_write(const char* stamp_path, unsigned long long hash) {
-    FILE* f = fopen(stamp_path, "wb");
+    FILE* f = owl_fopen(stamp_path, "wb");
     if (!f) return false;
     size_t n = fwrite(&hash, sizeof(hash), 1, f);
     fclose(f);
@@ -184,7 +184,7 @@ static bool emit_icons_blob(const char* out_dir,
                             const unsigned char* blob, size_t blob_size) {
     char path[1024];
     snprintf(path, sizeof(path), "%s/icons.blob", out_dir);
-    FILE* f = fopen(path, "wb");
+    FILE* f = owl_fopen(path, "wb");
     if (!f) return false;
     bool ok = (fwrite(blob, 1, blob_size, f) == blob_size);
     fclose(f);
@@ -208,7 +208,7 @@ static void json_emit_string(FILE* f, const char* s) {
 static bool emit_catalog_json(const char* out_dir) {
     char path[1024];
     snprintf(path, sizeof(path), "%s/catalog.json", out_dir);
-    FILE* f = fopen(path, "wb");
+    FILE* f = owl_fopen(path, "wb");
     if (!f) return false;
     fprintf(f, "{\n");
     fprintf(f, "  \"owl_version\": \"%s\",\n", OWL_VERSION);
@@ -246,7 +246,7 @@ static bool emit_catalog_json(const char* out_dir) {
 static bool emit_fr_en_json(const char* out_dir) {
     char path[1024];
     snprintf(path, sizeof(path), "%s/fr_en.json", out_dir);
-    FILE* f = fopen(path, "wb");
+    FILE* f = owl_fopen(path, "wb");
     if (!f) return false;
     fprintf(f, "{\n");
     fprintf(f, "  \"owl_version\": \"%s\",\n", OWL_VERSION);

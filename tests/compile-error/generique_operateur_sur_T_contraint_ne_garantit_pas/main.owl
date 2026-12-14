@@ -1,0 +1,8 @@
+// Génériques (, lot 2d) : dans un générique contraint par
+// « T implemente iComparable », comparer deux valeurs de T avec un
+// opérateur natif (`<`) doit être refusé à la COMPILATION -- la contrainte
+// garantit la méthode Rang() de l'interface, pas les opérateurs.
+oTri   est un cTriDirect de cClient
+oAlice est un cClient("Alice", 30)
+oBob   est un cClient("Bob", 42)
+Trace(oTri.PlusGrand(oAlice, oBob))

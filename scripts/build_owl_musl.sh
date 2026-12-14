@@ -46,7 +46,21 @@ QT6_MUSL="$ROOT/_local/qt6/$MUSL_TRIPLE/install"
 DUCKDB_MUSL="$ROOT/_local/duckdb/$MUSL_TRIPLE/install"
 TESS_MUSL="$ROOT/_local/tesseract/$MUSL_TRIPLE/install"
 LLAMA_MUSL="$ROOT/_local/llama/$MUSL_TRIPLE/install"
-BUILD_DIR="$ROOT/_local/build/release_$MUSL_TRIPLE"
+# Mode DEV (OWL_MUSL_DEV=1, ) : build owl Linux AVEC self-tests + dev-tools
+# (owl-lsp-test/owl-dap-test) pour faire tourner la batterie sur WSL2 et echapper a
+# la taxe antivirus Windows par-spawn. Build dir separe du release.
+if [ "${OWL_MUSL_DEV:-0}" = "1" ]; then
+    BUILD_DIR="$ROOT/_local/build/dev_$MUSL_TRIPLE"
+    DEV_FLAGS=( -DOWL_DEV_TOOLS=ON -DOWL_RELEASE_DISTRIB=OFF )
+    # + smoketests vendorises (un-guard des checks *-smoke sur Linux, ) :
+    # owl musl linke deja ces libs, les smoketests qui les exercent buildent pareil.
+    BUILD_TARGETS=( owl owl-lsp owl-dap owl-lsp-test owl-dap-test
+                    llamacpp_smoketest aws_sigv4_smoketest libxls_smoketest libssh2_smoketest )
+else
+    BUILD_DIR="$ROOT/_local/build/release_$MUSL_TRIPLE"
+    DEV_FLAGS=( -DOWL_DEV_TOOLS=OFF -DOWL_RELEASE_DISTRIB=ON )
+    BUILD_TARGETS=( owl owl-lsp owl-dap owl_distrib )
+fi
 OUT_DIR="$ROOT/release/linux-musl"
 
 # --- Qt6 host tools : DOIVENT etre Linux (ELF) -----------------------------
@@ -97,6 +111,14 @@ if [ ! -x "$OWL_ZIG" ]; then
     bash "$ROOT/scripts/setup_zig.sh"
 fi
 [ -x "$OWL_ZIG" ] || { echo "ERROR: zig introuvable apres setup ($OWL_ZIG)." >&2; exit 2; }
+
+# Les wrappers zig (zig-cc/zig-c++/...) sont executes DIRECTEMENT par cmake comme
+# compilateur. Un clone git depuis Windows (core.filemode=false) les livre en 644
+# -> cmake declare le "C compiler broken". chmod idempotent (no-op si deja +x, cas
+# /mnt/c ou setup_zig.sh les a poses). Repare le build natif WSL2.
+chmod +x "$ROOT"/scripts/zig_wrappers/zig-cc "$ROOT"/scripts/zig_wrappers/zig-c++ \
+         "$ROOT"/scripts/zig_wrappers/zig-ar "$ROOT"/scripts/zig_wrappers/zig-ranlib \
+         "$ROOT"/scripts/zig_wrappers/windres 2>/dev/null || true
 
 # Qt6 host tools (moc/rcc/syncqt) : requis par le build Qt6-musl (cross) ET par
 # le configure d'owl (moc sur ui_qt.cpp). DOIVENT etre Linux (ELF), cf resolver.
@@ -186,11 +208,22 @@ CMAKE_ARGS=(
     -DQT_HOST_PATH="$QT6_HOST_TOOLS"
     -DOWL_BUILD_LSP=ON
     -DOWL_BUILD_DAP=ON
-    -DOWL_DEV_TOOLS=OFF
-    -DOWL_RELEASE_DISTRIB=ON
+    "${DEV_FLAGS[@]}"
 )
 cmake "${CMAKE_ARGS[@]}"
-cmake --build "$BUILD_DIR" --target owl owl-lsp owl-dap owl_distrib
+cmake --build "$BUILD_DIR" --target "${BUILD_TARGETS[@]}"
+
+# Mode DEV : on s'arrete apres le build. Pas de depot/strip/scrub
+# (ceux-ci sont pour le binaire de release). L'owl dev reste dans $BUILD_DIR,
+# consomme sur place par la batterie Linux.
+if [ "${OWL_MUSL_DEV:-0}" = "1" ]; then
+    echo ""
+    echo "==> DEV musl OK — binaires dans $BUILD_DIR :"
+    for exe in owl owl-lsp owl-dap owl-lsp-test owl-dap-test; do
+        [ -f "$BUILD_DIR/$exe" ] && echo "    $BUILD_DIR/$exe  ($(du -h "$BUILD_DIR/$exe" | cut -f1))"
+    done
+    exit 0
+fi
 
 # Mode check (make musl-check) : la compile ci-dessus est le seul geste qui
 # attrape les regressions de portabilite musl (le chemin Linux/musl n'est PAS

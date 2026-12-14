@@ -10,7 +10,7 @@
 
 // Cas A : import réel depuis le fichier .msg -> tous les champs attendus sont remplis.
 PROCEDURE PUBLIQUE scenario_eim_import_reel()
-	e est un Email
+	e  est un Email
 	ok est un booléen = EmailImporteMSG(e, "tests/scenarios/natives/fixtures/msg/echantillon.msg")
 
 	dbgVérifieVrai(ok, "EmailImporteMSG réussit sur le fichier .msg fourni")
@@ -38,8 +38,8 @@ FIN
 
 // Cas B : chemin inexistant -> échec propre, pas de plantage.
 PROCEDURE PUBLIQUE scenario_eim_fichier_absent()
-	e est un Email
-	ok est un booléen = EmailImporteMSG(e, fRepTemp() + "\_2087_inexistant_7q4z1.msg")
+	e       est un Email
+	ok      est un booléen = EmailImporteMSG(e, fRépertoireTemp() + "\_2087_inexistant_7q4z1.msg")
 	bErreur est un booléen = ErreurDétectée
 
 	dbgVérifieFaux(ok, "EmailImporteMSG renvoie Faux sur un chemin inexistant")
@@ -49,12 +49,12 @@ FIN
 
 // Cas C : fichier existant mais pas un conteneur OLE2 (mauvais magic) -> échec propre.
 PROCEDURE PUBLIQUE scenario_eim_fichier_pas_ole2()
-	chemin est une chaîne = fRepTemp() + "\_2087_pas_un_msg.msg"
+	chemin est une chaîne = fRépertoireTemp() + "\_2087_pas_un_msg.msg"
 	fSupprime(chemin)
 	fSauveTexte(chemin, "ceci n'est pas un fichier .msg, juste du texte brut")
 
-	e est un Email
-	ok est un booléen = EmailImporteMSG(e, chemin)
+	e       est un Email
+	ok      est un booléen = EmailImporteMSG(e, chemin)
 	bErreur est un booléen = ErreurDétectée
 
 	dbgVérifieFaux(ok, "EmailImporteMSG renvoie Faux sur un fichier au mauvais format")

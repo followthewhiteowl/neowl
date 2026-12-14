@@ -13,6 +13,7 @@
 #include "prescan.h"
 #include "compiler.h"
 #include "memory.h"
+#include "owl_os.h"   /* owl_fopen / owl_opendir / owl_getenv / owl_fullpath / owl_remove — frontiere UTF-8 */
 #include "startup_window.h"  /* owl_run_startup_window : fenetre de demarrage ouverte AVANT le teardown Fermeture() */
 #include "owl_errors.h"  /* owl_error_render_lang_is_en : chrome owl-build bilingue */
 #include "miniz.h"       /* deflate du source embarque dans le bundle genere (spike ) */
@@ -86,7 +87,7 @@ static bool owl_boot_project_fonts(const Project* project) {
         snprintf(abs, sizeof(abs), "%s/%s", root, rel);
 
         /* Verif d'existence independante de Qt (fail-loud meme sans GUI). */
-        FILE* f = fopen(abs, "rb");
+        FILE* f = owl_fopen(abs, "rb");
         if (f == NULL) {
             fprintf(stderr, "%s\n", owl_boot_police_error(rel));
             return false;
@@ -122,7 +123,7 @@ static bool owl_boot_project_fonts(const Project* project) {
 
 #ifdef _WIN32
 #  include <direct.h>
-#  define OWL_BUILD_MKDIR_ONE(p) _mkdir(p)
+#  define OWL_BUILD_MKDIR_ONE(p) owl_mkdir_one(p)
 #  define OWL_BUILD_RMDIR_ONE(p) _rmdir(p)
 #else
 #  include <sys/types.h>
@@ -977,11 +978,10 @@ static void static_rows_append_cstr(StaticAssetEmit* e, const char* s) {
  * courant sous le rootDir du montage ("" a la racine). */
 static void static_assets_walk(StaticAssetEmit* e, const char* diskDir,
                                const char* relDir) {
-    DIR* d = opendir(diskDir);
+    OwlDir* d = owl_opendir(diskDir);
     if (d == NULL) return;   /* dossier absent/illisible au build : rien a embarquer */
-    struct dirent* ent;
-    while (!e->error && (ent = readdir(d)) != NULL) {
-        const char* nm = ent->d_name;
+    const char* nm;
+    while (!e->error && (nm = owl_readdir(d)) != NULL) {
         if (strcmp(nm, ".") == 0 || strcmp(nm, "..") == 0) continue;
         char diskPath[2048];
         snprintf(diskPath, sizeof(diskPath), "%s/%s", diskDir, nm);
@@ -990,11 +990,11 @@ static void static_assets_walk(StaticAssetEmit* e, const char* diskDir,
         else                   snprintf(relPath, sizeof(relPath), "%s/%s", relDir, nm);
 
         struct stat st;
-        if (stat(diskPath, &st) != 0) continue;
+        if (owl_stat(diskPath, &st) != 0) continue;
         if (S_ISDIR(st.st_mode)) { static_assets_walk(e, diskPath, relPath); continue; }
         if (!S_ISREG(st.st_mode)) continue;
 
-        FILE* f = fopen(diskPath, "rb");
+        FILE* f = owl_fopen(diskPath, "rb");
         if (f == NULL) continue;
         if (fseek(f, 0, SEEK_END) != 0) { fclose(f); continue; }
         long sz = ftell(f);
@@ -1038,7 +1038,28 @@ static void static_assets_walk(StaticAssetEmit* e, const char* diskDir,
         static_rows_append(e, num);
         e->idx++;
     }
-    closedir(d);
+    owl_closedir(d);
+}
+
+/* Execute une ligne de commande shell (compile/link owl-build) en preservant
+ * les chemins accentues. system() interprete sa commande via la code page ANSI
+ * du poste (owl n'embarque pas de manifeste activeCodePage=UTF-8) : un chemin de
+ * toolchain ou de projet accentue y serait relu en CP-1252 -> introuvable. Sous
+ * Windows on convertit donc la commande UTF-8 en UTF-16 et on appelle _wsystem
+ * (le quoting / les response files @ / l'idiome cmd.exe sont preserves tels
+ * quels ; seule la frontiere d'encodage change). Hors Windows, system() est deja
+ * UTF-8. Retour : code de sortie de la commande (comme system()), ou -1 si la
+ * conversion UTF-16 echoue. */
+static int build_run_command(const char* cmd) {
+#ifdef _WIN32
+    wchar_t* cmdW = owl_utf8_to_wide(cmd);
+    if (!cmdW) return -1;
+    int rc = _wsystem(cmdW);
+    free(cmdW);
+    return rc;
+#else
+    return system(cmd);  /* narrow-ok */
+#endif
 }
 
 int build_project(const char* dir, const char* outputName,
@@ -1173,7 +1194,7 @@ int build_project(const char* dir, const char* outputName,
 
     /* 2. Generate _owl_bundle.c */
     const char* bundlePath = "_owl_bundle.c";
-    FILE* out = fopen(bundlePath, "w");
+    FILE* out = owl_fopen(bundlePath, "w");
     if (out == NULL) {
         fprintf(stderr, owl_error_render_lang_is_en()
                 ? "owl build: cannot create '%s': %s\n"
@@ -1653,7 +1674,7 @@ int build_project(const char* dir, const char* outputName,
      * distribution dist/owl-build-<host>/ de fonctionner sans env var.
      * Forcer OFF via OWL_USE_ZIG=0 pour fallback gcc/c++ via PATH (utile
      * pour debug). */
-    const char* useZigEnv = getenv("OWL_USE_ZIG");
+    const char* useZigEnv = owl_getenv("OWL_USE_ZIG");
     bool useZig = (zigBin[0] != '\0');
     if (useZigEnv && strcmp(useZigEnv, "0") == 0) useZig = false;
 #ifdef _WIN32
@@ -1662,7 +1683,7 @@ int build_project(const char* dir, const char* outputName,
      * canonique via _fullpath (resoud les '..'), avec backslashes. */
     if (useZig) {
         char fullpath[1024];
-        if (_fullpath(fullpath, zigBin, sizeof(fullpath)) != NULL) {
+        if (owl_fullpath(fullpath, zigBin, sizeof(fullpath)) == 0) {
             snprintf(zigBin, sizeof(zigBin), "%s", fullpath);
         }
         for (char* p = zigBin; *p; p++) if (*p == '/') *p = '\\';
@@ -1695,7 +1716,7 @@ int build_project(const char* dir, const char* outputName,
     char* llama_root_default = NULL;
     char* tesseract_root_default = NULL;
     {
-        FILE* cf = fopen(cfgPath, "r");
+        FILE* cf = owl_fopen(cfgPath, "r");
         if (cf == NULL) {
             fprintf(stderr, owl_error_render_lang_is_en()
                 ? "owl build: cannot read %s : %s\n"
@@ -1757,8 +1778,10 @@ int build_project(const char* dir, const char* outputName,
             for (char* p = envVar; *p; p++) { if (*p == '-') *p = '_'; *p = (char)toupper((unsigned char)*p); }
             char envGenName[64];
             snprintf(envGenName, sizeof(envGenName), "OWL_%s_ROOT", roots[ri].name);
-            const char* envSpec = getenv(envVar);
-            const char* envGen  = getenv(envGenName);
+            /* owl_getenv rend un buffer statique partage : ne jamais tenir deux
+             * resultats a la fois. On consomme envSpec avant de lire envGen. */
+            const char* envSpec = owl_getenv(envVar);
+            const char* envGen  = (envSpec && *envSpec) ? NULL : owl_getenv(envGenName);
             if (envSpec && *envSpec) {
                 snprintf(roots[ri].root, sizeof(roots[ri].root), "%s", envSpec);
             } else if (envGen && *envGen) {
@@ -1849,7 +1872,7 @@ int build_project(const char* dir, const char* outputName,
     printf(owl_error_render_lang_is_en()
         ? "owl build: compiling bundle...\n"
         : "owl build: compilation du bundle...\n");
-    int rcCompile = system(compileCmd);
+    int rcCompile = build_run_command(compileCmd);
     if (rcCompile != 0) {
         fprintf(stderr, owl_error_render_lang_is_en()
             ? "owl build: bundle compile failed (exit %d)\n"
@@ -1862,7 +1885,7 @@ int build_project(const char* dir, const char* outputName,
     /* Etape B : link le bundle.obj + tout le reste via c++ (Qt6 statique
      * exige libstdc++). Response file (cmd.exe 8KB limit). */
     const char* rspPath = "_owl_build.rsp";
-    FILE* rsp = fopen(rspPath, "w");
+    FILE* rsp = owl_fopen(rspPath, "w");
     if (rsp == NULL) {
         fprintf(stderr, owl_error_render_lang_is_en()
             ? "owl build: cannot create response file: %s\n"
@@ -2015,7 +2038,7 @@ int build_project(const char* dir, const char* outputName,
                     ? "owl build: cannot create output directory '%s'\n"
                     : "owl build: creation du dossier de sortie impossible : '%s'\n",
                     outDirBuf);
-                remove(rspPath);
+                owl_remove(rspPath);
                 free(owlRoot); free(incDir); free(libDir); free(cfgPath);
                 free(link_flags); free(objects); free(libs_rel); free(libs_abs); free(libs_names); free(qt6_root_default); free(duckdb_root_default); free(llama_root_default); free(tesseract_root_default);
                 project_free(&project);
@@ -2048,13 +2071,13 @@ int build_project(const char* dir, const char* outputName,
     printf(owl_error_render_lang_is_en()
         ? "owl build: compiling...\n"
         : "owl build: compilation...\n");
-    int rc = system(gccCmd);
+    int rc = build_run_command(gccCmd);
 
     /* 5. Cleanup (skip si OWL_KEEP_BUILD pour debug) */
-    if (!getenv("OWL_KEEP_BUILD")) {
-        remove(bundlePath);
-        remove(bundleObj);
-        remove(rspPath);
+    if (!owl_getenv("OWL_KEEP_BUILD")) {
+        owl_remove(bundlePath);
+        owl_remove(bundleObj);
+        owl_remove(rspPath);
     }
     free(owlRoot); free(incDir); free(libDir); free(cfgPath);
     free(link_flags); free(objects); free(libs_rel); free(libs_abs); free(libs_names); free(qt6_root_default); free(duckdb_root_default); free(llama_root_default); free(tesseract_root_default);

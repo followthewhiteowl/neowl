@@ -31,7 +31,7 @@ PROCEDURE PUBLIQUE scenario_ajoute_dense_dimensions_invalides()
 	dbgVérifieEgalité(mon..NbCouches, 0, "aucune couche n'est ajoutée après une dimension nulle")
 
 	ErreurRAZ()
-	mon.AjouteCoucheDense(3, -2)
+	mon.AjouteCoucheDense(3,-2)
 	dbgVérifieVrai(ErreurDétectée, "dimension négative en sortie signale une erreur")
 	dbgVérifieEgalité(mon..NbCouches, 0, "aucune couche n'est ajoutée après une dimension négative")
 
@@ -104,9 +104,9 @@ PROCEDURE PUBLIQUE scenario_entraine_arguments_invalides()
 	opts..Époques = 1
 
 	matX est une Matrice = [[1.0, 2.0, 3.0], [0.0, 1.0, -1.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[1.0, 0.0], [0.0, 1.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	ErreurRAZ()
 	mon.Entraîne(42, tY, opts)
@@ -125,7 +125,7 @@ PROCEDURE PUBLIQUE scenario_entraine_arguments_invalides()
 
 	// Nombres d'échantillons différents : X a 2 lignes, Y en a 3.
 	matY3 est une Matrice = [[1.0, 0.0], [0.0, 1.0], [1.0, 0.0]]
-	tY3 est un Tenseur = Tenseur(matY3)
+	tY3   est un Tenseur  = Tenseur(matY3)
 	ErreurRAZ()
 	mon.Entraîne(tX, tY3, opts)
 	dbgVérifieVrai(ErreurDétectée, "X et Y avec des nombres d'échantillons différents signalent une erreur")
@@ -146,12 +146,12 @@ PROCEDURE PUBLIQUE scenario_taille_lot_non_positive_clampee_a_un()
 	mon.AjouteCoucheDense(3, 2)
 
 	matX est une Matrice = [[1.0, -1.0, 2.0], [0.0, 2.0, -1.0], [-2.0, 1.0, 1.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[1.0, 0.0], [0.0, 1.0], [1.0, 0.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
-	valAvant est une Matrice = mon.Poids(1)..Valeur
-	poidsAvant est un réel = valAvant[1][1]
+	valAvant   est une Matrice = mon.Poids(1)..Valeur
+	poidsAvant est un réel     = valAvant[1][1]
 
 	opts est un OptionsEntraînement
 	opts..Époques           = 5
@@ -163,8 +163,8 @@ PROCEDURE PUBLIQUE scenario_taille_lot_non_positive_clampee_a_un()
 	mon.Entraîne(tX, tY, opts)
 	dbgVérifieFaux(ErreurDétectée, "TailleLot ≤ 0 est clampé à 1, ce n'est pas une erreur")
 
-	valApres est une Matrice = mon.Poids(1)..Valeur
-	poidsApres est un réel = valApres[1][1]
+	valApres   est une Matrice = mon.Poids(1)..Valeur
+	poidsApres est un réel     = valApres[1][1]
 	dbgVérifieVrai(Abs(poidsApres - poidsAvant) > 0.0000000001, "l'entraînement a réellement tourné avec le lot clampé à 1 (les poids ont changé)")
 FIN
 
@@ -174,7 +174,7 @@ FIN
 // Cinq formes de malformation, toutes traitées de la même manière.
 PROCEDURE PUBLIQUE scenario_charge_json_malforme_rejete_proprement()
 	// 1. Syntaxe JSON invalide.
-	cheminSyntaxe est une chaîne = fRepTemp() + "owl_test_iamodele_err_syntaxe.json"
+	cheminSyntaxe est une chaîne = fRépertoireTemp() + "owl_test_iamodele_err_syntaxe.json"
 	fSauveTexte(cheminSyntaxe, `{ ceci n'est pas du JSON`)
 	m1 est un IAModèle
 	ErreurRAZ()
@@ -184,7 +184,7 @@ PROCEDURE PUBLIQUE scenario_charge_json_malforme_rejete_proprement()
 	fSupprime(cheminSyntaxe)
 
 	// 2. Couche dense sans champ type.
-	cheminSansType est une chaîne = fRepTemp() + "owl_test_iamodele_err_sanstype.json"
+	cheminSansType est une chaîne = fRépertoireTemp() + "owl_test_iamodele_err_sanstype.json"
 	fSauveTexte(cheminSansType, `{"couches":[{"poids":[[1.0,2.0]],"biais":[0.0,0.0]}]}`)
 	m2 est un IAModèle
 	ErreurRAZ()
@@ -194,7 +194,7 @@ PROCEDURE PUBLIQUE scenario_charge_json_malforme_rejete_proprement()
 	fSupprime(cheminSansType)
 
 	// 3. Type de couche inconnu.
-	cheminTypeInconnu est une chaîne = fRepTemp() + "owl_test_iamodele_err_typeinconnu.json"
+	cheminTypeInconnu est une chaîne = fRépertoireTemp() + "owl_test_iamodele_err_typeinconnu.json"
 	fSauveTexte(cheminTypeInconnu, `{"couches":[{"type":"convolution"}]}`)
 	m3 est un IAModèle
 	ErreurRAZ()
@@ -204,7 +204,7 @@ PROCEDURE PUBLIQUE scenario_charge_json_malforme_rejete_proprement()
 	fSupprime(cheminTypeInconnu)
 
 	// 4. Fichier vide.
-	cheminVide est une chaîne = fRepTemp() + "owl_test_iamodele_err_vide.json"
+	cheminVide est une chaîne = fRépertoireTemp() + "owl_test_iamodele_err_vide.json"
 	fSauveTexte(cheminVide, "")
 	m4 est un IAModèle
 	ErreurRAZ()
@@ -214,7 +214,7 @@ PROCEDURE PUBLIQUE scenario_charge_json_malforme_rejete_proprement()
 	fSupprime(cheminVide)
 
 	// 5. Fichier absent.
-	cheminAbsent est une chaîne = fRepTemp() + "owl_test_iamodele_err_absent_xyzzy.json"
+	cheminAbsent est une chaîne = fRépertoireTemp() + "owl_test_iamodele_err_absent_xyzzy.json"
 	dbgVérifieEgalité(fFichierExiste(cheminAbsent), Faux, "précondition : le fichier n'existe pas")
 	m5 est un IAModèle
 	ErreurRAZ()
@@ -229,7 +229,7 @@ FIN
 // modèle aux poids incohérents ne doit pas être chargé en silence via un
 // zéro-remplissage — même traitement que les autres cas malformés.
 PROCEDURE PUBLIQUE scenario_charge_lignes_poids_inegales_rejetees()
-	chemin est une chaîne = fRepTemp() + "owl_test_iamodele_err_lignesinegales.json"
+	chemin est une chaîne = fRépertoireTemp() + "owl_test_iamodele_err_lignesinegales.json"
 	fSauveTexte(chemin, `{"couches":[{"type":"dense","poids":[[1.0,2.0],[3.0]],"biais":[0.0,0.0]}]}`)
 
 	mon est un IAModèle
@@ -245,7 +245,7 @@ FIN
 // Forme anglaise .Load : un JSON malformé est rejeté avec le même contrat
 // observable que .Charge (Faux + ErreurDétectée).
 PROCEDURE PRIVÉE scenario_edge_load_forme_anglaise_json_malforme()
-	chemin is a string = fRepTemp() + "owl_test_iamodele_err_english.json"
+	chemin is a string = fRépertoireTemp() + "owl_test_iamodele_err_english.json"
 	fSauveTexte(chemin, `{ not valid json`)
 
 	mon is an AIModel

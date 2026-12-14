@@ -1,0 +1,45 @@
+// @sujet : Classe paramétrée — dépôt générique réutilisé sur deux types concrets
+// @resume : Une classe déclarée « est une Classe de T » fige son type interne
+// à l'instanciation (« de Client », « de Produit »). Le même moule cDepot,
+// écrit une seule fois, range et relit des Client comme des Produit sans
+// aucune duplication de code, et range une seconde valeur sur une clé déjà
+// utilisée écrase la première.
+
+// Cas nominal : le dépôt instancié sur Client range et relit un Client
+PROCEDURE scenario_depot_round_trip_client()
+	dClients est un cDepot de cClient
+	oAlice   est un cClient("Alice")
+
+	dClients.Range("a1", oAlice)
+	oLu est un cClient = dClients.Donne("a1")
+
+	dbgVérifieEgalité(oLu.sNom, "Alice",
+	"cDepot de Client : Donne() restitue le Client rangé sous la même clé")
+FIN
+
+// Même moule, ré-instancié sur un type différent (Produit) : preuve que T
+// n'est pas figé au niveau du moule mais à chaque instanciation.
+PROCEDURE scenario_depot_round_trip_produit()
+	dProduits est un cDepot de cProduit
+	oClavier  est un cProduit("Clavier")
+
+	dProduits.Range("p1", oClavier)
+	oLu est un cProduit = dProduits.Donne("p1")
+
+	dbgVérifieEgalité(oLu.sLibellé, "Clavier",
+	"cDepot de Produit : même moule réinstancié, restitue un Produit")
+FIN
+
+// Edge case : ranger deux valeurs sous la même clé écrase la première.
+PROCEDURE scenario_depot_ecrasement_cle()
+	dClients est un cDepot de cClient
+	oAlice   est un cClient("Alice")
+	oBob     est un cClient("Bob")
+
+	dClients.Range("même_clé", oAlice)
+	dClients.Range("même_clé", oBob)
+	oLu est un cClient = dClients.Donne("même_clé")
+
+	dbgVérifieEgalité(oLu.sNom, "Bob",
+	"cDepot : ranger sous une clé déjà utilisée écrase la valeur précédente")
+FIN

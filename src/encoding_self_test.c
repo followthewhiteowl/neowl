@@ -18,6 +18,7 @@
  */
 
 #include "encoding_self_test.h"
+#include "owl_os.h"   /* owl_opendir / owl_stat / owl_fopen — frontiere UTF-8 */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -244,7 +245,7 @@ static int enc_has_scanned_ext(const char* name) {
 }
 
 static void enc_scan_file(const char* path, EncReporter* r) {
-    FILE* f = fopen(path, "rb");
+    FILE* f = owl_fopen(path, "rb");
     if (!f) return;
     r->scanned++;
     /* Lecture par blocs dans un buffer reutilise (pas de malloc/free par
@@ -295,47 +296,39 @@ static void enc_skip_dir(const char* name, int* skip) {
 }
 
 static void enc_scan_dir(const char* dirPath, EncReporter* r) {
-    DIR* d = opendir(dirPath);
+    OwlDir* d = owl_opendir(dirPath);
     if (!d) return;
-    struct dirent* e;
-    while ((e = readdir(d)) != NULL) {
-        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0)
+    const char* name;
+    while ((name = owl_readdir(d)) != NULL) {
+        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
             continue;
 
-        /* d_type evite un stat() par entree quand le type est connu (le cas
-         * sur MinGW/Linux). Fallback stat() uniquement si DT_UNKNOWN. */
-        int isDir, isReg;
-#ifdef DT_DIR
-        if (e->d_type == DT_DIR)      { isDir = 1; isReg = 0; }
-        else if (e->d_type == DT_REG) { isDir = 0; isReg = 1; }
-        else
-#endif
-        {
-            char probe[2048];
-            snprintf(probe, sizeof(probe), "%s/%s", dirPath, e->d_name);
-            struct stat st;
-            if (stat(probe, &st) != 0) continue;
-            isDir = S_ISDIR(st.st_mode);
-            isReg = S_ISREG(st.st_mode);
-        }
+        /* owl_readdir n'expose pas de d_type : un stat par entree decide du
+         * type. Scan ponctuel de l'arbre source, cout negligeable. */
+        char probe[2048];
+        snprintf(probe, sizeof(probe), "%s/%s", dirPath, name);
+        struct stat st;
+        if (owl_stat(probe, &st) != 0) continue;
+        int isDir = S_ISDIR(st.st_mode);
+        int isReg = S_ISREG(st.st_mode);
 
         if (isReg) {
             /* Filtre extension AVANT de construire le chemin / ouvrir. */
-            if (!enc_has_scanned_ext(e->d_name)) continue;
+            if (!enc_has_scanned_ext(name)) continue;
             char full[2048];
-            snprintf(full, sizeof(full), "%s/%s", dirPath, e->d_name);
+            snprintf(full, sizeof(full), "%s/%s", dirPath, name);
             enc_scan_file(full, r);
         } else if (isDir) {
             int skip = 0;
-            enc_skip_dir(e->d_name, &skip);
+            enc_skip_dir(name, &skip);
             if (!skip) {
                 char full[2048];
-                snprintf(full, sizeof(full), "%s/%s", dirPath, e->d_name);
+                snprintf(full, sizeof(full), "%s/%s", dirPath, name);
                 enc_scan_dir(full, r);
             }
         }
     }
-    closedir(d);
+    owl_closedir(d);
 }
 
 /* ============================================================

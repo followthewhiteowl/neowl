@@ -2228,6 +2228,10 @@ ObjJson* obj_new_json_real(double val);
 ObjJson* obj_new_json_currency(__int128 val);
 ObjJson* obj_new_json_numeric(Value val);  /* val doit etre IS_NUMERIC */
 ObjJson* obj_new_json_bool(bool val);
+/* Encode length octets en chaine Base64 standard (alphabet '+/' + '='). Buffer
+ * vide -> chaine vide. Utilise pour serialiser un buffer en JSON.
+ * Impl dans stdlib_json.c (acces a l'encodeur Base64). */
+ObjString* owl_base64_of_bytes(const unsigned char* bytes, int length);
 void obj_json_object_set(ObjJson* obj, ObjString* key, ObjJson* value);
 ObjJson* obj_json_object_get(ObjJson* obj, ObjString* key);
 bool obj_json_key_eq_ci(const ObjString* a, const ObjString* b);

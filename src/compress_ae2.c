@@ -62,7 +62,7 @@ static int ae2_random(uint8_t* buf, size_t n) {
     NTSTATUS s = BCryptGenRandom(NULL, buf, (ULONG)n, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
     return s >= 0 ? 0 : -1;
 #else
-    FILE* f = fopen("/dev/urandom", "rb");
+    FILE* f = fopen("/dev/urandom", "rb");   /* narrow-ok */
     if (!f) return -1;
     size_t got = fread(buf, 1, n, f);
     fclose(f);

@@ -1,0 +1,4 @@
+// Interface iComparable : expose un rang entier servant de clé de comparaison
+iComparable est une Interface
+	PROCEDURE Rang() : entier
+FIN

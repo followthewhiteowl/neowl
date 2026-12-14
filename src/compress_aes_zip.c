@@ -33,6 +33,7 @@
 #include <time.h>
 
 #include "miniz.h"
+#include "owl_os.h"
 
 /* --- Forward decl for the AE-2 primitives (src/compress_ae2.c). --- */
 int owl_ae2_encrypt(const uint8_t* pt, size_t pt_len,
@@ -101,7 +102,7 @@ static void make_aes_extra(uint8_t out[11], uint16_t actual_method) {
 AesZipWriter* aes_zip_writer_create(const char* path) {
     AesZipWriter* w = (AesZipWriter*)calloc(1, sizeof(AesZipWriter));
     if (!w) return NULL;
-    w->f = fopen(path, "wb");
+    w->f = owl_fopen(path, "wb");
     if (!w->f) { free(w); return NULL; }
     w->compression_level = 6;
     return w;
@@ -278,7 +279,7 @@ int aes_zip_extract_at_offset(const char* archive_path, uint32_t local_offset,
     if (!archive_path || !password || !out || !out_len) return -3;
     *out = NULL; *out_len = 0;
 
-    FILE* f = fopen(archive_path, "rb");
+    FILE* f = owl_fopen(archive_path, "rb");
     if (!f) return -3;
     if (fseek(f, (long)local_offset, SEEK_SET) != 0) { fclose(f); return -3; }
 

@@ -1,0 +1,6 @@
+// Génériques (, lot 2) : cTrieur de T contraint T par
+// « T implemente iComparable ». cProduit n'implémente PAS iComparable --
+// l'instanciation cTrieur de cProduit doit être refusée à la COMPILATION,
+// avant même tout appel de méthode.
+
+oTrieur est un cTrieur de cProduit

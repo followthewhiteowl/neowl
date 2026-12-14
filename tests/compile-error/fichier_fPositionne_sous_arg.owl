@@ -1,3 +1,0 @@
-// fPositionne requiert au moins l'identifiant et le déplacement.
-id est un entier = 1
-x est un entier = fPositionne(id)

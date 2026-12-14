@@ -7,7 +7,7 @@
 
 PROCEDURE PUBLIQUE scenario_charge_png_nominal()
 	couleurRouge est un entier  = RVB(255, 0, 0)
-	cheminPNG    est une chaîne = fRepTemp() + fSep() + "test_charge_tmp.png"
+	cheminPNG    est une chaîne = fRépertoireTemp() + fSep() + "test_charge_tmp.png"
 	img          est une Image
 	imgChargee   est une Image
 	res          est un booléen
@@ -33,7 +33,7 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_charge_jpeg()
 	couleurVert est un entier  = RVB(0, 255, 0)
-	cheminJPEG  est une chaîne = fRepTemp() + fSep() + "test_charge_jpeg_tmp.jpg"
+	cheminJPEG  est une chaîne = fRépertoireTemp() + fSep() + "test_charge_jpeg_tmp.jpg"
 	img         est une Image
 	imgChargee  est une Image
 	res         est un booléen
@@ -55,7 +55,7 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_charge_bmp()
 	couleurBleu est un entier  = RVB(0, 0, 255)
-	cheminBMP   est une chaîne = fRepTemp() + fSep() + "test_charge_bmp_tmp.bmp"
+	cheminBMP   est une chaîne = fRépertoireTemp() + fSep() + "test_charge_bmp_tmp.bmp"
 	img         est une Image
 	imgChargee  est une Image
 	res         est un booléen
@@ -77,7 +77,7 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_sucre_syntaxique_chemin()
 	couleurJaune est un entier  = RVB(255, 255, 0)
-	cheminPNG    est une chaîne = fRepTemp() + fSep() + "test_sucre_tmp.png"
+	cheminPNG    est une chaîne = fRépertoireTemp() + fSep() + "test_sucre_tmp.png"
 	img          est une Image
 	imgChargee   est une Image
 	res          est un booléen
@@ -114,7 +114,7 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_charge_avec_imgdefaut()
 	couleurCyan est un entier  = RVB(0, 255, 255)
-	cheminPNG   est une chaîne = fRepTemp() + fSep() + "test_options_tmp.png"
+	cheminPNG   est une chaîne = fRépertoireTemp() + fSep() + "test_options_tmp.png"
 	img         est une Image
 	imgChargee  est une Image
 	res         est un booléen
@@ -135,7 +135,7 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_charge_avec_largeur_et_hauteur()
 	contenuSVG est une chaîne = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30" fill="#ff00ff"/></svg>`
-	cheminSVG  est une chaîne = fRepTemp() + fSep() + "test_dims_tmp.svg"
+	cheminSVG  est une chaîne = fRépertoireTemp() + fSep() + "test_dims_tmp.svg"
 	ecrit      est un booléen
 	imgChargee est une Image
 
@@ -155,7 +155,7 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_charge_avec_largeur_seule()
 	contenuSVG est une chaîne = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30" fill="#00ffff"/></svg>`
-	cheminSVG  est une chaîne = fRepTemp() + fSep() + "test_largeur_seule_tmp.svg"
+	cheminSVG  est une chaîne = fRépertoireTemp() + fSep() + "test_largeur_seule_tmp.svg"
 	ecrit      est un booléen
 	imgChargee est une Image
 
@@ -175,7 +175,7 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_charge_avec_options_et_dimensions()
 	contenuSVG est une chaîne = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30" fill="#ffff00"/></svg>`
-	cheminSVG  est une chaîne = fRepTemp() + fSep() + "test_options_dims_tmp.svg"
+	cheminSVG  est une chaîne = fRépertoireTemp() + fSep() + "test_options_dims_tmp.svg"
 	ecrit      est un booléen
 	imgChargee est une Image
 
@@ -195,7 +195,7 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_charge_avec_option_sans_dimensions()
 	contenuSVG est une chaîne = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30" fill="#808080"/></svg>`
-	cheminSVG  est une chaîne = fRepTemp() + fSep() + "test_option_seule_tmp.svg"
+	cheminSVG  est une chaîne = fRépertoireTemp() + fSep() + "test_option_seule_tmp.svg"
 	ecrit      est un booléen
 	imgChargee est une Image
 
@@ -219,7 +219,7 @@ FIN
 
 PROCEDURE PRIVÉE scenario_edge_chemin_utf8_accents()
 	couleurMagenta est un entier  = RVB(255, 0, 255)
-	cheminUTF8     est une chaîne = fRepTemp() + fSep() + "test_éàü_tmp.png"
+	cheminUTF8     est une chaîne = fRépertoireTemp() + fSep() + "test_éàü_tmp.png"
 	img            est une Image
 	imgChargee     est une Image
 	res            est un booléen
@@ -244,7 +244,7 @@ PROCEDURE PRIVÉE scenario_edge_chemin_utf8_accents()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_svg_chemin_utf8_accents()
-	cheminSVG  est une chaîne = fRepTemp() + fSep() + "test_éàü_vect.svg"
+	cheminSVG  est une chaîne = fRépertoireTemp() + fSep() + "test_éàü_vect.svg"
 	contenuSVG est une chaîne = `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="9"><rect width="12" height="9" fill="#00ff00"/></svg>`
 	ecrit      est un booléen
 	imgChargee est une Image
@@ -267,7 +267,7 @@ FIN
 
 PROCEDURE PRIVÉE scenario_edge_image_1x1_pixel()
 	couleurBlanc est un entier  = RVB(255, 255, 255)
-	cheminPNG    est une chaîne = fRepTemp() + fSep() + "test_1x1_tmp.png"
+	cheminPNG    est une chaîne = fRépertoireTemp() + fSep() + "test_1x1_tmp.png"
 	img          est une Image
 	imgChargee   est une Image
 	res          est un booléen
@@ -289,7 +289,7 @@ FIN
 
 PROCEDURE PRIVÉE scenario_edge_imgdefaut_explicite_avec_dimensions()
 	contenuSVG est une chaîne = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30" fill="#ff8000"/></svg>`
-	cheminSVG  est une chaîne = fRepTemp() + fSep() + "test_imgdefaut_dims_tmp.svg"
+	cheminSVG  est une chaîne = fRépertoireTemp() + fSep() + "test_imgdefaut_dims_tmp.svg"
 	ecrit      est un booléen
 	imgChargee est une Image
 

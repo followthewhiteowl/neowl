@@ -33,6 +33,7 @@
 
 #include "owl_stdlib.h"
 #include "owl_registry.h"
+#include "owl_os.h"   /* owl_getenv / owl_fopen — frontiere UTF-8 */
 /* Guard requise : ce module include winsock2.h/windows.h plus bas et winnt.h
  * definit un TokenType qui colliderait avec scanner.h tire par owl_errors.h
  * via son API compile-aware. */
@@ -186,7 +187,7 @@ static int random_bytes(unsigned char* buf, size_t len) {
 #ifdef _WIN32
     return BCryptGenRandom(NULL, buf, (ULONG)len, BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0 ? 0 : -1;
 #else
-    FILE* f = fopen("/dev/urandom", "rb");
+    FILE* f = owl_fopen("/dev/urandom", "rb");
     if (!f) return -1;
     size_t n = fread(buf, 1, len, f);
     fclose(f);
@@ -873,20 +874,20 @@ static int resolve_proxy(const char* opt_proxy, int opt_proxy_len,
 
     if (opt_proxy_len > 0) return parse_proxy(opt_proxy, opt_proxy_len, px);
 
-    const char* env_no = getenv("no_proxy");
-    if (env_no == NULL) env_no = getenv("NO_PROXY");
+    const char* env_no = owl_getenv("no_proxy");
+    if (env_no == NULL) env_no = owl_getenv("NO_PROXY");
     if (env_no && host_in_no_proxy(host, env_no, (int)strlen(env_no))) {
         px->valid = 0; return -1;
     }
 
     const char* env = NULL;
     if (is_https) {
-        env = getenv("https_proxy");
-        if (!env) env = getenv("HTTPS_PROXY");
+        env = owl_getenv("https_proxy");
+        if (!env) env = owl_getenv("HTTPS_PROXY");
     }
     if (!env) {
-        env = getenv("http_proxy");
-        if (!env) env = getenv("HTTP_PROXY");
+        env = owl_getenv("http_proxy");
+        if (!env) env = owl_getenv("HTTP_PROXY");
     }
     if (!env || !*env) { px->valid = 0; return -1; }
     return parse_proxy(env, (int)strlen(env), px);
@@ -2124,7 +2125,7 @@ static void make_boundary(char* out, int cap) {
 
 /* Read full file into a malloc'd buffer. Returns NULL on error. */
 static char* read_file_all(const char* path, int* out_len) {
-    FILE* f = fopen(path, "rb");
+    FILE* f = owl_fopen(path, "rb");
     if (!f) return NULL;
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);
@@ -2532,7 +2533,7 @@ static int do_http_request(const ParsedURL* u, HttpOpts* o, ByteBuf* resp_body) 
         if (o->save_to_len >= (int)sizeof(zpath)) { conn_close(&c); return -1; }
         memcpy(zpath, o->save_to, o->save_to_len);
         zpath[o->save_to_len] = '\0';
-        save_fp = fopen(zpath, "wb");
+        save_fp = owl_fopen(zpath, "wb");
         if (!save_fp) { conn_close(&c); return -1; }
         sink.file = save_fp;
     } else {

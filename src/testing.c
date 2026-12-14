@@ -2,6 +2,7 @@
 #include "testing.h"
 #include "vm.h"
 #include "value.h"
+#include "owl_os.h"   /* owl_getenv / owl_fullpath — frontiere UTF-8 */
 #include "object.h"
 #include "owl_stdlib.h"
 #include "owl_registry.h"
@@ -46,7 +47,7 @@ static bool g_color_enabled = false;
  *     terminaux Windows, ils apparaîtront comme du texte brut.
  *     Si nécessaire, exporter NO_COLOR=1. */
 static void color_init(void) {
-    if (getenv("NO_COLOR") != NULL) { g_color_enabled = false; return; }
+    if (owl_getenv("NO_COLOR") != NULL) { g_color_enabled = false; return; }
     if (!isatty_fd(fileno_fd(stdout))) { g_color_enabled = false; return; }
     g_color_enabled = true;
 }
@@ -763,7 +764,7 @@ static int dirname_len(const char* path) {
 static void abs_normalized(const char* path, char* out, size_t outSize) {
     char tmp[1024];
 #ifdef _WIN32
-    if (_fullpath(tmp, path, sizeof(tmp)) == NULL) {
+    if (owl_fullpath(tmp, path, sizeof(tmp)) != 0) {
         snprintf(tmp, sizeof(tmp), "%s", path);
     }
 #else

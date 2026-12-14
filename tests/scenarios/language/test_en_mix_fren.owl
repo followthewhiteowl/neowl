@@ -30,7 +30,6 @@ FIN
 // EN for loop + FR arithmetic assignment
 PROCEDURE PUBLIQUE scenario_en_for_fr_body()
 	nSomme est un entier = 0
-	i      is an integer
 	FOR i = 1 TO 4
 		nSomme = nSomme + i
 	END

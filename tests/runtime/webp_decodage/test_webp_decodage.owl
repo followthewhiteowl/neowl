@@ -4,8 +4,8 @@
 // RVB(12, 12, 12). Dimensions figées une fois pour toutes par le fichier
 // source, à ne pas confondre avec des valeurs magiques arbitraires.
 
-cheminWebp     est une chaîne = fRepTemp() + fSep() + "test_webp_decodage_fixture.webp"
-cheminInvalide est une chaîne = fRepTemp() + fSep() + "test_webp_decodage_invalide.webp"
+cheminWebp     est une chaîne = fRépertoireTemp() + fSep() + "test_webp_decodage_fixture.webp"
+cheminInvalide est une chaîne = fRépertoireTemp() + fSep() + "test_webp_decodage_invalide.webp"
 
 PROCEDURE PreparerFixtures()
 	octetsFixture est un buffer = fChargeBuffer("tests/runtime/webp_decodage/fixture.webp")

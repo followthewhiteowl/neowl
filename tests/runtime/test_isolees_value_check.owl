@@ -26,32 +26,32 @@ dbgVérifieVrai((frSansFichierCaché & frSansRépertoireCaché) = 0, "fr*: bits 
 // foBloqueLecture — verrou de partage : empêche les autres
 // ouvertures de LIRE le fichier jusqu'à fFerme.
 // ================================================================
-verrouDir est une chaîne = fRepTemp() + "/owl_test_bloque_lecture"
-SI fRepExiste(verrouDir) ALORS
-	fRepSupprime(verrouDir, Vrai)
+verrouDir est une chaîne = fRépertoireTemp() + "/owl_test_bloque_lecture"
+SI fRépertoireExiste(verrouDir) ALORS
+	fRépertoireSupprime(verrouDir, Vrai)
 FIN
-dbgVérifieVrai(fRepCree(verrouDir), "setup verrouDir")
+dbgVérifieVrai(fRépertoireCrée(verrouDir), "setup verrouDir")
 
 readLockPath est une chaîne = verrouDir + "/locked.dat"
 fSauveTexte(readLockPath, "contenu")
 
-hLock est un entier = fOuvre(readLockPath, foLectureEcriture + foBloqueLecture)
-dbgVérifieVrai(hLock > 0, "1ère ouverture avec foBloqueLecture réussit")
+hLock est un FichierDisque = fOuvre(readLockPath, foLectureEcriture + foBloqueLecture)
+dbgVérifieVrai(hLock..Handle > 0, "1ère ouverture avec foBloqueLecture réussit")
 
-// Tentative concurrente d'ouverture en lecture : doit être refusée (-1)
-hConcurrent est un entier = fOuvre(readLockPath, foLecture)
-dbgVérifieEgalité(hConcurrent,-1, "Ouverture concurrente en lecture refusée")
+// Tentative concurrente d'ouverture en lecture : doit être refusée (Null)
+hConcurrent est un FichierDisque = fOuvre(readLockPath, foLecture)
+dbgVérifieEgalité(hConcurrent, Null, "Ouverture concurrente en lecture refusée")
 
-fFerme(hLock)
+hLock.Ferme()
 
 // Après libération : ouverture en lecture re-fonctionne
-hAfter est un entier = fOuvre(readLockPath, foLecture)
-dbgVérifieVrai(hAfter > 0, "Ouverture en lecture re-OK après fFerme du verrou")
-SI hAfter > 0 ALORS
-	fFerme(hAfter)
+hAfter est un FichierDisque = fOuvre(readLockPath, foLecture)
+dbgVérifieVrai(hAfter..Handle > 0, "Ouverture en lecture re-OK après fermeture du verrou")
+SI hAfter <> Null ALORS
+	hAfter.Ferme()
 FIN
 
-dbgVérifieVrai(fRepSupprime(verrouDir, Vrai), "cleanup verrouDir")
+dbgVérifieVrai(fRépertoireSupprime(verrouDir, Vrai), "cleanup verrouDir")
 
 // ================================================================
 // Tri chaîne — bits tcc* d'options de comparaison. Tous câblés

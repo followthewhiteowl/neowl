@@ -14,7 +14,7 @@ FIN
 
 // Cas nominal : ouverture A->B->état, fermeture état->B->A (ordre inverse)
 PROCEDURE PUBLIQUE scenario_events_auto_cumulatifs_ordre_deux_modeles()
-	iDestination(iPDFGénérique, fRepTemp() + "\owl_test_etat_multi_events.pdf")
+	iDestination(iPDFGénérique, fRépertoireTemp() + "\owl_test_etat_multi_events.pdf")
 	iImprimeEtat(ETAT_MultiEvents)
 	iFinImprime()
 

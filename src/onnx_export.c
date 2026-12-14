@@ -14,6 +14,7 @@
  * Aucune allocation OWL / accès VM ici (symétrie avec onnx_import.c).
  */
 #include "onnx_export.h"
+#include "owl_os.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -477,7 +478,7 @@ bool onnx_export_write(OnnxExport* e, const char* path, char* err, size_t errlen
         return false;
     }
 
-    FILE* f = fopen(path, "wb");
+    FILE* f = owl_fopen(path, "wb");
     if (f == NULL) {
         pbuf_free(&model);
         if (err != NULL && errlen > 0) snprintf(err, errlen, "fichier non ouvrable en ecriture");

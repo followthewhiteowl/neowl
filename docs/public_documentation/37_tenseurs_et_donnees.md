@@ -218,9 +218,9 @@ normalisé dans `[0, 1]`), pour la détection d'objets.
 | `ChargeImagesAnnotéesDepuisYOLO(dossier)` | Images + fichiers `.txt` de boîtes (`classe cx cy largeur hauteur`) |
 
 ```owl
-racine est une chaîne = fRepTemp() + "\doc_ia_ds"
-fRepCree(racine + "\chat")
-fRepCree(racine + "\chien")
+racine est une chaîne = fRepertoireTemp() + "\doc_ia_ds"
+fRepertoireCree(racine + "\chat")
+fRepertoireCree(racine + "\chien")
 dSauveImage(dCréeImage(4, 4, RVB(0, 200, 0)), racine + "\chat\c1.png")
 dSauveImage(dCréeImage(4, 4, RVB(0, 200, 0)), racine + "\chat\c2.png")
 dSauveImage(dCréeImage(4, 4, RVB(200, 200, 0)), racine + "\chien\d1.png")
@@ -231,7 +231,7 @@ Trace(jeu..NbClasses)            // 2
 Trace(jeu..Classes[1])           // chat   — ordre alphabétique
 ex est un ImageÉtiquetée = jeu[1]
 Trace(ex..Étiquette)             // chat
-fRepSupprime(racine, frRécursif)
+fRepertoireSupprime(racine, frRécursif)
 ```
 
 Un `Dataset` expose `..Taille`, `..NbClasses`, `..Classes` (tableau
@@ -265,9 +265,9 @@ matérialiser tout le jeu d'un coup :
 | `jeu.SousEnsemble(début, fin)` / `.Subset` | Tranche `[début, fin[` en fractions, en un nouveau `Dataset` |
 
 ```owl
-racine est une chaîne = fRepTemp() + "\doc_ia_lots"
-fRepCree(racine + "\a")
-fRepCree(racine + "\b")
+racine est une chaîne = fRepertoireTemp() + "\doc_ia_lots"
+fRepertoireCree(racine + "\a")
+fRepertoireCree(racine + "\b")
 POUR n = 1 À 3
 	dSauveImage(dCréeImage(4, 4, RVB(0, 200, 0)), racine + "\a\a" + n + ".png")
 	dSauveImage(dCréeImage(4, 4, RVB(200, 0, 0)), racine + "\b\b" + n + ".png")
@@ -280,7 +280,7 @@ Y est un Tenseur = jeu.LotCibles(4, 1)
 Trace(Y..Valeur[1])              // 0    — indice de classe du 1er exemple
 sous est un Dataset de ImageÉtiquetée = jeu.SousEnsemble(0.0, 0.5)
 Trace(sous..Taille)              // 3    — première moitié
-fRepSupprime(racine, frRécursif)
+fRepertoireSupprime(racine, frRécursif)
 ```
 
 `.SousEnsemble` sert un **partage train / test déterministe** : deux
@@ -301,8 +301,8 @@ disque :
 
 ```owl
 InitHasard(1)
-racine est une chaîne = fRepTemp() + "\doc_ia_aug"
-fRepCree(racine + "\a")
+racine est une chaîne = fRepertoireTemp() + "\doc_ia_aug"
+fRepertoireCree(racine + "\a")
 POUR n = 1 À 4
 	dSauveImage(dCréeImage(8, 8, RVB(0, 200, 0)), racine + "\a\a" + n + ".png")
 FIN
@@ -312,7 +312,7 @@ jeu.RetournementHorizontalAléatoire()
 jeu.RecadrageAléatoire(4)
 X est un Tenseur = jeu.LotEntrées(4, 1)          // lot augmenté à la volée
 Trace(jeu..Taille)               // 4
-fRepSupprime(racine, frRécursif)
+fRepertoireSupprime(racine, frRécursif)
 ```
 
 L'augmentation ne s'applique qu'au jeu d'apprentissage ; le jeu

@@ -21,7 +21,7 @@ FEN_CadrageCoverImageFond est une Fenêtre
 			Hauteur                                   = 300
 			Disposition                               = dispLibre
 			Style..CadreExtérieur..CouleurFond        = RVB(255, 0, 255)
-			Style..CadreExtérieur..ImageFond..Source  = fRepTemp() + fSep() + "owl_test_2502_image_fond_cover.webp"
+			Style..CadreExtérieur..ImageFond..Source  = fRépertoireTemp() + fSep() + "owl_test_2502_image_fond_cover.webp"
 			Style..CadreExtérieur..ImageFond..Cadrage = cadRempli
 		FIN
 	FIN

@@ -14,7 +14,7 @@ FIN
 
 // Cas nominal : la globale déclarée dans le modèle est écrivable depuis l'état héritier
 PROCEDURE PUBLIQUE scenario_ecrit_globale_heritee_du_modele()
-	iDestination(iPDFGénérique, fRepTemp() + "\owl_test_etat_varglobale_ecriture.pdf")
+	iDestination(iPDFGénérique, fRépertoireTemp() + "\owl_test_etat_varglobale_ecriture.pdf")
 	iImprimeEtat(ETAT_GlobEcriture)
 	iFinImprime()
 

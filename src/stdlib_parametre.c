@@ -36,6 +36,7 @@
 
 #include "owl_stdlib.h"
 #include "owl_registry.h"
+#include "owl_os.h"   /* owl_getenv / owl_fopen — frontiere UTF-8 */
 #include "owl_errors.h"
 #include "sentinels.h"
 #include "table.h"
@@ -50,8 +51,7 @@
 #include <libxml/tree.h>
 
 #ifdef _WIN32
-  #include <direct.h>
-  #define param_mkdir_one(p)  _mkdir(p)
+  #define param_mkdir_one(p)  owl_mkdir_one(p)
   #define PARAM_SEP_CHAR      '\\'
 #else
   #include <sys/types.h>
@@ -491,7 +491,7 @@ static void ensure_parent_dirs(const char* path) {
 
 static char* read_whole_file(const char* path, int* outLen) {
     *outLen = 0;
-    FILE* f = fopen(path, "rb");
+    FILE* f = owl_fopen(path, "rb");
     if (f == NULL) return NULL;
     fseek(f, 0, SEEK_END);
     long size = ftell(f);
@@ -513,7 +513,7 @@ static void store_flush(void) {
     char* text = store_serialize();
     if (text == NULL) return;
     ensure_parent_dirs(g_source);
-    FILE* f = fopen(g_source, "wb");
+    FILE* f = owl_fopen(g_source, "wb");
     if (f != NULL) {
         fwrite(text, 1, strlen(text), f);
         fclose(f);
@@ -640,18 +640,18 @@ static Value fn_elements_de(int argCount, Value* args) {
 static void user_data_dir(char* out, int outSize) {
     out[0] = '\0';
 #ifdef _WIN32
-    const char* appdata = getenv("APPDATA");
+    const char* appdata = owl_getenv("APPDATA");
     if (appdata != NULL && appdata[0] != '\0') {
         snprintf(out, (size_t)outSize, "%s", appdata);
         return;
     }
-    const char* profile = getenv("USERPROFILE");
+    const char* profile = owl_getenv("USERPROFILE");
     if (profile != NULL && profile[0] != '\0') {
         snprintf(out, (size_t)outSize, "%s\\AppData\\Roaming", profile);
         return;
     }
 #else
-    const char* home = getenv("HOME");
+    const char* home = owl_getenv("HOME");
     if (home != NULL && home[0] != '\0') {
         snprintf(out, (size_t)outSize, "%s/.local/share", home);
         return;
@@ -659,9 +659,9 @@ static void user_data_dir(char* out, int outSize) {
 #endif
     /* Dernier recours : le dossier temporaire du systeme. Cas de figure d'un
      * environnement sans variable de profil (service, conteneur nu). */
-    const char* tmp = getenv("TEMP");
-    if (tmp == NULL) tmp = getenv("TMP");
-    if (tmp == NULL) tmp = getenv("TMPDIR");
+    const char* tmp = owl_getenv("TEMP");
+    if (tmp == NULL) tmp = owl_getenv("TMP");
+    if (tmp == NULL) tmp = owl_getenv("TMPDIR");
     if (tmp == NULL) tmp = "/tmp";
     snprintf(out, (size_t)outSize, "%s", tmp);
 }

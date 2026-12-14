@@ -267,7 +267,7 @@ PROCEDURE PUBLIQUE scenario_eis_fichier_eml()
 	e1..Message      = "Voici le compte-rendu de la réunion."
 	EmailConstruitSource(e1)
 
-	chemin est une chaîne = fRepTemp() + "\_tmp_eis_2083_fichier.eml"
+	chemin est une chaîne = fRépertoireTemp() + "\_tmp_eis_2083_fichier.eml"
 	fSupprime(chemin)
 	okEcrit est un booléen = fSauveTexte(chemin, e1..Source)
 	dbgVérifieVrai(okEcrit, "fSauveTexte écrit le fichier .eml")
@@ -287,7 +287,7 @@ FIN
 
 // Edge case : source vide — ne doit pas planter, échec propre.
 PROCEDURE PRIVÉE scenario_eis_edge_source_vide()
-	e est un Email
+	e  est un Email
 	ok est un booléen = EmailImporteSource(e)
 	dbgVérifieVrai(ok = Faux OU e..Expéditeur = "", "une source vide ne provoque pas de plantage : échec propre ou email vide")
 FIN

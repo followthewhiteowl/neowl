@@ -10,6 +10,7 @@
  * consomme au moins un octet). Aucune allocation OWL / accès VM ici.
  */
 #include "onnx_import.h"
+#include "owl_os.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -700,7 +701,7 @@ static void set_err(char* err, size_t errlen, const char* msg) {
 bool onnx_parse_file(const char* path, OnnxModel** out, char* err, size_t errlen) {
     *out = NULL;
 
-    FILE* f = fopen(path, "rb");
+    FILE* f = owl_fopen(path, "rb");
     if (f == NULL) { set_err(err, errlen, "fichier introuvable ou illisible"); return false; }
     if (fseek(f, 0, SEEK_END) != 0) { fclose(f); set_err(err, errlen, "fichier illisible"); return false; }
     long size = ftell(f);

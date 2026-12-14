@@ -72,11 +72,18 @@ static char* run_capture(const char* cmdline) {
  * la-bas) : sous Windows, cmd.exe (via _popen) ne retire QUE la paire de
  * guillemets la plus externe. */
 static char* run_owl_openapi(const char* owlBin, const char* fixture) {
-    char cmd[1024];
+    char cmd[1200];
+#ifdef _WIN32
+    /* cmd.exe (via _popen) ne retire QUE la paire de guillemets la plus
+     * externe : on double-encadre pour tolerer un chemin owl avec espaces. */
+    snprintf(cmd, sizeof cmd, "\"\"%s\" openapi %s 2>&1\"", owlBin, fixture);
+#else
+    /* sh (POSIX) : les guillemets externes du hack cmd.exe feraient traiter
+     * toute la commande comme UN mot ("not found" -> sortie vide). On quote
+     * juste le programme. */
     snprintf(cmd, sizeof cmd, "\"%s\" openapi %s 2>&1", owlBin, fixture);
-    char full[1200];
-    snprintf(full, sizeof full, "\"%s\"", cmd);
-    return run_capture(full);
+#endif
+    return run_capture(cmd);
 }
 
 /* ---- assertions JSON tolerantes pretty/compact -------------------- */

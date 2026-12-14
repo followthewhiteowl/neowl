@@ -45,6 +45,20 @@ static long long lsp_test_now_ms(void) {
 #endif
 }
 
+/* Prefixe file-URI aligne sur filepath_to_uri (lsp_handlers.c) : les URI
+ * attendues des tests sont construites en concatenant un chemin ABSOLU resolu
+ * (realpath / _fullpath) derriere ce prefixe. Sur POSIX le chemin commence par
+ * '/' qui fournit lui-meme le 3e slash RFC 8089 (file:///mnt/c/...), donc le
+ * prefixe n'en porte que deux ; sur Windows le chemin commence par la lettre de
+ * lecteur (c:/...) sans slash initial, donc le prefixe en porte trois
+ * (file:///c:/...). Un prefixe fixe "file:///" produisait 4 slashes sur POSIX
+ * (file:////mnt/c), divergent de l'URL RFC-correcte emise par owl. */
+#ifdef _WIN32
+#define TEST_URI_PREFIX "file:///"
+#else
+#define TEST_URI_PREFIX "file://"
+#endif
+
 /* ================================================================
  *  Test infrastructure
  * ================================================================ */
@@ -12030,6 +12044,7 @@ static void resolve_fixture_path(char* outBuf, size_t bufSize, const char* relPa
 #ifdef _WIN32
     _fullpath(outBuf, fixturePath, bufSize);
 #else
+    (void)bufSize;   /* realpath ecrit jusqu'a PATH_MAX, non borne par bufSize */
     realpath(fixturePath, outBuf);
 #endif
 }
@@ -12071,7 +12086,7 @@ static void test_cross_file_type_not_opened(void) {
     resolve_fixture_path(consumerPath, sizeof(consumerPath), "workspace_type_crossfile/models/config.owl");
 
     /* Convertir path absolu → URI file:// (normaliser separateurs pour URI). */
-    snprintf(consumerUri, sizeof(consumerUri), "file:///%s", consumerPath);
+    snprintf(consumerUri, sizeof(consumerUri), TEST_URI_PREFIX "%s", consumerPath);
     for (char* p = consumerUri + 8; *p; p++) {
         if (*p == '\\') *p = '/';
     }
@@ -12121,8 +12136,8 @@ static void test_cross_file_priority_opened_over_disk(void) {
     resolve_fixture_path(consumerPath, sizeof(consumerPath), "workspace_type_crossfile/models/config.owl");
 
     /* Convertir paths absolus → URIs file://. */
-    snprintf(cBaseUri, sizeof(cBaseUri), "file:///%s", cBasePath);
-    snprintf(consumerUri, sizeof(consumerUri), "file:///%s", consumerPath);
+    snprintf(cBaseUri, sizeof(cBaseUri), TEST_URI_PREFIX "%s", cBasePath);
+    snprintf(consumerUri, sizeof(consumerUri), TEST_URI_PREFIX "%s", consumerPath);
     for (char* p = cBaseUri + 8; *p; p++) if (*p == '\\') *p = '/';
     for (char* p = consumerUri + 8; *p; p++) if (*p == '\\') *p = '/';
 
@@ -12952,7 +12967,7 @@ static void test_definition_theme_ref_to_companion(void) {
 
 /* Helper : chemin fixture -> URI file:///... (separateurs normalises). */
 static void fix1017_path_to_uri(const char* path, char* outUri, size_t sz) {
-    snprintf(outUri, sz, "file:///%s", path);
+    snprintf(outUri, sz, TEST_URI_PREFIX "%s", path);
     for (char* p = outUri + 8; *p; p++) {
         if (*p == '\\') *p = '/';
     }
@@ -13729,7 +13744,7 @@ static void setup_collection_fixture(const char** outProjUri) {
     char projPath[512];
     resolve_fixture_path(workspaceRoot, sizeof(workspaceRoot), "collection");
     resolve_fixture_path(projPath, sizeof(projPath), "collection/projet.owl");
-    snprintf(projUri, sizeof(projUri), "file:///%s", projPath);
+    snprintf(projUri, sizeof(projUri), TEST_URI_PREFIX "%s", projPath);
     for (char* q = projUri + 8; *q; q++) if (*q == '\\') *q = '/';
     /* Buffer ouvert = contenu disque de projet.owl (lignes ci-dessous). */
     const char* projSrc =
@@ -13799,7 +13814,7 @@ static void test_completion_collection_global_closed(void) {
     char projPath[512];
     resolve_fixture_path(workspaceRoot, sizeof(workspaceRoot), "collection");
     resolve_fixture_path(projPath, sizeof(projPath), "collection/projet.owl");
-    snprintf(projUri, sizeof(projUri), "file:///%s", projPath);
+    snprintf(projUri, sizeof(projUri), TEST_URI_PREFIX "%s", projPath);
     for (char* q = projUri + 8; *q; q++) if (*q == '\\') *q = '/';
     /* Buffer ouvert = voisin ; ligne 2 = statement en cours de frappe (prefixe
      * vide apres le tab -> liste complete). utils.owl (gVersion/gMode) FERME. */
@@ -13868,7 +13883,7 @@ static void test_completion_collection_global_window_closed(void) {
     char wMainPath[512];
     resolve_fixture_path(workspaceRoot, sizeof(workspaceRoot), "collection_window");
     resolve_fixture_path(wMainPath, sizeof(wMainPath), "collection_window/w_Main.owl");
-    snprintf(wMainUri, sizeof(wMainUri), "file:///%s", wMainPath);
+    snprintf(wMainUri, sizeof(wMainUri), TEST_URI_PREFIX "%s", wMainPath);
     for (char* q = wMainUri + 8; *q; q++) if (*q == '\\') *q = '/';
     /* Buffer ouvert = la fenetre ; ligne 5 = statement en cours de frappe dans
      * le corps de surClic (prefixe vide -> liste complete). CPR_Analysis FERME. */
@@ -13906,8 +13921,8 @@ static void test_completion_collection_global_window_open(void) {
     resolve_fixture_path(workspaceRoot, sizeof(workspaceRoot), "collection_window");
     resolve_fixture_path(wMainPath, sizeof(wMainPath), "collection_window/w_Main.owl");
     resolve_fixture_path(cprPath, sizeof(cprPath), "collection_window/CPR_Analysis.owl");
-    snprintf(wMainUri, sizeof(wMainUri), "file:///%s", wMainPath);
-    snprintf(cprUri, sizeof(cprUri), "file:///%s", cprPath);
+    snprintf(wMainUri, sizeof(wMainUri), TEST_URI_PREFIX "%s", wMainPath);
+    snprintf(cprUri, sizeof(cprUri), TEST_URI_PREFIX "%s", cprPath);
     for (char* q = wMainUri + 8; *q; q++) if (*q == '\\') *q = '/';
     for (char* q = cprUri + 8; *q; q++) if (*q == '\\') *q = '/';
     const char* wMainSrc =
@@ -13961,8 +13976,8 @@ static void test_completion_collection_global_no_init_parity(void) {
     resolve_fixture_path(workspaceRoot, sizeof(workspaceRoot), "collection_window");
     resolve_fixture_path(wMainPath, sizeof(wMainPath), "collection_window/w_Main.owl");
     resolve_fixture_path(cprPath, sizeof(cprPath), "collection_window/CPR_Analysis.owl");
-    snprintf(wMainUri, sizeof(wMainUri), "file:///%s", wMainPath);
-    snprintf(cprUri, sizeof(cprUri), "file:///%s", cprPath);
+    snprintf(wMainUri, sizeof(wMainUri), TEST_URI_PREFIX "%s", wMainPath);
+    snprintf(cprUri, sizeof(cprUri), TEST_URI_PREFIX "%s", cprPath);
     for (char* q = wMainUri + 8; *q; q++) if (*q == '\\') *q = '/';
     for (char* q = cprUri + 8; *q; q++) if (*q == '\\') *q = '/';
     const char* wMainSrc =
@@ -14012,7 +14027,7 @@ static void test_completion_propvalue_global_collection_closed(void) {
     char wMainPath[512];
     resolve_fixture_path(workspaceRoot, sizeof(workspaceRoot), "collection_window");
     resolve_fixture_path(wMainPath, sizeof(wMainPath), "collection_window/w_Main.owl");
-    snprintf(wMainUri, sizeof(wMainUri), "file:///%s", wMainPath);
+    snprintf(wMainUri, sizeof(wMainUri), TEST_URI_PREFIX "%s", wMainPath);
     for (char* q = wMainUri + 8; *q; q++) if (*q == '\\') *q = '/';
     /* Ligne 5 : `sai..Valeur = ` — position valeur d'une propriete. Le recepteur
      * `sai` n'a pas besoin d'etre declare : propValueContext s'arme sur la forme
@@ -14061,8 +14076,8 @@ static void test_completion_propvalue_global_collection_open(void) {
     resolve_fixture_path(workspaceRoot, sizeof(workspaceRoot), "collection_window");
     resolve_fixture_path(wMainPath, sizeof(wMainPath), "collection_window/w_Main.owl");
     resolve_fixture_path(cprPath, sizeof(cprPath), "collection_window/CPR_Analysis.owl");
-    snprintf(wMainUri, sizeof(wMainUri), "file:///%s", wMainPath);
-    snprintf(cprUri, sizeof(cprUri), "file:///%s", cprPath);
+    snprintf(wMainUri, sizeof(wMainUri), TEST_URI_PREFIX "%s", wMainPath);
+    snprintf(cprUri, sizeof(cprUri), TEST_URI_PREFIX "%s", cprPath);
     for (char* q = wMainUri + 8; *q; q++) if (*q == '\\') *q = '/';
     for (char* q = cprUri + 8; *q; q++) if (*q == '\\') *q = '/';
     const char* wMainSrc =
@@ -14126,7 +14141,7 @@ static void setup_1219_fixture(const char** outProjUri) {
     char projPath[512];
     resolve_fixture_path(workspaceRoot, sizeof(workspaceRoot), "collision");
     resolve_fixture_path(projPath, sizeof(projPath), "collision/projet.owl");
-    snprintf(projUri, sizeof(projUri), "file:///%s", projPath);
+    snprintf(projUri, sizeof(projUri), TEST_URI_PREFIX "%s", projPath);
     for (char* q = projUri + 8; *q; q++) if (*q == '\\') *q = '/';
     /* Buffer ouvert = contenu disque de projet.owl. */
     const char* projSrc =
@@ -17499,7 +17514,7 @@ static void test_cross_file_champ_prefixed_controls(void) {
     resolve_fixture_path(consumerPath, sizeof(consumerPath),
                          "workspace_completion_controles/views/autre.owl");
 
-    snprintf(consumerUri, sizeof(consumerUri), "file:///%s", consumerPath);
+    snprintf(consumerUri, sizeof(consumerUri), TEST_URI_PREFIX "%s", consumerPath);
     for (char* p = consumerUri + 8; *p; p++) {
         if (*p == '\\') *p = '/';
     }
@@ -18220,7 +18235,7 @@ static void setup_theme_workspace(char* outUri, size_t outUriSize,
                          "theme_ws");
     resolve_fixture_path(consumerPath, sizeof(consumerPath),
                          "theme_ws/FEN_Consommateur.owl");
-    snprintf(outUri, outUriSize, "file:///%s", consumerPath);
+    snprintf(outUri, outUriSize, TEST_URI_PREFIX "%s", consumerPath);
     for (char* p = outUri + 8; *p; p++) {
         if (*p == '\\') *p = '/';
     }
@@ -18466,6 +18481,13 @@ static void test_theme_completion_fallback_all_when_no_receiver(void) {
  * path source de ce fichier (__FILE__ = tests/lsp/lsp_test_main.c).
  * Portable Windows/Linux, meme pattern que resolve_fixture_path. */
 static void resolve_owl_exe_path(char* outBuf, size_t bufSize) {
+    /*  : la batterie passe OWL_EXE = chemin REEL du owl (natif WSL2).
+     * Sinon le fallback __FILE__ pointe le build-dir de COMPILATION — en WSL le
+     * binaire est compile depuis /mnt/c ou build/ contient owl.exe (Windows),
+     * PAS le owl Linux -> realpath echoue -> spawn du resident/check impossible. */
+    const char* envExe = getenv("OWL_EXE");
+    if (envExe && *envExe) { snprintf(outBuf, bufSize, "%s", envExe); return; }
+
     char testFilePath[512];
     char testDir[512];
 
@@ -18484,6 +18506,7 @@ static void resolve_owl_exe_path(char* outBuf, size_t bufSize) {
     snprintf(exePath, sizeof(exePath), "%s/../../build/owl.exe", testDir);
     _fullpath(outBuf, exePath, bufSize);
 #else
+    (void)bufSize;   /* realpath ecrit jusqu'a PATH_MAX, non borne par bufSize */
     char exePath[512];
     snprintf(exePath, sizeof(exePath), "%s/../../build/owl", testDir);
     realpath(exePath, outBuf);
@@ -18610,8 +18633,8 @@ static void test_feat1246_lot2_overlay_reflects_open_buffer_not_disk(void) {
     resolve_fixture_path(fixtureDir, sizeof(fixtureDir), "overlay");
 
     char uriA[600], uriB[600];
-    snprintf(uriA, sizeof(uriA), "file:///%s/fichierA.owl", fixtureDir);
-    snprintf(uriB, sizeof(uriB), "file:///%s/fichierB.owl", fixtureDir);
+    snprintf(uriA, sizeof(uriA), TEST_URI_PREFIX "%s/fichierA.owl", fixtureDir);
+    snprintf(uriB, sizeof(uriB), TEST_URI_PREFIX "%s/fichierB.owl", fixtureDir);
     /* Normalise les backslashes Windows en '/' pour un file:// propre. */
     for (char* p = uriA; *p; p++) if (*p == '\\') *p = '/';
     for (char* p = uriB; *p; p++) if (*p == '\\') *p = '/';
@@ -18694,8 +18717,8 @@ static void test_feat1263_script_mode_checks_folder_neighbor_seen(void) {
     resolve_fixture_path(fixtureDir, sizeof(fixtureDir), "script_scope");
 
     char uriA[600], uriB[600];
-    snprintf(uriA, sizeof(uriA), "file:///%s/fichierA.owl", fixtureDir);
-    snprintf(uriB, sizeof(uriB), "file:///%s/fichierB.owl", fixtureDir);
+    snprintf(uriA, sizeof(uriA), TEST_URI_PREFIX "%s/fichierA.owl", fixtureDir);
+    snprintf(uriB, sizeof(uriB), TEST_URI_PREFIX "%s/fichierB.owl", fixtureDir);
     /* Normalise les backslashes Windows en '/' pour un file:// propre. */
     for (char* p = uriA; *p; p++) if (*p == '\\') *p = '/';
     for (char* p = uriB; *p; p++) if (*p == '\\') *p = '/';
@@ -18783,7 +18806,7 @@ static void test_fix2126_timeout_no_clobber_active_diagnostics(void) {
     resolve_fixture_path(fixtureDir, sizeof(fixtureDir), "bigoutput");
 
     char uriA[600];
-    snprintf(uriA, sizeof(uriA), "file:///%s/classe_01.owl", fixtureDir);
+    snprintf(uriA, sizeof(uriA), TEST_URI_PREFIX "%s/classe_01.owl", fixtureDir);
     for (char* p = uriA; *p; p++) if (*p == '\\') *p = '/';
 
     for (int i = 0; i < lspServer.documentCount; i++) free(lspServer.documents[i].content);
@@ -18936,8 +18959,8 @@ static void test_fix1471_script_neighbor_navigable_at_real_position(void) {
     resolve_fixture_path(fixtureDir, sizeof(fixtureDir), "script_neighbor");
 
     char uriScript[600], uriVoisin[600];
-    snprintf(uriScript, sizeof(uriScript), "file:///%s/script.owl", fixtureDir);
-    snprintf(uriVoisin, sizeof(uriVoisin), "file:///%s/FEN_Voisin.owl", fixtureDir);
+    snprintf(uriScript, sizeof(uriScript), TEST_URI_PREFIX "%s/script.owl", fixtureDir);
+    snprintf(uriVoisin, sizeof(uriVoisin), TEST_URI_PREFIX "%s/FEN_Voisin.owl", fixtureDir);
     for (char* p = uriScript; *p; p++) if (*p == '\\') *p = '/';
     for (char* p = uriVoisin; *p; p++) if (*p == '\\') *p = '/';
 
@@ -19013,8 +19036,8 @@ static void test_fix1471_script_neighbor_diagnostic_cleared_after_fix(void) {
     resolve_fixture_path(fixtureDir, sizeof(fixtureDir), "script_neighbor");
 
     char uriScript[600], uriVoisin[600];
-    snprintf(uriScript, sizeof(uriScript), "file:///%s/script.owl", fixtureDir);
-    snprintf(uriVoisin, sizeof(uriVoisin), "file:///%s/FEN_Voisin.owl", fixtureDir);
+    snprintf(uriScript, sizeof(uriScript), TEST_URI_PREFIX "%s/script.owl", fixtureDir);
+    snprintf(uriVoisin, sizeof(uriVoisin), TEST_URI_PREFIX "%s/FEN_Voisin.owl", fixtureDir);
     for (char* p = uriScript; *p; p++) if (*p == '\\') *p = '/';
     for (char* p = uriVoisin; *p; p++) if (*p == '\\') *p = '/';
 
@@ -19386,8 +19409,8 @@ static void test_fix1597_pipeline_end_char_from_open_buffer(void) {
     resolve_fixture_path(fixtureDir, sizeof(fixtureDir), "script_neighbor");
 
     char uriScript[600], uriVoisin[600];
-    snprintf(uriScript, sizeof(uriScript), "file:///%s/script.owl", fixtureDir);
-    snprintf(uriVoisin, sizeof(uriVoisin), "file:///%s/FEN_Voisin.owl", fixtureDir);
+    snprintf(uriScript, sizeof(uriScript), TEST_URI_PREFIX "%s/script.owl", fixtureDir);
+    snprintf(uriVoisin, sizeof(uriVoisin), TEST_URI_PREFIX "%s/FEN_Voisin.owl", fixtureDir);
     for (char* p = uriScript; *p; p++) if (*p == '\\') *p = '/';
     for (char* p = uriVoisin; *p; p++) if (*p == '\\') *p = '/';
 
@@ -19495,15 +19518,20 @@ static void test_fix1597_pipeline_uri_percent_encoded_mismatch(void) {
     resolve_fixture_path(fixtureDir, sizeof(fixtureDir), "script_neighbor");
 
     char uriScript[600], uriVoisin[600];
-    snprintf(uriScript, sizeof(uriScript), "file:///%s/script.owl", fixtureDir);
-    snprintf(uriVoisin, sizeof(uriVoisin), "file:///%s/FEN_Voisin.owl", fixtureDir);
+    snprintf(uriScript, sizeof(uriScript), TEST_URI_PREFIX "%s/script.owl", fixtureDir);
+    snprintf(uriVoisin, sizeof(uriVoisin), TEST_URI_PREFIX "%s/FEN_Voisin.owl", fixtureDir);
     for (char* p = uriScript; *p; p++) if (*p == '\\') *p = '/';
     for (char* p = uriVoisin; *p; p++) if (*p == '\\') *p = '/';
 
     /* Forme PERCENT-ENCODEE facon VSCode : file:///c%3A/... (drive minuscule
      * + %3A a la place du `:`). C'est cette forme qui est stockee cote
-     * document ouvert, alors que le pipeline --check derive uriVoisin (cru). */
+     * document ouvert, alors que le pipeline --check derive uriVoisin (cru).
+     * Le percent-encodage ne concerne que le `:` de la lettre de lecteur
+     * Windows ; un chemin absolu POSIX (file:///mnt/c/...) n'a pas de drive a
+     * encoder -> on stocke l'URI crue, le test valide alors la resolution
+     * nominale (sans divergence d'encodage, specifique a Windows). */
     char uriVoisinEnc[640];
+#ifdef _WIN32
     {
         const char* rest = uriVoisin + 8; /* apres "file:///" -> "X:/..." */
         char drive = rest[0];
@@ -19511,6 +19539,9 @@ static void test_fix1597_pipeline_uri_percent_encoded_mismatch(void) {
         /* rest[1] == ':' garanti par la construction file:///<drive>:/... */
         snprintf(uriVoisinEnc, sizeof(uriVoisinEnc), "file:///%c%%3A%s", drive, rest + 2);
     }
+#else
+    snprintf(uriVoisinEnc, sizeof(uriVoisinEnc), "%s", uriVoisin);
+#endif
 
     for (int i = 0; i < lspServer.documentCount; i++) free(lspServer.documents[i].content);
     lspServer.documentCount = 2;

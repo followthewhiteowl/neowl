@@ -19,7 +19,7 @@ FEN_CadrageHomothetiqueNonRegression est une Fenêtre
 			Hauteur                            = 300
 			Cadrage                            = cadHomothetique
 			Style..CadreExtérieur..CouleurFond = RVB(255, 0, 255)
-			Image                              = fRepTemp() + fSep() + "owl_test_2502_champ_image_homothetique.webp"
+			Image                              = fRépertoireTemp() + fSep() + "owl_test_2502_champ_image_homothetique.webp"
 		FIN
 	FIN
 FIN

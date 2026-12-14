@@ -1,0 +1,102 @@
+// @sujet : JSONSérialise, JSONVersChaîne
+// @résumé : Un Buffer (suite d'octets binaire) n'a pas de représentation JSON
+//           native. À la sérialisation, il est encodé en chaîne Base64 (alphabet
+//           standard). C'est une conversion de sortie : le document JSON ne
+//           retype jamais une chaîne Base64 en buffer au parse — l'appel à
+//           Base64VersChaîne reste à la charge de l'application.
+
+
+// Un buffer affecté à une clé d'objet JSON (j["clé"] = buffer) est sérialisé en
+// chaîne Base64. Les octets 00 FF 0A 42 donnent "AP8KQg==".
+PROCEDURE PUBLIQUE scenario_index_objet_buffer_base64()
+	buf est un buffer = HexaVersChaîne("00FF0A42")
+
+	j est un JSON = ChaîneVersJSON("{}")
+	j["data"] = buf
+
+	sRes est une chaîne = JSONVersChaîne(j, psdMinifie)
+	dbgVérifieEgalité(sRes, `{"data":"AP8KQg=="}`, "buffer en clé d'objet → Base64")
+FIN
+
+
+// Même conversion par affectation d'un membre (jDoc.membre = buffer).
+PROCEDURE PUBLIQUE scenario_membre_buffer_base64()
+	buf est un buffer = HexaVersChaîne("00FF0A42")
+
+	jDoc est un JSON = ChaîneVersJSON("{}")
+	jDoc.data = buf
+
+	sRes est une chaîne = JSONVersChaîne(jDoc, psdMinifie)
+	dbgVérifieEgalité(sRes, `{"data":"AP8KQg=="}`, "buffer en membre JSON → Base64")
+FIN
+
+
+// Un buffer ajouté à un tableau JSON (.Ajoute) suit la même règle.
+PROCEDURE PUBLIQUE scenario_tableau_ajoute_buffer_base64()
+	buf est un buffer = HexaVersChaîne("00FF0A42")
+
+	j est un JSON = ChaîneVersJSON("[]")
+	j.Ajoute(buf)
+
+	sRes est une chaîne = JSONVersChaîne(j, psdMinifie)
+	dbgVérifieEgalité(sRes, `["AP8KQg=="]`, "buffer ajouté à un tableau JSON → Base64")
+FIN
+
+
+// JSONSérialise d'une valeur contenant un buffer (ici une ligne SQL, qui est un
+// tableau associatif) produit la même chaîne Base64 — même cœur de sérialisation.
+PROCEDURE PUBLIQUE scenario_blob_sqlite_bout_en_bout()
+	cnx est une sqlConnexion
+	cnx..Provider = sqlSqlite
+	cnx..Source   = ":memory:"
+	cnx.Ouvre()
+
+	reqCree est une sqlRequête
+	reqCree..Code = "CREATE TABLE fichier (nom TEXT, data BLOB)"
+	SQLEnvoie(cnx, reqCree)
+
+	reqIns est une sqlRequête
+	reqIns..Code = "INSERT INTO fichier (nom, data) VALUES ('a', X'00FF0A42')"
+	SQLEnvoie(cnx, reqIns)
+
+	reqSel est une sqlRequête
+	reqSel..Code = "SELECT data FROM fichier"
+	rep est une sqlRéponse = SQLEnvoie(cnx, reqSel)
+
+	ligne est un tableau associatif = rep..Lignes[1]
+	sRes est une chaîne = JSONSérialise(ligne, psdMinifie)
+	dbgVérifieEgalité(sRes, `{"data":"AP8KQg=="}`, "colonne BLOB sérialisée → Base64")
+
+	cnx.Ferme()
+FIN
+
+
+// Aller-retour mesurable : la chaîne Base64 produite redonne les octets
+// d'origine une fois décodée par Base64VersChaîne.
+PROCEDURE PUBLIQUE scenario_round_trip_octets()
+	buf est un buffer = HexaVersChaîne("00FF0A42")
+
+	j est un JSON = ChaîneVersJSON("{}")
+	j["d"] = buf
+	sSerialise est une chaîne = JSONVersChaîne(j, psdMinifie)
+
+	// Relire la chaîne Base64 depuis le document, puis décoder.
+	j2 est un JSON = ChaîneVersJSON(sSerialise)
+	sB64 est une chaîne = j2.d
+	dbgVérifieEgalité(sB64, "AP8KQg==", "Base64 relu depuis le document")
+
+	octets est une chaîne = Base64VersChaîne(sB64)
+	dbgVérifieEgalité(ChaîneVersHexa(octets), "00FF0A42", "décodage Base64 → octets d'origine")
+FIN
+
+
+// Buffer vide : chaîne vide "", pas null.
+PROCEDURE PRIVÉE scenario_buffer_vide()
+	vide est un buffer = ChaîneVersBuffer("")
+
+	j est un JSON = ChaîneVersJSON("{}")
+	j["v"] = vide
+
+	sRes est une chaîne = JSONVersChaîne(j, psdMinifie)
+	dbgVérifieEgalité(sRes, `{"v":""}`, "buffer vide → chaîne vide, pas null")
+FIN

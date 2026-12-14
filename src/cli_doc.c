@@ -14,6 +14,7 @@
 
 #include "cli_doc.h"
 #include "cli_colors.h"
+#include "owl_os.h"           /* owl_getenv / owl_fopen — frontiere UTF-8 */
 #include "common.h"           /* OWL_VERSION */
 #include "embedded_docs.h"
 #include "owl_registry.h"
@@ -137,7 +138,7 @@ static void parse_doc_opts(int argc, char** argv, DocOpts* opts,
      * Priorité : --plain > --json > --color > AUTO. */
     if (opts->plain || opts->json) {
         cli_colors_force(CLI_COLOR_PLAIN);
-    } else if (opts->force_color || getenv("FORCE_COLOR")) {
+    } else if (opts->force_color || owl_getenv("FORCE_COLOR")) {
         cli_colors_force(CLI_COLOR_FORCE);
     } else {
         cli_colors_force(CLI_COLOR_AUTO);
@@ -1406,6 +1407,10 @@ static void print_help_top(void) {
            C_CMD, C_RESET, C_ARG, C_RESET);
     printf("  %sowl mcp%s                  serveur MCP (outils IA) sur stdin/stdout\n",
            C_CMD, C_RESET);
+
+    printf("\n%sDistribuer%s\n", C_SECTION, C_RESET);
+    printf("  %sowl learn packaging%s     créer un exécutable natif autonome %s(outil owl-build)%s\n",
+           C_CMD, C_RESET, C_DIM, C_RESET);
 
     printf("\n%sOutils dev%s\n", C_SECTION, C_RESET);
     printf("  %sowl --check%s %s<fichier>%s    diagnostic compile-only (sortie JSON)\n",
@@ -4769,6 +4774,128 @@ static const char* type_to_lang(const char* descFR, const char* descEN, DocLang 
     return "";
 }
 
+/* ----------------------------------------------------------------------
+ * Méthodes « pures » d'un type, enregistrées via owl_register_method
+ * (ex FichierDisque, zipArchive, buffer) — PAS de methodBinding déclaratif
+ * sur une native globale. print_methods_for_type ne les voit pas car il
+ * n'itère que les methodBindings du registry : ces méthodes étaient donc
+ * invisibles de `owl explain <Type>`. On énumère le method_catalog, on
+ * matche le receiver sur le nom canonique du type (case+accent insensible),
+ * on collapse les paires FR/EN (même NativeFn, la 1re occurrence = forme FR
+ * canon, la 2e = alias EN), et on EXCLUT ce qui est déjà couvert par un
+ * methodBinding non-interne (dédup par pointeur d'impl) pour ne pas doubler
+ * les méthodes des primitifs, enregistrées des deux côtés.
+ * ---------------------------------------------------------------------- */
+typedef struct {
+    const char*         nameFR;  /* 1re forme enregistrée (FR canon) */
+    const char*         nameEN;  /* 2e alias, NULL si absent */
+    NativeFn            fn;
+    int                 arity;
+    const OwlNativeDef*  parent; /* def parente pour la desc, peut être NULL */
+} CatalogMethod;
+
+static int collect_catalog_methods(const char* type_name,
+                                   CatalogMethod* out, int max) {
+    if (!type_name || !*type_name) return 0;
+    int total = owl_registry_count();
+    int mcc = method_catalog_count();
+    int n = 0;
+    for (int i = 0; i < mcc; i++) {
+        const char* typeName = NULL;
+        const MethodEntry* me = method_catalog_at(i, &typeName);
+        if (!me || !me->name || !typeName) continue;
+        if (!word_eq_ci(typeName, (long)strlen(typeName), type_name)) continue;
+
+        /* Déjà imprimée par print_methods_for_type (methodBinding non-interne) ? */
+        bool covered = false;
+        for (int j = 0; j < total; j++) {
+            const OwlNativeDef* d = owl_registry_at(j);
+            if (!d || (d->flags & OWL_NAT_INTERNAL)) continue;
+            if (d->impl != me->function) continue;
+            if (preferred_method_binding(d, type_name, DOC_LANG_FR)) {
+                covered = true; break;
+            }
+        }
+        if (covered) continue;
+
+        /* Collapse FR/EN : même NativeFn déjà collectée → attache l'alias EN. */
+        bool merged = false;
+        for (int s = 0; s < n; s++) {
+            if (out[s].fn == me->function) {
+                if (!out[s].nameEN) out[s].nameEN = me->name;
+                merged = true; break;
+            }
+        }
+        if (merged) continue;
+        if (n >= max) break;
+
+        /* Résout une def parente (pour la desc) — peut rester NULL (méthode pure). */
+        const OwlNativeDef* parent = NULL;
+        for (int j = 0; j < total; j++) {
+            const OwlNativeDef* d = owl_registry_at(j);
+            if (d && d->impl == me->function) {
+                if (!parent || (parent->flags & OWL_NAT_INTERNAL)) parent = d;
+            }
+        }
+        out[n].nameFR = me->name;
+        out[n].nameEN = NULL;
+        out[n].fn     = me->function;
+        out[n].arity  = me->arity;
+        out[n].parent = parent;
+        n++;
+    }
+    return n;
+}
+
+/* Rendu texte des méthodes « pures » d'un type composé, en complément de
+ * print_methods_for_type. Imprime une section « Méthodes » si au moins une
+ * méthode catalog (non déjà couverte) existe. */
+static int print_catalog_methods_for_type(const char* type_name, DocLang lang) {
+    CatalogMethod ms[64];
+    int n = collect_catalog_methods(type_name, ms, 64);
+    if (n == 0) return 0;
+
+    int wmax = 0;
+    for (int i = 0; i < n; i++) {
+        const char* nm = (lang == DOC_LANG_EN && ms[i].nameEN)
+                         ? ms[i].nameEN : ms[i].nameFR;
+        int w = (int)strlen(nm) + 1; /* +1 pour '.' */
+        if (w > wmax) wmax = w;
+    }
+    if (wmax < 14) wmax = 14;
+    if (wmax > 28) wmax = 28;
+
+    printf("\n%s%s%s %s(%d)%s\n",
+           C_SECTION, dl(lang, "Méthodes", "Methods"),
+           C_RESET, C_DIM, n, C_RESET);
+    for (int i = 0; i < n; i++) {
+        const char* nm = (lang == DOC_LANG_EN && ms[i].nameEN)
+                         ? ms[i].nameEN : ms[i].nameFR;
+        char dotname[64];
+        snprintf(dotname, sizeof dotname, ".%s", nm);
+        int pad = wmax - (int)strlen(dotname);
+        if (pad < 0) pad = 0;
+        printf("  %s%s%s%*s", C_NATIVE, dotname, C_RESET, pad, "");
+        if (ms[i].parent && ms[i].parent->canonical) {
+            printf("  %s→ %s%s", C_DIM, ms[i].parent->canonical, C_RESET);
+            const char* desc = type_to_lang(ms[i].parent->descFR,
+                                            ms[i].parent->descEN, lang);
+            if (desc && *desc) {
+                size_t k = 0;
+                while (desc[k]) {
+                    if (desc[k] == '.' &&
+                        (desc[k + 1] == '\0' || desc[k + 1] == ' ' ||
+                         desc[k + 1] == '\n')) { k++; break; }
+                    k++;
+                }
+                printf("\n      %s%.*s%s", C_DIM, (int)k, desc, C_RESET);
+            }
+        }
+        printf("\n");
+    }
+    return n;
+}
+
 static void print_scenarios_for_symbol(const char* name, const char* name_ascii,
                                        DocLang lang) {
     ensure_scenarios_parsed();
@@ -4893,26 +5020,49 @@ static int is_word_byte(unsigned char c) {
            (c >= '0' && c <= '9') || c == '_' || c >= 0x80;
 }
 
-/* Compte les occurrences word-bounded de `symbol` dans une plage. */
-static int symbol_occurrences(const char* range, long range_len,
-                              const char* symbol) {
-    int n = 0;
-    long i = 0;
-    while (i < range_len) {
-        if (!is_word_byte((unsigned char)range[i])) { i++; continue; }
-        long s = i;
-        while (i < range_len && is_word_byte((unsigned char)range[i])) i++;
-        if (word_eq_ci(range + s, i - s, symbol)) n++;
-    }
+/* ==================================================================
+ * Index d'occurrences par fiche (mot canonique -> nombre d'occurrences dans
+ * les blocs ```owl de la fiche).
+ *
+ * Avant : find_related_public_docs rescannait les blocs owl de TOUT le corpus
+ * public (~1,2 Mo, ~90 fiches) pour CHAQUE symbole du registre (~1000+), en
+ * recalculant scanner_strip_accents des deux cotes a chaque mot -> O(symboles x
+ * corpus), le poste dominant de `owl --dump-doc-html` (plusieurs secondes).
+ *
+ * Maintenant : on tokenise une seule fois les blocs owl de chaque fiche en mots
+ * CANONIQUES (strip_accents + lowercase, STRICTEMENT la normalisation de
+ * word_eq_ci) et on agrege les comptes dans un tableau trie par fiche. Le score
+ * d'un symbole pour une fiche devient une recherche dichotomique. Resultat
+ * bit-a-bit identique a l'ancien comptage word-bounded, cout amorti O(corpus +
+ * symboles log mots). */
+
+/* Normalise un mot comme word_eq_ci : strip accents (UTF-8 -> ASCII) puis
+ * lowercase ASCII. Ecrit au plus bufsize-1 octets et termine par NUL. Retourne
+ * la longueur. La troncature a bufsize suit celle de word_eq_ci (buffers 128). */
+static long canon_word(const char* src, long len, char* buf, int bufsize) {
+    long n = scanner_strip_accents(src, (int)len, buf, bufsize - 1);
+    for (long i = 0; i < n; i++)
+        if (buf[i] >= 'A' && buf[i] <= 'Z') buf[i] = (char)(buf[i] + 32);
+    buf[n] = '\0';
     return n;
 }
 
-/* Scan markdown : on ne compte que dans les blocs ```owl ... ```.
- * Une mention isolee en prose ne suffit pas a relier la fiche au
- * symbole — on cherche les fiches qui le *demontrent* en code. */
-static int count_owl_block_occurrences(const unsigned char* data, long len,
-                                       const char* symbol) {
-    int n = 0;
+typedef struct { char* word; int count; } DocWordEntry;
+typedef struct { DocWordEntry* entries; int count; } DocWordIndex;
+
+static DocWordIndex* g_doc_word_index = NULL; /* [EMBEDDED_PUBLIC_DOCS_COUNT] */
+
+static int cmp_cstr_ptr(const void* a, const void* b) {
+    return strcmp(*(const char* const*)a, *(const char* const*)b);
+}
+
+/* Construit l'index d'une fiche : tokenise ses blocs ```owl (meme detection de
+ * fence que l'ancien scanner) en mots canoniques, trie, et compresse en couples
+ * (mot unique -> compte). */
+static void doc_word_index_build_one(const unsigned char* data, long len,
+                                     DocWordIndex* idx) {
+    char** words = NULL;
+    int nw = 0, cap = 0;
     int in_block = 0;
     long i = 0;
     while (i < len) {
@@ -4943,20 +5093,80 @@ static int count_owl_block_occurrences(const unsigned char* data, long len,
             }
             continue;
         }
-        if (in_block) n += symbol_occurrences(line, line_len, symbol);
+        if (!in_block) continue;
+        /* tokenise la ligne en runs is_word_byte, exactement comme l'ancien
+         * symbol_occurrences, et canonicalise chaque token. */
+        long j = 0;
+        while (j < line_len) {
+            if (!is_word_byte((unsigned char)line[j])) { j++; continue; }
+            long s = j;
+            while (j < line_len && is_word_byte((unsigned char)line[j])) j++;
+            char cbuf[128];
+            long clen = canon_word(line + s, j - s, cbuf, (int)sizeof cbuf);
+            char* w = (char*)malloc((size_t)clen + 1);
+            memcpy(w, cbuf, (size_t)clen + 1);
+            if (nw == cap) {
+                cap = cap ? cap * 2 : 64;
+                words = (char**)realloc(words, (size_t)cap * sizeof *words);
+            }
+            words[nw++] = w;
+        }
     }
-    return n;
+    if (nw == 0) { idx->entries = NULL; idx->count = 0; free(words); return; }
+    qsort(words, (size_t)nw, sizeof *words, cmp_cstr_ptr);
+    idx->entries = (DocWordEntry*)malloc((size_t)nw * sizeof *idx->entries);
+    idx->count = 0;
+    for (int k = 0; k < nw; ) {
+        int m = k + 1;
+        while (m < nw && strcmp(words[k], words[m]) == 0) m++;
+        idx->entries[idx->count].word  = words[k]; /* reprend l'alloc */
+        idx->entries[idx->count].count = m - k;
+        idx->count++;
+        for (int z = k + 1; z < m; z++) free(words[z]);
+        k = m;
+    }
+    free(words);
+}
+
+/* Index paresseux : bati une fois (dump-doc-html enchaine ~1000 lookups, mais
+ * un `owl explain` isole n'en fait qu'un -> cout de construction amorti). */
+static void ensure_doc_word_index(void) {
+    if (g_doc_word_index) return;
+    g_doc_word_index = (DocWordIndex*)calloc((size_t)EMBEDDED_PUBLIC_DOCS_COUNT,
+                                             sizeof *g_doc_word_index);
+    for (int i = 0; i < EMBEDDED_PUBLIC_DOCS_COUNT; i++)
+        doc_word_index_build_one(EMBEDDED_PUBLIC_DOCS[i].data,
+                                 EMBEDDED_PUBLIC_DOCS[i].len,
+                                 &g_doc_word_index[i]);
+}
+
+/* Nombre d'occurrences word-bounded de `symbol` dans les blocs owl de la fiche
+ * `doc_i`, via l'index (lookup dichotomique sur la cle canonique). */
+static int doc_block_occurrences_indexed(int doc_i, const char* symbol) {
+    const DocWordIndex* idx = &g_doc_word_index[doc_i];
+    if (idx->count == 0) return 0;
+    char cbuf[128];
+    canon_word(symbol, (long)strlen(symbol), cbuf, (int)sizeof cbuf);
+    int lo = 0, hi = idx->count - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        int c = strcmp(idx->entries[mid].word, cbuf);
+        if (c == 0) return idx->entries[mid].count;
+        if (c < 0) lo = mid + 1; else hi = mid - 1;
+    }
+    return 0;
 }
 
 static int find_related_public_docs(const char* symbol,
                                     RelatedPublicDoc* out, int max_out,
                                     int* out_total) {
+    ensure_doc_word_index();
     RelatedPublicDoc buf[RELATED_PUBLIC_DOC_BUF];
     int nb = 0;
     int total = 0;
     for (int i = 0; i < EMBEDDED_PUBLIC_DOCS_COUNT; i++) {
         const OwlEmbeddedDoc* d = &EMBEDDED_PUBLIC_DOCS[i];
-        int score = count_owl_block_occurrences(d->data, d->len, symbol);
+        int score = doc_block_occurrences_indexed(i, symbol);
         if (score < RELATED_MIN_SCORE) continue;
         total++;
         if (nb < RELATED_PUBLIC_DOC_BUF) {
@@ -5301,12 +5511,193 @@ static void doc_emit_clean_doc_json(const char* p, long len) {
     json_write_cstr(buf);
 }
 
-void cli_doc_emit_examples_json(const char* name, const char* name_ascii) {
+/* ==================================================================
+ * Index @sujet -> scenarios (tue le O(symboles x scenarios)).
+ *
+ * cli_doc_emit_examples_json rescannait les ~1000 scenarios embarques pour
+ * CHAQUE symbole du registre (~2000) via sujet_matches -> ~2M comparaisons
+ * accent/casse, le poste dominant de `owl --dump-doc-html`. On indexe une fois
+ * la relation inverse : pour chaque scenario, l'ensemble FINI des cles qu'il
+ * peut matcher (toutes les formes de son @sujet : segments virgule, sous-formes
+ * slash, prefixe avant " (", suffixe apres le dernier point), normalisees comme
+ * word_eq_ci (strip accents + lowercase). Le match d'origine se reduit a une
+ * EGALITE canon(nom) == canon(cle) — word_eq_ci subsume strcmp/ascii_eq_ci, et
+ * canon(name) == canon(name_ascii) — donc un lookup dichotomique par canon(nom)
+ * rend EXACTEMENT le meme ensemble de scenarios, dans le meme ordre croissant
+ * d'index (= l'ordre de l'ancienne boucle). */
+
+typedef struct { char* key; int scen; } SujetPair;
+typedef struct { char* key; int* scen; int count; } SujetIndexEntry;
+
+static SujetPair*       g_sujet_build = NULL;
+static int              g_sujet_build_n = 0, g_sujet_build_cap = 0;
+static SujetIndexEntry* g_sujet_index = NULL;
+static int              g_sujet_index_count = 0;
+
+static void sujet_push(const char* s, long len, int scen) {
+    char cbuf[128];
+    long clen = canon_word(s, len, cbuf, (int)sizeof cbuf);
+    if (clen <= 0) return;
+    char* w = (char*)malloc((size_t)clen + 1);
+    memcpy(w, cbuf, (size_t)clen + 1);
+    if (g_sujet_build_n == g_sujet_build_cap) {
+        g_sujet_build_cap = g_sujet_build_cap ? g_sujet_build_cap * 2 : 256;
+        g_sujet_build = (SujetPair*)realloc(g_sujet_build,
+                            (size_t)g_sujet_build_cap * sizeof *g_sujet_build);
+    }
+    g_sujet_build[g_sujet_build_n].key  = w;
+    g_sujet_build[g_sujet_build_n].scen = scen;
+    g_sujet_build_n++;
+}
+
+/* Replique la logique de nettoyage de sujet_token_matches / token_core_matches,
+ * mais EMET les cles canoniques au lieu de comparer : token nettoye + suffixe
+ * pointe, puis prefixe avant " (" + son suffixe pointe. */
+static void sujet_token_emit_keys(const char* p, long len, int scen) {
+    while (len > 0 && (*p == ' ' || *p == '\t' || *p == '`' ||
+                       *p == '\'' || *p == '"')) { p++; len--; }
+    while (len > 0) {
+        char c = p[len - 1];
+        if (c == ' ' || c == '\t' || c == '`' || c == '\'' ||
+            c == '"' || c == ')') len--;
+        else break;
+    }
+    if (len <= 0) return;
+    char tok[160];
+    if (len >= (long)sizeof(tok)) len = (long)sizeof(tok) - 1;
+    memcpy(tok, p, (size_t)len);
+    tok[len] = '\0';
+    for (char* q = tok; q[0] && q[1] && q[2]; q++) {
+        if ((unsigned char)q[0] == 0xE2 && (unsigned char)q[1] == 0x80 &&
+            (unsigned char)q[2] == 0x94) {
+            *q = '\0';
+            len = (long)(q - tok);
+            while (len > 0 && (tok[len - 1] == ' ' || tok[len - 1] == '\t'))
+                tok[--len] = '\0';
+            break;
+        }
+    }
+    if (len <= 0) return;
+    sujet_push(tok, len, scen);
+    const char* dot = strrchr(tok, '.');
+    if (dot && dot != tok && dot[1] != '\0')
+        sujet_push(dot + 1, len - (long)(dot + 1 - tok), scen);
+    char* paren = strstr(tok, " (");
+    if (paren && paren > tok) {
+        long plen = paren - tok;
+        char pref[160];
+        memcpy(pref, tok, (size_t)plen);
+        pref[plen] = '\0';
+        sujet_push(pref, plen, scen);
+        const char* d2 = strrchr(pref, '.');
+        if (d2 && d2 != pref && d2[1] != '\0')
+            sujet_push(d2 + 1, plen - (long)(d2 + 1 - pref), scen);
+    }
+}
+
+/* Enumere toutes les cles d'un scenario : whole-segment puis sous-formes slash,
+ * exactement comme sujet_matches/sujet_segment_matches les essaie. */
+static void sujet_scenario_emit_keys(const ParsedScenario* sc, int scen) {
+    if (!sc->sujet[0]) return;
+    const char* p = sc->sujet;
+    const char* end = p + strlen(p);
+    while (p < end) {
+        const char* comma = p;
+        while (comma < end && *comma != ',') comma++;
+        sujet_token_emit_keys(p, comma - p, scen);
+        int has_slash = 0;
+        for (const char* q = p; q < comma; q++) if (*q == '/') { has_slash = 1; break; }
+        if (has_slash) {
+            const char* s = p;
+            while (s < comma) {
+                const char* slash = s;
+                while (slash < comma && *slash != '/') slash++;
+                sujet_token_emit_keys(s, slash - s, scen);
+                if (slash >= comma) break;
+                s = slash + 1;
+            }
+        }
+        if (comma >= end) break;
+        p = comma + 1;
+    }
+}
+
+static int sujet_pair_cmp(const void* a, const void* b) {
+    const SujetPair* pa = (const SujetPair*)a;
+    const SujetPair* pb = (const SujetPair*)b;
+    int c = strcmp(pa->key, pb->key);
+    if (c) return c;
+    return (pa->scen > pb->scen) - (pa->scen < pb->scen);
+}
+
+static void ensure_sujet_index(void) {
+    if (g_sujet_index) return;
     ensure_scenarios_parsed();
+    for (int i = 0; i < g_scenarios_count; i++)
+        sujet_scenario_emit_keys(&g_scenarios[i], i);
+    if (g_sujet_build_n == 0) {
+        g_sujet_index = (SujetIndexEntry*)calloc(1, sizeof *g_sujet_index);
+        g_sujet_index_count = 0;
+        return;
+    }
+    qsort(g_sujet_build, (size_t)g_sujet_build_n, sizeof *g_sujet_build,
+          sujet_pair_cmp);
+    g_sujet_index = (SujetIndexEntry*)malloc((size_t)g_sujet_build_n *
+                                             sizeof *g_sujet_index);
+    g_sujet_index_count = 0;
+    int k = 0;
+    while (k < g_sujet_build_n) {
+        int m = k + 1;
+        while (m < g_sujet_build_n &&
+               strcmp(g_sujet_build[k].key, g_sujet_build[m].key) == 0) m++;
+        /* scenarios de cette cle : [k, m), tries ascendant ; dedup. */
+        int* scen = (int*)malloc((size_t)(m - k) * sizeof(int));
+        int sc_n = 0;
+        for (int z = k; z < m; z++) {
+            if (sc_n == 0 || scen[sc_n - 1] != g_sujet_build[z].scen)
+                scen[sc_n++] = g_sujet_build[z].scen;
+        }
+        SujetIndexEntry* e = &g_sujet_index[g_sujet_index_count++];
+        e->key = g_sujet_build[k].key; /* reprend l'alloc */
+        e->scen = scen;
+        e->count = sc_n;
+        for (int z = k + 1; z < m; z++) free(g_sujet_build[z].key);
+        k = m;
+    }
+    free(g_sujet_build);
+    g_sujet_build = NULL;
+}
+
+static const SujetIndexEntry* sujet_index_lookup(const char* name) {
+    if (g_sujet_index_count == 0) return NULL;
+    char cbuf[128];
+    canon_word(name, (long)strlen(name), cbuf, (int)sizeof cbuf);
+    int lo = 0, hi = g_sujet_index_count - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        int c = strcmp(g_sujet_index[mid].key, cbuf);
+        if (c == 0) return &g_sujet_index[mid];
+        if (c < 0) lo = mid + 1; else hi = mid - 1;
+    }
+    return NULL;
+}
+
+void cli_doc_emit_examples_json(const char* name, const char* name_ascii) {
+    /* name_ascii est redondant pour la selection : la forme desaccentuee a la
+     * MEME cle canonique que `name` (strip_accents + lowercase), et l'index est
+     * justement bati sur cette cle. L'ancienne boucle testait name OU name_ascii,
+     * equivalent a un unique lookup canon(name). */
+    (void)name_ascii;
+    ensure_scenarios_parsed();
+    ensure_sujet_index();
+
+    const SujetIndexEntry* e = sujet_index_lookup(name);
+    int ni = e ? e->count : 0;
+    const int* sel = e ? e->scen : NULL;
+
     int started = 0;
-    for (int i = 0; i < g_scenarios_count; i++) {
-        const ParsedScenario* sc = &g_scenarios[i];
-        if (!sujet_matches(sc, name, name_ascii)) continue;
+    for (int si = 0; si < ni; si++) {
+        const ParsedScenario* sc = &g_scenarios[sel[si]];
         for (int p = 0; p < sc->procedure_count; p++) {
             const ParsedProcedure* proc = &sc->procedures[p];
             if (proc->is_private || proc->is_fixture) continue;
@@ -6944,6 +7335,29 @@ static int explain_type(const OwlTypeDef* t, const DocOpts* opts,
                 json_write_cstr(d->canonical);
                 printf("}");
             }
+            /* Méthodes « pures » (owl_register_method) non couvertes par un
+             * methodBinding — prolongent le même tableau "methods". */
+            CatalogMethod cms[64];
+            int cn = collect_catalog_methods(t->canonical, cms, 64);
+            for (int i = 0; i < cn; i++) {
+                const char* nm = (opts->lang == DOC_LANG_EN && cms[i].nameEN)
+                                 ? cms[i].nameEN : cms[i].nameFR;
+                if (first_m) printf(",\n  \"methods\": [");
+                else         printf(",");
+                first_m = 0;
+                printf("\n    {\"receiver\": ");
+                json_write_cstr(t->canonical);
+                printf(", \"name\": ");
+                json_write_cstr(nm);
+                if (cms[i].nameEN) {
+                    printf(", \"name_en\": ");
+                    json_write_cstr(cms[i].nameEN);
+                }
+                printf(", \"native\": ");
+                if (cms[i].parent) json_write_cstr(cms[i].parent->canonical);
+                else               printf("null");
+                printf("}");
+            }
             if (!first_m) printf("\n  ]");
         }
 
@@ -7026,6 +7440,9 @@ static int explain_type(const OwlTypeDef* t, const DocOpts* opts,
 
     /* Méthodes fluent : natives ayant un methodBinding sur ce type. */
     print_methods_for_type(t->canonical, opts->lang);
+    /* Méthodes « pures » (owl_register_method sans methodBinding) : ex
+     * FichierDisque .Ouvre/.Lit/.Cherche… invisibles de la boucle ci-dessus. */
+    print_catalog_methods_for_type(t->canonical, opts->lang);
     if (t->canonicalAscii && strcmp(t->canonicalAscii, t->canonical) != 0) {
         /* Le receiverType côté registry est typiquement ASCII (sans
          * accents) — on retente sur canonicalAscii si différent pour
@@ -7465,7 +7882,10 @@ static int explain_widget(const OwlControlKindInfo* info, int kind_or_neg1,
     KindEventSource evsrc = kind_event_source(info);
     OwlControlKind kind = (OwlControlKind)(kind_or_neg1 >= 0 ? kind_or_neg1 : 0);
     if (opts->json) {
-        printf("{\n  \"kind\": \"widget\"");
+        /* Les sous-blocs DSL (ServiceREST, OperationHTTP, blocs d'État…) ne
+         * sont pas des widgets posables : `kind` reflète is_widget, aligné sur
+         * la sortie texte ("sous-bloc"). Les vrais widgets restent "widget". */
+        printf("{\n  \"kind\": \"%s\"", info->is_widget ? "widget" : "sub-block");
         printf(",\n  \"name\": ");      json_write_cstr(info->nameFR);
         printf(",\n  \"name_ascii\": "); json_write_cstr(info->nameAscii);
         printf(",\n  \"name_en\": ");   json_write_cstr(info->nameEN);
@@ -9359,7 +9779,7 @@ int cli_doc_template(int argc, char** argv) {
      * shell. Prioritaire sur --json/texte. Anti-ecrasement : refuse si le
      * fichier existe deja. */
     if (opts.out) {
-        FILE* exist = fopen(opts.out, "rb");
+        FILE* exist = owl_fopen(opts.out, "rb");
         if (exist) {
             fclose(exist);
             fprintf(stderr, "owl template : '%s' existe déjà, refus d'écraser. "

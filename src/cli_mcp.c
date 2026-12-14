@@ -12,6 +12,7 @@
 
 #include "cli_mcp.h"
 #include "cli_doc.h"        /* cli_doc_explain et autres handlers CLI */
+#include "owl_os.h"         /* owl_getenv / owl_fopen / owl_opendir — frontiere UTF-8 */
 #include "formatter.h"      /* owl_format_file pour owl_format */
 #include "owl_registry.h"   /* lookup direct pour owl_signature */
 #include "owl_limits.h"     /* owl_limits tool */
@@ -28,7 +29,7 @@
 
 #ifdef _WIN32
   #include <io.h>
-  #include <direct.h>       /* _mkdir / _rmdir */
+  #include <direct.h>       /* _rmdir */
   #include <process.h>      /* _getpid pour tmp filename unique */
   #define owl_fileno  _fileno
   #define owl_setmode _setmode
@@ -38,7 +39,7 @@
   #define owl_open    _open
   #define owl_unlink  _unlink
   #define owl_getpid  _getpid
-  #define owl_mkdir(p) _mkdir(p)
+  #define owl_mkdir(p) owl_mkdir_one(p)
   #define owl_rmdir   _rmdir
   #ifndef O_BINARY
     #define O_BINARY _O_BINARY
@@ -80,11 +81,15 @@
 /* Racine temporaire du systeme, sans separateur final. Pas de chemin en
  * dur : Windows n'expose pas les memes variables qu'un Unix. */
 static const char* mcp_tmp_root(void) {
-    const char* d = getenv("TMP");
-    if (!d || !*d) d = getenv("TEMP");
-    if (!d || !*d) d = getenv("TMPDIR");
+    const char* d = owl_getenv("TMP");
+    if (!d || !*d) d = owl_getenv("TEMP");
+    if (!d || !*d) d = owl_getenv("TMPDIR");
     if (!d || !*d) d = "/tmp";
-    return d;
+    /* owl_getenv rend un buffer statique partage ; on recopie avant de rendre
+     * la main pour que la valeur survive aux owl_getenv suivants des callers. */
+    static char buf[1024];
+    snprintf(buf, sizeof buf, "%s", d);
+    return buf;
 }
 
 /* Repertoires prives encore ouverts. Un handler n'en detient qu'un a la
@@ -99,16 +104,16 @@ static int   g_scratch_atexit = 0;
  * menage ne peut pas mordre sur le fichier de travail d'un tiers. */
 static void mcp_scratch_wipe_slot(int i) {
     if (g_scratch[i][0] == '\0') return;
-    DIR* d = opendir(g_scratch[i]);
+    OwlDir* d = owl_opendir(g_scratch[i]);
     if (d) {
-        struct dirent* e;
-        while ((e = readdir(d)) != NULL) {
-            if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+        const char* name;
+        while ((name = owl_readdir(d)) != NULL) {
+            if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
             char p[1024];
-            snprintf(p, sizeof p, "%s/%s", g_scratch[i], e->d_name);
+            snprintf(p, sizeof p, "%s/%s", g_scratch[i], name);
             owl_unlink(p);
         }
-        closedir(d);
+        owl_closedir(d);
     }
     owl_rmdir(g_scratch[i]);
     g_scratch[i][0] = '\0';
@@ -258,7 +263,7 @@ static char* capture_cli(int (*fn)(int, char**), int argc, char** argv,
     owl_dup2(saved_err, owl_fileno(stderr));
     owl_close(saved_out); owl_close(saved_err);
 
-    FILE* r = fopen(TMP, "rb");
+    FILE* r = owl_fopen(TMP, "rb");
     char* buf = NULL;
     if (r) {
         fseek(r, 0, SEEK_END);
@@ -817,7 +822,7 @@ static JsonValue* handler_owl_check(JsonValue* arguments) {
     if (slot < 0) return tool_text_result("owl_check: tmp dir creation failed.", 1);
     snprintf(tmp_out, sizeof tmp_out, "%s.out", tmp_src);
 
-    FILE* w = fopen(tmp_src, "wb");
+    FILE* w = owl_fopen(tmp_src, "wb");
     if (!w) {
         mcp_scratch_close(slot);
         return tool_text_result("owl_check: tmp file open failed.", 1);
@@ -851,7 +856,7 @@ static JsonValue* handler_owl_check(JsonValue* arguments) {
     owl_dup2(saved_err, owl_fileno(stderr));
     owl_close(saved_out); owl_close(saved_err);
 
-    FILE* r = fopen(tmp_out, "rb");
+    FILE* r = owl_fopen(tmp_out, "rb");
     char* output = NULL;
     if (r) {
         fseek(r, 0, SEEK_END);
@@ -918,7 +923,7 @@ static JsonValue* handler_owl_format(JsonValue* arguments) {
                                 tmp_src, sizeof tmp_src);
     if (slot < 0) return tool_text_result("owl_format: tmp dir creation failed.", 1);
 
-    FILE* w = fopen(tmp_src, "wb");
+    FILE* w = owl_fopen(tmp_src, "wb");
     if (!w) {
         mcp_scratch_close(slot);
         return tool_text_result("owl_format: tmp file write open failed.", 1);
@@ -936,7 +941,7 @@ static JsonValue* handler_owl_format(JsonValue* arguments) {
             "Conseil : passe par owl_check pour le diagnostic détaillé.", 1);
     }
 
-    FILE* r = fopen(tmp_src, "rb");
+    FILE* r = owl_fopen(tmp_src, "rb");
     char* out = NULL;
     if (r) {
         fseek(r, 0, SEEK_END);

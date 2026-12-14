@@ -37,7 +37,16 @@ set -u
 BUILDDIR="${OWL_BUILDDIR:-build}"
 CMAKE_BIN="${OWL_CMAKE:-cmake}"
 LOGDIR="$BUILDDIR/logs"
-OWL="./$BUILDDIR/owl.exe"
+
+# Suffixe executable : .exe sur Windows (MSYS/MinGW), vide sur Linux/macOS.
+#  : la batterie tourne aussi sur WSL2 Linux (echappe la taxe antivirus
+# Windows ~8 s/spawn, ). Un SEUL run_all_checks pour les deux plateformes.
+# Sur Windows, uname renvoie MINGW*/MSYS* -> EXE=.exe -> comportement inchange.
+case "$(uname -s 2>/dev/null)" in
+    MINGW*|MSYS*|CYGWIN*|*NT*) EXE=".exe" ;;
+    *)                        EXE="" ;;
+esac
+OWL="./$BUILDDIR/owl$EXE"
 
 # Timeout dur par controle. Un test cli-serve/dev qui attend un
 # serveur mort attendait a l'infini -> batterie BLOQUEE (~1 h perdue, serveurs
@@ -59,7 +68,7 @@ CHECK_KILL_AFTER="${OWL_CHECK_KILL_AFTER:-10}"
 # SOUS-SHELL qui n'herite QUE des variables EXPORTEES. Elles referencent
 # $OWL/$BUILDDIR/$CMAKE_BIN (et $PWD, auto-pose par bash). check_snapshot est une
 # FONCTION du script -> export -f plus bas, apres sa definition.
-export OWL BUILDDIR CMAKE_BIN
+export OWL BUILDDIR CMAKE_BIN EXE
 
 # PARALLEL=1 (defaut) : ordonnanceur parallele borne, semantique keep-going
 # (tous les rouges + recapitulatif final, exit != 0 s'il reste un rouge).
@@ -109,8 +118,8 @@ PORT_STRIDE="${OWL_SCHED_PORT_STRIDE:-20}"
 #
 #   besoin : none = source-only (survit a un build casse)
 #            bin  = requiert build/owl.exe
-#            lsp  = requiert build/owl-lsp-test.exe (optionnel -> SKIP)
-#            dap  = requiert build/owl-dap-test.exe (optionnel -> SKIP)
+#            lsp  = requiert build/owl-lsp-test$EXE (optionnel -> SKIP)
+#            dap  = requiert build/owl-dap-test$EXE (optionnel -> SKIP)
 #   soft   : 1 = avertissement non bloquant (n'empeche pas le vert global)
 # ----------------------------------------------------------
 # `diff` n'est pas fiable sur ce depot (fins de ligne) : comparaison binaire.
@@ -249,22 +258,22 @@ reg registry bin 0 registry-test.log \
 reg llama-smoke bin 0 llama-smoke.log \
     "LLAMA/GGML SMOKE echec apres ce build :" \
     "Le vendoring llama.cpp/ggml est casse au RUNTIME. Cas principal : le backend CPU ggml n'est plus enregistre (ggml_backend_dev_count()==0) — --whole-archive sur libggml-cpu.a n'a pas survecu a --gc-sections (piege #8166). Verifier le bloc owl_llama de CMakeLists.txt et scripts/build_llama_zig_native.sh. Sans GGUF fourni (OWL_LLAMA_TEST_GGUF), l'inference complete est SKIP — seul l'enregistrement backend + le loader GGUF sont exerces." \
-    './"$BUILDDIR"/llamacpp_smoketest.exe'
+    './"$BUILDDIR"/llamacpp_smoketest$EXE'
 
 reg aws-sigv4-smoke bin 0 aws-sigv4-smoke.log \
     "AWS SIGV4 SMOKE echec apres ce build :" \
     "Le coeur de signature AWS Signature V4 (src/stdlib_aws.c) diverge du vecteur officiel AWS. Le smoke test rejoue l'exemple canonique documente par AWS (GET iam / us-east-1) et compare AU BYTE : hash de la canonical request, signature finale, header Authorization complet. Un rouge = soit la construction de la canonical request / du string-to-sign a derive, soit la cascade de derivation de cle HMAC binaire (kDate->kRegion->kService->kSigning) ne se fait plus en binaire. Verifier stdlib_aws.c avant tout." \
-    './"$BUILDDIR"/aws_sigv4_smoketest.exe'
+    './"$BUILDDIR"/aws_sigv4_smoketest$EXE'
 
 reg libxls-smoke bin 0 libxls-smoke.log \
     "LIBXLS SMOKE echec apres ce build :" \
     "Le vendoring libxls 1.6.3 (lecture .xls binaire BIFF8/OLE2) est casse au RUNTIME. Le smoke test lit deux .xls reels (vendor/libxls/testdata/) : une cellule texte + une numerique (mtcars), et surtout les octets UTF-8 EXACTS d'une chaine UTF-16 a diacritiques (vietnamien). Un rouge sur le vietnamien = la conversion UTF-16 -> UTF-8 SANS iconv a derive (locale UTF-8 forcee de vendor/libxls/src/locale.c : _create_locale('.65001') Windows / newlocale 'C.UTF-8' Linux). NE PAS 'reparer' en ajoutant iconv (dependance externe non vendoree, cascade refusee). Verifier vendor/libxls/src/config.h (HAVE_ICONV NON defini) et le bloc owl_libxls de CMakeLists.txt." \
-    './"$BUILDDIR"/libxls_smoketest.exe'
+    './"$BUILDDIR"/libxls_smoketest$EXE'
 
 reg libssh2-smoke bin 0 libssh2-smoke.log \
     "LIBSSH2 SMOKE echec apres ce build :" \
     "Le vendoring libssh2 (client SSH-2/SFTP, backend mbedTLS, enabler du Lot D FTP sftp://) est casse au RUNTIME. Le smoke test amorce le socle SSH : libssh2_init + session, garde-fou de version (jamais < 1.11.1, le dernier tag VULNERABLE : le pin doit rester un commit master post-1.11.1 patche CVE-2026-55200/55199/CVE-2025-15661), et surtout la preuve que le backend mbedTLS a ENREGISTRE des algos (listes KEX/HOSTKEY non vides, curve25519/ecdh + ecdsa/rsa-sha2). Un rouge sur les listes vides = le backend crypto ne s'accroche plus (verifier LIBSSH2_MBEDTLS dans le bloc owl_libssh2 de CMakeLists.txt et que owl_mbedtls_config.h garde ECDH_C/ECDSA_C/SECP256-384-521/CTR_DRBG_C, sinon mbedtls.h leve un #error). NE PAS 'reparer' en bumpant vers un tag : aucun tag ne contient encore les fixes CVE." \
-    './"$BUILDDIR"/libssh2_smoketest.exe'
+    './"$BUILDDIR"/libssh2_smoketest$EXE'
 
 reg encoding bin 0 encoding-test.log \
     "ENCODAGE SOURCES violations detectees apres ce build :" \
@@ -274,12 +283,12 @@ reg encoding bin 0 encoding-test.log \
 reg lsp-tests lsp 0 lsp-test.log \
     "LSP TESTS violations detectees apres ce build :" \
     "Build OK mais l'autocomplete LSP est casse — corriger avant commit." \
-    './"$BUILDDIR"/owl-lsp-test.exe'
+    'OWL_EXE="$PWD/$BUILDDIR/owl$EXE" ./"$BUILDDIR"/owl-lsp-test$EXE'
 
 reg dap-tests dap 0 dap-test.log \
     "DAP TESTS echec apres ce build :" \
     "Build OK mais le Debug Adapter (debug VSCode) est casse — corriger avant commit." \
-    'OWL_DAP_EXE=./"$BUILDDIR"/owl-dap.exe OWL_EXE="$OWL" ./"$BUILDDIR"/owl-dap-test.exe'
+    'OWL_DAP_EXE=./"$BUILDDIR"/owl-dap$EXE OWL_EXE="$OWL" ./"$BUILDDIR"/owl-dap-test$EXE'
 
 reg compile-error bin 0 compile-error.log \
     "COMPILE-ERROR SNAPSHOT FIXTURES echec apres ce build :" \
@@ -361,9 +370,14 @@ reg lint-enum none 0 lint-enum.log \
     'bash scripts/lint_enum_registration.sh'
 
 reg lint-narrow-io none 0 lint-narrow-io.log \
-    "LINT NARROW I/O violee : appel fichier narrow (ANSI) dans la couche fichier." \
-    "Un chemin UTF-8 passe a fopen/opendir/GetFileAttributesA narrow est relu via la code page ANSI : dossier accentue introuvable sur Windows (bug silencieux, invisible sur chemin ASCII). Utilise les wrappers wide owl_*/xls_*, ou annote /* narrow-ok */ si pass-through POSIX legitime (cf. fix/2336)." \
+    "LINT NARROW I/O violee : appel systeme narrow (ANSI) reintroduit dans un module migre." \
+    "Garde a cliquet (ADR_0283) : un chemin/une donnee UTF-8 passe a fopen/opendir/Reg...A/GetModuleFileNameA/_fullpath/_getcwd/getenv narrow est relu via la code page ANSI (dossier accentue introuvable, registre « cafe » en mojibake ; bug silencieux, invisible sur chemin ASCII). Route par owl_os (owl_fopen/owl_opendir/owl_getenv/owl_module_path/owl_fullpath, Reg...W via owl_utf8_to_wide), annote /* narrow-ok */ une branche POSIX, ou ajoute le module a l'ALLOWLIST de dette de scripts/lint_narrow_io.sh (cf. fix/2336, feat/2692)." \
     'bash scripts/lint_narrow_io.sh'
+
+reg lint-narrow-io-selftest none 0 lint-narrow-io-selftest.log \
+    "LINT NARROW I/O SELFTEST violee : la garde a cliquet a derive." \
+    "Le self-test verifie les trois proprietes de scripts/lint_narrow_io.sh : zero faux positif sur l'arbre reel, detection d'une violation narrow (fopen/getenv/Reg...A), et acceptation des wrappers owl_* + lignes /* narrow-ok */. Un rouge pointe la garde elle-meme (pattern trop large/trop etroit, allowlist derivee) -- corriger avant commit (feat/2692)." \
+    'bash scripts/tests/lint_narrow_io_selftest.sh'
 
 reg accented-source-path bin 0 accented-source-path.log \
     "SOURCE ACCENTUEE : le loader n'ouvre plus un .owl au nom accentue." \
@@ -398,192 +412,212 @@ reg cli-openapi bin 0 cli-openapi.log \
 reg cli-serve bin 0 cli-serve.log \
     "OWL SERVE FRONTIERE PROJET violee : owl serve ne compile qu'un fichier isole au lieu de la frontiere projet." \
     "\`owl serve api.owl\` doit resoudre la frontiere projet (meme moteur que \`owl <fichier>\` / \`owl .\`) et compiler TOUS les fichiers voisins (compagnons defs+corps AVANT l'entree), pour qu'un ServiceREST reference un ETAT_X ou une procedure declaree dans un fichier voisin. Le harnais monte \`owl serve api.owl\` sur un projet {projet.owl, etat_facture.owl, api.owl} : avant le fix, la compilation echoue sur 'ETAT_Facture inconnue'. Un rouge ici pointe handle_serve_command (src/main.c), owl_serve_prepare_projet (src/owl_serve.c) ou la voie projet de l'executeur (src/http_exec.c / project_run_sources_no_teardown), pas le compilateur (fix/1982)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/serve/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/serve/run.sh'
 
 reg cli-webservice-demarrage-dsl bin 0 cli-webservice-demarrage-dsl.log \
     "DSL WEBSERVICEDEMARRAGE PROJET violee : le champ WebserviceDemarrage/StartupWebservice du bloc 'est un Projet' n'est pas reconnu ou ses gardes compile-time ont regresse." \
     "Le bloc \`est un Projet\` accepte un champ \`WebserviceDemarrage\` (bilingue \`StartupWebservice\`) = reference typee (sans guillemets) vers une instance \`est un ServiceREST\` d'un compagnon, miroir exact de \`FenetreDemarrage\`. 5 cas : FR + EN compilent propres ; FenetreDemarrage + WebserviceDemarrage ensemble => rejet nommant les deux champs (pas le message generique champ inconnu) ; reference vers une instance absente => rejet nommant l'identifiant ; reference vers un type non-ServiceREST => rejet nommant le type. Rouge => parse projet (src/compiler.c) ou catalogue (src/stdlib_builtin_types.c) (feat/2622)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/webservice_demarrage_dsl/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/webservice_demarrage_dsl/run.sh'
 
 reg cli-webservice-demarrage-run bin 0 cli-webservice-demarrage-run.log \
     "F9 SUR PROJET WEB violee : 'owl .' / 'owl <dossier>' sur un projet dont WebserviceDemarrage est renseigne ne demarre pas le service (sort en 0 au lieu de servir)." \
     "LE COEUR de feat/2622 : contrairement a tests/cli/serve/run.sh qui lance explicitement 'owl serve', ce harnais lance 'owl .' (ce que F9 declenche depuis l'editeur sur un fichier projet.owl) et attend que le service REST designe par WebserviceDemarrage se mette en ecoute sur 127.0.0.1:8080 (meme defaut que owl serve), reponde 200 sur une vraie requete GET, puis soit tue proprement. Rouge => la resolution du point d'entree web au run projet (src/project_run.c) ou le cablage serve-au-run (src/main.c), pas le compilateur." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/webservice_demarrage_run/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/webservice_demarrage_run/run.sh'
 
 reg cli-session-isolation bin 0 cli-session-isolation.log \
     "SESSION PAR VISITEUR violee : deux clients distincts partagent le meme etat de session, ou le cookie de session n'est pas pose automatiquement." \
     "Un ServiceREST declarant \`SessionStructure = sSession\` (mode memoire) doit donner a CHAQUE visiteur (identifie par son cookie \`owlsession\`) sa propre instance typee, persistante entre SES requetes et isolee des autres. Le harnais monte \`owl serve\`, entrelace deux jars de cookies : A doit voir 1,2,3 et B 1,2 (compteurs separes), et la 1re reponse de A doit porter un Set-Cookie (le framework le pose, le handler jamais). Le store memoire est src/session_store.{c,h} ; le lifecycle load/seed/save + Set-Cookie est dans execute_service_job (src/http_exec.c). Un rouge ici pointe l'une de ces deux couches (feat/2540 Lot B)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/session_isolation_visiteurs/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/session_isolation_visiteurs/run.sh'
 
 reg cli-session-defauts bin 0 cli-session-defauts.log \
     "DEFAUTS DE SESSION violes : au 1er appel (aucun cookie), les champs de session ne valent pas leurs defauts deterministes." \
     "Au 1er contact d'un visiteur, l'instance de session fraiche doit valoir les defauts declares de la Structure liee (entier 0, chaine \"\", booleen Faux) -- jamais de null surprise. Le harnais monte \`owl serve\` sur une route qui relit les 3 champs sans les muter et doit obtenir exactement \"0||0\". L'instance fraiche est un clone du template de Structure (owl_clone_global_template) seme sur MoiMême..Session dans execute_service_job (src/http_exec.c). Un rouge ici pointe la materialisation des defauts (feat/2540 Lot B)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/session_defauts_premier_appel/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/session_defauts_premier_appel/run.sh'
 
 reg cli-session-modes bin 0 cli-session-modes.log \
     "BACKENDS DE SESSION violes : un des 3 modes (memoire/fichier/cookie) ne se comporte pas comme attendu a travers un redemarrage du serveur." \
     "Le MEME handler (seul \`SessionParametres..Mode\` change) doit survivre differemment a un redemarrage de \`owl serve\` : memoire -> compteur reparti a 1 (etat RAM perdu), fichier -> continue a 3 (JSON par id dans .owl_sessions/, stateful disque), cookie -> continue a 3 (donnee signee HMAC DANS le cookie, stateless). Le harnais entrelace 2 requetes, tue le process, le remonte sur le meme port/jar et verifie la 3e. Config persistee (Mode/Cle) : src/compiler.c + src/service_decl ; dispatch de mode (seed/save, backend fichier, backend cookie) : src/http_exec.c + src/session_store.{c,h}. Un rouge ici pointe l'une de ces couches (feat/2540 Lot C)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/session_modes_backend/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/session_modes_backend/run.sh'
 
 reg cli-session-securite bin 0 cli-session-securite.log \
     "SECURITE SESSION COOKIE violee : un cookie de session trafique n'est pas rejete, ou un depassement de taille (~4 Ko) n'est pas signale par un code d'erreur." \
     "Mode \`sessionCookie\` (donnee signee HMAC-SHA256 DANS le cookie) : un cookie dont la signature est cassee (octet modifie) DOIT etre rejete -> session FRAICHE (compteur reparti a 1), jamais la donnee trafiquee ; une session qui depasse ~4 Ko une fois serialisee DOIT renvoyer un code d'erreur (>=400, impl = 500), jamais une troncature muette. Verif/signature cookie : src/session_store.{c,h} ; garde 4 Ko : src/http_exec.c. Un rouge ici pointe le canal de signature ou la garde de taille (feat/2540 Lot C)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/session_securite_cookie/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/session_securite_cookie/run.sh'
 
 reg cli-serve-sse bin 0 cli-serve-sse.log \
     "FRAMING SSE NOMME viole : la famille FluxEvenement/FluxIdentifiant/FluxCommentaire n'encadre pas les octets comme attendu par un client SSE (HTMX sse-ext)." \
     "Un service \`Flux = fluxSSE\` dont le handler appelle FluxEvenement(\"log\",\"ligne1\"), FluxIdentifiant(\"42\") puis FluxCommentaire(\"heartbeat\") doit produire, corps de-chunke, EXACTEMENT 'event: log\\ndata: ligne1\\n\\nid: 42\\n: heartbeat\\n'. Le harnais monte \`owl serve\` sur la fixture et compare octet pour octet. Un rouge ici pointe flux_courant_emit / la famille Flux* (src/stdlib_http_service.c), pas le transport (feat/2475)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/serve_sse_evenements/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/serve_sse_evenements/run.sh'
 
 reg cli-serve-formulaire bin 0 cli-serve-formulaire.log \
     "BINDING FORMULAIRE URLENCODE viole : la propriete \`Formulaire\` d'une OperationHTTP ne lie pas les champs d'un corps application/x-www-form-urlencoded aux parametres homonymes de surRequete, ou l'arbitrage Content-Type ne rejette pas un corps du mauvais type." \
     "Un service dont une OperationHTTP POST declare \`Formulaire = [nom, email, age]\` doit, sur un POST \`application/x-www-form-urlencoded\` (\`nom=jean&email=a%40b.c&age=30\`), lier chaque champ par nom au parametre homonyme et le coercer vers son type (age entier -> corps \"jean|a@b.c|31\", 200). Un corps JSON pose sur la meme route -> 415 (Unsupported Media Type) sans invoquer surRequete. Le parse de \`Formulaire\` est dans src/compiler.c, le binding + l'arbitrage Content-Type dans src/http_exec.c, les gardes de coherence dans src/http_route.c. Un rouge ici pointe l'une de ces couches (feat/2485)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/serve_formulaire_urlencoded/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/serve_formulaire_urlencoded/run.sh'
 
 reg cli-serve-statiques bin 0 cli-serve-statiques.log \
     "MONTAGE STATIQUE viole : un ServiceREST \`Statique = {Prefixe, Dossier}\` ne sert pas les fichiers du dossier avec le bon Content-Type." \
     "Un service declarant \`Statique = {Prefixe: [\"static\"], Dossier: \"assets\"}\` sous \`UrlBase = [\"api\"]\` doit servir les fichiers de ./assets sous /api/static/, octet pour octet, avec le Content-Type derive de l'extension (css -> text/css, js -> text/javascript, svg -> image/svg+xml, html -> text/html), et renvoyer 404 sur un fichier absent. La propriete est parsee dans service_parse_static_mount (src/compiler.c), le montage publie au registre durable (src/http_service_runtime.c) et servi au branchement OWL_SVC_RESOLVE_NONE (src/http_exec.c). Un rouge ici pointe l'une de ces trois couches, pas le transport (feat/2477)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/serve_fichiers_statiques/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/serve_fichiers_statiques/run.sh'
 
 reg cli-serve-statiques-traversee bin 0 cli-serve-statiques-traversee.log \
     "GARDE ANTI-TRAVERSEE violee : un montage statique laisse remonter hors de son dossier (fuite d'un fichier voisin)." \
     "La garde anti-traversee du montage statique (src/http_exec.c) normalise LEXICALEMENT le suffixe d'URL : URL-decodage UNE passe (le double-encodage \`%252e\` reste litteral), rejet de l'octet nul, split sur / ET backslash, compteur de profondeur (\`..\` remontant au-dessus de la racine = rejet). Les 6 vecteurs (\`../\`, \`%2e%2e/\`, \`%2e%2e%2f\`, \`%252e...\`, \`%5c\`, \`../../../\`) doivent TOUS etre rejetes (code != 200), sans jamais servir secret.txt (fichier voisin hors dossier monte). Tout rejet renvoie un 404 UNIFORME (jamais 403, ne pas reveler la structure FS). Un rouge ici est une vulnerabilite, pas un detail (feat/2477)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/serve_fichiers_statiques_traversee/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/serve_fichiers_statiques_traversee/run.sh'
 
 reg cli-serve-statiques-multi bin 0 cli-serve-statiques-multi.log \
     "MONTAGE STATIQUE MULTIPLE viole : deux \`FichiersStatiques\` a prefixes disjoints sur le meme ServiceREST ne coexistent pas (un montage masque l'autre, ou l'etancheite croisee fuit)." \
     "Un service declarant deux montages sous \`UrlBase = [\"api\"]\` (\`PrefixeUrl: [\"static\"]\` -> assets_static/, \`PrefixeUrl: [\"media\"]\` -> assets_media/) doit servir chaque fichier octet pour octet sous SON prefixe avec le bon Content-Type (app.css -> text/css sous /api/static/, photo.txt -> text/plain sous /api/media/) ET etancher les prefixes entre eux (un fichier d'un montage renvoie 404 sous le prefixe de l'autre). Un rouge ici pointe la publication multi-montage au registre durable (src/http_service_runtime.c) ou la resolution par prefixe (src/http_exec.c), pas le transport (feat/2489)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/serve_fichiers_statiques_multi/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/serve_fichiers_statiques_multi/run.sh'
 
 reg cli-serve-statiques-jonction bin 0 cli-serve-statiques-jonction.log \
     "CONFINEMENT POST-RESOLUTION viole : une jonction (Windows) ou un lien symbolique (POSIX) pose DANS le dossier monte et pointant HORS de ce dossier laisse fuiter un fichier voisin (l'URL ne contient aucun \`..\`, la garde lexicale est aveugle)." \
     "Vecteur distinct de la traversee d'URL : le harnais cree au setup une jonction/lien \`assets/escape -> ../secret_hors_montage\` (supprimee au teardown, jamais commitee) et verifie que GET /api/static/escape/secret_hors.txt repond 404 -- la resolution canonique du chemin final (realpath / GetFinalPathNameByHandle) doit detecter la sortie du dossier monte apres resolution du lien. Si la plateforme interdit de creer la jonction/lien, le harnais SKIP (exit 2, traite comme echec par la batterie : la cible est un poste capable de creer la jonction). Un rouge ici pointe le controle de confinement post-resolution du montage statique (src/http_exec.c) ; une fuite est une vulnerabilite (feat/2477)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/serve_fichiers_statiques_jonction/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/serve_fichiers_statiques_jonction/run.sh'
 
 reg cli-serve-corps-brut bin 0 cli-serve-corps-brut.log \
     "LECTURE CORPS BRUT REQUETE violee : MoiMême..Requête..Corps ne restitue pas le corps entrant octet pour octet." \
     "En contexte service, \`MoiMême..Requête..Corps\` (miroir lecture de \`..Réponse..Corps\`) doit rendre le corps BRUT de la requete recue, sans aucun parse (ni JSON ni urlencoded). La sous-propriete Corps/Body est reconnue par service_ctx_request_sub_canon (src/compiler.c) et semee byte-exact sur la sous-instance Requête depuis j->corps/corps_len (src/http_exec.c). Le harnais monte \`owl serve\` sur une route POST /api/echo qui renvoie \`MoiMême..Requête..Corps\`, POST un corps arbitraire (ponctuation + newline final) et compare octet pour octet (cmp). Un rouge ici pointe la sous-propriete compiler ou le seed http_exec, pas le transport (feat/2476)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/serve_requete_corps_brut/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/serve_requete_corps_brut/run.sh'
 
 reg cli-serve-html-implicite bin 0 cli-serve-html-implicite.log \
     "RENDU IMPLICITE HtmlNœud EN CORPS viole : un HtmlNœud pose en \`MoiMême..Réponse..Corps\` n'est pas rendu/servi en text/html." \
     "Un handler qui pose un HtmlNœud en \`..Réponse..Corps\` doit servir l'arbre rendu (HtmlNœudVersChaîne implicite), Content-Type text/html par defaut, echappement des enfants texte preserve ; une chaine/Buffer pose en Corps reste servi tel quel (non-reg). Le harnais monte \`owl serve\` sur 3 routes (/liste HtmlNœud rendu, /dangereux echappement, /texte string non-reg). Un rouge pointe le branchement HtmlNœud du chemin Corps dans service_rep_depuis_moimeme / execute_service_job (src/http_exec.c) ou owl_html_render_to_cstr (src/stdlib_html.c) (feat/2493 Lot B)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/serve_html_implicite/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/serve_html_implicite/run.sh'
 
 reg cli-serve-html-renvoyer bin 0 cli-serve-html-renvoyer.log \
     "RENDU IMPLICITE HtmlNœud EN RETOUR viole : un \`RENVOYER <HtmlNœud>\` / \`RENVOYER <tableau de HtmlNœud>\` n'est pas rendu/servi en text/html." \
     "Un handler qui fait \`RENVOYER <HtmlNœud>\` (ou un fragment \`RENVOYER [nA, nB]\` = tableau non vide 100% HtmlNœud) doit servir l'arbre rendu en text/html par defaut, AVANT le fallback JSON ; un \`RENVOYER <structure>\` reste JSON, un \`RENVOYER <chaine>\` reste texte (non-reg). Le harnais monte \`owl serve\` sur 4 routes (/noeud, /fragment, /texte, /json). Un rouge pointe le branch retVal de execute_service_job (src/http_exec.c) ou owl_html_value_est_fragment / owl_html_render_fragment_to_cstr (src/stdlib_html.c) (feat/2514)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/serve_html_renvoyer/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/serve_html_renvoyer/run.sh'
 
 reg cli-serve-html-corps-litteral bin 0 cli-serve-html-corps-litteral.log \
     "INFERENCE TYPE CIBLE HtmlNœud EN CORPS violee : un littéral \`{...}\` NU affecté à \`MoiMême..Réponse..Corps\` ne compile pas (ou n'est pas servi en text/html)." \
     "Un handler qui fait \`MoiMême..Réponse..Corps = {Balise = h1, Enfants = [\"...\"]}\` (littéral NU, sans variable typée intermédiaire) doit compiler (inférence de type cible HtmlNœud sur l'affectation à Corps/Body, write-side) ET servir l'arbre rendu en text/html. Le harnais monte \`owl serve\` sur une route /page. Un rouge pointe l'armement de g_inline_target_type au site d'affectation ..Réponse..Corps (src/compiler.c, service_ctx_response_sub_canon) (feat/2517 Lot B)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/serve_html_corps_litteral/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/serve_html_corps_litteral/run.sh'
 
 reg cli-serve-charset-utf8 bin 0 cli-serve-charset-utf8.log \
     "CHARSET UTF-8 SUR Content-Type DÉDUIT viole : une réponse texte déduite (text/html d'un HtmlNœud, text/plain d'une chaine) ne déclare pas \`; charset=utf-8\`." \
     "OWL stocke tout en UTF-8 : un Content-Type text/* DÉDUIT doit sortir en \`text/html; charset=utf-8\` / \`text/plain; charset=utf-8\`, sinon le navigateur devine Latin-1 -> mojibake sur les accents. \`application/json\` (UTF-8 par spec) et un \`..TypeContenu\` posé explicitement par l'utilisateur restent INCHANGÉS (pas de charset ajouté). Le harnais monte \`owl serve\` sur 4 routes (/html HtmlNœud, /texte chaine, /json structure, /type-explicite TypeContenu posé). Un rouge pointe la déduction type_deduit de execute_service_job / service_rep_depuis_moimeme (src/http_exec.c) (fix/2547)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/serve_charset_utf8/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/serve_charset_utf8/run.sh'
 
 reg cli-serve-famine-sse bin 0 cli-serve-famine-sse.log \
     "FAMINE DU STATIQUE SOUS FLUX SSE violee : un montage statique (100% C, zero VM) reste coince derriere des flux SSE qui occupent tout le pool de threads de drain." \
     "Sous N=4 flux SSE ouverts concurremment (OWL_VM_THREADS=4), un GET sur un montage FichiersStatiques doit repondre en MOINS de 100 ms de temps HTTP reel (mesure \`curl -w %{time_total}\`, hors cout de spawn du process curl), avec keep-alive et une 2e requete reutilisant la connexion. Contraste de non-trivialite : la MEME fixture expose une route VM triviale (/api/ping) qui, elle, passe par la FIFO d'execution et doit rester affamee sous les memes flux (pas de 200 dans un budget court) -- prouve que c'est le statique qui a ete desengorge, pas un bypass generique. Ce contraste est aussi verrouille deterministe par http_service_flux_test.c::famille_5_anti_famine (F6). Un rouge sur CIBLE pointe execute_service_job / la voie de service statique (src/http_exec.c) ; un rouge sur CONTRASTE signale que le decouplage ne tient plus (fix/2570)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/serve_famine_sse/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/serve_famine_sse/run.sh'
 
 reg cli-serve-keepalive-nonfamine bin 0 cli-serve-keepalive-nonfamine.log \
     "FAMINE DE WORKER PAR CONNEXIONS KEEP-ALIVE IDLE violee (fix/2588) : entre deux requetes d'une connexion keep-alive, un worker reste colle a la connexion idle jusqu'au timeout d'inactivite au lieu d'etre libere, si bien que N>=nb_workers connexions idle (un navigateur en ouvre 6) affament une requete fraiche." \
     "Sous NB_IDLE=8 connexions HTTP/1.1 keep-alive tenues OUVERTES-IDLE (une requete statique servie puis plus rien envoye), un GET statique FRAIS doit repondre en MOINS de 100 ms de temps HTTP reel (mesure \`curl -w %{time_total}\`, hors cout de spawn curl). Sans le park/resume event-driven (ADR_0274), les 4 workers sont colles aux connexions idle et la fraiche attend ~5 s (timeout_inactivite_ms). Sanity prealable : la MEME requete SANS connexions idle doit deja etre rapide (assertion non triviale). Ce comportement est aussi verrouille deterministe par http_reacteur_keepalive_test.c (f0 discriminant de famine). Un rouge pointe la boucle keep-alive de http_server.c (conn_ka_avance / le park) ou le garage reacteur de net_tcp_server.c (owl_tcp_pool_reac_gare / reac_on_gare)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/serve_keepalive_nonfamine/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/serve_keepalive_nonfamine/run.sh'
 
 reg cli-sys-env bin 0 cli-sys-env.log \
     "LECTURE VARIABLE D'ENVIRONNEMENT violee : SysVariableEnvironnement ne lit pas une variable OS reellement posee, ou ne fait pas de correspondance EXACTE." \
     "SysVariableEnvironnement(<nom> [, <defaut>]) lit une variable d'environnement du systeme : correspondance EXACTE sur le nom (pas le match prefixe du canon legacy SysEnvironnement), renvoie la VALEUR seule (pas la paire NOM=VALEUR), <defaut> si absente sinon \"\". Le harnais pose OWL_TEST_MYVAR=hello et OWL_TEST_NOM_LONG=x (OWL_TEST_NOM non posee) dans l'environnement du processus owl.exe, cas impossible a exercer depuis un scenario auto-decouvert. S'appuie sur owl_getenv (src/stdlib_file.c). Un rouge pointe fn_sys_env_var (src/stdlib_file.c) (feat/2554)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/sys_variable_environnement/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/sys_variable_environnement/run.sh'
 
 reg cli-openapi-projet bin 0 cli-openapi-projet.log \
     "OWL OPENAPI FRONTIERE PROJET violee : owl openapi ne compile qu'un fichier isole au lieu de la frontiere projet." \
     "\`owl openapi api.owl\` doit resoudre la frontiere projet (meme moteur que \`owl serve\`) et compiler les fichiers voisins (compagnons defs+corps AVANT l'entree), pour qu'un ServiceREST reference un ETAT_X declare dans un voisin ; le document OpenAPI genere reste ENTRY-SPECIFIC (le service declare dans le fichier cible). Le harnais monte \`owl openapi api.owl\` sur {projet.owl, etat_facture.owl, api.owl} : avant le fix, la compilation echoue sur 'ETAT_Facture inconnue'. Un rouge ici pointe handle_openapi_command (src/main.c) ou owl_serve_compile_projet (src/owl_serve.c), pas le compilateur (fix/1990)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/openapi_projet/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/openapi_projet/run.sh'
 
 reg cli-openapi-double-exec bin 0 cli-openapi-double-exec.log \
     "OWL OPENAPI DOUBLE-EXECUTION violee : owl openapi rejoue le top-level du projet (projet.owl) et salit le JSON stdout." \
     "\`owl openapi <entree>\` dans un projet doit executer le top-level de la frontiere (compagnons + entree) EXACTEMENT une fois, et n'emettre QUE le document OpenAPI sur stdout. Avant le fix, une pre-passe \`compagnons_service_count\` (src/owl_serve.c) EXECUTAIT le top-level des compagnons juste pour compter leurs services (situer le suffixe de l'entree), puis la vraie compilation le rejouait -> double-execution ; le \`Trace\` du top-level partait de surcroit sur stdout, polluant le JSON. Le fix passe la pre-passe en compile-only (project_compile_sources_only, src/project_run.c : les ServiceREST sont enregistres a la compilation, pas besoin d'executer) et redirige la sortie user vers stderr pendant le run (src/main.c, handle_openapi_command). Le harnais monte {projet.owl (Trace marqueur), bonjour.owl (ServiceREST)} : le marqueur doit apparaitre 1 seule fois AU TOTAL, absent de stdout, present sur stderr, et stdout reste un document OpenAPI valide. Un rouge ici pointe compagnons_service_count (src/owl_serve.c), project_compile_sources_only (src/project_run.c) ou la redirection (src/main.c), pas le compilateur (fix/2379)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/openapi_double_exec/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/openapi_double_exec/run.sh'
 
 reg cli-prescan-servicerest bin 0 cli-prescan-servicerest.log \
     "PARTICIPATION PRESCAN SERVICEREST violee : un fichier ServiceREST-only n'est pas reconnu comme compagnon en mode projet." \
     "\`prescan_after_est_is_dsl_block\` (src/prescan.c:477-491) doit reconnaitre \`ServiceREST\` au meme titre que Classe/Fenetre/Etat/Projet/Theme/CollectionDeProcedures : sinon \`project_companion_in_compile_scope\` (src/project_run.c) exclut de la compilation tout fichier qui ne declare RIEN d'autre qu'un ServiceREST sous un \`projet.owl\` (mode projet) -- une operation HTTP dupliquee dans ce service (erreur normalement fatale) reste alors muette sous \`owl .\`. Le harnais compare aussi deux non-regressions (ServiceREST-only valide, projet sans ServiceREST) qui doivent rester propres avant ET apres le fix. Un rouge sur le 1er cas pointe la whitelist de prescan.c, pas le compilateur (fix/1986)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/prescan_servicerest/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/prescan_servicerest/run.sh'
 
 reg cli-serve-projet-i18n bin 0 cli-serve-projet-i18n.log \
     "OWL SERVE MODE PROJET FIDELE violee : owl serve ne boote pas l'i18n de projet.owl (contournement ADR_0203)." \
     "\`handle_serve_command\` (src/main.c) force \`projet.mode_projet = 0\` (mode script), donc \`project_run_ex\` (src/project_run.c) ne boote jamais l'i18n depuis \`projet.owl\` (\`owl_boot_project_i18n\` gate sur \`isProjectMode\`). Le harnais monte un ServiceREST (fichier ET dossier) sous un \`projet.owl\` declarant \`Langues = [langueAnglais]\` et interroge une route qui renvoie \`LangueSource()\` : attendu 'en-US' apres fix/1986 (vrai mode projet, ADR_0203 amende), 'fr-FR' (repli par defaut) aujourd'hui. Un rouge ici pointe handle_serve_command/owl_serve.c/http_exec.c, pas le compilateur (fix/1986)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/serve_projet_i18n/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/serve_projet_i18n/run.sh'
+
+reg cli-projet-sousdossier-accentue bin 0 cli-projet-sousdossier-accentue.log \
+    "SCAN SOUS-DOSSIER ACCENTUE violee : un compagnon de projet dans un sous-dossier au nom accentue n'est pas trouve (Windows)." \
+    "Le scan recursif des compagnons de projet (project.c) passe encore par une API narrow (opendir/FindFirstFileA) : un sous-dossier au nom UTF-8 multi-byte (ex. 'sousdossier_été') est rate, son compagnon n'est jamais compile, et un appel a une procedure qui y est declaree echoue en 'fonction/procedure inconnue'. Windows-only -- sur Linux le scan est deja UTF-8 natif, ce harnais y est vert des aujourd'hui. Un rouge ici pointe la migration project.c vers owl_os (fix/2701, vague 1 frontiere OS)." \
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/projet_sousdossier_accentue/run.sh'
+
+reg cli-projet-script-dossier-accentue bin 0 cli-projet-script-dossier-accentue.log \
+    "LANCEMENT SCRIPT DOSSIER ACCENTUE violee : 'owl script.owl' depuis un dossier accentue contenant projet.owl echoue a l'ouverture (Windows)." \
+    "La resolution de frontiere projet (recherche marqueur + normalisation _fullpath, project.c) reste narrow sur Windows : un segment de chemin accentue est tronque/mal decode et l'ouverture du dossier echoue ('cannot open directory ... code 65') avant meme de compiler le script. Windows-only -- sur Linux la resolution est deja UTF-8 native, ce harnais y est vert des aujourd'hui. Un rouge ici pointe la migration project.c vers owl_os (fix/2701, vague 1 frontiere OS)." \
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/projet_script_dossier_accentue/run.sh'
 
 reg cli-serve-multi-service bin 0 cli-serve-multi-service.log \
     "OWL SERVE COLLISION DE ROUTES violee : deux ServiceREST voisins declarant la meme route servent en silence (premier-gagne), et le message de demarrage ne nomme que le 1er service." \
     "\`owl_serve_prepare_projet\` (src/owl_serve.c) doit detecter, a travers TOUS les ServiceREST de la frontiere projet, deux OperationHTTP declarant le meme couple (methode, chemin resolu) et refuser de demarrer avec un message nommant le conflit (fail-loud, jamais de premier-declare-gagne silencieux) ; le message de demarrage doit aussi nommer TOUS les services servis (ou un compte), pas seulement \`owl_service_registry_at(0)\`. Le harnais monte 3 fixtures (collision/, union_distinctes/, mono/) : collision doit refuser de demarrer (aujourd'hui il demarre quand meme -> rouge), union_distinctes doit servir les 2 routes ET nommer les 2 services dans le message (aujourd'hui seul le 1er est nomme -> rouge sur le message), mono est une non-regression (vert). Recouvrement wildcard hors scope (fix/1971 parque), se limiter a la collision exacte. Un rouge ici pointe owl_serve_prepare_projet/compagnons_service_count (src/owl_serve.c), pas le compilateur (feat/1911)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/serve_multi_service/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/serve_multi_service/run.sh'
 
 reg cli-dev-injection bin 0 cli-dev-injection.log \
     "INJECTION DEV-ONLY violee : le client de reload \`owl dev\` n'est pas injecte dans les pages text/html (ou fuit en mode \`owl serve\` prod, ou s'injecte hors text/html)." \
     "Une page text/html servie par \`owl dev\` doit contenir le script pointant /__owl_dev/reload, injecte avant </body> ; la MEME page sous \`owl serve\` ne doit RIEN contenir ; une reponse non-HTML (/texte) jamais injectee, dans aucun mode. L'injection vit dans src/owl_dev.c (wrapper handler_rep sur corps bufferise text/html). Un rouge ici pointe le wrapper d'injection (feat/2539)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/dev_injection/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/dev_injection/run.sh'
 
 reg cli-dev-reload-endpoint bin 0 cli-dev-reload-endpoint.log \
     "ENDPOINT RELOAD violee : GET /__owl_dev/reload ne sert pas de flux SSE sous \`owl dev\` (ou l'endpoint existe en mode \`owl serve\` prod)." \
     "Sous \`owl dev\`, GET /__owl_dev/reload doit repondre Content-Type: text/event-stream (flux tenu par le wrapper dev, hors executeur VM, pour survivre au swap) ; sous \`owl serve\` l'endpoint n'existe pas (404). Vit dans src/owl_dev.c (wrapper handler_rep). Un rouge ici pointe le canal SSE de reload (feat/2539)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/dev_reload_endpoint/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/dev_reload_endpoint/run.sh'
 
 reg cli-dev-resilience bin 0 cli-dev-resilience.log \
     "RESILIENCE RELOAD violee : une erreur de compilation en cours de run abat le serveur owl dev au lieu de conserver l'ancien service." \
     "Pendant qu'\`owl dev\` tourne, une mutation rendant le .owl surveille invalide doit : recompiler (watch mtime ~250 ms), ECHOUER proprement, afficher l'erreur au terminal, et RESTAURER le dernier etat vert (l'ancien contenu reste servi, 200). Le serveur ne tombe jamais. La sequence arret/redemarrage sequentiel + restauration du dernier etat vert vit dans src/owl_dev.c (reload_recompile). Un rouge ici pointe la boucle de reload, pas le compilateur (feat/2539)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/dev_resilience_compile_error/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/dev_resilience_compile_error/run.sh'
 
 reg cli-dev-reload-sous-flux bin 0 cli-dev-reload-sous-flux.log \
     "ROBUSTESSE RELOAD SOUS FLUX violee : un reload (recompilation -> swap d'executeur) PENDANT que des flux SSE sont en vol fait tomber owl dev ou laisse le canal de reload muet." \
     "Pendant qu'\`owl dev\` sert N flux SSE dont la route boucle AVANT son 1er FluxÉcrit (worker tenu), une mutation du .owl surveille declenchee PENDANT cette fenetre (recompile -> swap) ne doit JAMAIS faire tomber le process (kill -0), doit laisser un GET statique repondre 200 APRES le reload, et /__owl_dev/reload doit pousser \`event: reload\`. Garde de non-regression posee EN AMONT de l'activation de l'async en owl dev (fix_2585, cf. hasards H2/H3 de l'ADR_0273 amende) -- passe deja aujourd'hui via le chemin synchrone, mordra vraiment une fois l'async cable. Vit dans src/owl_dev.c (reload_recompile). Un rouge ici pointe un crash ou une regression du canal de reload, pas le compilateur (fix/2585)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/dev_reload_sous_flux/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/dev_reload_sous_flux/run.sh'
 
 reg cli-dev-famine-sse bin 0 cli-dev-famine-sse.log \
     "FAMINE DU STATIQUE SOUS FLUX SSE (owl dev) violee : un montage statique (100% C, zero VM) reste coince derriere des flux SSE qui occupent tout le pool de threads de drain, sous \`owl dev\`." \
     "Sous N=4 flux SSE ouverts concurremment (OWL_VM_THREADS=4) sous \`owl dev\`, un GET sur un montage FichiersStatiques doit repondre en MOINS de 100 ms de temps HTTP reel (mesure \`curl -w %{time_total}\`, hors cout de spawn du process curl), avec keep-alive et une 2e requete reutilisant la connexion. Verrou e2e de la couche 2 swap-safe (handoff async des routes flux, fix/2570) portee sur \`owl dev\` (src/owl_dev.c), qui montait son pool SANS cette couche. Un rouge pointe le montage statique de execute_service_job cote owl dev (fix/2585)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/dev_famine_sse/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/dev_famine_sse/run.sh'
 
 reg cli-dev-prefixe-message bin 0 cli-dev-prefixe-message.log \
     "PREFIXE MESSAGE COMMANDE violee : la resolution de frontiere partagee (serve_resout_frontiere) prefixe ses erreurs avec un nom de commande code en dur au lieu de la commande reellement appelee." \
     "Dans un dossier sans projet.owl et sans argument, \`owl dev\` doit emettre un message prefixe 'owl dev : …' (jamais 'owl serve : …') ; \`owl serve\` dans la meme situation doit toujours emettre 'owl serve : …'. Le prefixe est parametre par serve_resout_frontiere(cmd, …) dans src/main.c. Un rouge ici pointe le passage du nom de commande (fix/2548)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/dev_prefixe_message/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/dev_prefixe_message/run.sh'
 
 reg cli-pdf-console-parity bin 0 cli-pdf-console-parity.log \
     "PARITE PDF CONSOLE/GUI violee : owl-cli --check (registre console, sans Qt) et owl.exe --check rendent des verdicts differents sur les natives PDF." \
     "owl-build compile le C dans un process CONSOLE (owl_runtime_console, sans OWL_HAS_GUI) : son registre doit annoncer les signatures des 42 natives Etats/PDF pour que le portail de compile recale/accepte un projet PDF EXACTEMENT comme l'exe GUI qu'il produit (parite du verdict). Les donnees de registre vivent dans src/stdlib_pdf_defs.c (Qt-free), enregistrees inconditionnellement par owl_stdlib.c ; les impls Qt (stdlib_pdf.c) sont injectees en GUI seulement via stdlib_pdf_impls_wire(). Le harnais compare owl.exe --check vs owl-cli.exe --check sur 4 fixtures (valid_fr, valid_en, arity, enum) : un rouge pointe le split stdlib_pdf_defs.c, le guard-relax impl=NULL d'owl_registry_register_module, ou l'ordre d'init owl_stdlib.c (fix/2224), pas le compilateur. SKIP gracieux si owl-cli.exe absent (build sans OWL_DEV_TOOLS)." \
-    'if [ -x "$PWD/$BUILDDIR/owl-cli.exe" ]; then OWL_BIN="$PWD/$BUILDDIR/owl.exe" OWL_CLI_BIN="$PWD/$BUILDDIR/owl-cli.exe" bash tests/cli/pdf_console_parity/run.sh; else echo "owl-cli.exe absent -> SKIP (build OWL_DEV_TOOLS=ON pour exercer la parite)"; fi'
+    'if [ -x "$PWD/$BUILDDIR/owl-cli.exe" ]; then OWL_BIN="$PWD/$BUILDDIR/owl$EXE" OWL_CLI_BIN="$PWD/$BUILDDIR/owl-cli.exe" bash tests/cli/pdf_console_parity/run.sh; else echo "owl-cli.exe absent -> SKIP (build OWL_DEV_TOOLS=ON pour exercer la parite)"; fi'
 
 reg cli-print-to-printer bin 0 cli-print-to-printer.log \
     "DESTINATION IMPRIMANTE violee : iDestination(iImprimante) ne peint pas sur le QPrinter (retombee en stub)." \
     "feat/0902 Lot 0 : iDestination(iImprimante) doit ouvrir un doc d'impression peignant sur le QPrinter courant (owl_pdf_open_printer, src/pdf_qt.cpp, 3e mode de OwlPdfDoc a cote de QPdfWriter/QImage) et iFinImprime declencher le spool (painter->end). En CI headless (pas d'imprimante physique) le hook OWL_PRINTER_OUTPUT_FILE derive le QPrinter vers un PDF fichier, ce qui exerce le chemin de rendu reel ; le harnais verifie que iDestination(iImprimante)+iImprime+iFinImprime produisent un flux non vide a signature %PDF. Un rouge ici pointe owl_pdf_open_printer (pdf_qt.cpp) ou la branche iImprimante de fn_i_destination (src/stdlib_pdf.c), pas le compilateur." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/print_to_printer/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/print_to_printer/run.sh'
 
 reg cli-ui-console-parity bin 0 cli-ui-console-parity.log \
     "PARITE UI CONSOLE/GUI violee : owl-cli --check (registre console, sans Qt) et owl.exe --check rendent des verdicts differents sur les natives UI." \
     "owl-build compile le C dans un process CONSOLE (owl_runtime_console, sans OWL_HAS_GUI) : son registre doit annoncer les signatures des 108 natives UI (+ leurs enums touche/fsel/modeTaille/recherche) pour que le portail de compile recale/accepte un projet UI EXACTEMENT comme l'exe GUI qu'il produit (parite du verdict). Les donnees de registre vivent dans src/stdlib_ui_defs.c (Qt-free), enregistrees inconditionnellement par owl_stdlib.c ; les impls Qt (stdlib_ui.c) sont injectees en GUI seulement via stdlib_ui_impls_wire(). Le harnais compare owl.exe --check vs owl-cli.exe --check sur 4 fixtures (valid_fr, valid_en, arity, enum) : un rouge pointe le split stdlib_ui_defs.c, la migration des enums UI en inconditionnel, ou l'ordre d'init owl_stdlib.c (fix/2226), pas le compilateur. SKIP gracieux si owl-cli.exe absent (build sans OWL_DEV_TOOLS)." \
-    'if [ -x "$PWD/$BUILDDIR/owl-cli.exe" ]; then OWL_BIN="$PWD/$BUILDDIR/owl.exe" OWL_CLI_BIN="$PWD/$BUILDDIR/owl-cli.exe" bash tests/cli/ui_console_parity/run.sh; else echo "owl-cli.exe absent -> SKIP (build OWL_DEV_TOOLS=ON pour exercer la parite)"; fi'
+    'if [ -x "$PWD/$BUILDDIR/owl-cli.exe" ]; then OWL_BIN="$PWD/$BUILDDIR/owl$EXE" OWL_CLI_BIN="$PWD/$BUILDDIR/owl-cli.exe" bash tests/cli/ui_console_parity/run.sh; else echo "owl-cli.exe absent -> SKIP (build OWL_DEV_TOOLS=ON pour exercer la parite)"; fi'
 
 reg cli-terminaison-allouer-ternaire bin 0 cli-terminaison-allouer-ternaire.log \
     "TERMINAISON DU PARSEUR violee : owl --check boucle a l'infini (runaway RAM/CPU) sur un groupe ( laisse ouvert contenant un closer de recuperation." \
     "Un groupe \`(\` laisse ouvert ET contenant un closer de recuperation (\`sinon\`/\`faire\`/\`enfin\`) a l'interieur fait boucler le parseur : parse_precedence (refuseBoundary, bracketDepth>0) ET synchronize() rendent tous deux la main SANS consommer ce token, et la boucle de declarations re-entre a l'infini. Declencheur reel emis par un convertisseur tiers : \`allouer un cX(1 ? \"a\" sinon \"\")\`. La garde de progression (compile_impl / compile_in_project / _split, src/compiler.c) force une avance quand une iteration n'a consomme aucun token. Le harnais passe chaque cas par un sous-process borne par timeout : rouge = TIMEOUT (non-terminaison), vert = terminaison rapide + erreur de compilation propre. Un rouge ici pointe la garde de progression des boucles de declarations top-level, pas les token-sets de recuperation (fix/2425)." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/check_terminaison_allouer_ternaire/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/check_terminaison_allouer_ternaire/run.sh'
 
 reg cli-lang-flag-precommande bin 0 cli-lang-flag-precommande.log \
     "RACCOURCI DE LANGUE PRE-COMMANDE non reconnu : owl --en/--fr <commande> imprime l'usage au lieu d'executer la commande." \
     "Les raccourcis de langue \`--en\`/\`--fr\` doivent etre reconnus en position pre-commande, au meme titre que \`--lang en\`/\`--lang fr\`. parse_session_flags (src/main.c) les stripe d'argv et bascule le rendu des diagnostics (owl_error_render_set_lang_en). Un rouge ici = \`--en\`/\`--fr\` laisse dans argv et pris pour la commande par le dispatch -> banniere d'usage au lieu du diagnostic (fix/2462). Le harnais exerce \`owl --en --check\` (attend un diagnostic ANGLAIS), \`owl --fr --check\` (FRANCAIS), et les formes longues \`--lang en/fr\` comme temoins de non-regression." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/lang_flag_precommande/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/lang_flag_precommande/run.sh'
+
+reg cli-generique-fragments-bilingue bin 0 cli-generique-fragments-bilingue.log \
+    "INVARIANT BILINGUE violé : les fragments substitués des messages d'erreur génériques restent en français sous --lang en." \
+    "Les templates EN des erreurs génériques (owl_errors.def) sont corrects, mais les valeurs substituées {container} (\`cX de Y\`) et {clause} (\`T implemente iIface\`) étaient construites par le compilateur (src/compiler.c) avec les mots-clés FR \`de\`/\`implemente\` même en mode anglais -> message mi-FR mi-EN. Le fix sélectionne \`of\`/\`implements\` via owl_error_render_lang_is_en() à la construction des fragments. Un rouge ici = soit un fragment FR (\` de \`/\`implemente\`) fuit en sortie EN, soit la forme FR a dérivé (témoin de non-régression). Le harnais exerce \`owl --lang en/fr --check\` sur un générique mal contraint (fix/2710)." \
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/generique_fragments_bilingue/run.sh'
+
+reg cli-build-redirect bin 0 cli-build-redirect.log \
+    "REDIRECT PACKAGING violé : owl build ne renvoie plus vers l'outil owl-build / la fiche packaging." \
+    "owl.exe est runtime-only (la commande build vit dans le binaire dédié owl-build). \`owl build\` doit être intercepté dans le dispatch (src/main.c) AVANT le fallback « lance le dossier/fichier », pour imprimer sur stderr un message actionnable qui renvoie vers \`owl-build\` et \`owl learn packaging\`, avec EXIT 64 (usage-error CLI). Un rouge ici = soit le redirect a disparu (retour au fallback trompeur « aucun point d'entrée … dans 'build' » EXIT 0), soit le code de sortie a dérivé. La découvrabilité de la création d'exécutable passe aussi par l'aide (owl aide cite \`owl learn packaging\`), couverte par --self-test-cli (fix/2645, support #458)." \
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/build_redirect/run.sh'
 
 reg cli-renvoyer-exit-code bin 0 cli-renvoyer-exit-code.log \
     "CODE DE SORTIE PROCESS violé : un RENVOYER <entier> au top-level ne pilote pas \$?/%ERRORLEVEL%." \
     "Un \`RENVOYER <entier>\` au TOP-LEVEL du programme (top-level du script lancé, ou top-level de projet.owl en mode projet — ADR_0120) pilote le code de sortie du process : 7->7, 255->255, 3.9->3 (tronqué), \"abc\"->0 (non-entier), absent->0. Un RENVOYER dans une PROCEDURE appelée n'affecte PAS le code (retour à l'appelant). En mode projet, le top-level de projet.owl gagne ; Fermeture() (teardown) est ignorée pour le code de sortie. FinProgramme(<codeFermeture>) : le booléen exécute (Vrai) ou saute (Faux) le code de fermeture du projet, et sort toujours 0. Le harnais joue chaque cas en SOUS-PROCESS ($? non observable in-process). Un rouge ici pointe la capture OP_RETURN top-level (vm.exit_code, src/vm.c), sa fenêtre (vm.capture_exit_code posé par src/project_run.c), le wiring main.c, ou fn_fin_programme (src/stdlib_ui.c) — fix/2491." \
-    'OWL_BIN="$PWD/$BUILDDIR/owl.exe" bash tests/cli/renvoyer_exit_code/run.sh'
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/renvoyer_exit_code/run.sh'
 
 reg real-to-str-locale none 0 real-to-str-locale.log \
     "LOCALE VIOLEE : owl_real_to_str fuit le separateur decimal de LC_NUMERIC." \
@@ -668,7 +702,7 @@ reg fmt-stability bin 0 fmt-stability-test.log \
 reg fmt-stability-catalog lsp 0 fmt-stability-catalog.log \
     "FMT-STABILITY PARITE CATALOGUE echec : owl-lsp formate differemment d'owl.exe !" \
     "Le backend catalogue (owl-lsp) diverge du backend registry (owl.exe) — verifier dump_lsp_catalog / formatter_canon_catalog.c." \
-    './"$BUILDDIR"/owl-lsp-test.exe --self-test-fmt-stability'
+    './"$BUILDDIR"/owl-lsp-test$EXE --self-test-fmt-stability'
 
 reg fmt-contract bin 0 fmt-contract-test.log \
     "FMT-CONTRACT echec : le formatter ne tient plus son contrat !" \
@@ -917,10 +951,10 @@ for ((i = 0; i < NB; i++)); do
         bin) [ -z "$st" ] && { [ "$build_ok" = "1" ] || st="NOEXEC"; } ;;
         lsp) if [ -n "$st" ]; then :
              elif [ "$build_ok" != "1" ]; then st="NOEXEC"
-             elif [ ! -x "./$BUILDDIR/owl-lsp-test.exe" ]; then st="SKIP"; fi ;;
+             elif [ ! -x "./$BUILDDIR/owl-lsp-test$EXE" ]; then st="SKIP"; fi ;;
         dap) if [ -n "$st" ]; then :
              elif [ "$build_ok" != "1" ]; then st="NOEXEC"
-             elif [ ! -x "./$BUILDDIR/owl-dap-test.exe" ]; then st="SKIP"; fi ;;
+             elif [ ! -x "./$BUILDDIR/owl-dap-test$EXE" ]; then st="SKIP"; fi ;;
     esac
 
     # Portabilite : l'arbre public n'embarque pas .claude/ (systeme d'agents
@@ -971,10 +1005,10 @@ for ((i = 0; i < NB; i++)); do
     fi
 done
 
-# Pre-chauffe antivirus : owl.exe et owl-dap.exe sont deja exerces
+# Pre-chauffe antivirus : owl.exe et owl-dap$EXE sont deja exerces
 # par les self-tests ci-dessus (donc scannes par Defender pendant le build),
 # mais build/owl-lsp.exe n'est jamais relance — les tests LSP tournent sur
-# owl-lsp-test.exe, un binaire distinct. Resultat : le 1er spawn du LSP par
+# owl-lsp-test$EXE, un binaire distinct. Resultat : le 1er spawn du LSP par
 # VSCode apres un build encaissait le scan Defender (~1,5 s). On le front-load
 # ici. Non bloquant (EOF stdin => sortie propre ; timeout de secours).
 if [ "$build_ok" = "1" ] && [ -x "./$BUILDDIR/owl-lsp.exe" ]; then
@@ -1238,11 +1272,11 @@ while :; do
             lsp)
                 [ "$build_done" = "0" ] && continue
                 [ "$build_ok" = "0" ] && { record "$idx" "NOEXEC" 0; DONE[$idx]=1; continue; }
-                [ ! -x "./$BUILDDIR/owl-lsp-test.exe" ] && { record "$idx" "SKIP" 0; DONE[$idx]=1; continue; } ;;
+                [ ! -x "./$BUILDDIR/owl-lsp-test$EXE" ] && { record "$idx" "SKIP" 0; DONE[$idx]=1; continue; } ;;
             dap)
                 [ "$build_done" = "0" ] && continue
                 [ "$build_ok" = "0" ] && { record "$idx" "NOEXEC" 0; DONE[$idx]=1; continue; }
-                [ ! -x "./$BUILDDIR/owl-dap-test.exe" ] && { record "$idx" "SKIP" 0; DONE[$idx]=1; continue; } ;;
+                [ ! -x "./$BUILDDIR/owl-dap-test$EXE" ] && { record "$idx" "SKIP" 0; DONE[$idx]=1; continue; } ;;
         esac
         [ "${#SLOT_FREE[@]}" -eq 0 ] && break
         try_acquire "$idx" || continue

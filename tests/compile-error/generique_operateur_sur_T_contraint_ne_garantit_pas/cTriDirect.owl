@@ -1,0 +1,12 @@
+// Classe cTriDirect de T : contrainte T implemente iComparable, mais le
+// corps compare deux valeurs de T avec l'opérateur `<` DIRECTEMENT au lieu
+// de passer par Rang(). Une contrainte d'interface garantit les MÉTHODES
+// qu'elle déclare, jamais les opérateurs natifs -- doit être refusé à la
+// COMPILATION. La voie ouverte reste `oA.Rang() > oB.Rang()`.
+cTriDirect est une Classe de T
+	T implemente iComparable
+PUBLIC
+	PROCEDURE PlusGrand(oA est un T, oB est un T) : booléen
+		RENVOYER oA < oB
+	FIN
+FIN

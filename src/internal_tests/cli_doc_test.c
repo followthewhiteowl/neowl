@@ -247,6 +247,11 @@ static void test_help(void) {
     CHECK_HAS("explain", "help liste 'explain'");
     CHECK_HAS("primer",  "help liste 'primer'");
     CHECK_HAS("learn",   "help liste 'learn'");
+    /*  : la creation d'un executable doit etre decouvrable depuis
+     * l'aide (support #458). La piste pointe vers la fiche packaging et cite
+     * l'outil dedie owl-build. Hors gate OWL_RELEASE_DISTRIB (capacite user). */
+    CHECK_HAS("learn packaging", "help cite la piste 'owl learn packaging'");
+    CHECK_HAS("owl-build",       "help cite l'outil de packaging owl-build");
 }
 
 static void test_help_completion(void) {
@@ -650,20 +655,20 @@ static void test_explain_neighbors_names_fr(void) {
 
 /*  — le libellé de catégorie dans l'en-tête du détail `explain` suit
  * --lang (owl_category_display), au même titre que les chemins list/--cat.
- * Régression : `explain fExeDir --lang en` affichait "Fichiers" (FR) alors que
+ * Régression : `explain fExeDirectory --lang en` affichait "Fichiers" (FR) alors que
  * la desc était déjà en EN. Couvre native, type composé et constante. */
 static void test_explain_detail_category_native_en(void) {
     int rc = capture_call(cli_doc_explain, 4,
-                          ARGS("explain", "fExeDir", "--lang", "en"));
-    CHECK_RC(rc, 0, "explain fExeDir --lang en rc=0");
+                          ARGS("explain", "fExeDirectory", "--lang", "en"));
+    CHECK_RC(rc, 0, "explain fExeDirectory --lang en rc=0");
     CHECK_HAS("Files",     "explain native --lang en : catégorie Fichiers->Files");
     CHECK_NO("Fichiers",   "explain native --lang en : plus de FR Fichiers");
 }
 
 /*  — en FR (défaut) la catégorie reste FR. */
 static void test_explain_detail_category_native_fr(void) {
-    int rc = capture_call(cli_doc_explain, 2, ARGS("explain", "fExeDir"));
-    CHECK_RC(rc, 0, "explain fExeDir rc=0");
+    int rc = capture_call(cli_doc_explain, 2, ARGS("explain", "fExeDirectory"));
+    CHECK_RC(rc, 0, "explain fExeDirectory rc=0");
     CHECK_HAS("Fichiers", "explain native FR : catégorie Fichiers en clair");
 }
 

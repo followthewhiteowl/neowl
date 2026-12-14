@@ -1,0 +1,10 @@
+// Classe cProduit : ne satisfait PAS le contrat iComparable (aucune
+// méthode CompareÀ, aucune clause implemente).
+cProduit est une Classe
+PUBLIC
+	sLibellé est une chaîne
+
+	PROCEDURE Constructeur(Libellé est une chaîne)
+		:sLibellé = Libellé
+	FIN
+FIN

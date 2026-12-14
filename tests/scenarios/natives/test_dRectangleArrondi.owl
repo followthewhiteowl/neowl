@@ -1,0 +1,152 @@
+// @sujet : dRectangleArrondi
+// @résumé : Dessiner un rectangle à coins arrondis dans une image (fond + contour)
+
+// ════════════════════════════════════════════════════════════════════════════════════
+// SECTION PUBLIQUE — scénarios documentaires (usage typique, valeur pédagogique)
+// ════════════════════════════════════════════════════════════════════════════════════
+
+PROCEDURE PUBLIQUE scenario_coins_decoupes()
+	img est un Image
+	couleurBlanc est un entier = RVB(255, 255, 255)
+	couleurJaune est un entier = RVB(255, 255, 0)
+	pixelCentre est un entier
+	pixelCoin est un entier
+	pixelBordHaut est un entier
+
+	// Rectangle (10,10)-(90,90), diamètre des coins 40 (rayon 20), fond jaune.
+	img = dCréeImage(100, 100, couleurBlanc)
+	dDébutDessin(img)
+	dRectangleArrondi(img, 10, 10, 90, 90, 40, couleurJaune)
+	dFinDessin(img)
+
+	// Centre : plein jaune.
+	pixelCentre = dPixelCouleur(img, 50, 50)
+	dbgVérifieEgalité(pixelCentre, couleurJaune, "coins arrondis : centre est jaune")
+
+	// Coin carré (11,11) hors de l'arc (centre d'arc 30,30 rayon 20) : reste blanc.
+	// C'est la preuve que le coin est découpé (sinon il serait jaune).
+	pixelCoin = dPixelCouleur(img, 11, 11)
+	dbgVérifieEgalité(pixelCoin, couleurBlanc, "coins arrondis : coin carré reste blanc (découpé)")
+
+	// Milieu du bord haut (50,10) : partie plate du rectangle, remplie jaune.
+	pixelBordHaut = dPixelCouleur(img, 50, 10)
+	dbgVérifieEgalité(pixelBordHaut, couleurJaune, "coins arrondis : milieu du bord haut est jaune")
+FIN
+
+PROCEDURE PUBLIQUE scenario_contour_sur_bord_droit()
+	img est un Image
+	couleurBlanc est un entier = RVB(255, 255, 255)
+	couleurJaune est un entier = RVB(255, 255, 0)
+	couleurBleu est un entier = RVB(0, 0, 255)
+	pixelCentre est un entier
+	pixelContourHaut est un entier
+
+	// Fond jaune + contour bleu explicite.
+	img = dCréeImage(100, 100, couleurBlanc)
+	dDébutDessin(img)
+	dRectangleArrondi(img, 10, 10, 90, 90, 40, couleurJaune, couleurBleu)
+	dFinDessin(img)
+
+	// Centre plein jaune.
+	pixelCentre = dPixelCouleur(img, 50, 50)
+	dbgVérifieEgalité(pixelCentre, couleurJaune, "contour : centre reste jaune")
+
+	// Segment droit du bord haut (50,10) : tracé bleu par-dessus le fond.
+	pixelContourHaut = dPixelCouleur(img, 50, 10)
+	dbgVérifieEgalité(pixelContourHaut, couleurBleu, "contour : milieu du bord haut est bleu")
+FIN
+
+PROCEDURE PUBLIQUE scenario_diametre_zero_angles_droits()
+	img est un Image
+	couleurBlanc est un entier = RVB(255, 255, 255)
+	couleurRouge est un entier = RVB(255, 0, 0)
+	pixelCoin est un entier
+	pixelCentre est un entier
+
+	// Diamètre 0 : coins droits → rectangle classique.
+	img = dCréeImage(100, 100, couleurBlanc)
+	dDébutDessin(img)
+	dRectangleArrondi(img, 10, 10, 90, 90, 0, couleurRouge)
+	dFinDessin(img)
+
+	// Sans arrondi, le coin (10,10) est rempli.
+	pixelCoin = dPixelCouleur(img, 10, 10)
+	dbgVérifieEgalité(pixelCoin, couleurRouge, "diamètre 0 : coin rempli (rectangle droit)")
+
+	pixelCentre = dPixelCouleur(img, 50, 50)
+	dbgVérifieEgalité(pixelCentre, couleurRouge, "diamètre 0 : centre rempli")
+FIN
+
+// ════════════════════════════════════════════════════════════════════════════════════
+// SECTION PRIVÉE — cas limites, valeurs extrêmes (non user-facing)
+// ════════════════════════════════════════════════════════════════════════════════════
+
+PROCEDURE PRIVÉE scenario_edge_diametre_superieur_au_cote()
+	img est un Image
+	couleurBlanc est un entier = RVB(255, 255, 255)
+	couleurVert est un entier = RVB(0, 255, 0)
+	pixelCentre est un entier
+	pixelCoin est un entier
+
+	// Diamètre 400 >> côté : rayon clampé à la moitié du plus petit côté (40).
+	// Le rectangle 80x80 devient un disque inscrit, sans crash.
+	img = dCréeImage(100, 100, couleurBlanc)
+	dDébutDessin(img)
+	dRectangleArrondi(img, 10, 10, 90, 90, 400, couleurVert)
+	dFinDessin(img)
+
+	pixelCentre = dPixelCouleur(img, 50, 50)
+	dbgVérifieEgalité(pixelCentre, couleurVert, "diamètre clampé : centre est vert")
+
+	// Coin reste blanc (arc maximal).
+	pixelCoin = dPixelCouleur(img, 11, 11)
+	dbgVérifieEgalité(pixelCoin, couleurBlanc, "diamètre clampé : coin reste blanc")
+FIN
+
+PROCEDURE PRIVÉE scenario_edge_diametre_negatif()
+	img est un Image
+	couleurBlanc est un entier = RVB(255, 255, 255)
+	couleurMagenta est un entier = RVB(255, 0, 255)
+	pixelCoin est un entier
+
+	// Diamètre négatif : traité comme 0 → coins droits.
+	img = dCréeImage(100, 100, couleurBlanc)
+	dDébutDessin(img)
+	dRectangleArrondi(img, 10, 10, 90, 90, -5, couleurMagenta)
+	dFinDessin(img)
+
+	pixelCoin = dPixelCouleur(img, 10, 10)
+	dbgVérifieEgalité(pixelCoin, couleurMagenta, "diamètre négatif : coin rempli (traité comme droit)")
+FIN
+
+PROCEDURE PRIVÉE scenario_edge_coordonnees_inversees()
+	img est un Image
+	couleurBlanc est un entier = RVB(255, 255, 255)
+	couleurViolet est un entier = RVB(128, 0, 128)
+	pixelCentre est un entier
+
+	// Coins inversés (bas-droit avant haut-gauche) : normalisés, pas de crash.
+	img = dCréeImage(100, 100, couleurBlanc)
+	dDébutDessin(img)
+	dRectangleArrondi(img, 90, 90, 10, 10, 40, couleurViolet)
+	dFinDessin(img)
+
+	pixelCentre = dPixelCouleur(img, 50, 50)
+	dbgVérifieEgalité(pixelCentre, couleurViolet, "coords inversées : centre est violet")
+FIN
+
+PROCEDURE PRIVÉE scenario_edge_hauteur_nulle()
+	img est un Image
+	couleurBlanc est un entier = RVB(255, 255, 255)
+	couleurOrange est un entier = RVB(255, 165, 0)
+
+	// Rectangle dégénéré (y1=y2) : pas de crash.
+	img = dCréeImage(100, 100, couleurBlanc)
+	dDébutDessin(img)
+	dRectangleArrondi(img, 10, 50, 90, 50, 10, couleurOrange)
+	dFinDessin(img)
+
+	// Hauteur nulle (y1=y2) : dégénère en trait horizontal, pas de crash.
+	pixelSurLigne est un entier = dPixelCouleur(img, 50, 50)
+	dbgVérifieEgalité(pixelSurLigne, couleurOrange, "hauteur nulle : trait dessiné à y=50")
+FIN

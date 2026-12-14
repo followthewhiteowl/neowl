@@ -7,10 +7,13 @@
  * isolating the Windows-facing code here we sidestep the clash
  * entirely. Called once from main() at startup. */
 
+#include "owl_os.h"   /* frontière OS : owl_getenv, owl_module_path_stack */
+
 #ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>   /* CommandLineToArgvW */
 #include <dbghelp.h>    /* SetUnhandledExceptionFilter + StackWalk64 + Sym* */
+#include <wchar.h>      /* _wfopen (chemins temp en UTF-16, crash-safe) */
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -83,20 +86,27 @@ void owl_install_interrupt_handler(void) {
  *    le meme commit. */
 
 /* Chemin d'un fichier temporaire (repertoire %TEMP%, fallback repertoire
- * courant). Robuste : ne touche pas au heap OWL, buffers statiques caller. */
-static void owl_temp_file_path(const char* leaf, char* out, DWORD outsz) {
-    DWORD n = GetTempPathA(outsz, out);
-    if (n == 0 || n >= outsz) {
+ * courant) en UTF-16 sur la PILE. Deux exigences :
+ *  - UTF-8/wide correct : un profil accentue (%TEMP% = ...\Zoe\...) etait relu en
+ *    mojibake par GetTempPathA (code page ANSI), le fichier atterrissait au
+ *    mauvais endroit. GetTempPathW + _wfopen cote appelant resolvent le bon
+ *    chemin.
+ *  - ZERO heap : appele depuis le crash-handler, ou le tas peut etre verrouille
+ *    par le thread qui plante (un malloc y deadlockerait). Buffer wide fourni par
+ *    l'appelant, aucune allocation. Le leaf est un litteral ASCII. */
+static void owl_temp_file_path_w(const char* leaf, wchar_t* out, DWORD outcap) {
+    DWORD n = GetTempPathW(outcap, out);
+    if (n == 0 || n >= outcap) {
         /* fallback : repertoire courant */
-        out[0] = '.';
-        out[1] = '\\';
-        out[2] = '\0';
+        out[0] = L'.';
+        out[1] = L'\\';
+        out[2] = L'\0';
         n = 2;
     }
-    /* GetTempPathA garantit un backslash final. */
+    /* GetTempPathW garantit un backslash final. */
     size_t leafLen = strlen(leaf);
-    if ((size_t)n + leafLen + 1 < (size_t)outsz) {
-        memcpy(out + n, leaf, leafLen + 1);
+    if ((size_t)n + leafLen + 1 < (size_t)outcap) {
+        for (size_t i = 0; i <= leafLen; i++) out[n + i] = (wchar_t)(unsigned char)leaf[i];
     }
 }
 
@@ -106,7 +116,7 @@ static int g_menu_trace = -1;   /* -1 = pas encore evalue */
 
 int owl_menu_trace_enabled(void) {
     if (g_menu_trace < 0) {
-        const char* v = getenv("OWL_MENU_TRACE");
+        const char* v = owl_getenv("OWL_MENU_TRACE");
         g_menu_trace = (v != NULL && v[0] != '\0') ? 1 : 0;
     }
     return g_menu_trace;
@@ -128,9 +138,9 @@ void owl_menu_trace(const char* fmt, ...) {
     fprintf(stderr, "[owl-menu-trace tid=%lu] %s\n", (unsigned long)tid, line);
     fflush(stderr);
 
-    char path[MAX_PATH];
-    owl_temp_file_path("owl_menu_trace.txt", path, sizeof(path));
-    FILE* f = fopen(path, "a");
+    wchar_t path[MAX_PATH];
+    owl_temp_file_path_w("owl_menu_trace.txt", path, MAX_PATH);
+    FILE* f = _wfopen(path, L"a");
     if (f) {
         fprintf(f, "[tid=%lu] %s\n", (unsigned long)tid, line);
         fclose(f);
@@ -147,7 +157,7 @@ static int g_qobj_trace = -1;
 
 int owl_qobj_trace_enabled(void) {
     if (g_qobj_trace < 0) {
-        const char* v = getenv("OWL_QOBJ_TRACE");
+        const char* v = owl_getenv("OWL_QOBJ_TRACE");
         g_qobj_trace = (v != NULL && v[0] != '\0') ? 1 : 0;
     }
     return g_qobj_trace;
@@ -167,9 +177,9 @@ void owl_qobj_trace(const char* fmt, ...) {
     fprintf(stderr, "[owl-qobj-trace tid=%lu] %s\n", (unsigned long)tid, line);
     fflush(stderr);
 
-    char path[MAX_PATH];
-    owl_temp_file_path("owl_qobj_trace.txt", path, sizeof(path));
-    FILE* f = fopen(path, "a");
+    wchar_t path[MAX_PATH];
+    owl_temp_file_path_w("owl_qobj_trace.txt", path, MAX_PATH);
+    FILE* f = _wfopen(path, L"a");
     if (f) {
         fprintf(f, "[tid=%lu] %s\n", (unsigned long)tid, line);
         fclose(f);
@@ -178,6 +188,55 @@ void owl_qobj_trace(const char* fmt, ...) {
 
 /* ---- Handler de crash --------------------------------------------- */
 
+/* Chemin absolu de l'exe (UTF-8), resolu UNE FOIS au demarrage (pile pleine,
+ * owl_install_crash_handler) : le crash-handler n'a plus qu'a le lire. Trois
+ * contraintes du contexte crash satisfaites d'un coup :
+ *  - zero heap : le tas peut etre verrouille par le thread qui plante ;
+ *  - zero appel systeme / conversion wide dans le dump : la conversion wide->UTF-8
+ *    (~520 o) ne tient PAS dans le budget pile du dump (~4816 o restants, frame
+ *    geante) — la resoudre au demarrage l'en sort completement (mesure  :
+ *    STACK_OVERFLOW 0xC00000FD des qu'on la tentait dans/sous le dump) ;
+ *  - UTF-8 correct meme sous un dossier accentue.
+ * Le chemin de l'exe ne change pas de la vie du process : le figer au demarrage
+ * est exact. */
+static char g_exe_path_utf8[MAX_PATH] = {0};
+
+/* Nom de fichier (basename) d'un module arbitraire, via la variante …W sur buffer
+ * de PILE + conversion UTF-8. Isole dans sa propre frame noinline pour que le
+ * buffer WCHAR (~520 o) ne grossisse PAS la frame geante de owl_crash_dump (qui
+ * doit rester assez petite pour que l'en-tete et les raw_frames s'ecrivent sur une
+ * pile presque epuisee). Appele seulement dans la passe symbolisee, best-effort,
+ * APRES les raw_frames. */
+__attribute__((noinline))
+static void owl_crash_module_basename(HMODULE hMod, char* out, int cap) {
+    out[0] = '\0';
+    wchar_t wmod[MAX_PATH];
+    if (GetModuleFileNameW(hMod, wmod, (DWORD)(sizeof(wmod) / sizeof(wmod[0]))) > 0) {
+        WideCharToMultiByte(CP_UTF8, 0, wmod, -1, out, cap, NULL, NULL);
+    }
+}
+
+/* Ouvre le fichier de dump dans sa PROPRE frame noinline : le buffer WCHAR du
+ * chemin (MAX_PATH, ~520 o) y vit et disparait au retour, AVANT que le prologue
+ * du corps lourd (owl_crash_dump) ne reserve sa grosse frame. Crucial sur une
+ * pile presque epuisee ( : ~4816 o restants) : le chemin ne doit pas
+ * grever le budget du dump. Zero heap (owl_temp_file_path_w sur pile + _wfopen) :
+ * utilisable meme si le tas est verrouille par le thread qui plante.
+ *
+ * Mode BINAIRE append ("ab"), deux mesures a l'appui :
+ *  - "a" (texte) : la traduction LF->CRLF d'UCRT reserve un tampon de pile de
+ *    plusieurs Ko, donc le tout premier write refaute avant d'ecrire un octet —
+ *    fichier vide. ( : une frame trop grosse ici produit le MEME symptome
+ *    fichier-cree-mais-vide, d'ou l'isolation du buffer de chemin.)
+ *  - "b" + chemin UTF-16 : pas de tampon de traduction, et chemin correct sur un
+ *    %TEMP% accentue. */
+__attribute__((noinline))
+static FILE* owl_open_crash_file(void) {
+    wchar_t path[MAX_PATH];
+    owl_temp_file_path_w("owl_crash.txt", path, MAX_PATH);
+    return _wfopen(path, L"ab");
+}
+
 /* Corps lourd du dump (frame grosse : MAX_PATH x3, copie de CONTEXT, buffer
  * symbole). Separe du filtre pour que le vidage des tampons stdio ait lieu dans
  * une frame minuscule, AVANT que le prologue de celle-ci ne reserve sa pile —
@@ -185,21 +244,11 @@ void owl_qobj_trace(const char* fmt, ...) {
  * noinline est donc porteur de sens ici, pas cosmetique. */
 __attribute__((noinline))
 static LONG owl_crash_dump(EXCEPTION_POINTERS* ep) {
-    char path[MAX_PATH];
-    owl_temp_file_path("owl_crash.txt", path, sizeof(path));
-    /*  — mode BINAIRE et non tamponne, les deux mesures a l'appui sur
-     * la fixture a pile saturee (il reste 4816 octets de pile quand le dump
-     * demarre) :
-     *  - "a" (texte) : la traduction LF->CRLF d'UCRT reserve un tampon de pile
-     *    de plusieurs Ko, donc le tout premier fputs refaute avant d'ecrire un
-     *    seul octet — le fichier restait vide ;
-     *  - tamponne : le dump refaute plus loin (dbghelp) et emporte tout ce qui
-     *    attendait le fflush final.
-     * Non tamponne est gratuit ici : ce fichier n'est ecrit que sur un
-     * plantage, le facteur ~420 mesure par  sur une sortie de masse ne
-     * s'y applique pas. Uniquement si le fopen a reussi : on ne retouche pas le
-     * tampon de stderr. */
-    FILE* f = fopen(path, "ab");
+    /* Non tamponne : chaque ligne atteint le disque avant la suivante, un
+     * re-plantage plus loin (dbghelp) n'emporte rien d'ecrit. Gratuit ici
+     * (fichier ecrit seulement sur plantage). On ne retouche pas le tampon de
+     * stderr si l'ouverture a echoue. */
+    FILE* f = owl_open_crash_file();
     if (f) setvbuf(f, NULL, _IONBF, 0);
     else   f = stderr;
 
@@ -227,15 +276,11 @@ static LONG owl_crash_dump(EXCEPTION_POINTERS* ep) {
     }
     fprintf(f, "\nfault_address  : 0x%p\n", addr);
 
-    /* Module principal (owl.exe) + sa base : ancre pour resymboliser. */
-    {
-        char exePath[MAX_PATH];
-        DWORD en = GetModuleFileNameA(NULL, exePath, sizeof(exePath));
-        HMODULE hExe = GetModuleHandleA(NULL);
-        if (en > 0) {
-            fprintf(f, "exe            : %s\n", exePath);
-            fprintf(f, "exe_base       : 0x%p\n", (void*)hExe);
-        }
+    /* Module principal (owl.exe) + sa base : ancre pour resymboliser. Chemin lu
+     * dans le buffer global fige au demarrage (zero pile/heap/API ici). */
+    if (g_exe_path_utf8[0]) {
+        fprintf(f, "exe            : %s\n", g_exe_path_utf8);
+        fprintf(f, "exe_base       : 0x%p\n", (void*)GetModuleHandleW(NULL));
     }
 
     /* Contexte de travail du deroulement de pile. Declare une seule fois et
@@ -298,26 +343,21 @@ static LONG owl_crash_dump(EXCEPTION_POINTERS* ep) {
      * Recette verifiee : search path = dossier de l'exe (ou vit le pdb),
      * chargement EAGER (pas de DEFERRED), et SymLoadModuleEx explicite du module
      * principal a sa base reelle pour forcer l'appariement du pdb. */
+    /* Dossier de l'exe (search path du pdb) derive du chemin global fige au
+     * demarrage : strrchr seul, aucun appel systeme ni buffer supplementaire. */
     char exeDir[MAX_PATH] = {0};
-    {
-        char exeFull[MAX_PATH];
-        if (GetModuleFileNameA(NULL, exeFull, sizeof(exeFull)) > 0) {
-            const char* slash = strrchr(exeFull, '\\');
-            size_t dl = slash ? (size_t)(slash - exeFull) : 0;
-            if (dl && dl < sizeof(exeDir)) memcpy(exeDir, exeFull, dl);
-        }
+    if (g_exe_path_utf8[0]) {
+        const char* slash = strrchr(g_exe_path_utf8, '\\');
+        size_t dl = slash ? (size_t)(slash - g_exe_path_utf8) : 0;
+        if (dl && dl < sizeof(exeDir)) memcpy(exeDir, g_exe_path_utf8, dl);
     }
     SymSetOptions(SYMOPT_UNDNAME | SYMOPT_LOAD_LINES);
     BOOL symOk = SymInitialize(proc, exeDir[0] ? exeDir : NULL, TRUE);
-    if (symOk) {
+    if (symOk && g_exe_path_utf8[0]) {
         /* Force l'appariement du pdb du module principal (invade seul suffit
          * rarement pour un pdb CodeView deplace a cote de l'exe). */
-        char exeFull[MAX_PATH];
-        HMODULE hExe = GetModuleHandleA(NULL);
-        if (GetModuleFileNameA(NULL, exeFull, sizeof(exeFull)) > 0) {
-            SymLoadModuleEx(proc, NULL, exeFull, NULL,
-                            (DWORD64)(uintptr_t)hExe, 0, NULL, 0);
-        }
+        SymLoadModuleEx(proc, NULL, g_exe_path_utf8, NULL,
+                        (DWORD64)(uintptr_t)GetModuleHandleW(NULL), 0, NULL, 0);
     }
 
     fprintf(f, "backtrace (frame : addr  module+rva  symbol) :\n");
@@ -371,7 +411,10 @@ static LONG owl_crash_dump(EXCEPTION_POINTERS* ep) {
                     GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                     (LPCSTR)(uintptr_t)pc, &hMod) && hMod) {
                 modBase = (DWORD64)(uintptr_t)hMod;
-                if (GetModuleFileNameA(hMod, modFile, sizeof(modFile)) > 0) {
+                /* Module arbitraire (owl.exe ou une DLL vendoree) : basename via
+                 * helper noinline (buffer WCHAR dans SA frame, pas dans celle-ci). */
+                owl_crash_module_basename(hMod, modFile, (int)sizeof(modFile));
+                if (modFile[0]) {
                     const char* slash = strrchr(modFile, '\\');
                     modName = slash ? slash + 1 : modFile;
                 }
@@ -487,6 +530,11 @@ static LONG WINAPI owl_crash_filter(EXCEPTION_POINTERS* ep) {
 }
 
 void owl_install_crash_handler(void) {
+    /* Fige le chemin de l'exe (UTF-8) MAINTENANT, pile pleine : le dump le lira
+     * sans toucher a la pile ni au tas (cf. g_exe_path_utf8). owl_module_path_stack
+     * = variante zero-heap. */
+    if (owl_module_path_stack(g_exe_path_utf8, (int)sizeof(g_exe_path_utf8)) <= 0)
+        g_exe_path_utf8[0] = '\0';
     SetUnhandledExceptionFilter(owl_crash_filter);
 }
 
@@ -559,6 +607,17 @@ void owl_install_interrupt_handler(void) {
      * the flag set by vm_request_interrupt(). */
     sa.sa_flags = SA_RESTART;
     sigaction(SIGINT, &sa, NULL);
+    /* SIGPIPE global (POSIX) : un pair qui coupe la connexion — client HTTP/TLS
+     * deconnecte, handshake avorte, client de `owl serve`/`owl dev` qui raccroche
+     * en plein envoi — doit faire renvoyer EPIPE a write()/send(), PAS tuer le
+     * process. Sans ca, owl meurt sur Linux des qu'un socket casse (self-test net
+     * en 141 = 128+SIGPIPE, serveur abattu par un client qui raccroche). Windows
+     * n'a pas SIGPIPE, d'ou le placement dans la branche POSIX. Le serveur TCP
+     * l'ignorait deja localement (net_tcp_server.c) ; on le fait desormais pour
+     * TOUT I/O socket du process. Corollaire : les chemins de write/teardown net
+     * doivent traiter EPIPE comme une fin de connexion (erreur propre), jamais
+     * reessayer en boucle — sinon la mort rc=141 devient un hang. */
+    signal(SIGPIPE, SIG_IGN);
 }
 
 void owl_normalize_argv_utf8(int* pArgc, char*** pArgv) {
@@ -624,7 +683,7 @@ static int g_menu_trace = -1;
 
 int owl_menu_trace_enabled(void) {
     if (g_menu_trace < 0) {
-        const char* v = getenv("OWL_MENU_TRACE");
+        const char* v = owl_getenv("OWL_MENU_TRACE");
         g_menu_trace = (v != NULL && v[0] != '\0') ? 1 : 0;
     }
     return g_menu_trace;
@@ -645,7 +704,7 @@ static int g_qobj_trace = -1;
 
 int owl_qobj_trace_enabled(void) {
     if (g_qobj_trace < 0) {
-        const char* v = getenv("OWL_QOBJ_TRACE");
+        const char* v = owl_getenv("OWL_QOBJ_TRACE");
         g_qobj_trace = (v != NULL && v[0] != '\0') ? 1 : 0;
     }
     return g_qobj_trace;
@@ -698,9 +757,9 @@ void owl_platform_detect_locale(char* buf, int bufsize) {
     if (buf[0]) return;
 #endif
 
-    const char* lang = getenv("LANG");
-    if (!lang || !lang[0]) lang = getenv("LC_ALL");
-    if (!lang || !lang[0]) lang = getenv("LC_MESSAGES");
+    const char* lang = owl_getenv("LANG");
+    if (!lang || !lang[0]) lang = owl_getenv("LC_ALL");
+    if (!lang || !lang[0]) lang = owl_getenv("LC_MESSAGES");
     if (lang && lang[0] && strncmp(lang, "C", 2) != 0 && strncmp(lang, "POSIX", 6) != 0) {
         char tmp[64];
         strncpy(tmp, lang, sizeof(tmp) - 1);

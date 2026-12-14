@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-OWL-Runtime-Exception
 #include "http_multipart.h"
+#include "owl_os.h"   /* owl_getenv / owl_fopen / owl_remove — frontiere UTF-8 */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -236,9 +237,9 @@ void owl_multipart_free(OwlMultipartForm* form) {
 
 int owl_multipart_write_temp(const char* data, size_t len,
                              char* outPath, size_t cap) {
-    const char* dir = getenv("TMPDIR");
-    if (dir == NULL || *dir == '\0') dir = getenv("TEMP");
-    if (dir == NULL || *dir == '\0') dir = getenv("TMP");
+    const char* dir = owl_getenv("TMPDIR");
+    if (dir == NULL || *dir == '\0') dir = owl_getenv("TEMP");
+    if (dir == NULL || *dir == '\0') dir = owl_getenv("TMP");
     if (dir == NULL || *dir == '\0') dir = ".";
 
     /* Nom GENERE : pid + sequence process-globale + bits de l'adresse source.
@@ -254,11 +255,11 @@ int owl_multipart_write_temp(const char* data, size_t len,
                      dir, pid, seq, salt);
     if (n <= 0 || (size_t)n >= cap) return -1;
 
-    FILE* f = fopen(outPath, "wb");
+    FILE* f = owl_fopen(outPath, "wb");
     if (f == NULL) return -1;
     if (len > 0 && fwrite(data, 1, len, f) != len) {
         fclose(f);
-        remove(outPath);
+        owl_remove(outPath);
         return -1;
     }
     fclose(f);
@@ -266,5 +267,5 @@ int owl_multipart_write_temp(const char* data, size_t len,
 }
 
 void owl_multipart_remove_temp(const char* path) {
-    if (path != NULL && path[0] != '\0') remove(path);
+    if (path != NULL && path[0] != '\0') owl_remove(path);
 }

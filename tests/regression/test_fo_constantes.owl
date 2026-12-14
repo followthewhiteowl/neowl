@@ -1,59 +1,58 @@
 // Regression: fOuvre doit accepter les constantes de référence nommées
 // foLecture, foEcriture, foLectureEcriture (défaut de référence), foAjout, foCreation, foCreationSiInexistant
-// fPositionne doit accepter fpDebut, fpCourant, fpFin
-// Avant le fix: seuls les entiers bruts 0/1/2/3 étaient acceptés
+// Le positionnement passe par la propriété ..Position de l'objet FichierDisque.
 
 // Vérifier que les constantes sont définies et ont les bonnes valeurs fonctionnelles
 // (test via utilisation réelle sur un fichier temporaire)
-chemin est une chaîne = fRepTemp() + "/test_fo_reg.tmp"
+chemin est une chaîne = fRépertoireTemp() + "/test_fo_reg.tmp"
 
 // Création / écriture
-h est un entier = fOuvre(chemin, foCréation)
-dbgVérifieVrai(h > 0, "foCreation ouvre")
-fEcrit(h, "HelloWorld")
-fFerme(h)
+h est un FichierDisque = fOuvre(chemin, foCréation)
+dbgVérifieVrai(h..Handle > 0, "foCreation ouvre")
+h.Écrit("HelloWorld")
+h.Ferme()
 
 // Lecture seule
-h2 est un entier = fOuvre(chemin, foLecture)
-dbgVérifieVrai(h2 > 0, "foLecture ouvre")
-contenu est une chaîne = fLitLigne(h2)
+h2 est un FichierDisque = fOuvre(chemin, foLecture)
+dbgVérifieVrai(h2..Handle > 0, "foLecture ouvre")
+contenu est une chaîne = h2.LitLigne()
 dbgVérifieEgalité(contenu, "HelloWorld", "foLecture lit")
-fFerme(h2)
+h2.Ferme()
 
 // LectureEcriture (défaut de référence — équivalent foLecture+foEcriture)
-h3 est un entier = fOuvre(chemin, foLectureEcriture)
-dbgVérifieVrai(h3 > 0, "foLectureEcriture ouvre")
+h3 est un FichierDisque = fOuvre(chemin, foLectureEcriture)
+dbgVérifieVrai(h3..Handle > 0, "foLectureEcriture ouvre")
 
-// fPositionne avec constantes nommées
-fPositionne(h3, 0, fpDebut)
-contenu2 est une chaîne = fLitLigne(h3)
-dbgVérifieEgalité(contenu2, "HelloWorld", "fpDebut lit depuis debut")
+// ..Position : seek absolu depuis le début
+h3..Position = 0
+contenu2 est une chaîne = h3.LitLigne()
+dbgVérifieEgalité(contenu2, "HelloWorld", "..Position = 0 lit depuis le début")
 
-fPositionne(h3, 0, fpDebut)
-pos est un entier = fPositionne(h3, 0, fpCourant)
-dbgVérifieEgalité(pos, 0, "fpCourant position initiale")
+h3..Position = 0
+pos est un entier = h3..Position
+dbgVérifieEgalité(pos, 0, "..Position initiale = 0")
 
-// fpFin → position en fin de fichier
-fPositionne(h3, 0, fpFin)
-posFin est un entier = fPositionne(h3, 0, fpCourant)
-dbgVérifieVrai(posFin > 0, "fpFin positionne en fin")
+// ..Position en fin de fichier (= ..Taille)
+h3..Position = h3..Taille
+posFin est un entier = h3..Position
+dbgVérifieVrai(posFin > 0, "..Position en fin = Taille")
 
-fFerme(h3)
+h3.Ferme()
 
 // Ajout
-h4 est un entier = fOuvre(chemin, foAjout)
-dbgVérifieVrai(h4 > 0, "foAjout ouvre")
-fEcrit(h4, "!")
-fFerme(h4)
+h4 est un FichierDisque = fOuvre(chemin, foAjout)
+dbgVérifieVrai(h4..Handle > 0, "foAjout ouvre")
+h4.Écrit("!")
+h4.Ferme()
 
 // foCreationSiInexistant — crée seulement si inexistant
-cheminNouveau est une chaîne = fRepTemp() + "/test_fo_new_reg.tmp"
+cheminNouveau est une chaîne = fRépertoireTemp() + "/test_fo_new_reg.tmp"
 SI fFichierExiste(cheminNouveau) ALORS
 	fSupprime(cheminNouveau)
 FIN
-h5 est un entier = fOuvre(cheminNouveau, foCréationSiInexistant)
-dbgVérifieVrai(h5 > 0, "foCreationSiInexistant cree")
-fFerme(h5)
+h5 est un FichierDisque = fOuvre(cheminNouveau, foCréationSiInexistant)
+dbgVérifieVrai(h5..Handle > 0, "foCreationSiInexistant cree")
+h5.Ferme()
 
 // Nettoyage
 fSupprime(chemin)

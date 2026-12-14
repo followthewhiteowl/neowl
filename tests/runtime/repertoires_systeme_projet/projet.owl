@@ -1,5 +1,5 @@
 // Frontière projet minimale : son identifiant est le nom d'application
-// attendu comme segment de fRepDonnéesUtilisateur / fRepDonnéesCommun
+// attendu comme segment de fRépertoireDonnéesUtilisateur / fRépertoireDonnéesCommun
 //, au même titre que ProjetInfo(piNomProjet).
 RepertoiresSystemeAppLock est un Projet
 	PROPRIETES

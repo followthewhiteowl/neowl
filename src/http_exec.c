@@ -16,6 +16,7 @@
  */
 
 #include "http_exec.h"
+#include "owl_os.h"   /* owl_getenv / owl_fopen — frontiere UTF-8 */
 /* Le point de passage unique des en-tetes et la plage de statut valides
  * vivent dans la politique : c'est elle qui doit rester identique quel
  * que soit le transport (contrat §6). */
@@ -298,7 +299,7 @@ OwlHttpRep* owl_http_rep_cree_fichier(int statut, const char* type_contenu,
                                       const char* chemin) {
     if (!owl_http_politique_statut_valide(statut) || !chemin || !chemin[0]) return NULL;
 
-    FILE* f = fopen(chemin, "rb");
+    FILE* f = owl_fopen(chemin, "rb");
     if (!f) return NULL;
 
     if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
@@ -2076,7 +2077,7 @@ static OwlHttpRep* try_serve_static(const char* chemin, int head) {
     if (owl_http_politique_chemin(&pol, cible, resolved, sizeof(resolved)) != OWL_POL_OK)
         return owl_http_rep_cree_tampon(404, "text/plain", NULL, 0);   /* 404 uniforme */
 
-    FILE* f = fopen(resolved, "rb");
+    FILE* f = owl_fopen(resolved, "rb");
     if (f == NULL) return owl_http_rep_cree_tampon(404, "text/plain", NULL, 0);
     if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return owl_http_rep_cree_tampon(404, "text/plain", NULL, 0); }
     long sz = ftell(f);
@@ -3529,7 +3530,7 @@ OwlHttpExecStatut owl_http_executeur_soumet(OwlHttpExecuteur* x,
  * mono-thread du LOT 1 (cas degenere). Controle interne, non-langage, non
  * documente publiquement (calque OWL_THREADS /  §4). */
 static int vm_threads_resolve(void) {
-    const char* e = getenv("OWL_VM_THREADS");
+    const char* e = owl_getenv("OWL_VM_THREADS");
     int nt = 4;
     if (e && *e) {
         nt = atoi(e);

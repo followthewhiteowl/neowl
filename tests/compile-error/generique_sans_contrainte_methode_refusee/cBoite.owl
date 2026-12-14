@@ -1,0 +1,16 @@
+// Classe cBoite de T SANS contrainte : T reste opaque, seules les
+// opérations universelles (ranger, copier, rendre, affecter) sont
+// autorisées. Appeler une méthode spécifique sur T doit rester refusé à
+// la compilation, contrainte ou pas (régression lot 1, ).
+cBoite est une Classe de T
+PUBLIC
+	v_contenu est un T
+
+	PROCEDURE Depose(v est un T)
+		:v_contenu = v
+	FIN
+
+	PROCEDURE Decrit() : chaîne
+		RENVOYER :v_contenu.Libellé()
+	FIN
+FIN

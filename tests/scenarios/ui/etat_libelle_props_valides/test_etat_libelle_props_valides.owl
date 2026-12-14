@@ -17,7 +17,7 @@ FIN
 // Cas nominal : le sous-ensemble réel de propriétés d'un champ Libellé
 // d'état reste accepté au compile et modifie bien le champ au runtime.
 PROCEDURE PUBLIQUE scenario_proprietes_valides_toujours_acceptees()
-	iDestination(iPDFGénérique, fRepTemp() + "\owl_test_etat_libelle_props_valides.pdf")
+	iDestination(iPDFGénérique, fRépertoireTemp() + "\owl_test_etat_libelle_props_valides.pdf")
 	iImprimeEtat(ETAT_LibelleProps)
 	iFinImprime()
 

@@ -918,7 +918,13 @@ int main(int argc, char** argv) {
          * `./build/owl.exe` — ce scanner-la n'avait donc jamais rien
          * scanne depuis , et concluait au vert sur du vide. */
         char full[1200];
+#ifdef _WIN32
         snprintf(full, sizeof(full), "\"%s 2>&1\"", cmdline);
+#else
+        /* sh (POSIX) : argsFmt quote deja "%s" le binaire en interne, donc pas
+         * d'outer-quotes cmd.exe a ajouter (sinon toute la commande = UN mot). */
+        snprintf(full, sizeof(full), "%s 2>&1", cmdline);
+#endif
         char* out = run_capture(full);
         /* Sortie vide = commande non executee. Deuxieme verrou : une liste
          * noire sur un texte vide trouve zero fuite et conclut au vert. */

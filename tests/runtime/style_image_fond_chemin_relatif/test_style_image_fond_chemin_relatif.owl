@@ -15,9 +15,9 @@
 
 TestModeHeadless(Faux)
 
-sAvant   est une chaîne = fRepEnCours()
-sTravail est une chaîne = fRepTemp() + "/owl_test_2471_chemin_relatif"
-fRepCree(sTravail)
+sAvant   est une chaîne = fRépertoireEnCours()
+sTravail est une chaîne = fRépertoireTemp() + "/owl_test_2471_chemin_relatif"
+fRépertoireCrée(sTravail)
 fChangeRepertoire(sTravail)
 
 imgFond est une Image = dCréeImage(16, 16, RVB(200, 0, 200))
@@ -36,6 +36,6 @@ Ferme(FEN_StyleImageFondCheminRelatif)
 
 fChangeRepertoire(sAvant)
 fSupprime(sTravail + "/owl_test_2471_image_fond_relatif.png")
-fRepSupprime(sTravail)
+fRépertoireSupprime(sTravail)
 
 dbgBilanTest()

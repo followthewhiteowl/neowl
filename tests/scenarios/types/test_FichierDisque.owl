@@ -1,0 +1,193 @@
+// @sujet : FichierDisque (API objet fluent)
+// @résumé : ouverture, lecture, écriture, position et fin de fichier
+// via l'objet FichierDisque — f.Ouvre(...), f.Lit/LitLigne/Écrit/ÉcritLigne,
+// f..Position, f..Taille, f..FinDeFichier (look-ahead strict, pas de bug feof),
+// f.Cherche (recherche d'un motif dans le contenu, offset base 0).
+
+DOSSIER_TEST est une chaîne = fRépertoireTemp() + "owl_test_fichierdisque" + fSep()
+
+
+// Cas 1 : écriture via l'objet fluent puis relecture exacte ligne à ligne.
+PROCEDURE PUBLIQUE scenario_ouvre_ecrit_relit()
+	fRépertoireCrée(DOSSIER_TEST)
+	chemin est une chaîne = DOSSIER_TEST + "ecrit_relit.txt"
+	fSupprime(chemin)
+
+	f est un FichierDisque
+	f.Ouvre(chemin, foCréation + foEcriture)
+	f.ÉcritLigne("l1")
+	f.ÉcritLigne("l2")
+	f.ÉcritLigne("l3")
+	f.Ferme()
+
+	f2 est un FichierDisque
+	f2.Ouvre(chemin, foLecture)
+	ligne1 est une chaîne = f2.LitLigne()
+	ligne2 est une chaîne = f2.LitLigne()
+	ligne3 est une chaîne = f2.LitLigne()
+	f2.Ferme()
+
+	dbgVérifieEgalité(ligne1, "l1", "1re ligne relue = l1")
+	dbgVérifieEgalité(ligne2, "l2", "2e ligne relue = l2")
+	dbgVérifieEgalité(ligne3, "l3", "3e ligne relue = l3")
+
+	fSupprime(chemin)
+FIN
+
+
+// Cas 2 : FinDeFichier est un look-ahead strict (jamais un flag post-lecture
+// à la C feof). Sur un fichier de 3 lignes, la boucle TANTQUE PAS FinDeFichier
+// doit lire EXACTEMENT 3 lignes — zéro ligne vide fantôme, zéro off-by-one.
+PROCEDURE PUBLIQUE scenario_findefichier_lookahead()
+	fRépertoireCrée(DOSSIER_TEST)
+	chemin est une chaîne = DOSSIER_TEST + "lookahead.txt"
+	fSupprime(chemin)
+
+	fEcriture est un FichierDisque
+	fEcriture.Ouvre(chemin, foCréation + foEcriture)
+	fEcriture.ÉcritLigne("a")
+	fEcriture.ÉcritLigne("b")
+	fEcriture.ÉcritLigne("c")
+	fEcriture.Ferme()
+
+	f est un FichierDisque
+	f.Ouvre(chemin, foLecture)
+	dbgVérifieFaux(f..FinDeFichier, "avant la 1re lecture : FinDeFichier = Faux")
+
+	nbLignesLues  est un entier  = 0
+	dernièreLigne est une chaîne = ""
+	TANTQUE PAS f..FinDeFichier
+		dernièreLigne = f.LitLigne()
+		nbLignesLues += 1
+	FIN
+	f.Ferme()
+
+	dbgVérifieEgalité(nbLignesLues, 3, "exactement 3 lignes lues (pas 4, pas 2)")
+	dbgVérifieEgalité(dernièreLigne, "c", "la dernière ligne lue est bien la 3e")
+
+	fSupprime(chemin)
+FIN
+
+
+// Cas 3 : ..Position en lecture ET en écriture (seek), ..Taille en octets.
+PROCEDURE PUBLIQUE scenario_position_et_taille()
+	fRépertoireCrée(DOSSIER_TEST)
+	chemin est une chaîne = DOSSIER_TEST + "position_taille.txt"
+	fSupprime(chemin)
+
+	f est un FichierDisque
+	f.Ouvre(chemin, foCréation + foEcriture)
+	f.Écrit("0123456789")
+	f.Ferme()
+
+	f2 est un FichierDisque
+	f2.Ouvre(chemin, foLecture)
+	dbgVérifieEgalité(f2..Taille, 10, "..Taille = 10 octets")
+
+	f2..Position = 0
+	début est une chaîne = f2.Lit(3)
+	dbgVérifieEgalité(début, "012", "relecture depuis ..Position = 0")
+	dbgVérifieEgalité(f2..Position, 3, "..Position a avancé de 3 après la lecture")
+
+	f2..Position = 7
+	troisDerniers est une chaîne = f2.Lit(3)
+	dbgVérifieEgalité(troisDerniers, "789", "seek ..Position = 7 puis lecture des 3 derniers octets")
+
+	f2.Ferme()
+	fSupprime(chemin)
+FIN
+
+
+// Cas 4 : .Lit(n) lit exactement n caractères, pas un de plus.
+PROCEDURE PUBLIQUE scenario_lit_bloc()
+	fRépertoireCrée(DOSSIER_TEST)
+	chemin est une chaîne = DOSSIER_TEST + "lit_bloc.txt"
+	fSupprime(chemin)
+
+	f est un FichierDisque
+	f.Ouvre(chemin, foCréation + foEcriture)
+	f.Écrit("abcdefghij")
+	f.Ferme()
+
+	f2 est un FichierDisque
+	f2.Ouvre(chemin, foLecture)
+	bloc est une chaîne = f2.Lit(4)
+	dbgVérifieEgalité(Taille(bloc), 4, "Lit(4) renvoie exactement 4 caractères")
+	dbgVérifieEgalité(bloc, "abcd", "Lit(4) renvoie le bon contenu")
+	suite est une chaîne = f2.Lit(4)
+	dbgVérifieEgalité(suite, "efgh", "2e Lit(4) enchaîne depuis la position courante")
+	f2.Ferme()
+
+	fSupprime(chemin)
+FIN
+
+
+// Cas 5 : .Cherche(contenu) — recherche d'un motif DANS le contenu du fichier
+// (content-search, pas un seek). Retourne l'offset en octets de la 1re
+// occurrence depuis la position courante (base 0), -1 si le motif est absent.
+// La recherche part de la position courante et laisse le curseur sur le match :
+// on remet ..Position = 0 avant chaque recherche pour repartir du début.
+PROCEDURE PUBLIQUE scenario_cherche_contenu()
+	fRépertoireCrée(DOSSIER_TEST)
+	chemin est une chaîne = DOSSIER_TEST + "cherche.txt"
+	fSupprime(chemin)
+
+	f est un FichierDisque
+	f.Ouvre(chemin, foCréation + foEcriture)
+	f.Écrit("abcHELLOxyz")
+	f.Ferme()
+
+	f2 est un FichierDisque
+	f2.Ouvre(chemin, foLecture)
+
+	dbgVérifieEgalité(f2.Cherche("HELLO"), 3, "motif trouvé à l'offset 3 (base 0)")
+
+	f2..Position = 0
+	dbgVérifieEgalité(f2.Cherche("abc"), 0, "motif en tête trouvé à l'offset 0")
+
+	f2..Position = 0
+	dbgVérifieEgalité(f2.Cherche("ZZZ"), -1, "motif absent : -1 retourné")
+
+	f2.Ferme()
+	fSupprime(chemin)
+FIN
+
+
+// ============================================
+// Cas limites (privé)
+// ============================================
+
+// Fichier vide : FinDeFichier doit être Vrai dès l'ouverture, aucune ligne
+// à lire — la boucle ne doit jamais entrer dans son corps.
+PROCEDURE PRIVÉE scenario_edge_findefichier_fichier_vide()
+	fRépertoireCrée(DOSSIER_TEST)
+	chemin est une chaîne = DOSSIER_TEST + "vide.txt"
+	fSupprime(chemin)
+
+	fEcriture est un FichierDisque
+	fEcriture.Ouvre(chemin, foCréation + foEcriture)
+	fEcriture.Ferme()
+
+	f est un FichierDisque
+	f.Ouvre(chemin, foLecture)
+	dbgVérifieVrai(f..FinDeFichier, "fichier vide : FinDeFichier = Vrai dès l'ouverture")
+
+	nbPasses est un entier = 0
+	TANTQUE PAS f..FinDeFichier
+		nbPasses += 1
+	FIN
+	f.Ferme()
+	dbgVérifieEgalité(nbPasses, 0, "boucle TANTQUE jamais entrée sur fichier vide")
+
+	fSupprime(chemin)
+FIN
+
+
+// Nettoyage final du dossier dédié (best-effort).
+PROCEDURE PRIVÉE scenario_edge_zzz_nettoyage_dossier()
+	fRépertoireSupprime(DOSSIER_TEST, Vrai)
+	dbgVérifieVrai(Vrai, "nettoyage dossier dédié effectué")
+FIN
+
+
+dbgBilanTest()

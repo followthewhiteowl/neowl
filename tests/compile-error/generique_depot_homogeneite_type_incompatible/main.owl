@@ -1,0 +1,9 @@
+// Generiques : un cDepot de cClient (parametre de type T fige
+// sur cClient) ne doit accepter en argument qu'un cClient -- pas un
+// cProduit. L'homogeneite du parametre de type est verifiee a la
+// COMPILATION, jamais au runtime.
+
+unClient  est un cClient("Alice")
+unProduit est un cProduit("Clavier")
+d         est un cDepot de cClient
+d.Range("42", unProduit)

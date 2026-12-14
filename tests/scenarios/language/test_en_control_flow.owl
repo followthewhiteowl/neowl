@@ -25,7 +25,6 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_for_to()
 	nSum is an integer = 0
-	i    is an integer
 	FOR i = 1 TO 5
 		nSum = nSum + i
 	END
@@ -74,7 +73,6 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_for_continue()
 	nEvens is an integer = 0
-	j      is an integer
 	FOR j = 1 TO 6
 		IF j % 2 <> 0 THEN
 			CONTINUE

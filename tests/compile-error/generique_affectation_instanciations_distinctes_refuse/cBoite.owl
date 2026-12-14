@@ -1,0 +1,15 @@
+// Classe cBoite de T : conteneur générique à un seul élément (même moule
+// que tests/scenarios/poo/test_classe_parametree_boite). Chaque instanciation
+// (`cBoite de entier`, `cBoite de chaîne`, ...) fige un T distinct.
+cBoite est une Classe de T
+PUBLIC
+	v_contenu est un T
+
+	PROCEDURE Depose(v est un T)
+		:v_contenu = v
+	FIN
+
+	PROCEDURE Valeur() : T
+		RENVOYER :v_contenu
+	FIN
+FIN

@@ -18,7 +18,7 @@
 // ============================================================================
 
 PROCEDURE PRIVÉE cheminInterprète()
-	chemin est une chaîne = fRepExe() + fSep() + "owl"
+	chemin est une chaîne = fRépertoireExe() + fSep() + "owl"
 	SI fSep() = "\" ALORS
 		chemin += ".exe"
 	FIN
@@ -26,8 +26,17 @@ PROCEDURE PRIVÉE cheminInterprète()
 FIN
 
 PROCEDURE PRIVÉE cheminCompagnon()
-	racine est une chaîne = fRepParent(fRepExe())
+	racine est une chaîne = fRépertoireParent(fRépertoireExe())
 	RENVOYER racine + fSep() + "tests" + fSep() + "scenarios" + fSep() + "natives" + fSep() + "fixtures" + fSep() + "cmd_worker.owl"
+FIN
+
+// Nom de l'exécutable owl, SANS son chemin (juste le nom de fichier).
+PROCEDURE PRIVÉE nomExeOwl()
+	nom est une chaîne = "owl"
+	SI fSep() = "\" ALORS
+		nom += ".exe"
+	FIN
+	RENVOYER nom
 FIN
 
 // ============================================================================
@@ -184,8 +193,8 @@ FIN
 
 // RépertoireTravail pilote le dossier de travail du process enfant.
 PROCEDURE PUBLIQUE scenario_repertoire_travail()
-	dossier est une chaîne = fRepTemp() + fSep() + "owl_execcommande_test_wd"
-	fRepCree(dossier)
+	dossier est une chaîne = fRépertoireTemp() + "owl_execcommande_test_wd"
+	fRépertoireCrée(dossier)
 
 	opt est une CommandeOptions
 	opt..RépertoireTravail = dossier
@@ -195,7 +204,85 @@ PROCEDURE PUBLIQUE scenario_repertoire_travail()
 
 	dbgVérifieEgalité(res..Sortie, "CWD=" + dossier, "le process enfant s'exécute dans le RépertoireTravail demandé")
 
-	fRepSupprime(dossier)
+	fRépertoireSupprime(dossier)
+FIN
+
+// Un exécutable situé dans un dossier dont le nom contient un caractère
+// accentué se lance normalement, sortie capturée comprise.
+PROCEDURE PUBLIQUE scenario_chemin_executable_accentue()
+	dossier est une chaîne = fRépertoireTemp() + "owl_execcommande_test_exe_café"
+	fRépertoireCrée(dossier)
+	cheminExeAccentue est une chaîne = dossier + fSep() + nomExeOwl()
+	fCopieFichier(cheminInterprète(), cheminExeAccentue)
+
+	args est un tableau de chaînes = [cheminCompagnon(), "flux", "0"]
+	res  est une CommandeRésultat  = ExécuteCommande(cheminExeAccentue, args)
+
+	dbgVérifieVrai(res..Succès, "un exécutable dans un dossier au nom accentué se lance normalement")
+	dbgVérifieEgalité(res..Sortie, "sortie-standard", "la sortie standard capturée reste correcte malgré le chemin accentué")
+
+	fRépertoireSupprime(dossier, Vrai)
+FIN
+
+// RépertoireTravail accentué est honoré à l'identique d'un chemin sans
+// accent : le dossier de travail de l'enfant est bien celui demandé.
+PROCEDURE PUBLIQUE scenario_repertoire_travail_accentue()
+	dossier est une chaîne = fRépertoireTemp() + "owl_execcommande_test_wd_café"
+	fRépertoireCrée(dossier)
+
+	opt est une CommandeOptions
+	opt..RépertoireTravail = dossier
+
+	args est un tableau de chaînes = [cheminCompagnon(), "cwd"]
+	res  est une CommandeRésultat  = ExécuteCommande(cheminInterprète(), args, opt)
+
+	dbgVérifieEgalité(res..Sortie, "CWD=" + dossier, "le dossier de travail accentué demandé est bien celui où s'exécute l'enfant")
+
+	fRépertoireSupprime(dossier)
+FIN
+
+// Une valeur d'environnement contenant un accent est transmise intacte à
+// l'enfant (pas de mojibake sur l'overlay Environnement).
+PROCEDURE PUBLIQUE scenario_environnement_valeur_accentuee()
+	opt est une CommandeOptions
+	opt..Environnement["OWL_TEST_VAL_ACCENT"] = "rôle-café"
+
+	args est un tableau de chaînes = [cheminCompagnon(), "envaccent"]
+	res  est une CommandeRésultat  = ExécuteCommande(cheminInterprète(), args, opt)
+
+	dbgVérifieEgalité(res..Sortie, "rôle-café", "une valeur d'environnement accentuée est transmise intacte à l'enfant")
+FIN
+
+// Un argument accentué fait l'aller-retour intact vers un enfant owl, qui le
+// relit lui-même via sa propre ligne de commande et le réécrit sur sa sortie
+// standard.
+PROCEDURE PUBLIQUE scenario_argument_accentue_round_trip()
+	args est un tableau de chaînes = [cheminCompagnon(), "args", "café", "fin"]
+	res  est une CommandeRésultat  = ExécuteCommande(cheminInterprète(), args)
+
+	dbgVérifieEgalité(res..Sortie, "arg2=café|arg3=fin", "un argument accentué revient intact après aller-retour par un enfant owl")
+	dbgVérifieVrai(res..Succès, "le programme enfant s'est terminé avec succès")
+FIN
+
+// ExécuteCommande accepte de désigner le programme par son seul nom (sans
+// chemin) : il est alors recherché dans la variable PATH EFFECTIVE de
+// l'appel (overlay Environnement compris), à l'identique sur chaque système
+// d'exploitation.
+PROCEDURE PUBLIQUE scenario_recherche_dans_le_chemin()
+	dossier est une chaîne = fRépertoireTemp() + "owl_execcommande_test_path"
+	fRépertoireCrée(dossier)
+	fCopieFichier(cheminInterprète(), dossier + fSep() + nomExeOwl())
+
+	opt est une CommandeOptions
+	opt..Environnement["PATH"] = dossier
+
+	args est un tableau de chaînes = [cheminCompagnon(), "flux", "0"]
+	res  est une CommandeRésultat  = ExécuteCommande(nomExeOwl(), args, opt)
+
+	dbgVérifieVrai(res..Succès, "le programme désigné par son seul nom est retrouvé via la variable PATH effective de l'appel")
+	dbgVérifieEgalité(res..Sortie, "sortie-standard", "la sortie standard du programme résolu via PATH reste correcte")
+
+	fRépertoireSupprime(dossier, Vrai)
 FIN
 
 // Programme introuvable : échec propre, sans crash de la VM.

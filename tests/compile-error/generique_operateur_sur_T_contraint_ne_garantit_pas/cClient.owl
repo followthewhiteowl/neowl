@@ -1,0 +1,16 @@
+// Classe cClient implementant iComparable, comparée par âge via Rang()
+cClient est une Classe
+	implemente iComparable
+PUBLIC
+	sNom est une chaîne
+	nAge est un entier
+
+	PROCEDURE Constructeur(nom est une chaîne, Age est un entier)
+		:sNom = nom
+		:nAge = Age
+	FIN
+
+	PROCEDURE Rang() : entier
+		RENVOYER :nAge
+	FIN
+FIN

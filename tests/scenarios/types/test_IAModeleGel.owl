@@ -25,14 +25,14 @@ PROCEDURE PUBLIQUE scenario_gele_fige_les_poids_avec_sgd()
 	mon.AjouteCoucheDense(3, 1)
 
 	valW1avant est une Matrice = mon.Poids(1)..Valeur
-	valB1avant est un Vecteur = mon.Biais(1)..Valeur
+	valB1avant est un Vecteur  = mon.Biais(1)..Valeur
 	valW2avant est une Matrice = mon.Poids(2)..Valeur
-	valB2avant est un Vecteur = mon.Biais(2)..Valeur
+	valB2avant est un Vecteur  = mon.Biais(2)..Valeur
 
 	matX est une Matrice = [[1.0, -1.0], [0.5, 2.0], [-1.0, 1.0], [2.0, -0.5]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[1.0], [0.0], [1.0], [0.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	opts est un OptionsEntraînement
 	opts..Époques           = 5
@@ -44,9 +44,9 @@ PROCEDURE PUBLIQUE scenario_gele_fige_les_poids_avec_sgd()
 	mon.Entraîne(tX, tY, opts)
 
 	valW1apres est une Matrice = mon.Poids(1)..Valeur
-	valB1apres est un Vecteur = mon.Biais(1)..Valeur
+	valB1apres est un Vecteur  = mon.Biais(1)..Valeur
 	valW2apres est une Matrice = mon.Poids(2)..Valeur
-	valB2apres est un Vecteur = mon.Biais(2)..Valeur
+	valB2apres est un Vecteur  = mon.Biais(2)..Valeur
 
 	POUR iLigne = 1 À 2
 		POUR iCol = 1 À 3
@@ -71,14 +71,14 @@ PROCEDURE PUBLIQUE scenario_gele_fige_les_poids_avec_adam()
 	mon.AjouteCoucheDense(3, 1)
 
 	valW1avant est une Matrice = mon.Poids(1)..Valeur
-	valB1avant est un Vecteur = mon.Biais(1)..Valeur
+	valB1avant est un Vecteur  = mon.Biais(1)..Valeur
 	valW2avant est une Matrice = mon.Poids(2)..Valeur
-	valB2avant est un Vecteur = mon.Biais(2)..Valeur
+	valB2avant est un Vecteur  = mon.Biais(2)..Valeur
 
 	matX est une Matrice = [[1.0, -1.0], [0.5, 2.0], [-1.0, 1.0], [2.0, -0.5]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[1.0], [0.0], [1.0], [0.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	opts est un OptionsEntraînement
 	opts..Époques           = 5
@@ -90,9 +90,9 @@ PROCEDURE PUBLIQUE scenario_gele_fige_les_poids_avec_adam()
 	mon.Entraîne(tX, tY, opts)
 
 	valW1apres est une Matrice = mon.Poids(1)..Valeur
-	valB1apres est un Vecteur = mon.Biais(1)..Valeur
+	valB1apres est un Vecteur  = mon.Biais(1)..Valeur
 	valW2apres est une Matrice = mon.Poids(2)..Valeur
-	valB2apres est un Vecteur = mon.Biais(2)..Valeur
+	valB2apres est un Vecteur  = mon.Biais(2)..Valeur
 
 	POUR iLigne = 1 À 2
 		POUR iCol = 1 À 3
@@ -123,9 +123,9 @@ PROCEDURE PUBLIQUE scenario_gele_fige_toutes_les_couches_presentes_pas_seulement
 	valW3avant est une Matrice = mon.Poids(3)..Valeur
 
 	matX est une Matrice = [[1.0, -1.0], [0.5, 2.0], [-1.0, 1.0], [2.0, -0.5]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[1.0], [0.0], [1.0], [0.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	opts est un OptionsEntraînement
 	opts..Époques           = 5
@@ -165,13 +165,13 @@ PROCEDURE PUBLIQUE scenario_degele_reactive_toutes_les_couches()
 	mon.Dégèle()
 
 	valW1avant est une Matrice = mon.Poids(1)..Valeur
-	valB1avant est un Vecteur = mon.Biais(1)..Valeur
+	valB1avant est un Vecteur  = mon.Biais(1)..Valeur
 	valW2avant est une Matrice = mon.Poids(2)..Valeur
 
 	matX est une Matrice = [[1.0, -1.0], [0.5, 2.0], [-1.0, 1.0], [2.0, -0.5]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[1.0], [0.0], [1.0], [0.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	opts est un OptionsEntraînement
 	opts..Époques           = 5
@@ -183,7 +183,7 @@ PROCEDURE PUBLIQUE scenario_degele_reactive_toutes_les_couches()
 	mon.Entraîne(tX, tY, opts)
 
 	valW1apres est une Matrice = mon.Poids(1)..Valeur
-	valB1apres est un Vecteur = mon.Biais(1)..Valeur
+	valB1apres est un Vecteur  = mon.Biais(1)..Valeur
 	valW2apres est une Matrice = mon.Poids(2)..Valeur
 
 	dbgVérifieDifférence(valW1apres[1][1], valW1avant[1][1], "après .Dégèle(), la couche gelée au départ change à nouveau à l'entraînement")
@@ -204,9 +204,9 @@ PROCEDURE PUBLIQUE scenario_formes_anglaises_freeze_unfreeze()
 	valW2avant is a Matrix = mon.Weights(2)..Value
 
 	matX is a Matrix = [[1.0, -1.0], [0.5, 2.0], [-1.0, 1.0], [2.0, -0.5]]
-	tX is a Tensor = Tensor(matX)
+	tX   is a Tensor = Tensor(matX)
 	matY is a Matrix = [[1.0], [0.0], [1.0], [0.0]]
-	tY is a Tensor = Tensor(matY)
+	tY   is a Tensor = Tensor(matY)
 
 	opts is a TrainingOptions
 	opts..Epochs       = 5
@@ -240,15 +240,15 @@ PROCEDURE PUBLIQUE scenario_sans_gele_entrainement_sgd_un_pas_inchange()
 	mon est un IAModèle
 	mon.AjouteCoucheDense(3, 2)
 
-	tWavant est un Tenseur = mon.Poids(1)
-	tbavant est un Tenseur = mon.Biais(1)
+	tWavant   est un Tenseur  = mon.Poids(1)
+	tbavant   est un Tenseur  = mon.Biais(1)
 	valWavant est une Matrice = tWavant..Valeur
-	valBavant est un Vecteur = tbavant..Valeur
+	valBavant est un Vecteur  = tbavant..Valeur
 
 	matX est une Matrice = [[1.0, -1.0, 2.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[0.5, -0.5]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	taux est un réel = 0.1
 
@@ -262,10 +262,10 @@ PROCEDURE PUBLIQUE scenario_sans_gele_entrainement_sgd_un_pas_inchange()
 	mon.Entraîne(tX, tY, opts)
 
 	gradW est une Matrice = tWavant..Gradient
-	gradB est un Vecteur = tbavant..Gradient
+	gradB est un Vecteur  = tbavant..Gradient
 
 	valWapres est une Matrice = mon.Poids(1)..Valeur
-	valBapres est un Vecteur = mon.Biais(1)..Valeur
+	valBapres est un Vecteur  = mon.Biais(1)..Valeur
 
 	g est un réel = 0.0
 	POUR iLigne = 1 À 3
@@ -291,22 +291,22 @@ PROCEDURE PUBLIQUE scenario_round_trip_persistance_preserve_etat_gele()
 	mon.Gèle()
 	mon.AjouteCoucheDense(2, 1)
 
-	chemin est une chaîne = fRepTemp() + "owl_test_iamodele_1815_gel_roundtrip.json"
+	chemin      est une chaîne = fRépertoireTemp() + "owl_test_iamodele_1815_gel_roundtrip.json"
 	succèsSauve est un booléen = mon.Sauve(chemin)
 	dbgVérifieEgalité(succèsSauve, Vrai, ".Sauve d'un modèle avec couche gelée réussit")
 
-	frais est un IAModèle
-	succèsCharge est un booléen = frais.Charge(chemin)
+	frais        est un IAModèle
+	succèsCharge est un booléen  = frais.Charge(chemin)
 	dbgVérifieEgalité(succèsCharge, Vrai, ".Charge dans un modèle frais réussit")
 
 	valW1avant est une Matrice = frais.Poids(1)..Valeur
-	valB1avant est un Vecteur = frais.Biais(1)..Valeur
+	valB1avant est un Vecteur  = frais.Biais(1)..Valeur
 	valW2avant est une Matrice = frais.Poids(2)..Valeur
 
 	matX est une Matrice = [[1.0, -1.0], [0.5, 2.0], [-1.0, 1.0], [2.0, -0.5]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[1.0], [0.0], [1.0], [0.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	opts est un OptionsEntraînement
 	opts..Époques           = 5
@@ -318,7 +318,7 @@ PROCEDURE PUBLIQUE scenario_round_trip_persistance_preserve_etat_gele()
 	frais.Entraîne(tX, tY, opts)
 
 	valW1apres est une Matrice = frais.Poids(1)..Valeur
-	valB1apres est un Vecteur = frais.Biais(1)..Valeur
+	valB1apres est un Vecteur  = frais.Biais(1)..Valeur
 	valW2apres est une Matrice = frais.Poids(2)..Valeur
 
 	POUR iLigne = 1 À 2
@@ -350,12 +350,12 @@ PROCEDURE PUBLIQUE scenario_gele_modele_a_branches_fige_les_couches_internes()
 
 	valWBranche1avant est une Matrice = mon.Poids(1)..Valeur
 	valWBranche2avant est une Matrice = mon.Poids(2)..Valeur
-	valWTeteavant est une Matrice = mon.Poids(3)..Valeur
+	valWTeteavant     est une Matrice = mon.Poids(3)..Valeur
 
 	matX est une Matrice = [[1.0, -1.0], [0.5, 2.0], [-1.0, 1.0], [2.0, -0.5]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[1.0], [0.0], [1.0], [0.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	opts est un OptionsEntraînement
 	opts..Époques           = 5
@@ -368,7 +368,7 @@ PROCEDURE PUBLIQUE scenario_gele_modele_a_branches_fige_les_couches_internes()
 
 	valWBranche1apres est une Matrice = mon.Poids(1)..Valeur
 	valWBranche2apres est une Matrice = mon.Poids(2)..Valeur
-	valWTeteapres est une Matrice = mon.Poids(3)..Valeur
+	valWTeteapres     est une Matrice = mon.Poids(3)..Valeur
 
 	POUR iLigne = 1 À 2
 		POUR iCol = 1 À 2

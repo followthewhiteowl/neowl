@@ -63,7 +63,7 @@ void obj_init_mask_key(void) {
         exit(74);
     }
 #else
-    FILE* f = fopen("/dev/urandom", "rb");
+    FILE* f = fopen("/dev/urandom", "rb");   /* narrow-ok */
     if (!f || fread(g_mask_key, 1, OWL_MASK_KEY_LEN, f) != OWL_MASK_KEY_LEN) {
         fprintf(stderr, "owl: failed to seed undetectable key\n");
         exit(74);

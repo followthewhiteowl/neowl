@@ -1,0 +1,9 @@
+// ..NomFichier d'un FichierDisque est fixé par l'ouverture du fichier
+// (chemin mémorisé), pas une valeur réassignable par l'utilisateur.
+//  : aujourd'hui aucune erreur n'est émise, l'affectation est
+// un no-op muet.
+
+f est un FichierDisque
+f.Ouvre(fRépertoireTemp() + "owl_ce_fichierdisque_nomfichier.txt", foCréation + foEcriture)
+f..NomFichier = "autre.txt"
+f.Ferme()

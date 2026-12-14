@@ -126,7 +126,7 @@ PROCEDURE PUBLIQUE scenario_ecs_roundtrip_fichier_eml()
 	e..Message      = "Voici le compte-rendu de la réunion."
 	EmailConstruitSource(e)
 
-	chemin est une chaîne = fRepTemp() + "\_tmp_ecs_2081_roundtrip.eml"
+	chemin est une chaîne = fRépertoireTemp() + "\_tmp_ecs_2081_roundtrip.eml"
 	fSupprime(chemin)
 	okEcrit est un booléen = fSauveTexte(chemin, e..Source)
 	dbgVérifieVrai(okEcrit, "fSauveTexte écrit le fichier .eml")
@@ -138,7 +138,7 @@ FIN
 
 // Edge case : aucun destinataire, aucun corps — la native ne doit pas planter, elle échoue proprement.
 PROCEDURE PRIVÉE scenario_ecs_edge_email_vide()
-	e est un Email
+	e  est un Email
 	ok est un booléen = EmailConstruitSource(e)
 	dbgVérifieVrai(ok = Faux OU Taille(e..Source) > 0, "un Email vide ne provoque pas de plantage : échec propre ou source générée")
 FIN

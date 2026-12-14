@@ -155,6 +155,20 @@ typedef struct {
     } implementations[64];
     int implementationCount;
 
+    /*  : contraintes d'interface sur le type-parametre d'une classe
+     * generique (`cTrieur est une Classe de T` + `T implemente iComparable`).
+     * Distinct de implementations[] : ici la CLASSE n'honore pas l'interface,
+     * c'est son type-parametre qui est contraint par elle (, point 2).
+     * Capture cross-fichier requise pour le controle de conformite au site
+     * d'instanciation (`cTrieur de cProduit` accepte ssi cProduit honore iX),
+     * les voisins etant seulement prescannes en `owl --check`. */
+    struct {
+        char className[128];
+        char typeParam[32];
+        char interfaceName[128];
+    } genericConstraints[64];
+    int genericConstraintCount;
+
     /*  : heritage des classes (Herite de cParent) pour le check
      * de contrat transitif. Table PROJET-GLOBALE (le compteur s'accumule au
      * fil des prescan_file successifs sur le meme t, pas une table par classe).

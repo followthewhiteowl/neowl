@@ -18,6 +18,7 @@
 #include "payload_extract.h"
 #include "owl_errors.h"  /* owl_error_render_{set_lang_en,lang_is_en} : chrome bilingue */
 #include "code_sign.h"   /* owl_code_sign_* : signature du binaire produit */
+#include "owl_os.h"      /* owl_fopen / owl_getcwd : frontiere OS UTF-8 */
 #include "mbedtls/sha256.h"  /* mbedtls_sha256 : checksum .sha256 des cibles non-Windows */
 
 #include <stdio.h>
@@ -49,16 +50,22 @@
  * locale, meme convention que main.c (pas de header partage pour ce helper). */
 void owl_force_utf8_console(void);
 
+/* Re-decode argv en UTF-8 depuis la ligne de commande wide (Windows) : sans ca,
+ * un chemin projet accentue passe par le CRT en CP-1252 et ne matche plus rien.
+ * Defini dans platform.c (reel _WIN32 + no-op Unix) ; meme forward-decl locale
+ * que main.c (pas de header partage pour ce helper). */
+void owl_normalize_argv_utf8(int* pArgc, char*** pArgv);
+
 static int dir_exists(const char* path) {
     struct stat st;
-    if (stat(path, &st) != 0) return 0;
+    if (owl_stat(path, &st) != 0) return 0;
     return S_ISDIR(st.st_mode) ? 1 : 0;
 }
 
 /* Vrai si `path` pointe sur un fichier regulier existant. */
 static int is_regular_file(const char* path) {
     struct stat st;
-    if (stat(path, &st) != 0) return 0;
+    if (owl_stat(path, &st) != 0) return 0;
     return S_ISREG(st.st_mode) ? 1 : 0;
 }
 
@@ -76,7 +83,7 @@ static int ends_with_owl(const char* name) {
 static int has_install_layout(const char* root) {
     char probe[1024];
     snprintf(probe, sizeof(probe), "%s/include/owl/common.h", root);
-    FILE* f = fopen(probe, "r");
+    FILE* f = owl_fopen(probe, "r");
     if (f != NULL) { fclose(f); return 1; }
     return 0;
 }
@@ -119,7 +126,7 @@ static const char* basename_of(const char* path) {
  * l'appelant). Renvoie 0 si OK, -1 si le fichier est illisible. */
 static int read_file_all(const char* path, uint8_t** out, size_t* out_len) {
     *out = NULL; *out_len = 0;
-    FILE* f = fopen(path, "rb");
+    FILE* f = owl_fopen(path, "rb");
     if (f == NULL) return -1;
     if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return -1; }
     long sz = ftell(f);
@@ -136,7 +143,7 @@ static int read_file_all(const char* path, uint8_t** out, size_t* out_len) {
 
 /* Reecrit integralement un fichier avec `buf`. Renvoie 0 si OK, -1 sinon. */
 static int write_file_all(const char* path, const uint8_t* buf, size_t len) {
-    FILE* f = fopen(path, "wb");
+    FILE* f = owl_fopen(path, "wb");
     if (f == NULL) return -1;
     size_t wr = fwrite(buf, 1, len, f);
     if (fclose(f) != 0) return -1;
@@ -272,7 +279,7 @@ static int sign_output_detached(OwlSigner* signer, const char* outPath, const ch
 
     char sumsPath[1024];
     snprintf(sumsPath, sizeof(sumsPath), "%s.sha256", outPath);
-    FILE* sf = fopen(sumsPath, "wb");
+    FILE* sf = owl_fopen(sumsPath, "wb");
     /* Format SHA256SUMS : "<hex>␠␠<nom>\n" (deux espaces). Le nom est le
      * basename du binaire (sans chemin) pour un `sha256sum -c` lance depuis
      * le dossier du binaire. */
@@ -420,6 +427,10 @@ int main(int argc, char* argv[]) {
     /* UTF-8 sur la console AVANT toute sortie : l'aide et les messages
      * bilingues contiennent des accents (« Pré-requis », « défaut »). */
     owl_force_utf8_console();
+
+    /* argv en UTF-8 AVANT tout parsing : un dossier projet accentue passe en
+     * CP-1252 par le CRT sinon (meme frontiere qu'owl.exe, cf. main.c). */
+    owl_normalize_argv_utf8(&argc, &argv);
 
     /* Sentinelle NULL : posee UNIQUEMENT par un argument positionnel. Sans
      * dossier projet explicite (invocation nue, ou flags seuls), on affiche
@@ -588,13 +599,7 @@ int main(int argc, char* argv[]) {
      * le cas ".") . */
     char dirAbs[1024];
     if (strcmp(dir, ".") == 0) {
-        if (
-#ifdef _WIN32
-            _getcwd(dirAbs, sizeof(dirAbs))
-#else
-            getcwd(dirAbs, sizeof(dirAbs))
-#endif
-            == NULL) {
+        if (owl_getcwd(dirAbs, sizeof(dirAbs)) == NULL) {
             fprintf(stderr, owl_error_render_lang_is_en()
                 ? "owl-build: cannot resolve current directory\n"
                 : "owl-build: dossier courant irresoluble\n");

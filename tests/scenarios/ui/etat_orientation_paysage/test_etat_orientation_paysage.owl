@@ -8,7 +8,7 @@ TestModeHeadless(Vrai)
 
 // Un état déclaré en paysage produit une page large (dimensions paysage).
 PROCEDURE PUBLIQUE scenario_etat_paysage_sort_en_paysage()
-	sChemin est une chaîne = fRepTemp() + "\owl_test_etat_orientation_paysage.pdf"
+	sChemin est une chaîne = fRépertoireTemp() + "\owl_test_etat_orientation_paysage.pdf"
 	iDestination(iPDFGénérique, sChemin)
 	iImprimeEtat(ETAT_PaysagePlat)
 	iFinImprime()
@@ -24,7 +24,7 @@ FIN
 
 // Cas de contrôle : un état déclaré en portrait reste portrait (page haute).
 PROCEDURE PUBLIQUE scenario_etat_portrait_reste_portrait()
-	sChemin est une chaîne = fRepTemp() + "\owl_test_etat_orientation_portrait.pdf"
+	sChemin est une chaîne = fRépertoireTemp() + "\owl_test_etat_orientation_portrait.pdf"
 	iDestination(iPDFGénérique, sChemin)
 	iImprimeEtat(ETAT_PortraitPlat)
 	iFinImprime()

@@ -1,0 +1,9 @@
+// ..FinDeFichier d'un FichierDisque est calculée (look-ahead de lecture),
+// pas une valeur réassignable par l'utilisateur.
+//  : aujourd'hui aucune erreur n'est émise, l'affectation est
+// un no-op muet.
+
+f est un FichierDisque
+f.Ouvre(fRépertoireTemp() + "owl_ce_fichierdisque_fdf.txt", foCréation + foEcriture)
+f..FinDeFichier = Vrai
+f.Ferme()

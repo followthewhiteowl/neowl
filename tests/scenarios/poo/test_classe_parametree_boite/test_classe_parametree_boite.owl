@@ -1,0 +1,23 @@
+// @sujet : Classe paramétrée — T sur un scalaire, hors conteneur
+// @resume : Une classe « est une Classe de T » n'est pas réservée aux
+// collections clé/valeur : T peut être figé sur n'importe quel type, y
+// compris un scalaire simple (entier, chaîne). cBoite dépose et restitue
+// une valeur unique sans jamais connaître le type concret à l'écriture.
+
+// Cas nominal : boîte instanciée sur un entier
+PROCEDURE scenario_boite_entier()
+	bAge est un cBoite de entier
+	bAge.Depose(42)
+
+	dbgVérifieEgalité(bAge.Valeur(), 42,
+	"cBoite de entier : Valeur() restitue le scalaire déposé")
+FIN
+
+// Même moule, instancié sur une chaîne
+PROCEDURE scenario_boite_chaine()
+	bNom est un cBoite de chaîne
+	bNom.Depose("Alice")
+
+	dbgVérifieEgalité(bNom.Valeur(), "Alice",
+	"cBoite de chaîne : même moule réinstancié sur un type scalaire différent")
+FIN

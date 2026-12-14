@@ -128,8 +128,13 @@ int main(int argc, char** argv) {
      * `cmd /c "<cmd>"` et cmd.exe ne retire QUE la paire la plus externe
      * (cf. leak_scan.c). */
     char cmdline[3072];
+#ifdef _WIN32
     snprintf(cmdline, sizeof(cmdline),
              "\"\"%s\" --dump-doc-html \"%s\" 2>NUL\"", owlBin, tpl);
+#else
+    snprintf(cmdline, sizeof(cmdline),
+             "\"%s\" --dump-doc-html \"%s\" 2>/dev/null", owlBin, tpl);
+#endif
     char* out = run_capture(cmdline);
     if (!out || !*out) {
         fprintf(stderr, "ERREUR: sortie vide (dump-doc-html non execute) : %s\n",

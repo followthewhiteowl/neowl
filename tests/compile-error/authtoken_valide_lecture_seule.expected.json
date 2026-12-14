@@ -1,0 +1,1 @@
+{"errors":[{"line":8,"column":4,"message":"Propriété 'Valide' en lecture seule sur AuthToken : cette propriété est calculée ou fixée en interne et ne peut pas être affectée."}],"warnings":[]}

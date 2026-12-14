@@ -444,7 +444,23 @@ static void* px_thread_fn(void* arg) {
                 listen(srv, 1) == 0) {
                 p->port = ntohs(addr.sin_port);
                 p->pret = 1;
-                px_socket_t cli = accept(srv, NULL, NULL);
+                /* accept BORNE par un timeout. Un vecteur dont le client
+                 * n'etablit jamais la connexion (p.ex. URL cible refusee a
+                 * l'analyse — port 0 des vecteurs sans amont — HTTPRequete
+                 * echoue AVANT tout connect) laisserait sinon ce thread bloque
+                 * pour toujours dans accept(), et px_joint (pthread_join POSIX,
+                 * sans timeout) figerait toute la campagne self-test. Le pendant
+                 * Windows attendait deja au plus 15 s cote join ; on borne ici la
+                 * SOURCE pour que le thread se termine TOUJOURS, sur les deux
+                 * plateformes. Masque auparavant sur Linux : le process mourait du
+                 * SIGPIPE d'un vecteur anterieur avant d'atteindre ce creux. */
+                px_socket_t cli = PX_INVALID;
+                {
+                    fd_set rd; FD_ZERO(&rd); FD_SET(srv, &rd);
+                    struct timeval tv; tv.tv_sec = 5; tv.tv_usec = 0;
+                    if (select((int)srv + 1, &rd, NULL, NULL, &tv) > 0)
+                        cli = accept(srv, NULL, NULL);
+                }
                 PX_CLOSE(srv);
                 srv = PX_INVALID;
                 if (cli != PX_INVALID) px_sert(p, cli);

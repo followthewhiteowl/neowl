@@ -1,0 +1,213 @@
+// @sujet : fLit, fLitLigne, fLitTout, fEcrit, fÉcritLigne, fFerme, fPositionne, fFinFichier
+// @résumé : Chaque opération d'entrée/sortie sur fichier existe à la fois sous forme
+// de fonction native qui prend le FichierDisque en premier argument et sous forme
+// fluente (méthode ou propriété). Les deux formes produisent toujours le même résultat.
+
+
+// Lecture par blocs : fLit(f, n) lit les n premiers octets, comme f.Lit(n).
+PROCEDURE PUBLIQUE scenario_lit_fonction_equivaut_methode()
+	cheminA est une chaîne = "_tmp_io2710_lit_a.txt"
+	cheminB est une chaîne = "_tmp_io2710_lit_b.txt"
+	fSupprime(cheminA)
+	fSupprime(cheminB)
+	fSauveTexte(cheminA, "Bonjour")
+	fSauveTexte(cheminB, "Bonjour")
+	idA         est un FichierDisque = fOuvre(cheminA)
+	idB         est un FichierDisque = fOuvre(cheminB)
+	resFonction est une chaîne       = fLit(idA, 3)
+	resMethode  est une chaîne       = idB.Lit(3)
+	dbgVérifieEgalité(resFonction, "Bon", "fLit(f, n) lit les 3 premiers octets du fichier")
+	dbgVérifieEgalité(resFonction, resMethode, "fLit(f, n) et f.Lit(n) donnent le même résultat")
+	idA.Ferme()
+	idB.Ferme()
+	fSupprime(cheminA)
+	fSupprime(cheminB)
+FIN
+
+
+// Lecture ligne à ligne : fLitLigne(f) lit la première ligne, comme f.LitLigne().
+PROCEDURE PUBLIQUE scenario_litligne_fonction_equivaut_methode()
+	cheminA est une chaîne = "_tmp_io2710_litligne_a.txt"
+	cheminB est une chaîne = "_tmp_io2710_litligne_b.txt"
+	fSupprime(cheminA)
+	fSupprime(cheminB)
+	contenu est une chaîne = `Bonjour
+ligne2
+ligne3`
+	fSauveTexte(cheminA, contenu)
+	fSauveTexte(cheminB, contenu)
+	idA         est un FichierDisque = fOuvre(cheminA)
+	idB         est un FichierDisque = fOuvre(cheminB)
+	resFonction est une chaîne       = fLitLigne(idA)
+	resMethode  est une chaîne       = idB.LitLigne()
+	dbgVérifieEgalité(resFonction, "Bonjour", "fLitLigne(f) lit la première ligne du fichier")
+	dbgVérifieEgalité(resFonction, resMethode, "fLitLigne(f) et f.LitLigne() donnent le même résultat")
+	idA.Ferme()
+	idB.Ferme()
+	fSupprime(cheminA)
+	fSupprime(cheminB)
+FIN
+
+
+// Lecture intégrale : fLitTout(f) lit tout le fichier restant, comme f.LitTout().
+PROCEDURE PUBLIQUE scenario_littout_fonction_equivaut_methode()
+	cheminA est une chaîne = "_tmp_io2710_littout_a.txt"
+	cheminB est une chaîne = "_tmp_io2710_littout_b.txt"
+	fSupprime(cheminA)
+	fSupprime(cheminB)
+	contenu est une chaîne = `Bonjour
+ligne2
+ligne3`
+	fSauveTexte(cheminA, contenu)
+	fSauveTexte(cheminB, contenu)
+	idA         est un FichierDisque = fOuvre(cheminA)
+	idB         est un FichierDisque = fOuvre(cheminB)
+	resFonction est une chaîne       = fLitTout(idA)
+	resMethode  est une chaîne       = idB.LitTout()
+	dbgVérifieEgalité(resFonction, contenu, "fLitTout(f) relit la totalité du contenu du fichier")
+	dbgVérifieEgalité(resFonction, resMethode, "fLitTout(f) et f.LitTout() donnent le même résultat")
+	idA.Ferme()
+	idB.Ferme()
+	fSupprime(cheminA)
+	fSupprime(cheminB)
+FIN
+
+
+// Écriture : fEcrit(f, x) écrit x dans le fichier, comme f.Écrit(x). On compare le
+// contenu relu sur disque plutôt que la valeur de retour (qui est un nombre d'octets).
+PROCEDURE PUBLIQUE scenario_ecrit_fonction_equivaut_methode()
+	cheminA est une chaîne = "_tmp_io2710_ecrit_a.txt"
+	cheminB est une chaîne = "_tmp_io2710_ecrit_b.txt"
+	fSupprime(cheminA)
+	fSupprime(cheminB)
+	idA est un FichierDisque = fCree(cheminA)
+	idB est un FichierDisque = fCree(cheminB)
+	fEcrit(idA, "contenu écrit")
+	idB.Écrit("contenu écrit")
+	idA.Ferme()
+	idB.Ferme()
+	dbgVérifieEgalité(fChargeTexte(cheminA), "contenu écrit", "fEcrit(f, x) a bien écrit x dans le fichier")
+	dbgVérifieEgalité(fChargeTexte(cheminA), fChargeTexte(cheminB), "fEcrit(f, x) et f.Écrit(x) produisent le même contenu sur disque")
+	fSupprime(cheminA)
+	fSupprime(cheminB)
+FIN
+
+
+// Écriture de ligne : fÉcritLigne(f, x) écrit x suivi d'un saut de ligne, comme
+// f.ÉcritLigne(x).
+PROCEDURE PUBLIQUE scenario_ecritligne_fonction_equivaut_methode()
+	cheminA est une chaîne = "_tmp_io2710_ecritligne_a.txt"
+	cheminB est une chaîne = "_tmp_io2710_ecritligne_b.txt"
+	fSupprime(cheminA)
+	fSupprime(cheminB)
+	idA est un FichierDisque = fCree(cheminA)
+	idB est un FichierDisque = fCree(cheminB)
+	fÉcritLigne(idA, "ligne")
+	idB.ÉcritLigne("ligne")
+	idA.Ferme()
+	idB.Ferme()
+	dbgVérifieEgalité(fTaille(cheminA), 6, "fÉcritLigne(f, x) ajoute un saut de ligne après x (5 octets + 1)")
+	dbgVérifieEgalité(fChargeTexte(cheminA), fChargeTexte(cheminB), "fÉcritLigne(f, x) et f.ÉcritLigne(x) produisent le même contenu sur disque")
+	fSupprime(cheminA)
+	fSupprime(cheminB)
+FIN
+
+
+// Fermeture : fFerme(f) ferme le fichier, comme f.Ferme(). Une lecture après
+// fermeture renvoie une chaîne vide dans les deux cas (le handle n'est plus valide).
+PROCEDURE PUBLIQUE scenario_ferme_fonction_equivaut_methode()
+	cheminA est une chaîne = "_tmp_io2710_ferme_a.txt"
+	cheminB est une chaîne = "_tmp_io2710_ferme_b.txt"
+	fSupprime(cheminA)
+	fSupprime(cheminB)
+	fSauveTexte(cheminA, "abc")
+	fSauveTexte(cheminB, "abc")
+	idA         est un FichierDisque = fOuvre(cheminA)
+	idB         est un FichierDisque = fOuvre(cheminB)
+	retFonction est un entier        = fFerme(idA)
+	retMethode  est un entier        = idB.Ferme()
+	dbgVérifieEgalité(retFonction, 0, "fFerme(f) renvoie 0 quand la fermeture réussit")
+	dbgVérifieEgalité(retFonction, retMethode, "fFerme(f) et f.Ferme() renvoient le même code de retour")
+	dbgVérifieEgalité(idA.LitTout(), "", "une lecture après fFerme(f) ne renvoie plus rien (handle invalide)")
+	dbgVérifieEgalité(idB.LitTout(), "", "une lecture après f.Ferme() ne renvoie plus rien (handle invalide)")
+	fSupprime(cheminA)
+	fSupprime(cheminB)
+FIN
+
+
+// Positionnement : fPositionne(f, p) déplace le curseur à la position absolue p,
+// comme f..Position = p. Pas d'argument d'origine (seek relatif hors périmètre).
+PROCEDURE PUBLIQUE scenario_positionne_fonction_equivaut_propriete()
+	cheminA est une chaîne = "_tmp_io2710_positionne_a.txt"
+	cheminB est une chaîne = "_tmp_io2710_positionne_b.txt"
+	fSupprime(cheminA)
+	fSupprime(cheminB)
+	fSauveTexte(cheminA, "0123456789")
+	fSauveTexte(cheminB, "0123456789")
+	idA            est un FichierDisque = fOuvre(cheminA)
+	idB            est un FichierDisque = fOuvre(cheminB)
+	succesFonction est un booléen       = fPositionne(idA, 5)
+	idB..Position = 5
+	dbgVérifieVrai(succesFonction, "fPositionne(f, p) signale le succès du déplacement")
+	dbgVérifieEgalité(idA..Position, 5, "fPositionne(f, p) déplace bien le curseur à la position p")
+	dbgVérifieEgalité(idA..Position, idB..Position, "fPositionne(f, p) et f..Position = p aboutissent à la même position")
+	idA.Ferme()
+	idB.Ferme()
+	fSupprime(cheminA)
+	fSupprime(cheminB)
+FIN
+
+
+// Fin de fichier : fFinFichier(f) est un look-ahead strict, comme f..FinDeFichier :
+// vrai seulement si la PROCHAINE lecture serait en fin de fichier.
+PROCEDURE PUBLIQUE scenario_finfichier_fonction_equivaut_propriete()
+	cheminA est une chaîne = "_tmp_io2710_finfichier_a.txt"
+	cheminB est une chaîne = "_tmp_io2710_finfichier_b.txt"
+	fSupprime(cheminA)
+	fSupprime(cheminB)
+	fSauveTexte(cheminA, "abc")
+	fSauveTexte(cheminB, "abc")
+	idA est un FichierDisque = fOuvre(cheminA)
+	idB est un FichierDisque = fOuvre(cheminB)
+
+	dbgVérifieEgalité(fFinFichier(idA), idA..FinDeFichier, "en début de fichier, fFinFichier(f) et f..FinDeFichier concordent")
+	dbgVérifieVrai(fFinFichier(idA) = Faux, "un fichier non vide n'est pas en fin de fichier dès l'ouverture")
+
+	idA.LitTout()
+	idB.LitTout()
+	dbgVérifieEgalité(fFinFichier(idA), idA..FinDeFichier, "en fin de fichier, fFinFichier(f) et f..FinDeFichier concordent")
+	dbgVérifieVrai(fFinFichier(idA) = Vrai, "après lecture intégrale, la prochaine lecture serait bien en fin de fichier")
+
+	idA.Ferme()
+	idB.Ferme()
+	fSupprime(cheminA)
+	fSupprime(cheminB)
+FIN
+
+
+// Forme bilingue : la chaîne complète en anglais (fRead/fWrite/fClose/fReadLine/
+// fWriteLine/fReadAll/fSeek/fEOF) se comporte comme son pendant francophone.
+PROCEDURE PUBLIQUE scenario_formes_anglaises_equivalentes()
+	chemin est une chaîne = "_tmp_io2710_en.txt"
+	fSupprime(chemin)
+	id est un FichierDisque = fCree(chemin)
+	fWrite(id, "xyz")
+	fWriteLine(id, "line2")
+	fClose(id)
+	attenduEcrit est une chaîne = `xyzline2
+`
+	dbgVérifieEgalité(fChargeTexte(chemin), attenduEcrit, "fWrite puis fWriteLine composent le contenu attendu")
+
+	id2 est un FichierDisque = fOuvre(chemin)
+	dbgVérifieEgalité(fRead(id2, 3), "xyz", "fRead(f, n) lit les n premiers octets")
+	dbgVérifieVrai(fEOF(id2) = Faux, "fEOF(f) est faux tant que la lecture n'a pas atteint la fin")
+	dbgVérifieVrai(fSeek(id2, 4), "fSeek(f, p) signale le succès du déplacement")
+	dbgVérifieEgalité(id2..Position, 4, "fSeek(f, p) déplace bien le curseur à la position p")
+	attenduReste est une chaîne = `ine2
+`
+	dbgVérifieEgalité(fReadAll(id2), attenduReste, "fReadAll(f) relit le reste du fichier depuis la position courante")
+	dbgVérifieVrai(fEOF(id2) = Vrai, "fEOF(f) est vrai une fois le fichier entièrement lu")
+	fClose(id2)
+
+	fSupprime(chemin)
+FIN

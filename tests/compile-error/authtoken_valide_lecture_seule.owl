@@ -1,0 +1,8 @@
+// ..Valide d'un AuthToken est calculée (lecture seule) : elle reflète la
+// marge restante avant expiration du jeton, pas une valeur réassignable.
+// Cas limite découvert en marge du périmètre initial du ticket (même
+// mécanique : propriété calculée sans chemin d'écriture dédié) — avant ce
+// correctif aucune erreur n'était émise, l'affectation était un no-op muet.
+
+t est un AuthToken
+t..Valide = Vrai

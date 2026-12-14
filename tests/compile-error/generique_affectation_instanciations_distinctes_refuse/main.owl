@@ -1,0 +1,7 @@
+// Génériques (, lot 2d) : affecter un `cBoite de entier` à une
+// variable déclarée `cBoite de chaîne` doit être refusé à la COMPILATION --
+// deux instanciations d'un même moule générique avec un T figé différent
+// sont des types INCOMPATIBLES entre eux, pas des variantes interchangeables.
+oA est un cBoite de entier
+oA.Depose(42)
+oB est un cBoite de chaîne = oA

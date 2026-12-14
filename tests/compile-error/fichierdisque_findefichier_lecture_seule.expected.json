@@ -1,0 +1,1 @@
+{"errors":[{"line":8,"column":4,"message":"Propriété 'FinDeFichier' en lecture seule sur FichierDisque : elle reflète l'état de fin de fichier calculé à la lecture et ne peut pas être affectée."}],"warnings":[]}

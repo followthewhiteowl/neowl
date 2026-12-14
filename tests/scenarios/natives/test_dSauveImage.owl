@@ -7,7 +7,7 @@
 
 PROCEDURE PUBLIQUE scenario_sauve_png_nominal()
 	couleurRouge est un entier  = RVB(255, 0, 0)
-	cheminPNG    est une chaîne = fRepTemp() + fSep() + "test_sauve_nominal_tmp.png"
+	cheminPNG    est une chaîne = fRépertoireTemp() + fSep() + "test_sauve_nominal_tmp.png"
 	img          est une Image
 	imgChargee   est une Image
 	res          est un booléen
@@ -32,7 +32,7 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_sauve_jpeg()
 	couleurVert est un entier  = RVB(0, 255, 0)
-	cheminJPEG  est une chaîne = fRepTemp() + fSep() + "test_sauve_jpeg_tmp.jpg"
+	cheminJPEG  est une chaîne = fRépertoireTemp() + fSep() + "test_sauve_jpeg_tmp.jpg"
 	img         est une Image
 	imgChargee  est une Image
 	res         est un booléen
@@ -54,7 +54,7 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_sauve_bmp()
 	couleurBleu est un entier  = RVB(0, 0, 255)
-	cheminBMP   est une chaîne = fRepTemp() + fSep() + "test_sauve_bmp_tmp.bmp"
+	cheminBMP   est une chaîne = fRépertoireTemp() + fSep() + "test_sauve_bmp_tmp.bmp"
 	img         est une Image
 	imgChargee  est une Image
 	res         est un booléen
@@ -76,7 +76,7 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_extension_jpeg_alternative()
 	couleurJaune est un entier  = RVB(255, 255, 0)
-	cheminJPEG   est une chaîne = fRepTemp() + fSep() + "test_sauve_jpeg_alt_tmp.jpeg"
+	cheminJPEG   est une chaîne = fRépertoireTemp() + fSep() + "test_sauve_jpeg_alt_tmp.jpeg"
 	img          est une Image
 	res          est un booléen
 
@@ -95,7 +95,7 @@ PROCEDURE PUBLIQUE scenario_erreur_image_invalide()
 	erreurPresente est un booléen
 
 	// Tenter de sauvegarder une image invalide (non initialisée)
-	res = dSauveImage(imgInvalide, fRepTemp() + fSep() + "test_invalide_tmp.png")
+	res = dSauveImage(imgInvalide, fRépertoireTemp() + fSep() + "test_invalide_tmp.png")
 
 	// Le retour doit être Faux
 	dbgVérifieEgalité(res, Faux, "sauvegarde image invalide retourne Faux")
@@ -130,7 +130,7 @@ FIN
 
 PROCEDURE PRIVÉE scenario_edge_chemin_utf8_accents()
 	couleurMagenta est un entier  = RVB(255, 0, 255)
-	cheminUTF8     est une chaîne = fRepTemp() + fSep() + "test_sauvé_àéü_tmp.png"
+	cheminUTF8     est une chaîne = fRépertoireTemp() + fSep() + "test_sauvé_àéü_tmp.png"
 	img            est une Image
 	imgChargee     est une Image
 	res            est un booléen
@@ -150,7 +150,7 @@ FIN
 
 PROCEDURE PRIVÉE scenario_edge_extension_casse_mixte()
 	couleurCyan      est un entier  = RVB(0, 255, 255)
-	cheminCasseMixte est une chaîne = fRepTemp() + fSep() + "test_sauve_casse_tmp.PnG"
+	cheminCasseMixte est une chaîne = fRépertoireTemp() + fSep() + "test_sauve_casse_tmp.PnG"
 	img              est une Image
 	res              est un booléen
 
@@ -165,7 +165,7 @@ FIN
 
 PROCEDURE PRIVÉE scenario_edge_image_1x1_pixel()
 	couleurBlanc est un entier  = RVB(255, 255, 255)
-	cheminPNG    est une chaîne = fRepTemp() + fSep() + "test_sauve_1x1_tmp.png"
+	cheminPNG    est une chaîne = fRépertoireTemp() + fSep() + "test_sauve_1x1_tmp.png"
 	img          est une Image
 	imgChargee   est une Image
 	res          est un booléen

@@ -223,6 +223,27 @@ typedef struct {
      * field type:"procédure" — garde d'integrite dans registry_self_test
      * (rule 60). NULL pour tout autre field (defaut C99 zero-init). */
     const char*    callbackSig;
+    /*  +  — propriété lecture seule par contrat : le compilateur
+     * refuse `recv..field = val` au compile-time (au lieu d'un no-op muet). La
+     * LECTURE reste libre. Déterminant systémique (cf. registry_field_is_readonly,
+     * ) :
+     *   readonly = (flag `readonly` explicite)                   // storage r/o
+     *              OU (computeGetter != NULL ET NON `writable`)   // calculé = r/o
+     * Ce flag explicite ne couvre QUE le storage fixé en interne SANS computeGetter
+     * (ex FichierDisque.Handle/NomFichier). Les champs calculés (computeGetter)
+     * sont readonly par défaut sans flag — un futur champ calculé est donc
+     * auto-protégé. */
+    bool           readonly;
+    /*  — exception au défaut « computeGetter ⇒ readonly » : un champ
+     * calculé dont l'affectation a un effet légitime (write-handler onFieldSet).
+     * Seul cas audité : FichierDisque.Position (l'affectation déplace le curseur
+     * via owl_fichierdisque_on_field_set). Sans effet sur les champs storage. */
+    bool           writable;
+    /*  — raison user-facing (Règle 7) injectée dans le message
+     * E_SEM_OBJECT_PROP_READONLY au placeholder {reason}. NULL → raison
+     * générique. Renseignée pour un message précis (ex FichierDisque.Taille). */
+    const char*    readonlyReasonFR;
+    const char*    readonlyReasonEN;
 } OwlField;
 
 typedef struct OwlTypeDef {

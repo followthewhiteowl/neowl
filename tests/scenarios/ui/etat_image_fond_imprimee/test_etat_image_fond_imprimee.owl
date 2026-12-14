@@ -25,10 +25,10 @@ PROCEDURE PUBLIQUE scenario_fond_imprime_est_embarque_dans_le_pdf()
 	// Fixture déterministe : image de formulaire générée en mémoire, pas
 	// de binaire committé.
 	img  = dCréeImage(300, 400, RVB(210, 225, 245))
-	sPNG = fRepTemp() + "\owl_test_fond_imprime.png"
+	sPNG = fRépertoireTemp() + "\owl_test_fond_imprime.png"
 	dSauveImagePNG(img, sPNG)
 
-	sChemin = fRepTemp() + "\owl_test_etat_fond_imprime.pdf"
+	sChemin = fRépertoireTemp() + "\owl_test_etat_fond_imprime.pdf"
 	iDestination(iPDFGénérique, sChemin)
 	iImprimeEtat(ETAT_FondImprime)
 	iFinImprime()
@@ -60,10 +60,10 @@ PROCEDURE PUBLIQUE scenario_fond_non_imprime_absent_du_pdf()
 	// Le fichier existe bel et bien : seule l'absence de ImageFondImprimée
 	// (défaut Faux) doit empêcher son émission.
 	img  = dCréeImage(300, 400, RVB(210, 225, 245))
-	sPNG = fRepTemp() + "\owl_test_fond_non_imprime.png"
+	sPNG = fRépertoireTemp() + "\owl_test_fond_non_imprime.png"
 	dSauveImagePNG(img, sPNG)
 
-	sChemin = fRepTemp() + "\owl_test_etat_fond_non_imprime.pdf"
+	sChemin = fRépertoireTemp() + "\owl_test_etat_fond_non_imprime.pdf"
 	iDestination(iPDFGénérique, sChemin)
 	iImprimeEtat(ETAT_FondNonImprime)
 	iFinImprime()
@@ -83,7 +83,7 @@ PROCEDURE PUBLIQUE scenario_fond_vide_comportement_inchange()
 	bufPdf  est un buffer
 	sPdf    est une chaîne
 
-	sChemin = fRepTemp() + "\owl_test_etat_fond_vide.pdf"
+	sChemin = fRépertoireTemp() + "\owl_test_etat_fond_vide.pdf"
 	iDestination(iPDFGénérique, sChemin)
 	iImprimeEtat(ETAT_FondVide)
 	iFinImprime()
@@ -102,7 +102,7 @@ PROCEDURE PUBLIQUE scenario_fond_introuvable_erreur_propre()
 	sChemin est une chaîne
 	bErreur est un booléen
 
-	sChemin = fRepTemp() + "\owl_test_etat_fond_introuvable.pdf"
+	sChemin = fRépertoireTemp() + "\owl_test_etat_fond_introuvable.pdf"
 	iDestination(iPDFGénérique, sChemin)
 	iImprimeEtat(ETAT_FondIntrouvable)
 	bErreur = ErreurDétectée
@@ -122,7 +122,7 @@ PROCEDURE PRIVÉE scenario_edge_fond_absent_comportement_inchange()
 
 	// Un état qui ne déclare ni ImageFond ni ImageFondImprimée doit
 	// continuer à s'imprimer exactement comme avant la feature.
-	sChemin = fRepTemp() + "\owl_test_etat_fond_absent.pdf"
+	sChemin = fRépertoireTemp() + "\owl_test_etat_fond_absent.pdf"
 	iDestination(iPDFGénérique, sChemin)
 	iImprimeEtat(ETAT_FondAbsent)
 	iFinImprime()
@@ -143,9 +143,9 @@ PROCEDURE PRIVÉE scenario_edge_fond_format_invalide_erreur_propre()
 
 	// Le fichier existe, mais ce n'est pas un format image reconnu.
 	sPasImage = ChaîneVersBuffer("ceci n'est pas une image")
-	fSauveBuffer(sPasImage, fRepTemp() + "\owl_test_fond_pas_une_image.txt")
+	fSauveBuffer(sPasImage, fRépertoireTemp() + "\owl_test_fond_pas_une_image.txt")
 
-	sChemin = fRepTemp() + "\owl_test_etat_fond_format_invalide.pdf"
+	sChemin = fRépertoireTemp() + "\owl_test_etat_fond_format_invalide.pdf"
 	iDestination(iPDFGénérique, sChemin)
 	iImprimeEtat(ETAT_FondFormatInvalide)
 	bErreur = ErreurDétectée

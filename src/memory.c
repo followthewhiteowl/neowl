@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-OWL-Runtime-Exception
 #include "memory.h"
 #include "gc.h"
+#include "owl_os.h"   /* owl_getenv — frontiere UTF-8 */
 #include <string.h>
 
 /*  : toggle runtime du stress-GC. Permet d'activer le mode via
@@ -29,12 +30,12 @@ bool g_gc_poison = false;
 bool g_no_grad = false;
 
 void owl_gc_init_stress_from_env(void) {
-    const char* env = getenv("OWL_STRESS_GC");
+    const char* env = owl_getenv("OWL_STRESS_GC");
     if (env != NULL && env[0] != '\0' && env[0] != '0') {
         g_stress_gc = true;
         fprintf(stderr, "[owl] stress-GC actif (OWL_STRESS_GC=%s)\n", env);
     }
-    const char* poison = getenv("OWL_GC_POISON");
+    const char* poison = owl_getenv("OWL_GC_POISON");
     if (poison != NULL && poison[0] != '\0' && poison[0] != '0') {
         g_gc_poison = true;
         fprintf(stderr, "[owl] GC poison-and-leak actif (OWL_GC_POISON=%s) -- "

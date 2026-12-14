@@ -13918,8 +13918,18 @@ static void filepath_to_uri(const char* path, char* outUri, int outSize) {
 
 static void uri_to_filepath(const char* uri, char* outPath, int outSize) {
     const char* p = uri;
+#ifdef _WIN32
+    /* file:///C:/... -> C:/... : la lettre de lecteur suit les 3 slashes, qui
+     * sont tous consommes (symetrie avec filepath_to_uri qui prefixe file:///). */
     if (strncmp(p, "file:///", 8) == 0) p += 8;
     else if (strncmp(p, "file://", 7) == 0) p += 7;
+#else
+    /* file:///mnt/c/... -> /mnt/c/... : sur POSIX le 3e slash EST le debut du
+     * chemin absolu (RFC 8089, authority vide), il ne doit PAS etre consomme.
+     * Stripper file:// (7) et non file:/// (8) preserve le slash de tete ;
+     * symetrie exacte avec filepath_to_uri qui prefixe file:// + chemin. */
+    if (strncmp(p, "file://", 7) == 0) p += 7;
+#endif
 
     int i = 0;
     while (*p && i < outSize - 1) {

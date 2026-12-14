@@ -8,18 +8,18 @@
 // Dataset dont la taille = 3, le nombre de classes = 2, et l'ordre
 // d'indexation reflète l'ordre des lignes du CSV.
 PROCEDURE PUBLIQUE scenario_charge_csv_separateur_defaut_taille_classes_ordre()
-	racine est une chaîne = fRepTemp() + "\owl_test_1675_csv_defaut"
-	fRepCree(racine)
+	racine est une chaîne = fRépertoireTemp() + "\owl_test_1675_csv_defaut"
+	fRépertoireCrée(racine)
 
-	cheminBleu1 est une chaîne = racine + "\bleu1.png"
-	cheminBleu2 est une chaîne = racine + "\bleu2.png"
+	cheminBleu1  est une chaîne = racine + "\bleu1.png"
+	cheminBleu2  est une chaîne = racine + "\bleu2.png"
 	cheminRouge1 est une chaîne = racine + "\rouge1.png"
 	dSauveImagePNG(dCréeImage(2, 2, RVB(0, 0, 255)), cheminBleu1)
 	dSauveImagePNG(dCréeImage(2, 2, RVB(0, 0, 255)), cheminBleu2)
 	dSauveImagePNG(dCréeImage(2, 2, RVB(255, 0, 0)), cheminRouge1)
 
 	contenuCSV est une chaîne = cheminBleu1 + ";bleu" + CRLF + cheminBleu2 + ";bleu" + CRLF + cheminRouge1 + ";rouge"
-	cheminCSV est une chaîne = racine + "\manifeste.csv"
+	cheminCSV  est une chaîne = racine + "\manifeste.csv"
 	fSauveTexte(cheminCSV, contenuCSV)
 
 	ds est un Dataset de ImageÉtiquetée = ChargeImagesÉtiquetéesDepuisCSV(cheminCSV)
@@ -33,21 +33,21 @@ PROCEDURE PUBLIQUE scenario_charge_csv_separateur_defaut_taille_classes_ordre()
 	dbgVérifieEgalité(ds[3]..Chemin, cheminRouge1, "ordre du Dataset = ordre des lignes du CSV (3e ligne)")
 	dbgVérifieEgalité(ds[3]..Étiquette, "rouge", "étiquette de la 3e ligne")
 
-	fRepSupprime(racine, frRécursif)
+	fRépertoireSupprime(racine, frRécursif)
 FIN
 
 
 // Un séparateur explicite (ici la virgule) est respecté au lieu du
 // point-virgule par défaut.
 PROCEDURE PUBLIQUE scenario_charge_csv_separateur_explicite()
-	racine est une chaîne = fRepTemp() + "\owl_test_1675_csv_separateur"
-	fRepCree(racine)
+	racine est une chaîne = fRépertoireTemp() + "\owl_test_1675_csv_separateur"
+	fRépertoireCrée(racine)
 
 	cheminImage est une chaîne = racine + "\seule.png"
 	dSauveImagePNG(dCréeImage(2, 2, RVB(0, 255, 0)), cheminImage)
 
 	contenuCSV est une chaîne = cheminImage + ",vert"
-	cheminCSV est une chaîne = racine + "\manifeste_virgule.csv"
+	cheminCSV  est une chaîne = racine + "\manifeste_virgule.csv"
 	fSauveTexte(cheminCSV, contenuCSV)
 
 	ds est un Dataset de ImageÉtiquetée = ChargeImagesÉtiquetéesDepuisCSV(cheminCSV, ",")
@@ -55,20 +55,20 @@ PROCEDURE PUBLIQUE scenario_charge_csv_separateur_explicite()
 	dbgVérifieEgalité(ds..Taille, 1, "1 ligne -> 1 exemple")
 	dbgVérifieEgalité(ds[1]..Étiquette, "vert", "séparateur ',' respecté pour découper la ligne")
 
-	fRepSupprime(racine, frRécursif)
+	fRépertoireSupprime(racine, frRécursif)
 FIN
 
 
 // La forme anglaise LoadLabeledImagesFromCSV désigne le même chargement.
 PROCEDURE PUBLIQUE scenario_forme_anglaise()
-	root est a string = fRepTemp() + "\owl_test_1675_csv_english"
-	fRepCree(root)
+	root est a string = fRépertoireTemp() + "\owl_test_1675_csv_english"
+	fRépertoireCrée(root)
 
 	imgPath is a string = root + "\one.png"
 	dSauveImagePNG(dCréeImage(2, 2, RVB(255, 255, 0)), imgPath)
 
 	csvContent is a string = imgPath + ";yellow"
-	csvPath is a string = root + "\manifest.csv"
+	csvPath    is a string = root + "\manifest.csv"
 	fSauveTexte(csvPath, csvContent)
 
 	ds is a Dataset of LabeledImage = LoadLabeledImagesFromCSV(csvPath)
@@ -76,14 +76,14 @@ PROCEDURE PUBLIQUE scenario_forme_anglaise()
 	dbgVérifieEgalité(ds..Count, 1, "LoadLabeledImagesFromCSV : ..Count = 1")
 	dbgVérifieEgalité(ds[1]..Label, "yellow", "LoadLabeledImagesFromCSV : ..Label de la 1ère ligne")
 
-	fRepSupprime(root, frRécursif)
+	fRépertoireSupprime(root, frRécursif)
 FIN
 
 
 // Cas limite : un chemin de CSV inexistant est refusé proprement (pas de
 // plantage), signalé par une exception attrapable.
 PROCEDURE PRIVÉE scenario_edge_csv_inexistant_leve_exception()
-	cheminInexistant est une chaîne = fRepTemp() + "\owl_test_1675_csv_absent_xyzzy.csv"
+	cheminInexistant est une chaîne = fRépertoireTemp() + "\owl_test_1675_csv_absent_xyzzy.csv"
 	dbgVérifieEgalité(fFichierExiste(cheminInexistant), Faux, "précondition : le fichier n'existe pas")
 
 	capturé est une chaîne = "no-throw"
@@ -100,12 +100,12 @@ FIN
 // n'empêche pas le chargement (matérialisation paresseuse) mais lève une
 // exception attrapable à la lecture de ..Image sur cet exemple précis.
 PROCEDURE PRIVÉE scenario_edge_ligne_csv_fichier_image_inexistant()
-	racine est une chaîne = fRepTemp() + "\owl_test_1675_csv_image_absente"
-	fRepCree(racine)
+	racine est une chaîne = fRépertoireTemp() + "\owl_test_1675_csv_image_absente"
+	fRépertoireCrée(racine)
 
 	cheminManquant est une chaîne = racine + "\fichier_qui_n_existe_pas.png"
-	contenuCSV est une chaîne = cheminManquant + ";fantome"
-	cheminCSV est une chaîne = racine + "\manifeste_fantome.csv"
+	contenuCSV     est une chaîne = cheminManquant + ";fantome"
+	cheminCSV      est une chaîne = racine + "\manifeste_fantome.csv"
 	fSauveTexte(cheminCSV, contenuCSV)
 
 	ds est un Dataset de ImageÉtiquetée = ChargeImagesÉtiquetéesDepuisCSV(cheminCSV)
@@ -119,5 +119,5 @@ PROCEDURE PRIVÉE scenario_edge_ligne_csv_fichier_image_inexistant()
 	FIN
 	dbgVérifieEgalité(capturé, "caught", "la lecture paresseuse d'un chemin absent lève une exception")
 
-	fRepSupprime(racine, frRécursif)
+	fRépertoireSupprime(racine, frRécursif)
 FIN

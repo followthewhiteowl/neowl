@@ -6,7 +6,7 @@ ETAT_FondFormatInvalide est un État
 	PROPRIETES
 		Format            = formatA4
 		Orientation       = orientPortrait
-		ImageFond         = fRepTemp() + "\owl_test_fond_pas_une_image.txt"
+		ImageFond         = fRépertoireTemp() + "\owl_test_fond_pas_une_image.txt"
 		ImageFondImprimée = Vrai
 	FIN
 

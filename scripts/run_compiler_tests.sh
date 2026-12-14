@@ -157,7 +157,7 @@ for expect in "$ROOT/catalog"/*.expected.txt; do
     # .cmd file contains a grep/jq pipeline applied to --vscode-data output
     actual=$(printf '%s' "$vscode_data_cache" | bash "$cmd_file" 2>/dev/null)
     expected_content=$(cat "$expect")
-    if [[ "$actual" == "$expected_content" ]]; then
+    if [[ "${actual//$'\r'/}" == "${expected_content//$'\r'/}" ]]; then
         pass=$((pass + 1))
     else
         fail=$((fail + 1))
@@ -186,7 +186,7 @@ if [[ -x "$OWL_GUI_EXE" ]]; then
         fi
         actual=$(printf '%s' "$gui_vscode_data_cache" | bash "$cmd_file" 2>/dev/null)
         expected_content=$(cat "$expect")
-        if [[ "$actual" == "$expected_content" ]]; then
+        if [[ "${actual//$'\r'/}" == "${expected_content//$'\r'/}" ]]; then
             pass=$((pass + 1))
         else
             fail=$((fail + 1))
@@ -435,7 +435,7 @@ for case_dir in "$ROOT/internal_fixtures/check-project"/case_*/; do
     actual=$("$OWL_EXE" --check "$target_abs" --project "$project_dir" 2>&1)
     expected_content=$(cat "$expected_abs")
 
-    if [[ "$actual" == "$expected_content" ]]; then
+    if [[ "${actual//$'\r'/}" == "${expected_content//$'\r'/}" ]]; then
         pass=$((pass + 1))
     else
         fail=$((fail + 1))
@@ -488,7 +488,7 @@ for case_dir in "$ROOT/internal_fixtures/check-project"/case_003_nonregression_m
     actual=$("$OWL_EXE" --check "$target_abs" 2>&1)
     expected_content=$(cat "$expected_abs")
 
-    if [[ "$actual" == "$expected_content" ]]; then
+    if [[ "${actual//$'\r'/}" == "${expected_content//$'\r'/}" ]]; then
         pass=$((pass + 1))
     else
         fail=$((fail + 1))
@@ -556,7 +556,7 @@ for case_dir in "$ROOT/internal_fixtures/check-project"/case_013_projet_mode_fro
     actual=$("$OWL_EXE" --check "$target_abs" 2>&1)
     expected_content=$(cat "$expected_abs")
 
-    if [[ "$actual" == "$expected_content" ]]; then
+    if [[ "${actual//$'\r'/}" == "${expected_content//$'\r'/}" ]]; then
         pass=$((pass + 1))
     else
         fail=$((fail + 1))
@@ -595,7 +595,7 @@ if [[ -d "$case_019_root" ]]; then
         actual=$("$OWL_EXE" --check "$target_abs" 2>&1)
         expected_content=$(cat "$expected_abs")
 
-        if [[ "$actual" == "$expected_content" ]]; then
+        if [[ "${actual//$'\r'/}" == "${expected_content//$'\r'/}" ]]; then
             pass=$((pass + 1))
         else
             fail=$((fail + 1))
@@ -650,7 +650,7 @@ for case_dir in "$ROOT/internal_fixtures/check-project"/case_*/; do
         # relatifs (./fichier.owl) et coherents avec expected.json.
         actual=$(cd "$project_sub" && "$OWL_EXE" --check . 2>&1)
         expected_content=$(cat "$expected_abs")
-        if [[ "$actual" == "$expected_content" ]]; then
+        if [[ "${actual//$'\r'/}" == "${expected_content//$'\r'/}" ]]; then
             pass=$((pass + 1))
         else
             fail=$((fail + 1))
@@ -666,7 +666,7 @@ for case_dir in "$ROOT/internal_fixtures/check-project"/case_*/; do
         expected_abs="$case_dir/expected.json"
         actual=$(cd "$case_dir" && "$OWL_EXE" --check . 2>&1)
         expected_content=$(cat "$expected_abs")
-        if [[ "$actual" == "$expected_content" ]]; then
+        if [[ "${actual//$'\r'/}" == "${expected_content//$'\r'/}" ]]; then
             pass=$((pass + 1))
         else
             fail=$((fail + 1))
@@ -705,7 +705,7 @@ else
     else
         actual=$("$OWL_EXE" --check "$target_015" --project "$case_015_dir/depot" 2>&1)
         expected_content=$(cat "$expected_015")
-        if [[ "$actual" == "$expected_content" ]]; then
+        if [[ "${actual//$'\r'/}" == "${expected_content//$'\r'/}" ]]; then
             pass=$((pass + 1))
         else
             fail=$((fail + 1))
@@ -733,7 +733,7 @@ else
     else
         actual=$("$OWL_EXE" --check "$target_017" --project "$case_017_dir/root" 2>&1)
         expected_content=$(cat "$expected_017")
-        if [[ "$actual" == "$expected_content" ]]; then
+        if [[ "${actual//$'\r'/}" == "${expected_content//$'\r'/}" ]]; then
             pass=$((pass + 1))
         else
             fail=$((fail + 1))

@@ -159,7 +159,7 @@ dbgVérifieEgalité(HashChaîne(HA_HMAC_SHA3_256, "The quick brown fox jumps ove
 "HMAC-SHA3-256 quick brown fox / key (Python cross-check)")
 
 // SHA3 streaming via HashFichier (fichier dans temp pour ne pas polluer cwd)
-sha3File est une chaîne = fRepTemp() + fSep() + "owl_test_sha3.txt"
+sha3File est une chaîne = fRépertoireTemp() + fSep() + "owl_test_sha3.txt"
 fSauveTexte(sha3File, "abc")
 dbgVérifieEgalité(HashFichier(HA_SHA3_256, sha3File),
 "3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532",
@@ -209,7 +209,7 @@ dbgVérifieEgalité(HashChaîne(HA_HMAC_RIPEMD_160, "The quick brown fox jumps o
 "HMAC-RIPEMD-160 quick brown fox / key")
 
 // RIPEMD-160 streaming via HashFichier
-ripemdFile est une chaîne = fRepTemp() + fSep() + "owl_test_ripemd.txt"
+ripemdFile est une chaîne = fRépertoireTemp() + fSep() + "owl_test_ripemd.txt"
 fSauveTexte(ripemdFile, "abc")
 dbgVérifieEgalité(HashFichier(HA_RIPEMD_160, ripemdFile),
 "8eb208f7e05d987a9b044a8e98c6b087f15a0bfc",
@@ -245,7 +245,7 @@ dbgVérifieEgalité(HashChaîne(HA_HMAC_BLAKE2B_256, "The quick brown fox jumps 
 "HMAC-BLAKE2b-256 fox/key Python cross-check")
 
 // BLAKE2b streaming via HashFichier
-blake2File est une chaîne = fRepTemp() + fSep() + "owl_test_blake2.txt"
+blake2File est une chaîne = fRépertoireTemp() + fSep() + "owl_test_blake2.txt"
 fSauveTexte(blake2File, "abc")
 dbgVérifieEgalité(HashFichier(HA_BLAKE2B_512, blake2File),
 "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923",
@@ -256,7 +256,7 @@ fSupprime(blake2File)
 // AES-256-CBC via CrypteStandard (inchange)
 // =====================================================================
 
-message est une chaîne = "Message secret tres important"
+message    est une chaîne = "Message secret tres important"
 motDePasse est une chaîne = "motDePasseHyperComplexe42!"
 
 chiffre est un buffer = CrypteStandard(message, motDePasse)

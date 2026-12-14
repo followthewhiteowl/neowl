@@ -8,7 +8,7 @@
 PROCEDURE PUBLIQUE test_defaut_json_dossier_utilisateur_observable_sans_ecriture()
 	// Premier appel ParamètreInitialise du programme : le retour expose l'état
 	// antérieur, c'est-à-dire l'état par défaut jamais encore résolu.
-	étatAvant est une chaîne = ParamètreInitialise(paramJSON, fRepTemp() + fSep() + "test_regr_parametres_defaut_apres.json")
+	étatAvant est une chaîne = ParamètreInitialise(paramJSON, fRépertoireTemp() + fSep() + "test_regr_parametres_defaut_apres.json")
 
 	dbgVérifieVrai(Contient(étatAvant, "json" + TAB), "le support par défaut est le jeton de mode neutre 'json' suivi d'une tabulation")
 	dbgVérifieVrai(Taille(étatAvant) > Taille("json" + TAB), "un chemin de source suit le jeton de mode")

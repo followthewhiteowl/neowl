@@ -273,9 +273,11 @@ static void test_render_fr_io_with_path(void) {
 #define OWL_POPEN  popen
 #define OWL_PCLOSE pclose
 #define LANG_FIXTURE "tests/internal_fixtures/lang_flag/unknown_var.owl"
+/* POSIX : le binaire owl n'a PAS de suffixe .exe (, batterie WSL2 Linux).
+ * Avec ".exe" le popen echouait -> sortie vide -> 8 strstr enum/message en echec. */
 #define ENUM_FIXTURE "tests/internal_fixtures/lang_flag/enum_arg_unknown.owl"
 #define ENUM_LIT_FIXTURE "tests/internal_fixtures/lang_flag/enum_literal_numeric.owl"
-#define OWL_EXE_REL  "build/owl.exe"
+#define OWL_EXE_REL  "build/owl"
 #endif
 
 /* Lance `owl <args> --check <fixture>` (args avant --check), capture stdout

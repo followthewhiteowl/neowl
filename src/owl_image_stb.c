@@ -69,32 +69,10 @@
 
 /* Ouverture binaire d'un chemin UTF-8, Windows-safe. stb (raster) gère déjà
  * ses chemins via STB*_WINDOWS_UTF8 ci-dessus, mais nanosvg (SVG) et le
- * chargement de police passent par un fopen explicite qu'il faut router nous-
- * mêmes. Sur Windows : MultiByteToWideChar(CP_UTF8) + _wfopen pour toucher le
- * vrai nom disque. Ailleurs : les chemins narrow sont déjà UTF-8, pass-through. */
-#ifdef _WIN32
-#include <wchar.h>
-#ifndef CP_UTF8
-#define CP_UTF8 65001
-#endif
-__declspec(dllimport) int __stdcall MultiByteToWideChar(unsigned int cp, unsigned long flags,
-                                                        const char* in, int inLen,
-                                                        wchar_t* out, int outLen);
-static FILE* owl_image_fopen_rb(const char* path) {
-    int n = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
-    if (n <= 0) return NULL;
-    wchar_t* wp = (wchar_t*)malloc((size_t)n * sizeof(wchar_t));
-    if (!wp) return NULL;
-    if (MultiByteToWideChar(CP_UTF8, 0, path, -1, wp, n) <= 0) { free(wp); return NULL; }
-    FILE* f = _wfopen(wp, L"rb");
-    free(wp);
-    return f;
-}
-#else
-static FILE* owl_image_fopen_rb(const char* path) {
-    return fopen(path, "rb");
-}
-#endif
+ * chargement de police passent par un fopen explicite qu'il faut router par la
+ * frontière owl_os (conversion UTF-8 <-> UTF-16 côté Windows, ). */
+#include "owl_os.h"
+#define owl_image_fopen_rb(path) owl_fopen((path), "rb")
 
 struct OwlImage {
     int            width;

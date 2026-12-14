@@ -88,9 +88,15 @@ static char* run_dump_doc_html(const char* owlBin) {
     char root[1024];
     derive_repo_root(owlBin, root, sizeof(root));
     char cmdline[2048];
+#ifdef _WIN32
     snprintf(cmdline, sizeof(cmdline),
              "\"\"%s\" --dump-doc-html \"%s/docs/reference/_owl-doc-template.html\" 2>NUL\"",
              owlBin, root);
+#else
+    snprintf(cmdline, sizeof(cmdline),
+             "\"%s\" --dump-doc-html \"%s/docs/reference/_owl-doc-template.html\" 2>/dev/null",
+             owlBin, root);
+#endif
     /* Regenere tant que le flux est tronque : une troncature transitoire se
      * resorbe des que le binaire est stable, rendant le verdict identique en
      * batterie et en standalone. Une troncature PERSISTANTE (vraie panne de

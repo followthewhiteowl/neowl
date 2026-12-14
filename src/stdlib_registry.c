@@ -41,6 +41,7 @@
  * stdlib_runtime.c. */
 #define OWL_ERRORS_SKIP_COMPILE_AWARE
 #include "owl_errors.h"
+#include "owl_os.h"
 #include "object.h"
 #include "value.h"
 #include "common.h"
@@ -51,6 +52,7 @@
 
 #if defined(_WIN32)
 #  include <windows.h>
+#  include <wchar.h>   /* wcslen pour les écritures de chaîne en API …W */
 #endif
 
 /* Valeurs publiques des constantes de mode (exposées à l'utilisateur). */
@@ -134,6 +136,26 @@ static REGSAM reg_wow_flag(long mode) {
     return 0;  /* Auto : vue native du processus */
 }
 
+/* ── Frontière UTF-8 <-> UTF-16 (/0283) ──────────────────────────────
+ * La base de registre stocke les chaînes en UTF-16. Toutes les clés, noms de
+ * valeurs et données chaîne transitent par les API …W via owl_os ; sans quoi
+ * une valeur accentuée écrite par une API narrow ressort corrompue (octets
+ * UTF-8 relus en CP-1252). Helpers centralisant la conversion au dernier moment. */
+static LONG reg_open_w(HKEY root, const char* subUtf8, REGSAM sam, HKEY* out) {
+    wchar_t* w = owl_utf8_to_wide(subUtf8);
+    LONG rc = RegOpenKeyExW(root, w != NULL ? w : L"", 0, sam, out);
+    free(w);
+    return rc;
+}
+static LONG reg_create_w(HKEY root, const char* subUtf8, REGSAM sam,
+                         HKEY* out, DWORD* disp) {
+    wchar_t* w = owl_utf8_to_wide(subUtf8);
+    LONG rc = RegCreateKeyExW(root, w != NULL ? w : L"", 0, NULL,
+                              REG_OPTION_NON_VOLATILE, sam, NULL, out, disp);
+    free(w);
+    return rc;
+}
+
 /* Scinde un chemin complet en racine HKEY + sous-clé. Renvoie false si la
  * racine n'est pas reconnue. *outSub pointe dans la chaîne d'origine (après le
  * premier antislash) ou vers "" si le chemin se limite à la racine. */
@@ -189,64 +211,78 @@ static bool reg_seek_recursive(HKEY hKey, const char* keyPath, long options,
     if (options & (OWL_REG_SEEK_VALUE | OWL_REG_SEEK_DATA)) {
         DWORD idx = 0;
         for (;;) {
-            char  valName[16384];
-            BYTE  data[8192];
-            DWORD valLen = (DWORD)sizeof(valName);
-            DWORD dataLen = (DWORD)sizeof(data);
+            wchar_t wvalName[16384];
+            wchar_t wdata[8192];
+            DWORD valLen = (DWORD)(sizeof(wvalName) / sizeof(wvalName[0]));
+            DWORD dataLen = (DWORD)sizeof(wdata);   /* capacité en octets */
             DWORD type = 0;
-            LONG rc = RegEnumValueA(hKey, idx, valName, &valLen, NULL, &type,
-                                    data, &dataLen);
+            LONG rc = RegEnumValueW(hKey, idx, wvalName, &valLen, NULL, &type,
+                                    (BYTE*)wdata, &dataLen);
             if (rc == ERROR_NO_MORE_ITEMS) break;
             idx++;
             if (rc == ERROR_MORE_DATA) continue;  /* valeur trop volumineuse : ignorée */
             if (rc != ERROR_SUCCESS) break;
 
+            char* valName = owl_wide_to_utf8(wvalName);
+            if (valName == NULL) continue;
+
             if ((options & OWL_REG_SEEK_VALUE) &&
                 reg_str_match(valName, needle, wholeWord)) {
                 snprintf(out, outCap, "%s\t%s", keyPath, valName);
+                free(valName);
                 return true;
             }
             if ((options & OWL_REG_SEEK_DATA) &&
                 (type == REG_SZ || type == REG_EXPAND_SZ || type == REG_MULTI_SZ)) {
-                size_t dl = dataLen;
-                if (dl >= sizeof(data)) dl = sizeof(data) - 1;
-                data[dl] = '\0';
-                if (reg_str_match((const char*)data, needle, wholeWord)) {
-                    snprintf(out, outCap, "%s\t%s\t%s", keyPath, valName,
-                             (const char*)data);
+                size_t wcount = dataLen / sizeof(wchar_t);
+                if (wcount >= sizeof(wdata) / sizeof(wdata[0]))
+                    wcount = sizeof(wdata) / sizeof(wdata[0]) - 1;
+                wdata[wcount] = L'\0';
+                char* dataU = owl_wide_to_utf8(wdata);
+                if (dataU != NULL && reg_str_match(dataU, needle, wholeWord)) {
+                    snprintf(out, outCap, "%s\t%s\t%s", keyPath, valName, dataU);
+                    free(dataU);
+                    free(valName);
                     return true;
                 }
+                free(dataU);
             }
+            free(valName);
         }
     }
 
     {
         DWORD idx = 0;
         for (;;) {
-            char  subName[512];
-            DWORD subLen = (DWORD)sizeof(subName);
-            LONG rc = RegEnumKeyExA(hKey, idx, subName, &subLen, NULL, NULL,
+            wchar_t wsubName[512];
+            DWORD subLen = (DWORD)(sizeof(wsubName) / sizeof(wsubName[0]));
+            LONG rc = RegEnumKeyExW(hKey, idx, wsubName, &subLen, NULL, NULL,
                                     NULL, NULL);
             if (rc != ERROR_SUCCESS) break;  /* y compris ERROR_NO_MORE_ITEMS */
             idx++;
 
+            char* subName = owl_wide_to_utf8(wsubName);
+            if (subName == NULL) continue;
+
             if ((options & OWL_REG_SEEK_KEY) &&
                 reg_str_match(subName, needle, wholeWord)) {
                 snprintf(out, outCap, "%s\t%s", keyPath, subName);
+                free(subName);
                 return true;
             }
             if (options & OWL_REG_SEEK_RECURSIVE) {
                 HKEY hSub;
-                if (RegOpenKeyExA(hKey, subName, 0, KEY_READ | wow, &hSub)
+                if (RegOpenKeyExW(hKey, wsubName, 0, KEY_READ | wow, &hSub)
                         == ERROR_SUCCESS) {
                     char childPath[2048];
                     snprintf(childPath, sizeof(childPath), "%s\\%s", keyPath, subName);
                     bool found = reg_seek_recursive(hSub, childPath, options,
                                                     needle, wow, out, outCap);
                     RegCloseKey(hSub);
-                    if (found) return true;
+                    if (found) { free(subName); return true; }
                 }
             }
+            free(subName);
         }
     }
     return false;
@@ -314,8 +350,7 @@ static Value fn_registre_cree_cle(int argCount, Value* args) {
     }
 
     HKEY hKey; DWORD disp;
-    LONG rc = RegCreateKeyExA(root, sub, 0, NULL, REG_OPTION_NON_VOLATILE,
-                              KEY_WRITE | reg_wow_flag(mode), NULL, &hKey, &disp);
+    LONG rc = reg_create_w(root, sub, KEY_WRITE | reg_wow_flag(mode), &hKey, &disp);
     if (rc != ERROR_SUCCESS) {
         reg_err_op("RegistreCr\xc3\xa9\x65\x43l\xc3\xa9", path, "cr\xc3\xa9\x61tion impossible");
         return BOOL_VAL(false);
@@ -347,30 +382,58 @@ static Value fn_registre_ecrit(int argCount, Value* args) {
     }
 
     HKEY hKey;
-    LONG rc = RegOpenKeyExA(root, sub, 0, KEY_SET_VALUE | reg_wow_flag(mode), &hKey);
+    LONG rc = reg_open_w(root, sub,
+                         KEY_SET_VALUE | KEY_QUERY_VALUE | reg_wow_flag(mode), &hKey);
     if (rc != ERROR_SUCCESS) {
         reg_err_not_found("RegistreEcrit", path);
+        return BOOL_VAL(false);
+    }
+
+    wchar_t* wname = owl_utf8_to_wide(name);
+    if (wname == NULL) {
+        RegCloseKey(hKey);
+        reg_err_op("RegistreEcrit", path, "conversion du nom impossible");
         return BOOL_VAL(false);
     }
 
     LONG wr;
     if (IS_STRING(val)) {
         ObjString* s = AS_STRING(val);
-        wr = RegSetValueExA(hKey, name, 0, REG_SZ,
-                            (const BYTE*)s->chars, (DWORD)s->length + 1);
+        wchar_t* wval = owl_utf8_to_wide(s->chars);
+        if (wval == NULL) {
+            free(wname);
+            RegCloseKey(hKey);
+            reg_err_op("RegistreEcrit", path, "conversion de la valeur impossible");
+            return BOOL_VAL(false);
+        }
+        /* Préserve le type d'une valeur chaîne DÉJÀ présente : une valeur typée
+         * « chaîne avec variables d'environnement » (REG_EXPAND_SZ) ne doit pas
+         * retomber en chaîne simple à la réécriture. Valeur absente ou non-chaîne
+         * -> REG_SZ par défaut. */
+        DWORD type = REG_SZ;
+        DWORD prevType = 0;
+        if (RegQueryValueExW(hKey, wname, NULL, &prevType, NULL, NULL) == ERROR_SUCCESS &&
+            (prevType == REG_SZ || prevType == REG_EXPAND_SZ || prevType == REG_MULTI_SZ)) {
+            type = prevType;
+        }
+        DWORD bytes = (DWORD)((wcslen(wval) + 1) * sizeof(wchar_t));
+        wr = RegSetValueExW(hKey, wname, 0, type, (const BYTE*)wval, bytes);
+        free(wval);
     } else if (IS_INTEGER(val)) {
         DWORD dw = (DWORD)AS_INTEGER(val);
-        wr = RegSetValueExA(hKey, name, 0, REG_DWORD,
+        wr = RegSetValueExW(hKey, wname, 0, REG_DWORD,
                             (const BYTE*)&dw, (DWORD)sizeof(dw));
     } else if (IS_REAL(val)) {
         double d = AS_REAL(val);
-        wr = RegSetValueExA(hKey, name, 0, REG_BINARY,
+        wr = RegSetValueExW(hKey, wname, 0, REG_BINARY,
                             (const BYTE*)&d, (DWORD)sizeof(d));
     } else {
+        free(wname);
         RegCloseKey(hKey);
         reg_err_op("RegistreEcrit", path, "type de valeur non pris en charge");
         return BOOL_VAL(false);
     }
+    free(wname);
     RegCloseKey(hKey);
 
     if (wr != ERROR_SUCCESS) {
@@ -401,27 +464,39 @@ static Value fn_registre_lit(int argCount, Value* args) {
     }
 
     HKEY hKey;
-    LONG rc = RegOpenKeyExA(root, sub, 0, KEY_QUERY_VALUE | reg_wow_flag(mode), &hKey);
+    LONG rc = reg_open_w(root, sub, KEY_QUERY_VALUE | reg_wow_flag(mode), &hKey);
     if (rc != ERROR_SUCCESS) {
         reg_err_not_found("RegistreLit", path);
         return OBJ_VAL(obj_copy_string("", 0));
     }
 
-    DWORD type = 0, size = 0;
-    rc = RegQueryValueExA(hKey, name, NULL, &type, NULL, &size);
-    if (rc != ERROR_SUCCESS) {
+    wchar_t* wname = owl_utf8_to_wide(name);
+    if (wname == NULL) {
         RegCloseKey(hKey);
         reg_err_not_found("RegistreLit", name);
         return OBJ_VAL(obj_copy_string("", 0));
     }
 
-    BYTE* buf = (BYTE*)malloc(size > 0 ? size : 1);
+    DWORD type = 0, size = 0;
+    rc = RegQueryValueExW(hKey, wname, NULL, &type, NULL, &size);
+    if (rc != ERROR_SUCCESS) {
+        free(wname);
+        RegCloseKey(hKey);
+        reg_err_not_found("RegistreLit", name);
+        return OBJ_VAL(obj_copy_string("", 0));
+    }
+
+    /* Marge d'un caractère large pour garantir la terminaison nulle même si le
+     * registre n'en fournit pas (données UTF-16 relues via owl_os). */
+    BYTE* buf = (BYTE*)malloc((size_t)size + sizeof(wchar_t));
     if (buf == NULL) {
+        free(wname);
         RegCloseKey(hKey);
         reg_err_op("RegistreLit", path, "m\xc3\xa9moire insuffisante");
         return OBJ_VAL(obj_copy_string("", 0));
     }
-    rc = RegQueryValueExA(hKey, name, NULL, &type, buf, &size);
+    rc = RegQueryValueExW(hKey, wname, NULL, &type, buf, &size);
+    free(wname);
     RegCloseKey(hKey);
     if (rc != ERROR_SUCCESS) {
         free(buf);
@@ -431,10 +506,10 @@ static Value fn_registre_lit(int argCount, Value* args) {
 
     Value out;
     if (type == REG_SZ || type == REG_EXPAND_SZ) {
-        int len = (int)size;
-        /* Retire le terminateur nul comptabilisé par le registre. */
-        while (len > 0 && buf[len - 1] == '\0') len--;
-        out = OBJ_VAL(obj_copy_string((const char*)buf, len));
+        buf[size] = 0; buf[size + 1] = 0;   /* terminateur large de sécurité */
+        char* u = owl_wide_to_utf8((wchar_t*)buf);
+        out = OBJ_VAL(obj_copy_string(u != NULL ? u : "", u != NULL ? (int)strlen(u) : 0));
+        free(u);
     } else if (type == REG_DWORD) {
         DWORD dw = 0;
         if (size >= sizeof(dw)) memcpy(&dw, buf, sizeof(dw));
@@ -476,14 +551,16 @@ static Value fn_registre_existe(int argCount, Value* args) {
     }
 
     HKEY hKey;
-    LONG rc = RegOpenKeyExA(root, sub, 0, KEY_QUERY_VALUE | reg_wow_flag(mode), &hKey);
+    LONG rc = reg_open_w(root, sub, KEY_QUERY_VALUE | reg_wow_flag(mode), &hKey);
     if (rc != ERROR_SUCCESS) {
         return BOOL_VAL(false);
     }
 
     bool exists;
     if (hasName) {
-        rc = RegQueryValueExA(hKey, name, NULL, NULL, NULL, NULL);
+        wchar_t* wname = owl_utf8_to_wide(name);
+        rc = RegQueryValueExW(hKey, wname != NULL ? wname : L"", NULL, NULL, NULL, NULL);
+        free(wname);
         exists = (rc == ERROR_SUCCESS);
     } else {
         exists = true;  /* l'ouverture a réussi -> la clé existe */
@@ -513,12 +590,14 @@ static Value fn_registre_supprime_valeur(int argCount, Value* args) {
     }
 
     HKEY hKey;
-    LONG rc = RegOpenKeyExA(root, sub, 0, KEY_SET_VALUE | reg_wow_flag(mode), &hKey);
+    LONG rc = reg_open_w(root, sub, KEY_SET_VALUE | reg_wow_flag(mode), &hKey);
     if (rc != ERROR_SUCCESS) {
         reg_err_not_found("RegistreSupprimeValeur", path);
         return BOOL_VAL(false);
     }
-    rc = RegDeleteValueA(hKey, name);
+    wchar_t* wname = owl_utf8_to_wide(name);
+    rc = RegDeleteValueW(hKey, wname != NULL ? wname : L"");
+    free(wname);
     RegCloseKey(hKey);
     if (rc != ERROR_SUCCESS) {
         reg_err_not_found("RegistreSupprimeValeur", name);
@@ -547,7 +626,9 @@ static Value fn_registre_supprime_cle(int argCount, Value* args) {
         return BOOL_VAL(false);
     }
 
-    LONG rc = RegDeleteTreeA(root, sub);
+    wchar_t* wsub = owl_utf8_to_wide(sub);
+    LONG rc = RegDeleteTreeW(root, wsub != NULL ? wsub : L"");
+    free(wsub);
     if (rc == ERROR_SUCCESS || rc == ERROR_FILE_NOT_FOUND) {
         return BOOL_VAL(true);  /* idempotent : absence = succès */
     }
@@ -583,20 +664,19 @@ static Value fn_registre_copie_cle(int argCount, Value* args) {
     }
 
     HKEY hSrc;
-    if (RegOpenKeyExA(sRoot, sSub, 0, KEY_READ | wow, &hSrc) != ERROR_SUCCESS) {
+    if (reg_open_w(sRoot, sSub, KEY_READ | wow, &hSrc) != ERROR_SUCCESS) {
         reg_err_not_found("RegistreCopieCl\xc3\xa9", src);
         return BOOL_VAL(false);
     }
     HKEY hDst; DWORD disp;
-    if (RegCreateKeyExA(dRoot, dSub, 0, NULL, REG_OPTION_NON_VOLATILE,
-                        KEY_ALL_ACCESS | wow, NULL, &hDst, &disp)
+    if (reg_create_w(dRoot, dSub, KEY_ALL_ACCESS | wow, &hDst, &disp)
             != ERROR_SUCCESS) {
         RegCloseKey(hSrc);
         reg_err_op("RegistreCopieCl\xc3\xa9", dst,
                    "cr\xc3\xa9\x61tion de la destination impossible");
         return BOOL_VAL(false);
     }
-    LONG rc = RegCopyTreeA(hSrc, NULL, hDst);
+    LONG rc = RegCopyTreeW(hSrc, NULL, hDst);
     RegCloseKey(hSrc);
     RegCloseKey(hDst);
     if (rc != ERROR_SUCCESS) {
@@ -636,44 +716,59 @@ static Value fn_registre_renomme(int argCount, Value* args) {
             return BOOL_VAL(false);
         }
         HKEY hKey;
-        if (RegOpenKeyExA(root, sub, 0, KEY_QUERY_VALUE | KEY_SET_VALUE | wow, &hKey)
+        if (reg_open_w(root, sub, KEY_QUERY_VALUE | KEY_SET_VALUE | wow, &hKey)
                 != ERROR_SUCCESS) {
             reg_err_not_found("RegistreRenomme", path);
             return BOOL_VAL(false);
         }
-        if (RegQueryValueExA(hKey, newName, NULL, NULL, NULL, NULL) == ERROR_SUCCESS) {
+        wchar_t* wOld = owl_utf8_to_wide(oldName);
+        wchar_t* wNew = owl_utf8_to_wide(newName);
+        if (wOld == NULL || wNew == NULL) {
+            free(wOld); free(wNew);
+            RegCloseKey(hKey);
+            reg_err_op("RegistreRenomme", path, "conversion du nom impossible");
+            return BOOL_VAL(false);
+        }
+        if (RegQueryValueExW(hKey, wNew, NULL, NULL, NULL, NULL) == ERROR_SUCCESS) {
+            free(wOld); free(wNew);
             RegCloseKey(hKey);
             reg_err_op("RegistreRenomme", path,
                        "la valeur de destination existe d\xc3\xa9j\xc3\xa0");
             return BOOL_VAL(false);
         }
         DWORD type = 0, size = 0;
-        if (RegQueryValueExA(hKey, oldName, NULL, &type, NULL, &size) != ERROR_SUCCESS) {
+        if (RegQueryValueExW(hKey, wOld, NULL, &type, NULL, &size) != ERROR_SUCCESS) {
+            free(wOld); free(wNew);
             RegCloseKey(hKey);
             reg_err_not_found("RegistreRenomme", oldName);
             return BOOL_VAL(false);
         }
+        /* Données relues/réécrites en octets bruts (UTF-16) : le type ET le
+         * contenu accentué sont préservés sans reconversion. */
         BYTE* buf = (BYTE*)malloc(size > 0 ? size : 1);
         if (buf == NULL) {
+            free(wOld); free(wNew);
             RegCloseKey(hKey);
             reg_err_op("RegistreRenomme", path, "m\xc3\xa9moire insuffisante");
             return BOOL_VAL(false);
         }
-        if (RegQueryValueExA(hKey, oldName, NULL, &type, buf, &size) != ERROR_SUCCESS) {
-            free(buf);
+        if (RegQueryValueExW(hKey, wOld, NULL, &type, buf, &size) != ERROR_SUCCESS) {
+            free(buf); free(wOld); free(wNew);
             RegCloseKey(hKey);
             reg_err_not_found("RegistreRenomme", oldName);
             return BOOL_VAL(false);
         }
-        LONG wr = RegSetValueExA(hKey, newName, 0, type, buf, size);
+        LONG wr = RegSetValueExW(hKey, wNew, 0, type, buf, size);
         free(buf);
         if (wr != ERROR_SUCCESS) {
+            free(wOld); free(wNew);
             RegCloseKey(hKey);
             reg_err_op("RegistreRenomme", path,
                        "\xc3\xa9\x63riture du nouveau nom impossible");
             return BOOL_VAL(false);
         }
-        RegDeleteValueA(hKey, oldName);
+        RegDeleteValueW(hKey, wOld);
+        free(wOld); free(wNew);
         RegCloseKey(hKey);
         return BOOL_VAL(true);
     }
@@ -693,34 +788,37 @@ static Value fn_registre_renomme(int argCount, Value* args) {
     }
 
     HKEY hChk;
-    if (RegOpenKeyExA(nRoot, nSub, 0, KEY_READ | wow, &hChk) == ERROR_SUCCESS) {
+    if (reg_open_w(nRoot, nSub, KEY_READ | wow, &hChk) == ERROR_SUCCESS) {
         RegCloseKey(hChk);
         reg_err_op("RegistreRenomme", newPath,
                    "la cl\xc3\xa9 de destination existe d\xc3\xa9j\xc3\xa0");
         return BOOL_VAL(false);
     }
     HKEY hSrc;
-    if (RegOpenKeyExA(oRoot, oSub, 0, KEY_READ | wow, &hSrc) != ERROR_SUCCESS) {
+    if (reg_open_w(oRoot, oSub, KEY_READ | wow, &hSrc) != ERROR_SUCCESS) {
         reg_err_not_found("RegistreRenomme", oldPath);
         return BOOL_VAL(false);
     }
     HKEY hDst; DWORD disp;
-    if (RegCreateKeyExA(nRoot, nSub, 0, NULL, REG_OPTION_NON_VOLATILE,
-                        KEY_ALL_ACCESS | wow, NULL, &hDst, &disp)
+    if (reg_create_w(nRoot, nSub, KEY_ALL_ACCESS | wow, &hDst, &disp)
             != ERROR_SUCCESS) {
         RegCloseKey(hSrc);
         reg_err_op("RegistreRenomme", newPath,
                    "cr\xc3\xa9\x61tion de la destination impossible");
         return BOOL_VAL(false);
     }
-    LONG rc = RegCopyTreeA(hSrc, NULL, hDst);
+    LONG rc = RegCopyTreeW(hSrc, NULL, hDst);
     RegCloseKey(hSrc);
     RegCloseKey(hDst);
     if (rc != ERROR_SUCCESS) {
         reg_err_op("RegistreRenomme", newPath, "copie impossible");
         return BOOL_VAL(false);
     }
-    RegDeleteTreeA(oRoot, oSub);
+    {
+        wchar_t* wOSub = owl_utf8_to_wide(oSub);
+        RegDeleteTreeW(oRoot, wOSub != NULL ? wOSub : L"");
+        free(wOSub);
+    }
     return BOOL_VAL(true);
 #else
     (void)argCount; (void)args;
@@ -745,13 +843,15 @@ static Value fn_registre_type_valeur(int argCount, Value* args) {
         return OBJ_VAL(obj_copy_string("", 0));
     }
     HKEY hKey;
-    if (RegOpenKeyExA(root, sub, 0, KEY_QUERY_VALUE | reg_wow_flag(mode), &hKey)
+    if (reg_open_w(root, sub, KEY_QUERY_VALUE | reg_wow_flag(mode), &hKey)
             != ERROR_SUCCESS) {
         reg_err_not_found("RegistreTypeValeur", path);
         return OBJ_VAL(obj_copy_string("", 0));
     }
+    wchar_t* wname = owl_utf8_to_wide(name);
     DWORD type = 0;
-    LONG rc = RegQueryValueExA(hKey, name, NULL, &type, NULL, NULL);
+    LONG rc = RegQueryValueExW(hKey, wname != NULL ? wname : L"", NULL, &type, NULL, NULL);
+    free(wname);
     RegCloseKey(hKey);
     if (rc != ERROR_SUCCESS) {
         reg_err_not_found("RegistreTypeValeur", name);
@@ -810,7 +910,7 @@ static Value fn_registre_cherche(int argCount, Value* args) {
     }
     REGSAM wow = reg_wow_flag(mode);
     HKEY hKey;
-    if (RegOpenKeyExA(root, sub, 0, KEY_READ | wow, &hKey) != ERROR_SUCCESS) {
+    if (reg_open_w(root, sub, KEY_READ | wow, &hKey) != ERROR_SUCCESS) {
         reg_err_not_found("RegistreCherche", baseBuf);
         return OBJ_VAL(obj_copy_string("", 0));
     }
@@ -845,7 +945,7 @@ static Value fn_registre_liste_cle(int argCount, Value* args) {
         return OBJ_VAL(obj_copy_string("", 0));
     }
     HKEY hKey;
-    if (RegOpenKeyExA(root, sub, 0, KEY_READ | reg_wow_flag(mode), &hKey)
+    if (reg_open_w(root, sub, KEY_READ | reg_wow_flag(mode), &hKey)
             != ERROR_SUCCESS) {
         reg_err_not_found("RegistreListeCl\xc3\xa9", path);
         return OBJ_VAL(obj_copy_string("", 0));
@@ -854,13 +954,16 @@ static Value fn_registre_liste_cle(int argCount, Value* args) {
     RegStrBuf b; regsb_init(&b);
     DWORD idx = 0; bool first = true;
     for (;;) {
-        char  name[512];
-        DWORD nameLen = (DWORD)sizeof(name);
-        LONG rc = RegEnumKeyExA(hKey, idx, name, &nameLen, NULL, NULL, NULL, NULL);
+        wchar_t wname[512];
+        DWORD nameLen = (DWORD)(sizeof(wname) / sizeof(wname[0]));
+        LONG rc = RegEnumKeyExW(hKey, idx, wname, &nameLen, NULL, NULL, NULL, NULL);
         if (rc != ERROR_SUCCESS) break;  /* y compris ERROR_NO_MORE_ITEMS */
         idx++;
+        char* name = owl_wide_to_utf8(wname);
+        if (name == NULL) continue;
         if (!first) regsb_append(&b, "\n", 1);
         regsb_append(&b, name, strlen(name));
+        free(name);
         first = false;
     }
     RegCloseKey(hKey);
@@ -893,7 +996,7 @@ static Value fn_registre_liste_valeur(int argCount, Value* args) {
         return OBJ_VAL(obj_copy_string("", 0));
     }
     HKEY hKey;
-    if (RegOpenKeyExA(root, sub, 0, KEY_READ | reg_wow_flag(mode), &hKey)
+    if (reg_open_w(root, sub, KEY_READ | reg_wow_flag(mode), &hKey)
             != ERROR_SUCCESS) {
         reg_err_not_found("RegistreListeValeur", path);
         return OBJ_VAL(obj_copy_string("", 0));
@@ -902,15 +1005,18 @@ static Value fn_registre_liste_valeur(int argCount, Value* args) {
     RegStrBuf b; regsb_init(&b);
     DWORD idx = 0; bool first = true;
     for (;;) {
-        char  name[16384];
-        DWORD nameLen = (DWORD)sizeof(name);
+        wchar_t wname[16384];
+        DWORD nameLen = (DWORD)(sizeof(wname) / sizeof(wname[0]));
         DWORD type = 0;
-        LONG rc = RegEnumValueA(hKey, idx, name, &nameLen, NULL, &type, NULL, NULL);
+        LONG rc = RegEnumValueW(hKey, idx, wname, &nameLen, NULL, &type, NULL, NULL);
         if (rc == ERROR_NO_MORE_ITEMS) break;
         idx++;
         if (rc != ERROR_SUCCESS) continue;  /* valeur problématique : ignorée */
+        char* name = owl_wide_to_utf8(wname);
+        if (name == NULL) continue;
         if (!first) regsb_append(&b, "\n", 1);
         regsb_append(&b, name, strlen(name));
+        free(name);
         if (detailed) {
             const char* t = reg_type_letter(type);
             regsb_append(&b, "\t", 1);
@@ -946,21 +1052,24 @@ static Value fn_registre_premiere_sous_cle(int argCount, Value* args) {
         return OBJ_VAL(obj_copy_string("", 0));
     }
     HKEY hKey;
-    if (RegOpenKeyExA(root, sub, 0, KEY_READ | reg_wow_flag(mode), &hKey)
+    if (reg_open_w(root, sub, KEY_READ | reg_wow_flag(mode), &hKey)
             != ERROR_SUCCESS) {
         reg_err_not_found("RegistrePremi\xc3\xa8reSousCl\xc3\xa9", path);
         return OBJ_VAL(obj_copy_string("", 0));
     }
-    char  name[512];
-    DWORD nameLen = (DWORD)sizeof(name);
-    LONG rc = RegEnumKeyExA(hKey, 0, name, &nameLen, NULL, NULL, NULL, NULL);
+    wchar_t wname[512];
+    DWORD nameLen = (DWORD)(sizeof(wname) / sizeof(wname[0]));
+    LONG rc = RegEnumKeyExW(hKey, 0, wname, &nameLen, NULL, NULL, NULL, NULL);
     RegCloseKey(hKey);
     if (rc != ERROR_SUCCESS) {
         /* Aucune sous-clé : résultat vide normal (pas une erreur). */
         return OBJ_VAL(obj_copy_string("", 0));
     }
+    char* name = owl_wide_to_utf8(wname);
+    if (name == NULL) return OBJ_VAL(obj_copy_string("", 0));
     char full[2600];
     snprintf(full, sizeof(full), "%s\\%s", path, name);
+    free(name);
     return OBJ_VAL(obj_copy_string(full, (int)strlen(full)));
 #else
     (void)argCount; (void)args;
@@ -1000,7 +1109,7 @@ static Value fn_registre_cle_suivante(int argCount, Value* args) {
         return OBJ_VAL(obj_copy_string("", 0));
     }
     HKEY hKey;
-    if (RegOpenKeyExA(root, sub, 0, KEY_READ | reg_wow_flag(mode), &hKey)
+    if (reg_open_w(root, sub, KEY_READ | reg_wow_flag(mode), &hKey)
             != ERROR_SUCCESS) {
         reg_err_not_found("RegistreCl\xc3\xa9Suivante", curPath);
         return OBJ_VAL(obj_copy_string("", 0));
@@ -1009,18 +1118,22 @@ static Value fn_registre_cle_suivante(int argCount, Value* args) {
     DWORD idx = 0; bool foundCur = false, haveNext = false;
     char  nextName[512];
     for (;;) {
-        char  name[512];
-        DWORD nameLen = (DWORD)sizeof(name);
-        LONG rc = RegEnumKeyExA(hKey, idx, name, &nameLen, NULL, NULL, NULL, NULL);
+        wchar_t wname[512];
+        DWORD nameLen = (DWORD)(sizeof(wname) / sizeof(wname[0]));
+        LONG rc = RegEnumKeyExW(hKey, idx, wname, &nameLen, NULL, NULL, NULL, NULL);
         if (rc != ERROR_SUCCESS) break;
         idx++;
+        char* name = owl_wide_to_utf8(wname);
+        if (name == NULL) continue;
         if (foundCur) {
             strncpy(nextName, name, sizeof(nextName) - 1);
             nextName[sizeof(nextName) - 1] = '\0';
             haveNext = true;
+            free(name);
             break;
         }
         if (_stricmp(name, leaf) == 0) foundCur = true;
+        free(name);
     }
     RegCloseKey(hKey);
 

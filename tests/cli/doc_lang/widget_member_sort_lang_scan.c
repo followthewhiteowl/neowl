@@ -106,8 +106,13 @@ int main(int argc, char** argv) {
     derive_template(owlBin, tpl, sizeof(tpl));
 
     char cmdline[3072];
+#ifdef _WIN32
     snprintf(cmdline, sizeof(cmdline),
              "\"\"%s\" --dump-doc-html \"%s\" 2>NUL\"", owlBin, tpl);
+#else
+    snprintf(cmdline, sizeof(cmdline),
+             "\"%s\" --dump-doc-html \"%s\" 2>/dev/null", owlBin, tpl);
+#endif
     char* out = run_capture(cmdline);
     if (!out || !*out) {
         fprintf(stderr, "ERREUR: sortie vide (dump-doc-html non execute) : %s\n",

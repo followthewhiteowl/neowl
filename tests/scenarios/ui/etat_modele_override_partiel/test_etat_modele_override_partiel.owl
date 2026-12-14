@@ -14,7 +14,7 @@ FIN
 
 // Cas nominal : override partiel (Libellé seul change, le reste cascade du modèle)
 PROCEDURE PUBLIQUE scenario_override_partiel_champ_herite()
-	iDestination(iPDFGénérique, fRepTemp() + "\owl_test_etat_override.pdf")
+	iDestination(iPDFGénérique, fRépertoireTemp() + "\owl_test_etat_override.pdf")
 	iImprimeEtat(ETAT_Devis)
 	iFinImprime()
 

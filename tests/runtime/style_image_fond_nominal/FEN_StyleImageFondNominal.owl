@@ -21,7 +21,7 @@ FEN_StyleImageFondNominal est une Fenêtre
 			Largeur                                   = 150
 			Hauteur                                   = 100
 			Disposition                               = dispLibre
-			Style..CadreExtérieur..ImageFond..Source  = fRepTemp() + "/owl_test_2471_image_fond_nominal.png"
+			Style..CadreExtérieur..ImageFond..Source  = fRépertoireTemp() + "/owl_test_2471_image_fond_nominal.png"
 			Style..CadreExtérieur..ImageFond..Cadrage = cadEtire
 		FIN
 	FIN

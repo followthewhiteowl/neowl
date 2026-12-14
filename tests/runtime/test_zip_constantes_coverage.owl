@@ -39,7 +39,7 @@ archMem est un zipArchive = zipCrée("/tmp/owl_cst_mem.zip")
 zipAjouteFichier(archMem, "payload mémoire éàü", zipEnMémoire, "mem.txt")
 zipFerme(archMem)
 rMem est un zipArchive = zipOuvre("/tmp/owl_cst_mem.zip")
-bMem est un buffer = zipExtraitFichier(rMem, "mem.txt", zipEnMémoire)
+bMem est un buffer     = zipExtraitFichier(rMem, "mem.txt", zipEnMémoire)
 dbgVérifieEgalité(BufferVersChaîne(bMem), "payload mémoire éàü", "zipEnMémoire : add+extract buffer roundtrip")
 zipFerme(rMem)
 
@@ -47,7 +47,7 @@ Trace("=== zip constantes — portions de chemin (zipAucun/zipRépertoire/zipDis
 
 // zipAjouteFichier depuis disque : la portion de chemin conservée dépend
 // de la constante. On écrit un fichier réel puis on l'ajoute 3 fois.
-chemDisque est une chaîne = fRepTemp() + "/owl_cst_portion.txt"
+chemDisque est une chaîne = fRépertoireTemp() + "/owl_cst_portion.txt"
 fSauveTexte(chemDisque, "données portion")
 
 dbgVérifieEgalité(zipAucun, 0, "zipAucun = 0")
@@ -68,16 +68,16 @@ zipFerme(rP)
 archR est un zipArchive = zipCrée("/tmp/owl_cst_portion_r.zip")
 zipAjouteFichier(archR, chemDisque, zipRépertoire)
 zipFerme(archR)
-rR est un zipArchive = zipOuvre("/tmp/owl_cst_portion_r.zip")
-nomR est une chaîne = zipInfoFichier(rR, 1, zipNom)
+rR   est un zipArchive = zipOuvre("/tmp/owl_cst_portion_r.zip")
+nomR est une chaîne    = zipInfoFichier(rR, 1, zipNom)
 dbgVérifieVrai(Position(nomR, "owl_cst_portion.txt") > 0, "zipRépertoire conserve le nom de fichier")
 zipFerme(rR)
 
 archD est un zipArchive = zipCrée("/tmp/owl_cst_portion_d.zip")
 zipAjouteFichier(archD, chemDisque, zipDisque)
 zipFerme(archD)
-rD est un zipArchive = zipOuvre("/tmp/owl_cst_portion_d.zip")
-nomD est une chaîne = zipInfoFichier(rD, 1, zipNom)
+rD   est un zipArchive = zipOuvre("/tmp/owl_cst_portion_d.zip")
+nomD est une chaîne    = zipInfoFichier(rD, 1, zipNom)
 dbgVérifieVrai(Position(nomD, "owl_cst_portion.txt") > 0, "zipDisque conserve le chemin (nom présent)")
 zipFerme(rD)
 fSupprime(chemDisque)
@@ -205,17 +205,17 @@ Trace("=== zip constantes — formats placeholder CAB/RAR (erreur propre) ===")
 
 // CAB et RAR sont des formats placeholder : pas de backend. La création doit
 // lever une erreur propre (capturée), pas crasher ni renvoyer une archive.
-aCab est un zipArchive = zipCrée("/tmp/owl_cst_cab.bin", zipFormatCAB)
-errCabDet est un booléen = ErreurDétectée
-errCabMsg est une chaîne = ErreurInfo()
+aCab      est un zipArchive = zipCrée("/tmp/owl_cst_cab.bin", zipFormatCAB)
+errCabDet est un booléen    = ErreurDétectée
+errCabMsg est une chaîne    = ErreurInfo()
 dbgVérifieEgalité(EstNul(aCab), Vrai, "zipCrée(zipFormatCAB) refusé")
 dbgVérifieVrai(errCabDet, "zipFormatCAB : erreur détectée")
 dbgVérifieVrai(Position(errCabMsg, "CAB") > 0, "Erreur CAB mentionne le format")
 ErreurRAZ()
 
-aRar est un zipArchive = zipCrée("/tmp/owl_cst_rar.bin", zipFormatRAR)
-errRarDet est un booléen = ErreurDétectée
-errRarMsg est une chaîne = ErreurInfo()
+aRar      est un zipArchive = zipCrée("/tmp/owl_cst_rar.bin", zipFormatRAR)
+errRarDet est un booléen    = ErreurDétectée
+errRarMsg est une chaîne    = ErreurInfo()
 dbgVérifieEgalité(EstNul(aRar), Vrai, "zipCrée(zipFormatRAR) refusé")
 dbgVérifieVrai(errRarDet, "zipFormatRAR : erreur détectée")
 dbgVérifieVrai(Position(errRarMsg, "RAR") > 0, "Erreur RAR mentionne le format")
@@ -224,8 +224,8 @@ ErreurRAZ()
 // Même rejet propre à l'ouverture (zipOuvre) : une extension de format
 // placeholder (.rar) est rejetée par le format, pas par l'absence de fichier.
 aRarOuvre est un zipArchive = zipOuvre("/tmp/owl_cst_inexistant.rar")
-errOuvDet est un booléen = ErreurDétectée
-errOuvMsg est une chaîne = ErreurInfo()
+errOuvDet est un booléen    = ErreurDétectée
+errOuvMsg est une chaîne    = ErreurInfo()
 dbgVérifieEgalité(EstNul(aRarOuvre), Vrai, "zipOuvre format placeholder refusé")
 dbgVérifieVrai(errOuvDet, "zipOuvre placeholder : erreur détectée")
 dbgVérifieVrai(Position(errOuvMsg, "RAR") > 0, "zipOuvre .rar mentionne le format")

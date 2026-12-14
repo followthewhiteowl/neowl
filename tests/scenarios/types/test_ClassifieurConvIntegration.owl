@@ -17,9 +17,9 @@
 PROCEDURE PUBLIQUE scenario_pipeline_conv_dataset_entrainement_bout_en_bout()
 	// 1. Dataset synthétique : 2 classes trivialement séparables (rouge
 	// uni vs vert uni), 10 images de 4x4 par classe.
-	racine est une chaîne = fRepTemp() + "\owl_test_1677_classifieur_conv"
-	fRepCree(racine + "\classeA")
-	fRepCree(racine + "\classeB")
+	racine est une chaîne = fRépertoireTemp() + "\owl_test_1677_classifieur_conv"
+	fRépertoireCrée(racine + "\classeA")
+	fRépertoireCrée(racine + "\classeB")
 	POUR i = 1 À 10
 		dSauveImagePNG(dCréeImage(4, 4, RVB(255, 0, 0)), racine + "\classeA\a" + i + ".png")
 		dSauveImagePNG(dCréeImage(4, 4, RVB(0, 255, 0)), racine + "\classeB\b" + i + ".png")
@@ -33,7 +33,7 @@ PROCEDURE PUBLIQUE scenario_pipeline_conv_dataset_entrainement_bout_en_bout()
 	// classes en blocs contigus dans la tranche d'entraînement).
 	ds.Mélange()
 	train est un Dataset de ImageÉtiquetée = ds.SousEnsemble(0, 0.7)
-	test est un Dataset de ImageÉtiquetée = ds.SousEnsemble(0.7, 1.0)
+	test  est un Dataset de ImageÉtiquetée = ds.SousEnsemble(0.7, 1.0)
 	dbgVérifieEgalité(train..Taille, 14, "train = 70% de 20 -> 14")
 	dbgVérifieEgalité(test..Taille, 6, "test = 30% de 20 -> 6")
 
@@ -51,18 +51,18 @@ PROCEDURE PUBLIQUE scenario_pipeline_conv_dataset_entrainement_bout_en_bout()
 	// indices de classe (.LotCibles) — la cible one-hot pour .Entraîne est
 	// construite via TenseurUnParmiN, la perte de contrôle via
 	// EntropieCroiséeIndices directement sur les indices.
-	tXTrain est un Tenseur = train.LotEntrées(train..Taille, 1)
+	tXTrain        est un Tenseur = train.LotEntrées(train..Taille, 1)
 	tYTrainIndices est un Tenseur = train.LotCibles(train..Taille, 1)
-	tYTrainOneHot est un Tenseur = TenseurUnParmiN(tYTrainIndices, 2)
+	tYTrainOneHot  est un Tenseur = TenseurUnParmiN(tYTrainIndices, 2)
 
-	tXTest est un Tenseur = test.LotEntrées(test..Taille, 1)
+	tXTest        est un Tenseur = test.LotEntrées(test..Taille, 1)
 	tYTestIndices est un Tenseur = test.LotCibles(test..Taille, 1)
 
 	// 5. Perte AVANT entraînement (poids d'initialisation aléatoire).
 	// ErreurDétectée est lu IMMÉDIATEMENT dans une variable : tout autre
 	// appel intercalé (même dbgVérifie*) consommerait la sentinelle fraîche.
 	ErreurRAZ()
-	logitsAvant est un Tenseur = mon.Infère(tXTrain)
+	logitsAvant    est un Tenseur = mon.Infère(tXTrain)
 	bErreurForward est un booléen = ErreurDétectée
 	dbgVérifieEgalité(bErreurForward, Faux, "le forward initial ne signale aucune erreur")
 	perteAvant est un Tenseur = logitsAvant.EntropieCroiséeIndices(tYTrainIndices)
@@ -83,15 +83,15 @@ PROCEDURE PUBLIQUE scenario_pipeline_conv_dataset_entrainement_bout_en_bout()
 	// 7. Perte APRÈS entraînement : doit avoir diminué (pas de valeur
 	// exacte, l'init est aléatoire — seule la tendance est vérifiée).
 	logitsApres est un Tenseur = mon.Infère(tXTrain)
-	perteApres est un Tenseur = logitsApres.EntropieCroiséeIndices(tYTrainIndices)
+	perteApres  est un Tenseur = logitsApres.EntropieCroiséeIndices(tYTrainIndices)
 	dbgVérifieVrai(perteApres..Valeur[1] < perteAvant..Valeur[1], "la perte d'entraînement a diminué après 40 époques")
 
 	// 8. Exactitude au-dessus du hasard (0.5 pour 2 classes) sur train ET
 	// sur test — le problème est trivialement séparable (couleur unie).
 	tauxTrain est un réel = Exactitude(mon.Infère(tXTrain), tYTrainIndices)
-	tauxTest est un réel = Exactitude(mon.Infère(tXTest), tYTestIndices)
+	tauxTest  est un réel = Exactitude(mon.Infère(tXTest), tYTestIndices)
 	dbgVérifieVrai(tauxTrain > 0.6, "exactitude sur train nettement au-dessus du hasard (0.5)")
 	dbgVérifieVrai(tauxTest > 0.6, "exactitude sur test nettement au-dessus du hasard (0.5)")
 
-	fRepSupprime(racine, frRécursif)
+	fRépertoireSupprime(racine, frRécursif)
 FIN

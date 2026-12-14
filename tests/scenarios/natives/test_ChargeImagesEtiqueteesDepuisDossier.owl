@@ -10,9 +10,9 @@
 // = le nombre de sous-dossiers, et les classes correspondent aux noms de
 // dossiers (ordre alphabétique).
 PROCEDURE PUBLIQUE scenario_charge_dossier_taille_nbclasses_classes_source()
-	racine est une chaîne = fRepTemp() + "\owl_test_1675_dossier_taille"
-	fRepCree(racine + "\bleu")
-	fRepCree(racine + "\rouge")
+	racine est une chaîne = fRépertoireTemp() + "\owl_test_1675_dossier_taille"
+	fRépertoireCrée(racine + "\bleu")
+	fRépertoireCrée(racine + "\rouge")
 
 	dSauveImagePNG(dCréeImage(2, 2, RVB(0, 0, 255)), racine + "\bleu\b1.png")
 	dSauveImagePNG(dCréeImage(2, 2, RVB(0, 0, 255)), racine + "\bleu\b2.png")
@@ -28,7 +28,7 @@ PROCEDURE PUBLIQUE scenario_charge_dossier_taille_nbclasses_classes_source()
 	dbgVérifieEgalité(ds..Classes[2], "rouge", "Classes[2] = second dossier par ordre alphabétique")
 	dbgVérifieEgalité(ds..Source, racine, "..Source = chemin racine passé au chargeur")
 
-	fRepSupprime(racine, frRécursif)
+	fRépertoireSupprime(racine, frRécursif)
 FIN
 
 
@@ -37,30 +37,30 @@ FIN
 // matérialisation paresseuse : ..Image..Largeur/..Hauteur reflètent les
 // dimensions réelles du fichier PNG une fois lues.
 PROCEDURE PUBLIQUE scenario_indexation_expose_chemin_etiquette_et_image_paresseuse()
-	racine est une chaîne = fRepTemp() + "\owl_test_1675_dossier_indexation"
-	fRepCree(racine + "\rouge")
+	racine est une chaîne = fRépertoireTemp() + "\owl_test_1675_dossier_indexation"
+	fRépertoireCrée(racine + "\rouge")
 
 	cheminImage est une chaîne = racine + "\rouge\carre.png"
 	dSauveImagePNG(dCréeImage(4, 3, RVB(255, 0, 0)), cheminImage)
 
-	ds est un Dataset de ImageÉtiquetée = ChargeImagesÉtiquetéesDepuisDossier(racine)
-	exemple est un ImageÉtiquetée = ds[1]
+	ds      est un Dataset de ImageÉtiquetée = ChargeImagesÉtiquetéesDepuisDossier(racine)
+	exemple est un ImageÉtiquetée            = ds[1]
 
 	dbgVérifieEgalité(exemple..Chemin, cheminImage, "..Chemin pointe le fichier exact sur disque")
 	dbgVérifieEgalité(exemple..Étiquette, "rouge", "..Étiquette = nom du dossier parent")
 	dbgVérifieEgalité(exemple..Image..Largeur, 4, "..Image matérialisée : largeur réelle du PNG")
 	dbgVérifieEgalité(exemple..Image..Hauteur, 3, "..Image matérialisée : hauteur réelle du PNG")
 
-	fRepSupprime(racine, frRécursif)
+	fRépertoireSupprime(racine, frRécursif)
 FIN
 
 
 // La forme anglaise LoadLabeledImagesFromFolder / ..Count / ..ClassCount /
 // ..Classes / ..Source désigne le même chargement.
 PROCEDURE PUBLIQUE scenario_forme_anglaise()
-	root est a string = fRepTemp() + "\owl_test_1675_dossier_english"
-	fRepCree(root + "\cat")
-	fRepCree(root + "\dog")
+	root est a string = fRépertoireTemp() + "\owl_test_1675_dossier_english"
+	fRépertoireCrée(root + "\cat")
+	fRépertoireCrée(root + "\dog")
 
 	dSauveImagePNG(dCréeImage(2, 2, RVB(0, 255, 0)), root + "\cat\c1.png")
 	dSauveImagePNG(dCréeImage(2, 2, RVB(0, 255, 0)), root + "\dog\d1.png")
@@ -73,15 +73,15 @@ PROCEDURE PUBLIQUE scenario_forme_anglaise()
 	dbgVérifieEgalité(ds..Classes[1], "cat", "LoadLabeledImagesFromFolder : ..Classes[1] = cat")
 	dbgVérifieEgalité(ds..Source, root, "LoadLabeledImagesFromFolder : ..Source = root")
 
-	fRepSupprime(root, frRécursif)
+	fRépertoireSupprime(root, frRécursif)
 FIN
 
 
 // Cas limite : un chemin de dossier inexistant est refusé proprement (pas de
 // plantage), signalé par une exception attrapable.
 PROCEDURE PRIVÉE scenario_edge_dossier_inexistant_leve_exception()
-	cheminInexistant est une chaîne = fRepTemp() + "\owl_test_1675_dossier_absent_xyzzy"
-	dbgVérifieEgalité(fRepExiste(cheminInexistant), Faux, "précondition : le dossier n'existe pas")
+	cheminInexistant est une chaîne = fRépertoireTemp() + "\owl_test_1675_dossier_absent_xyzzy"
+	dbgVérifieEgalité(fRépertoireExiste(cheminInexistant), Faux, "précondition : le dossier n'existe pas")
 
 	capturé est une chaîne = "no-throw"
 	QUAND EXCEPTION DANS
@@ -98,8 +98,8 @@ FIN
 // est paresseuse) mais lève une exception attrapable à la lecture de
 // ..Image sur cet exemple précis.
 PROCEDURE PRIVÉE scenario_edge_fichier_image_invalide_echoue_a_la_lecture()
-	racine est une chaîne = fRepTemp() + "\owl_test_1675_dossier_image_invalide"
-	fRepCree(racine + "\classeA")
+	racine est une chaîne = fRépertoireTemp() + "\owl_test_1675_dossier_image_invalide"
+	fRépertoireCrée(racine + "\classeA")
 
 	cheminInvalide est une chaîne = racine + "\classeA\pasuneimage.png"
 	fSauveTexte(cheminInvalide, "ceci n'est pas un fichier PNG")
@@ -115,5 +115,5 @@ PROCEDURE PRIVÉE scenario_edge_fichier_image_invalide_echoue_a_la_lecture()
 	FIN
 	dbgVérifieEgalité(capturé, "caught", "la lecture paresseuse d'une image invalide lève une exception")
 
-	fRepSupprime(racine, frRécursif)
+	fRépertoireSupprime(racine, frRécursif)
 FIN

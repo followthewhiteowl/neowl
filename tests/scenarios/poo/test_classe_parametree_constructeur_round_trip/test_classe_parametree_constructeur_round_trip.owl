@@ -1,0 +1,21 @@
+// @sujet : Classe paramétrée — constructeur générique avec argument de type T
+// @resume : Le constructeur d'une classe « est une Classe de T » peut prendre
+// un argument de type T, comme n'importe quelle autre méthode du moule.
+// `cBoite de entier(5)` instancie et dépose la valeur en un seul geste ;
+// Donne() la restitue telle quelle.
+
+// Cas nominal : la valeur passée au constructeur est restituée telle quelle
+PROCEDURE scenario_constructeur_round_trip_entier()
+	oBoite est un cBoite de entier(5)
+
+	dbgVérifieEgalité(oBoite.Donne(), 5,
+	"cBoite de entier(5) : le constructeur générique dépose et Donne() restitue")
+FIN
+
+// Même moule, instancié sur une chaîne via le constructeur
+PROCEDURE scenario_constructeur_round_trip_chaine()
+	oBoite est un cBoite de chaîne("Alice")
+
+	dbgVérifieEgalité(oBoite.Donne(), "Alice",
+	`cBoite de chaîne("Alice") : constructeur générique réinstancié sur un autre T`)
+FIN

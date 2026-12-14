@@ -150,6 +150,35 @@ documentation de chaque native pour les paramètres et le format exact.
 
 ---
 
+## 6. Le buffer dans un document JSON
+
+Le format JSON ne connaît pas le binaire : il n'a ni type « octets »,
+ni syntaxe pour un contenu non textuel. Quand un buffer est sérialisé en
+JSON — qu'il soit affecté à une clé (`j["data"] = unBuffer`), à un membre
+(`j.data = unBuffer`), ajouté à un tableau (`j.Ajoute(unBuffer)`) ou
+rencontré par `JSONSérialise` / `Sérialise` à l'intérieur d'une structure,
+d'un tableau ou d'une ligne de résultat — ses octets sont encodés en
+**chaîne Base64** (alphabet standard `+/`, complété par `=`). Un buffer
+vide produit une chaîne vide `""`.
+
+```owl
+octets est un buffer = HexaVersChaîne("00FF0A42")
+j est un JSON = ChaîneVersJSON("{}")
+j["data"] = octets
+Trace(JSONVersChaîne(j, psdMinifie))   // {"data":"AP8KQg=="}
+```
+
+La conversion ne vaut que dans le sens sortie : à la relecture, la valeur
+reste une chaîne Base64. Pour récupérer les octets d'origine, décoder
+explicitement avec `Base64VersChaîne` :
+
+```owl
+j2 est un JSON = ChaîneVersJSON(`{"data":"AP8KQg=="}`)
+relu est un buffer = Base64VersChaîne(j2.data)   // 4 octets : 00 FF 0A 42
+```
+
+---
+
 ## Pour aller plus loin
 
 | Sujet | Fiche |

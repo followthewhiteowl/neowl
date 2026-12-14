@@ -6,7 +6,7 @@
 
 TestModeHeadless(Faux)
 
-chemin        est une chaîne = fRepTemp() + fSep() + "owl_test_2502_champ_image_homothetique.webp"
+chemin        est une chaîne = fRépertoireTemp() + fSep() + "owl_test_2502_champ_image_homothetique.webp"
 octetsFixture est un buffer  = fChargeBuffer("tests/runtime/webp_decodage/fixture.webp")
 fSauveBuffer(chemin, octetsFixture)
 

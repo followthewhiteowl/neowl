@@ -14,7 +14,7 @@ FIN
 
 // Cas nominal : fusion Corps modèle + état, champ modèle lisible depuis l'état
 PROCEDURE PUBLIQUE scenario_etat_herite_champs_modele()
-	iDestination(iPDFGénérique, fRepTemp() + "\owl_test_etat_heritage.pdf")
+	iDestination(iPDFGénérique, fRépertoireTemp() + "\owl_test_etat_heritage.pdf")
 	iImprimeEtat(ETAT_Facture)
 	iFinImprime()
 

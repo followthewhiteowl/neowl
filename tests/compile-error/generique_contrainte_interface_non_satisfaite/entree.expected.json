@@ -1,0 +1,1 @@
+{"errors":[{"line":6,"column":1,"message":"Type cProduit incompatible avec cTrieur de cProduit : le paramètre de type T est contraint par « T implemente iComparable », que cProduit n'implémente pas."}],"warnings":[]}

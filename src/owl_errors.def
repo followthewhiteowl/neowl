@@ -245,6 +245,9 @@ OWL_ERROR(E_SYNTAX_EXPECTED_EST_AFTER_CLASS_FIELD, "syntax",
 OWL_ERROR(E_SYNTAX_EXPECTED_MEMBER_DECL_IN_CLASS, "syntax",
           "Déclaration de membre attendue dans le corps de la classe.",
           "Expected member declaration in class body.")
+OWL_ERROR(E_SYNTAX_EXP_TYPE_PARAM_NAME, "syntax",
+          "Nom de type-paramètre attendu après 'de' (ex. : Classe de T).",
+          "Expected type-parameter name after 'of' (e.g.: Class of T).")
 OWL_ERROR(E_SYNTAX_TOO_MANY_SINGLETONS, "syntax",
           "Trop de singletons déclarés dans une classe.",
           "Too many singletons declared in a class.")
@@ -874,6 +877,55 @@ OWL_ERROR(E_SEM_INSTANCE_NEEDS_ARGS, "semantic",
           "utiliser {name}(...) pour instancier.",
           "Constructor of {name} requires {arity} argument(s): "
           "use {name}(...) to instantiate.")
+OWL_ERROR(E_SEM_GENERIC_TYPE_HOMOGENEITY, "semantic",
+          "Type {got} incompatible avec {container} : le paramètre de type "
+          "{tparam} est figé sur {expected} pour cette instance.",
+          "Type {got} is incompatible with {container}: the type parameter "
+          "{tparam} is fixed to {expected} for this instance.")
+OWL_ERROR(E_SEM_GENERIC_CONSTRAINT_NOT_SATISFIED, "semantic",
+          "Type {concrete} incompatible avec {container} : le paramètre de type "
+          "{tparam} est contraint par « {clause} », que {concrete} n'implémente pas.",
+          "Type {concrete} is incompatible with {container}: the type parameter "
+          "{tparam} is constrained by « {clause} », which {concrete} does not implement.")
+OWL_ERROR(E_SEM_GENERIC_T_METHOD_NOT_GUARANTEED, "semantic",
+          "Méthode '{method}' introuvable sur {tparam} : la contrainte « {clause} » "
+          "de {class} ne la garantit pas.",
+          "Method '{method}' not found on {tparam}: the constraint « {clause} » "
+          "of {class} does not guarantee it.")
+OWL_ERROR(E_SEM_GENERIC_T_OPAQUE_METHOD, "semantic",
+          "Méthode '{method}' introuvable sur {tparam} : aucune contrainte ne "
+          "garantit cette méthode ({tparam} est opaque sans clause « {tparam} implemente »).",
+          "Method '{method}' not found on {tparam}: no constraint guarantees this "
+          "method ({tparam} is opaque without a « {tparam} implements » clause).")
+OWL_ERROR(E_SEM_GENERIC_T_OPAQUE_OPERATOR, "semantic",
+          "Opérateur '{op}' indisponible sur {tparam} : {tparam} est opaque, aucune "
+          "contrainte ne garantit cet opérateur (ni aucune méthode). Contraindre {tparam} "
+          "via « {tparam} implemente iComparable » et comparer avec {left}.Rang() / {right}.Rang().",
+          "Operator '{op}' unavailable on {tparam}: {tparam} is opaque, no constraint "
+          "guarantees this operator (nor any method). Constrain {tparam} via "
+          "« {tparam} implements iComparable » and compare with {left}.Rang() / {right}.Rang().")
+OWL_ERROR(E_SEM_GENERIC_T_OPERATOR_NOT_GUARANTEED, "semantic",
+          "Opérateur '{op}' indisponible sur {tparam} : la contrainte « {clause} » de "
+          "{class} garantit la méthode {method}(), pas les opérateurs. Comparer avec "
+          "{left}.{method}() > {right}.{method}().",
+          "Operator '{op}' unavailable on {tparam}: the constraint « {clause} » of "
+          "{class} guarantees the method {method}(), not operators. Compare with "
+          "{left}.{method}() > {right}.{method}().")
+OWL_ERROR(E_SEM_GENERIC_T_OPAQUE_FIELD, "semantic",
+          "Champ '{field}' introuvable sur {tparam} : aucune contrainte ne garantit sa "
+          "structure interne ({tparam} est opaque sans clause « {tparam} implemente »).",
+          "Field '{field}' not found on {tparam}: no constraint guarantees its internal "
+          "structure ({tparam} is opaque without a « {tparam} implements » clause).")
+OWL_ERROR(E_SEM_GENERIC_T_FIELD_NOT_GUARANTEED, "semantic",
+          "Champ '{field}' introuvable sur {tparam} : la contrainte « {clause} » de "
+          "{class} garantit des méthodes, pas une structure interne.",
+          "Field '{field}' not found on {tparam}: the constraint « {clause} » of "
+          "{class} guarantees methods, not an internal structure.")
+OWL_ERROR(E_SEM_GENERIC_INSTANTIATION_MISMATCH, "semantic",
+          "Type {got} incompatible avec {container} : le paramètre de type est figé "
+          "différemment entre les deux instanciations.",
+          "Type {got} is incompatible with {container}: the type parameter is fixed "
+          "differently between the two instantiations.")
 
 /* ================================================================
  * RUNTIME — erreurs runtime VM ( : 91 sites src/vm.c)
@@ -2128,6 +2180,9 @@ OWL_ERROR(E_SEM_UNKNOWN_MEMBER, "semantic",
 OWL_ERROR(E_SEM_UNKNOWN_MEMBER_NO_FIELDS, "semantic",
           "Membre '{field}' inexistant sur {type}.",
           "Member '{field}' does not exist on {type}.")
+OWL_ERROR(E_SEM_OBJECT_PROP_READONLY, "semantic",
+          "Propriété '{field}' en lecture seule sur {type} : {reason}",
+          "Property '{field}' is read-only on {type}: {reason}")
 OWL_ERROR(E_SEM_CLASS_CONSTANT_READ_ONLY, "semantic",
           "La constante '{field}' de la classe '{class}' est en lecture "
           "seule — modification interdite.",

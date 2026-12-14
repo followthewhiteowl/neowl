@@ -8,7 +8,7 @@
 
 TestModeHeadless(Faux)
 
-chemin  est une chaîne = fRepTemp() + "/owl_test_2471_image_fond_nominal.png"
+chemin  est une chaîne = fRépertoireTemp() + "/owl_test_2471_image_fond_nominal.png"
 imgFond est une Image  = dCréeImage(32, 32, RVB(0, 200, 0))
 dSauveImagePNG(imgFond, chemin)
 

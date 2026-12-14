@@ -25,6 +25,7 @@
 #include "owl_stdlib.h"
 #include "owl_registry.h"
 #include "owl_errors.h"
+#include "owl_os.h"
 #include "sentinels.h"
 #include "object.h"
 #include "vm.h"
@@ -651,7 +652,7 @@ static Value parse_to_icone(Value v) {
             ic->couleur_modifiable = svg_seems_color_editable(str, len);
         } else {
             /* Path disque. Tentative de lecture. */
-            FILE* f = fopen(str, "rb");
+            FILE* f = owl_fopen(str, "rb");
             if (f == NULL) {
                 ic->svg_raw = s;
                 ic->valide  = false;

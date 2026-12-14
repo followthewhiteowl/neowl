@@ -39,6 +39,7 @@
  * GC declenchable, aucune native. */
 
 #include "http_politique.h"
+#include "owl_os.h"   /* owl_file_attributes — frontiere UTF-8 */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -329,7 +330,7 @@ static int etape5_confine(const char* racine, const char* candidat) {
 
 static int etape6_fichier_ordinaire(const char* canonique) {
 #ifdef _WIN32
-    DWORD a = GetFileAttributesA(canonique);
+    unsigned long a = owl_file_attributes(canonique);
     if (a == INVALID_FILE_ATTRIBUTES) return 404;
     if (a & FILE_ATTRIBUTE_DIRECTORY) return 404;
     if (a & FILE_ATTRIBUTE_DEVICE)    return 404;

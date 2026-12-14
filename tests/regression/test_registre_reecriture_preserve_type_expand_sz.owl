@@ -1,0 +1,24 @@
+// Régression : réécrire une valeur de type « chaîne avec variables
+// d'environnement » (registreTypeChaîneEnv) via RegistreEcrit ne doit pas la
+// retomber en chaîne simple. L'écriture d'une telle valeur n'étant pas
+// exprimable directement depuis OWL, la mise en place utilise un outil
+// externe pour poser la valeur initiale — seule la réécriture et la
+// vérification du type passent par les natives sous test.
+
+chemin est une chaîne = "HKEY_CURRENT_USER\SOFTWARE\OwlTestRegistre\Feat2692ExpandSz"
+RegistreCréeClé(chemin)
+
+resPose est un CommandeRésultat = ExécuteCommande("reg", ["add", "HKCU\SOFTWARE\OwlTestRegistre\Feat2692ExpandSz", "/v", "Chemin", "/t", "REG_EXPAND_SZ", "/d", "%TEMP%", "/f"])
+dbgVérifieVrai(resPose..Succès, "la pose externe de la valeur initiale réussit")
+
+sTypeAvant est une chaîne = RegistreTypeValeur(chemin, "Chemin")
+dbgVérifieEgalité(sTypeAvant, registreTypeChaîneEnv, "la valeur posée est bien typée chaîne avec variables d'environnement")
+
+RegistreEcrit(chemin, "Chemin", "autre valeur")
+
+sTypeApres est une chaîne = RegistreTypeValeur(chemin, "Chemin")
+dbgVérifieEgalité(sTypeApres, registreTypeChaîneEnv, "le type est préservé après réécriture (pas retombé en chaîne simple)")
+
+RegistreSupprimeClé(chemin)
+
+dbgBilanTest()

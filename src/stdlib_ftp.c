@@ -37,6 +37,7 @@
 
 #include "owl_stdlib.h"
 #include "owl_registry.h"
+#include "owl_os.h"   /* owl_getenv / owl_fopen — frontiere UTF-8 */
 #include "stdlib_ftp.h"
 /* net_tcp.h tire winsock2.h sous Windows -> collision TokenType (winnt.h vs
  * scanner.h). Meme garde que stdlib_sql.c. */
@@ -656,9 +657,9 @@ static SftpHostStatus sftp_check_host(LIBSSH2_SESSION* ssh, const char* host, in
     if (!kh) return SFTP_HOST_ERROR;
 
     char khpath[1024];
-    const char* home = getenv("HOME");
+    const char* home = owl_getenv("HOME");
 #ifdef _WIN32
-    if (!home || !home[0]) home = getenv("USERPROFILE");
+    if (!home || !home[0]) home = owl_getenv("USERPROFILE");
 #endif
     if (home && home[0]) {
         snprintf(khpath, sizeof(khpath), "%s/.ssh/known_hosts", home);
@@ -1728,7 +1729,7 @@ static Value fn_ftp_envoie(int argCount, Value* args) {
     bool ascii = (argCount > 4 && IS_INTEGER(args[4]) &&
                   AS_INTEGER(args[4]) == OWL_FTP_TRANSFERT_ASCII);
 
-    FILE* f = fopen(local, "rb");
+    FILE* f = owl_fopen(local, "rb");
     if (f == NULL) {
         owl_emit_native_error(E_NATIVE_ARG_INVALID, "FTPEnvoie",
                               "native", "FTPEnvoie", "arg", "2", NULL);
@@ -1776,7 +1777,7 @@ static Value fn_ftp_recupere(int argCount, Value* args) {
         if (strcasecmp(d->types[i], "dir") == 0) continue;   /* non récursif */
         snprintf(remote, sizeof(remote), "%s/%s", distant, d->names[i]);
         snprintf(localpath, sizeof(localpath), "%s/%s", local, d->names[i]);
-        FILE* f = fopen(localpath, "wb");
+        FILE* f = owl_fopen(localpath, "wb");
         if (f == NULL) { all = false; continue; }
         FtpFileSinkCtx sink = { f, true };
         bool ok = owl_ftp_retr(c, remote, false, ftp_file_sink, &sink,
@@ -1804,7 +1805,7 @@ static Value fn_ftp_recupere_fichier(int argCount, Value* args) {
     bool ascii = (argCount > 4 && IS_INTEGER(args[4]) &&
                   AS_INTEGER(args[4]) == OWL_FTP_TRANSFERT_ASCII);
 
-    FILE* f = fopen(local, "wb");
+    FILE* f = owl_fopen(local, "wb");
     if (f == NULL) {
         owl_emit_native_error(E_NATIVE_ARG_INVALID, "FTPRécupèreFichier",
                               "native", "FTPRécupèreFichier", "arg", "3", NULL);

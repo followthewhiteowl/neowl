@@ -16,6 +16,7 @@
  */
 
 #include "cli_colors.h"
+#include "owl_os.h"   /* owl_getenv — frontiere UTF-8 */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -90,10 +91,10 @@ static const char* EMPTY = "";
 
 static int detect_color_capable(void) {
     /* NO_COLOR convention : présent (peu importe la valeur) → off. */
-    if (getenv("NO_COLOR")) return 0;
+    if (owl_getenv("NO_COLOR")) return 0;
 
     /* TERM=dumb ou absent → off. */
-    const char* term = getenv("TERM");
+    const char* term = owl_getenv("TERM");
     if (!term || strcmp(term, "dumb") == 0) {
 #ifdef _WIN32
         /* Windows Terminal moderne ne fixe pas toujours $TERM ;

@@ -29,6 +29,7 @@
 #endif
 
 #include "owl_parallel.h"
+#include "owl_os.h"   /* owl_getenv — frontiere UTF-8 */
 
 #include <stdlib.h>
 #include <string.h>
@@ -102,7 +103,7 @@ static int par_hardware_concurrency(void) {
 }
 
 static int par_resolve_threads(void) {
-    const char* e = getenv("OWL_THREADS");
+    const char* e = owl_getenv("OWL_THREADS");
     int nt;
     if (e && *e) {
         nt = atoi(e);

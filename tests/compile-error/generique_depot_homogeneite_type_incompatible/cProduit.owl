@@ -1,0 +1,8 @@
+cProduit est une Classe
+PUBLIC
+	sLibelle est une chaîne
+
+	PROCEDURE Constructeur(Libellé est une chaîne)
+		:sLibelle = Libellé
+	FIN
+FIN

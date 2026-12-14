@@ -6,7 +6,7 @@ ETAT_FondIntrouvable est un État
 	PROPRIETES
 		Format            = formatA4
 		Orientation       = orientPortrait
-		ImageFond         = fRepTemp() + "\owl_test_fond_introuvable_9f3c.png"
+		ImageFond         = fRépertoireTemp() + "\owl_test_fond_introuvable_9f3c.png"
 		ImageFondImprimée = Vrai
 	FIN
 

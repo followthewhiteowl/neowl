@@ -93,6 +93,7 @@
   .k-event{background:#3a2030;color:#e89ab0}     /* Événement : rose */
   .k-reference{background:#3d2e1a;color:#e0a96d} /* Référence : ambre */
   .k-keyword{background:#4a242c;color:#f0a0a0}   /* Mot-clé : rouge */
+  .k-service{background:#1a3340;color:#6fc3dd}   /* Service web : bleu ciel */
   #count{font-size:11px;color:var(--com);padding:4px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px}
   #grouptoggle{display:inline-flex;align-items:center;gap:6px;cursor:pointer;user-select:none;color:var(--dim);white-space:nowrap}
   #grouptoggle:hover{color:var(--fg)}
@@ -384,7 +385,7 @@ const I18N={
        k_native:"Fonction", k_type:"Type", k_enum:"Énumération", k_const:"Constante",
        dotnotation:"Notation pointée", copy:"copier", copied:"copié !", filtercat:"filtrer cette catégorie",
        groupcat:"grouper",
-       k_widget:"Champ", k_property:"Propriété", acceptedby:"Accepté par", fieldof:"Champ de", defprop:"Propriété par défaut",
+       k_widget:"Champ", k_service:"Service", k_property:"Propriété", acceptedby:"Accepté par", fieldof:"Champ de", defprop:"Propriété par défaut",
        k_event:"Événement", triggeredon:"Déclenché sur", events_sec:"Événements", params_n:"paramètre(s)",
        k_reference:"Documentation", k_keyword:"Mot-clé",
        assocfns:"Fonctions associées", seeall:"voir tout",
@@ -411,7 +412,7 @@ const I18N={
        k_native:"Function", k_type:"Type", k_enum:"Enumeration", k_const:"Constant",
        dotnotation:"Dot notation", copy:"copy", copied:"copied!", filtercat:"filter this category",
        groupcat:"group",
-       k_widget:"Control", k_property:"Property", acceptedby:"Accepted by", fieldof:"Field of", defprop:"Default property",
+       k_widget:"Control", k_service:"Service", k_property:"Property", acceptedby:"Accepted by", fieldof:"Field of", defprop:"Default property",
        k_event:"Event", triggeredon:"Triggered on", events_sec:"Events", params_n:"param(s)",
        k_reference:"Documentation", k_keyword:"Keyword",
        assocfns:"Related functions", seeall:"see all",
@@ -777,7 +778,7 @@ function renderList(){
   document.getElementById("counttext").textContent=items.length+" / "+allItems().length+" "+t("symbols");
   list.innerHTML=""; visibleItems=[];
   const mkItem=d=>{ const it=document.createElement("div"); it.className="item"+(selected===d?" sel":"");
-    it.innerHTML=`<span class="kindbadge k-${filterKind(d)}">${kindLabel(filterKind(d))}</span><span class="nm">${hlMark(dispName(d))}</span>`;
+    it.innerHTML=`<span class="kindbadge k-${d.badge||filterKind(d)}">${kindLabel(d.badge||filterKind(d))}</span><span class="nm">${hlMark(dispName(d))}</span>`;
     /* une forme pointée ouvre la fiche de la native qui la documente (pas de
        fiche dédiée) ; les autres entrées s'ouvrent telles quelles. */
     it.onclick=()=>openItem(d);
@@ -856,7 +857,7 @@ function select(d, fromHash, replace){
   const alt = lang==="en" ? (d.en ? d.name : null) : (d.en && d.en!==d.name ? d.en : null);
   if(alt) h+=`<span class="en">${esc(alt)}</span>`;
   if(d.ascii&&d.ascii!==d.name&&d.ascii!==dispName(d)) h+=`<span class="ascii">${esc(d.ascii)}</span>`;
-  h+=`</div><div class="meta"><span class="tag">${kindLabel(d.kind)}</span><span class="tag tagcat" data-cat="${esc(d.cat)}" title="${esc(t("filtercat"))}">${esc(catLabel(d.cat,d.catEN))}</span>`;
+  h+=`</div><div class="meta"><span class="tag">${kindLabel(d.badge||d.kind)}</span><span class="tag tagcat" data-cat="${esc(d.cat)}" title="${esc(t("filtercat"))}">${esc(catLabel(d.cat,d.catEN))}</span>`;
   if(d.kind==="enum") h+=`<span class="tag">${d.combinable?t("combinable"):t("exclusive")}</span>`;
   h+=`</div><p class="desc">${esc(dispDesc(d)||"")}</p>`;
   /* feat/1866 : renvoi de collision — cette fiche existante partage son nom

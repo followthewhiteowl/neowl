@@ -29,6 +29,7 @@
 #include "owl_errors.h"
 #include "owl_methods.h"
 #include "owl_registry.h"
+#include "owl_os.h"
 #include "onnx_import.h"
 #include "onnx_export.h"
 #include "owl_image.h"
@@ -1659,7 +1660,7 @@ static Value fn_iamodele_sauve(int argCount, Value* args) {
     }
     iabuf_puts(&b, "]}");
 
-    FILE* f = fopen(path, "wb");
+    FILE* f = owl_fopen(path, "wb");
     if (f == NULL) {
         free(b.buf);
         owl_emit_native_error(E_NATIVE_IO_FAILURE, "IAMod\xc3\xa8leSauve",
@@ -1740,7 +1741,7 @@ static Value fn_iamodele_charge(int argCount, Value* args) {
     ObjIAModele* m = AS_IAMODELE(args[0]);
     const char*  path = AS_CSTRING(args[1]);
 
-    FILE* f = fopen(path, "rb");
+    FILE* f = owl_fopen(path, "rb");
     if (f == NULL) return ia_charge_echec(path, strerror(errno));
     fseek(f, 0, SEEK_END);
     long size = ftell(f);

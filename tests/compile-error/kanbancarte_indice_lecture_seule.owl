@@ -1,0 +1,8 @@
+// ..Indice d'une kanbanCarte est calculé (lecture seule) : il reflète la
+// position réelle de la carte dans sa liste, fixée par le champ Kanban qui
+// la porte.
+//  : avant ce ticket aucune erreur n'était émise, l'affectation
+// était un no-op muet (mécanisme dormant depuis ).
+
+c est un kanbanCarte
+c..Indice = 5

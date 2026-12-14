@@ -15,7 +15,7 @@ PROCEDURE callback_fin(nPages est un entier)
 FIN
 
 PROCEDURE PUBLIQUE scenario_bande_plus_haute_que_la_page_termine_sans_boucle_infinie()
-	sChemin est une chaîne = fRepTemp() + "\owl_test_etat_pagination_bande_geante.pdf"
+	sChemin est une chaîne = fRépertoireTemp() + "\owl_test_etat_pagination_bande_geante.pdf"
 	iDestination(iPDFGénérique, sChemin)
 	iImprimeEtat(ETAT_PaginationBandeGeante)
 	iFinImprime()

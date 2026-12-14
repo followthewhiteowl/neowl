@@ -30,6 +30,7 @@
 #include "owl_registry.h"
 #define OWL_ERRORS_SKIP_COMPILE_AWARE  /* éviter scanner.h vs windows.h winnt.h TokenType */
 #include "owl_errors.h"
+#include "owl_os.h"
 #include "memory.h"
 #include "vm.h"
 #include "object.h"
@@ -40,14 +41,8 @@
 #include "miniz.h"
 #include <time.h>
 
-#ifdef _WIN32
-#include <direct.h>
-#define OWL_MKDIR(p) _mkdir(p)
-#else
-#include <sys/stat.h>
-#include <dirent.h>
-#define OWL_MKDIR(p) mkdir(p, 0755)
-#endif
+/* Création de répertoire : owl_mkdir_one (frontière …W sous Windows, accent-safe). */
+#define OWL_MKDIR(p) owl_mkdir_one(p)
 
 /* Forward declarations for 7z backend functions */
 void* owl_7z_open(const char* path, const char* mode);
@@ -762,7 +757,7 @@ static void tar_backend_close(ObjZipArchive* z) {
         void* deflated = tdefl_compress_mem_to_heap(t->writeBuf, t->writeLen,
                                                       &compressedLen, flags);
         if (deflated) {
-            FILE* f = fopen(z->path, "wb");
+            FILE* f = owl_fopen(z->path, "wb");
             if (f) {
                 unsigned char gzhdr[10] = {0x1f,0x8b,0x08,0x00,0,0,0,0,0x00,0xff};
                 fwrite(gzhdr, 1, 10, f);
@@ -791,7 +786,7 @@ static int tar_open_writer(ObjZipArchive* z) {
     if (!t) return -1;
     t->isGzipped = (z->format == ZIP_FMT_TARGZ);
     if (!t->isGzipped) {
-        t->out = fopen(z->path, "wb");
+        t->out = owl_fopen(z->path, "wb");
         if (!t->out) { free(t); return -1; }
     }
     z->backend = t;
@@ -805,7 +800,7 @@ static int tar_open_reader(ObjZipArchive* z) {
     if (!t) return -1;
     t->isGzipped = (z->format == ZIP_FMT_TARGZ);
 
-    FILE* f = fopen(z->path, "rb");
+    FILE* f = owl_fopen(z->path, "rb");
     if (!f) { free(t); return -1; }
     fseek(f, 0, SEEK_END);
     size_t sz = (size_t)ftell(f);
@@ -1302,7 +1297,7 @@ static Value fn_zip_ajoute_fichier(int argCount, Value* args) {
     }
 
     if (z->format == ZIP_FMT_TAR || z->format == ZIP_FMT_TARGZ) {
-        FILE* f = fopen(filePath, "rb");
+        FILE* f = owl_fopen(filePath, "rb");
         if (!f) {
             owl_emit_native_error(E_NATIVE_ZIP_IO_FAILURE, "zipAjouteFichier",
                                   "native", "zipAjouteFichier",
@@ -1493,7 +1488,7 @@ static Value fn_zip_extrait_fichier(int argCount, Value* args) {
             owl_clear_error();
             return OBJ_VAL(b);
         } else {
-            FILE* f = fopen(destPath, "wb");
+            FILE* f = owl_fopen(destPath, "wb");
             if (!f) {
                 owl_emit_native_error(E_NATIVE_ZIP_IO_FAILURE, "zipExtraitFichier",
                                       "native", "zipExtraitFichier",
@@ -1591,7 +1586,7 @@ static Value fn_zip_extrait_fichier(int argCount, Value* args) {
             owl_clear_error();
             return OBJ_VAL(b);
         } else {
-            FILE* f = fopen(destPath, "wb");
+            FILE* f = owl_fopen(destPath, "wb");
             if (!f) {
                 free(pt);
                 owl_emit_native_error(E_NATIVE_ZIP_IO_FAILURE, "zipExtraitFichier",
@@ -1870,7 +1865,7 @@ static Value fn_zip_extrait_tout(int argCount, Value* args) {
                 }
             }
             if (e->typeflag == '5') continue;
-            FILE* f = fopen(path, "wb");
+            FILE* f = owl_fopen(path, "wb");
             if (!f) { rc = 2; break; }
             fwrite(t->data + e->offset, 1, (size_t)e->size, f);
             fclose(f);
@@ -2038,7 +2033,7 @@ static Value fn_zip_existe_fichier(int argCount, Value* args) {
 
 static Value fn_zip_existe(int argCount, Value* args) {
     if (argCount < 1 || !IS_STRING(args[0])) return BOOL_VAL(false);
-    FILE* f = fopen(AS_CSTRING(args[0]), "rb");
+    FILE* f = owl_fopen(AS_CSTRING(args[0]), "rb");
     if (!f) return BOOL_VAL(false);
     fclose(f);
     return BOOL_VAL(true);
@@ -2064,25 +2059,61 @@ static Value fn_zip_est_multi(int argCount, Value* args) {
  *   Ajoute récursivement tous les fichiers d'un répertoire.
  * ================================================================ */
 
-#ifdef _WIN32
-#include <windows.h>
-/* Walk a directory recursively and call add_file on each file. The relative
- * path stored in the archive is computed from `rootLen` (length of rootDir
- * including trailing separator). */
-static int walk_and_add_win(ObjZipArchive* z, const char* rootDir, int rootLen,
-                             const char* currentDir) {
-    char pattern[1024];
-    snprintf(pattern, sizeof(pattern), "%s\\*", currentDir);
-    WIN32_FIND_DATAA fd;
-    HANDLE h = FindFirstFileA(pattern, &fd);
-    if (h == INVALID_HANDLE_VALUE) return -1;
-    do {
-        if (strcmp(fd.cFileName, ".") == 0 || strcmp(fd.cFileName, "..") == 0) continue;
+#include <sys/stat.h>
+
+/* MinGW/zig n'exposent pas toujours les macros POSIX de type : fallback sur le
+ * masquage S_IFMT (défini par <sys/stat.h> sur toutes nos cibles). */
+#ifndef S_ISDIR
+#define S_ISDIR(m) (((m) & S_IFMT) == S_IFDIR)
+#endif
+#ifndef S_ISREG
+#define S_ISREG(m) (((m) & S_IFMT) == S_IFREG)
+#endif
+
+/* Lit tout le contenu d'un fichier (chemin UTF-8) dans un buffer malloc'd.
+ * Passe par owl_fopen (frontière …W sous Windows) : un chemin accentué est
+ * ouvert via l'API large, pas relu en code page ANSI. Renvoie 1 + remplit
+ * out et outLen, 0 sinon. */
+static int zip_read_whole_file(const char* path, unsigned char** out, size_t* outLen) {
+    FILE* f = owl_fopen(path, "rb");
+    if (!f) return 0;
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (sz < 0) { fclose(f); return 0; }
+    unsigned char* data = (unsigned char*)malloc((size_t)sz ? (size_t)sz : 1);
+    if (!data) { fclose(f); return 0; }
+    if (sz > 0 && fread(data, 1, (size_t)sz, f) != (size_t)sz) {
+        free(data); fclose(f); return 0;
+    }
+    fclose(f);
+    *out = data;
+    *outLen = (size_t)sz;
+    return 1;
+}
+
+/* Parcours récursif d'un répertoire via la couche owl_os (énumération UTF-8,
+ * accent-safe sur Windows : _wopendir/_wreaddir en interne). Le nom d'entrée
+ * stocké dans l'archive est calculé depuis `rootLen` (longueur de rootDir,
+ * séparateur trailing inclus). Les fichiers sont lus en mémoire (owl_fopen)
+ * puis ajoutés via mz_zip_writer_add_mem : on ne confie JAMAIS le chemin disque
+ * à miniz, qui le rouvrirait narrow et perdrait les accents. Branche unique :
+ * owl_os uniformise l'énumération entre plateformes. */
+static int walk_and_add(ObjZipArchive* z, const char* rootDir, int rootLen,
+                        const char* currentDir) {
+    (void)rootDir;
+    OwlDir* d = owl_opendir(currentDir);
+    if (!d) return -1;
+    const char* name;
+    while ((name = owl_readdir(d)) != NULL) {
+        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
         char full[1024];
-        snprintf(full, sizeof(full), "%s\\%s", currentDir, fd.cFileName);
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-            walk_and_add_win(z, rootDir, rootLen, full);
-        } else {
+        snprintf(full, sizeof(full), "%s/%s", currentDir, name);
+        struct stat st;
+        if (owl_stat(full, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) {
+            walk_and_add(z, rootDir, rootLen, full);
+        } else if (S_ISREG(st.st_mode)) {
             const char* rel = full + rootLen;
             /* Normalise les séparateurs vers '/' pour l'archive. */
             char relNorm[1024];
@@ -2093,73 +2124,26 @@ static int walk_and_add_win(ObjZipArchive* z, const char* rootDir, int rootLen,
             }
             relNorm[i] = '\0';
 
+            unsigned char* data = NULL;
+            size_t sz = 0;
+            if (!zip_read_whole_file(full, &data, &sz)) continue;
+
             if (z->format == ZIP_FMT_TAR || z->format == ZIP_FMT_TARGZ) {
-                FILE* f = fopen(full, "rb");
-                if (!f) continue;
-                fseek(f, 0, SEEK_END);
-                size_t sz = (size_t)ftell(f);
-                fseek(f, 0, SEEK_SET);
-                unsigned char* data = (unsigned char*)malloc(sz);
-                if (data && fread(data, 1, sz, f) == sz) {
-                    tar_add_entry((TarState*)z->backend, relNorm, data, sz);
-                    z->fileCount++;
-                }
-                free(data); fclose(f);
+                tar_add_entry((TarState*)z->backend, relNorm, data, sz);
+                z->fileCount++;
             } else {
                 mz_zip_archive* ar = (mz_zip_archive*)z->backend;
                 mz_uint flags = (mz_uint)(z->compressionLevel & 0x0F);
-                if (mz_zip_writer_add_file(ar, relNorm, full, NULL, 0, flags)) {
+                if (mz_zip_writer_add_mem(ar, relNorm, data, sz, flags)) {
                     z->fileCount++;
                 }
             }
-        }
-    } while (FindNextFileA(h, &fd));
-    FindClose(h);
-    return 0;
-}
-#else
-#include <dirent.h>
-#include <sys/stat.h>
-static int walk_and_add_posix(ObjZipArchive* z, const char* rootDir, int rootLen,
-                               const char* currentDir) {
-    DIR* d = opendir(currentDir);
-    if (!d) return -1;
-    struct dirent* e;
-    while ((e = readdir(d)) != NULL) {
-        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
-        char full[1024];
-        snprintf(full, sizeof(full), "%s/%s", currentDir, e->d_name);
-        struct stat st;
-        if (stat(full, &st) != 0) continue;
-        if (S_ISDIR(st.st_mode)) {
-            walk_and_add_posix(z, rootDir, rootLen, full);
-        } else if (S_ISREG(st.st_mode)) {
-            const char* rel = full + rootLen;
-            if (z->format == ZIP_FMT_TAR || z->format == ZIP_FMT_TARGZ) {
-                FILE* f = fopen(full, "rb");
-                if (!f) continue;
-                fseek(f, 0, SEEK_END);
-                size_t sz = (size_t)ftell(f);
-                fseek(f, 0, SEEK_SET);
-                unsigned char* data = (unsigned char*)malloc(sz);
-                if (data && fread(data, 1, sz, f) == sz) {
-                    tar_add_entry((TarState*)z->backend, rel, data, sz);
-                    z->fileCount++;
-                }
-                free(data); fclose(f);
-            } else {
-                mz_zip_archive* ar = (mz_zip_archive*)z->backend;
-                mz_uint flags = (mz_uint)(z->compressionLevel & 0x0F);
-                if (mz_zip_writer_add_file(ar, rel, full, NULL, 0, flags)) {
-                    z->fileCount++;
-                }
-            }
+            free(data);
         }
     }
-    closedir(d);
+    owl_closedir(d);
     return 0;
 }
-#endif
 
 static Value fn_zip_ajoute_repertoire(int argCount, Value* args) {
     OWL_REQUIRE_ARG("zipAjouteRépertoire", "archive", 0, IS_ZIP_ARCHIVE(args[0]),
@@ -2181,11 +2165,7 @@ static Value fn_zip_ajoute_repertoire(int argCount, Value* args) {
     } else {
         rootLen++; /* le walker ajoute un '\\' via snprintf */
     }
-#ifdef _WIN32
-    int rc = walk_and_add_win(z, root, rootLen, root);
-#else
-    int rc = walk_and_add_posix(z, root, rootLen, root);
-#endif
+    int rc = walk_and_add(z, root, rootLen, root);
     if (rc != 0) {
         owl_emit_native_error(E_NATIVE_ZIP_IO_FAILURE, "zipAjouteRépertoire",
                               "native", "zipAjouteRépertoire",

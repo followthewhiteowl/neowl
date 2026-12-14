@@ -23,6 +23,7 @@
 
 #include "stdlib_ui.h"
 #include "stdlib_ui_defs.h"  /* DEFS Qt-free + stdlib_ui_defs_set_impl (wire) */
+#include "owl_os.h"          /* owl_getenv — frontiere UTF-8 */
 #include "owl_stdlib.h"
 #include "owl_registry.h"
 #include "owl_errors.h"
@@ -11307,7 +11308,7 @@ static Value fn_envoie_touche(int argCount, Value* args) {
  * getenv une fois (pas de surcout par mouvement de focus). */
 static bool ui_trace_focus_enabled(void) {
     static int cached = -1;
-    if (cached < 0) cached = (getenv("OWL_TRACE_UI") != NULL) ? 1 : 0;
+    if (cached < 0) cached = (owl_getenv("OWL_TRACE_UI") != NULL) ? 1 : 0;
     return cached == 1;
 }
 
@@ -20398,7 +20399,7 @@ void stdlib_ui_impls_wire(void) {
     stdlib_ui_defs_set_impl("SaisieBooleen", fn_saisie_booleen);
     stdlib_ui_defs_set_impl("__DebugSaisieInjecte", fn_debug_saisie_injecte);
     stdlib_ui_defs_set_impl("fSelecteur", fn_fselecteur);
-    stdlib_ui_defs_set_impl("fRepSelecteur", fn_frepselecteur);
+    stdlib_ui_defs_set_impl("fRepertoireSelecteur", fn_frepselecteur);
     stdlib_ui_defs_set_impl("TestModeHeadless", fn_test_mode_headless);
     stdlib_ui_defs_set_impl("TestSimuleSouris", fn_test_simule_souris);
     stdlib_ui_defs_set_impl("DeclencheEvenement", fn_declenche_evenement);

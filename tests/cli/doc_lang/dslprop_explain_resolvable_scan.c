@@ -82,7 +82,14 @@ static char* run_capture(const char* cmdline) {
 static char* run_owl(const char* owlBin, const char* args) {
     char cmdline[1024];
     /* 2>&1 : "inconnu" part sur stderr, on veut pouvoir l'affirmer absent */
+#ifdef _WIN32
+    /* cmd.exe : double-guillemets externes pour tolerer un chemin avec espaces. */
     snprintf(cmdline, sizeof(cmdline), "\"\"%s\" %s 2>&1\"", owlBin, args);
+#else
+    /* sh (POSIX) : les guillemets externes du hack cmd.exe font traiter toute la
+     * commande comme UN mot ("not found"). On quote juste le programme. */
+    snprintf(cmdline, sizeof(cmdline), "\"%s\" %s 2>&1", owlBin, args);
+#endif
     return run_capture(cmdline);
 }
 
@@ -106,9 +113,18 @@ static char* run_dump_doc_html(const char* owlBin) {
     char root[1024];
     derive_repo_root(owlBin, root, sizeof(root));
     char cmdline[2048];
+#ifdef _WIN32
+    /* cmd.exe : double-guillemets externes pour tolerer un chemin avec espaces. */
     snprintf(cmdline, sizeof(cmdline),
              "\"\"%s\" --dump-doc-html \"%s/docs/reference/_owl-doc-template.html\" 2>NUL\"",
              owlBin, root);
+#else
+    /* sh (POSIX) : les guillemets externes du hack cmd.exe font traiter toute la
+     * commande comme UN mot ("not found"). On quote juste le programme. */
+    snprintf(cmdline, sizeof(cmdline),
+             "\"%s\" --dump-doc-html \"%s/docs/reference/_owl-doc-template.html\" 2>/dev/null",
+             owlBin, root);
+#endif
     return run_capture(cmdline);
 }
 

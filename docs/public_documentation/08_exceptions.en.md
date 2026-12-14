@@ -72,14 +72,14 @@ A `FINALLY` block placed before the `END` runs **always**, whatever
 the outcome of the protected block:
 
 ```owl
-f is an integer
+f is a DiskFile
 WHEN EXCEPTION IN
     f = fOpen("data.txt", foRead)
-    content is a string = fReadLine(f)
+    content is a string = f.ReadLine()
 DO
     Trace("Cannot read: " + ExceptionInfo(errMessage))
 FINALLY
-    fClose(f)              // runs whether we read or crashed
+    f.Close()             // runs whether we read or crashed
 END
 ```
 

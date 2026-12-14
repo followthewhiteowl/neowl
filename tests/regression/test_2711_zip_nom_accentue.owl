@@ -1,0 +1,56 @@
+// @sujet : zip d'un répertoire contenant un fichier au nom accentué (Windows)
+// @résumé : zipAjouteRépertoire énumère le contenu disque via une API narrow
+// (FindFirstFileA) avant de rouvrir chaque entrée pour l'ajouter à l'archive.
+// Sur Windows, un fichier dont le nom porte des caractères accentués doit être
+// retrouvé par cette énumération et son nom d'entrée doit rester identique au
+// nom disque d'origine — pas de perte silencieuse, pas de mojibake lié à la
+// page de code ANSI active.
+//
+// Contraste : l'ajout d'un fichier UNIQUE et nommé explicitement
+// (zipAjouteFichier) ne repose pas sur cette énumération — il reste hors
+// périmètre de cette régression, qui cible spécifiquement le chemin
+// d'énumération de répertoire.
+
+PROCEDURE avantChaqueTest()
+	ErreurRAZ()
+FIN
+
+
+// Un répertoire contenant un unique fichier au nom accentué : l'ajout
+// récursif doit le retrouver (1 entrée, pas 0) et le nom d'entrée relu doit
+// être strictement identique au nom disque d'origine.
+PROCEDURE PUBLIQUE scenario_zip_ajoute_repertoire_nom_accentue()
+	dossier est une chaîne = "_tmp_2711_dossier_accentue"
+	fRépertoireSupprime(dossier)
+	fRépertoireCrée(dossier)
+
+	nomFichier   est une chaîne = "café_résumé.txt"
+	cheminSource est une chaîne = dossier + "/" + nomFichier
+	okCreation   est un booléen = fSauveTexte(cheminSource, "contenu café")
+	dbgVérifieVrai(okCreation, "le fichier source au nom accentué est créé sur disque")
+	dbgVérifieVrai(fFichierExiste(cheminSource), "le fichier créé est bien visible sur disque (contrôle via API large)")
+
+	cheminZip est une chaîne = "_tmp_2711_dossier_accentue.zip"
+	fSupprime(cheminZip)
+	arch    est une zipArchive = zipCrée(cheminZip)
+	okAjout est un booléen     = zipAjouteRépertoire(arch, dossier, Faux, 0, zipAucun)
+	dbgVérifieVrai(okAjout, "zipAjouteRépertoire sur le dossier réussit globalement")
+	dbgVérifieEgalité(zipNbFichier(arch), 1, "le fichier au nom accentué est bien retrouvé par l'énumération (pas 0 entrée)")
+	zipFerme(arch)
+
+	lecture est une zipArchive = zipOuvre(cheminZip)
+	noms    est une chaîne     = zipListeFichier(lecture)
+	dbgVérifieEgalité(noms, nomFichier, "le nom d'entrée relu est identique au nom disque d'origine (pas de mojibake)")
+
+	buf     est un buffer  = zipExtraitFichier(lecture, nomFichier, 65535)
+	contenu est une chaîne = BufferVersChaîne(buf)
+	dbgVérifieEgalité(contenu, "contenu café", "le contenu de l'entrée au nom accentué est extrait intact")
+	zipFerme(lecture)
+
+	fSupprime(cheminSource)
+	fRépertoireSupprime(dossier)
+	fSupprime(cheminZip)
+FIN
+
+
+dbgBilanTest()

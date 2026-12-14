@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-OWL-Runtime-Exception
 #include "vm.h"
 #include "compiler.h"
+#include "owl_os.h"      /* owl_getenv / owl_fopen — frontiere UTF-8 */
 #include "owl_errors.h"
 #include "debug.h"
 #include "debug_api.h"
@@ -1556,7 +1557,7 @@ static bool vm_table_coldispmask_set(ObjInstance* inst, const char* field,
  * stderr, fflush apres chaque ligne (le dev lit en console live). */
 static bool owl_trace_ui_enabled(void) {
     static int cached = -1;
-    if (cached < 0) cached = (getenv("OWL_TRACE_UI") != NULL) ? 1 : 0;
+    if (cached < 0) cached = (owl_getenv("OWL_TRACE_UI") != NULL) ? 1 : 0;
     return cached == 1;
 }
 
@@ -2227,7 +2228,7 @@ void vm_free(void) {
 
     /*  audit memoire : trace bytesAllocated avant/apres free pour
      * verifier l'absence de leak (active uniquement via env OWL_MEM_TRACE). */
-    const char* memTrace = getenv("OWL_MEM_TRACE");
+    const char* memTrace = owl_getenv("OWL_MEM_TRACE");
     bool traceEnabled = (memTrace != NULL && memTrace[0] != '\0' && memTrace[0] != '0');
     size_t bytesBeforeFree = gc_bytesAllocated;
 
@@ -2599,7 +2600,7 @@ void vm_throw_from_erreur(const char* msg, int code);
  * to give runtime errors a small source snippet for context. */
 static void print_source_snippet(const char* path, int line) {
     if (path == NULL || line <= 0) return;
-    FILE* f = fopen(path, "rb");
+    FILE* f = owl_fopen(path, "rb");
     if (f == NULL) return;
     char buf[512];
     int current = 1;
@@ -7533,6 +7534,9 @@ static InterpretResult run(void) {
                         else if (IS_NUMERIC(val)) n = obj_new_json_numeric(val);
                         else if (IS_BOOL(val))    n = obj_new_json_bool(AS_BOOL(val));
                         else if (IS_STRING(val))  n = obj_new_json_string(AS_STRING(val));
+                        else if (IS_BUFFER(val))  n = obj_new_json_string(
+                                                      owl_base64_of_bytes(AS_BUFFER(val)->bytes,
+                                                                          AS_BUFFER(val)->length));
                         else                      n = obj_new_json(JSON_T_NULL);
                         vm_push(OBJ_VAL(n));  /* root n before the grow */
                         if (idx <= j->as.arrayVal.count) {
@@ -7552,6 +7556,9 @@ static InterpretResult run(void) {
                         else if (IS_NUMERIC(val)) n = obj_new_json_numeric(val);
                         else if (IS_BOOL(val))    n = obj_new_json_bool(AS_BOOL(val));
                         else if (IS_STRING(val))  n = obj_new_json_string(AS_STRING(val));
+                        else if (IS_BUFFER(val))  n = obj_new_json_string(
+                                                      owl_base64_of_bytes(AS_BUFFER(val)->bytes,
+                                                                          AS_BUFFER(val)->length));
                         else                      n = obj_new_json(JSON_T_NULL);
                         vm_push(OBJ_VAL(n));  /* root n before object_set may grow */
                         obj_json_object_set(j, AS_STRING(indexVal), n);
@@ -10696,6 +10703,9 @@ static InterpretResult run(void) {
                     else if (IS_CURRENCY(val)) jval = obj_new_json_currency(AS_CURRENCY(val));
                     else if (IS_NUMERIC(val)) jval = obj_new_json_numeric(val);
                     else if (IS_STRING(val))  jval = obj_new_json_string(AS_STRING(val));
+                    else if (IS_BUFFER(val))  jval = obj_new_json_string(
+                                                  owl_base64_of_bytes(AS_BUFFER(val)->bytes,
+                                                                      AS_BUFFER(val)->length));
                     else if (IS_JSON(val))    jval = AS_JSON(val);
                     else                      jval = obj_new_json(JSON_T_NULL);
                     vm_push(OBJ_VAL(jval));
