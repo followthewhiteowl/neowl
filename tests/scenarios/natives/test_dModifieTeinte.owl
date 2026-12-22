@@ -6,10 +6,10 @@
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PUBLIQUE scenario_decalage_nominal()
-	couleurRouge est un entier = RVB(255, 0, 0)
-	cheminPNG est une chaîne = "test_teinte_tmp.png"
-	img est une Image
-	res est un booléen
+	couleurRouge est un entier  = RVB(255, 0, 0)
+	cheminPNG    est une chaîne = "test_teinte_tmp.png"
+	img          est une Image
+	res          est un booléen
 
 	// Créer une image rouge 10x10
 	img = dCréeImage(10, 10, couleurRouge)
@@ -28,9 +28,9 @@ PROCEDURE PUBLIQUE scenario_decalage_nominal()
 FIN
 
 PROCEDURE PUBLIQUE scenario_decalage_240_degres()
-	couleurRouge est un entier = RVB(255, 0, 0)
-	img est une Image
-	res est un booléen
+	couleurRouge est un entier  = RVB(255, 0, 0)
+	img          est une Image
+	res          est un booléen
 
 	// Créer une image rouge
 	img = dCréeImage(8, 8, couleurRouge)
@@ -42,24 +42,24 @@ PROCEDURE PUBLIQUE scenario_decalage_240_degres()
 FIN
 
 PROCEDURE PUBLIQUE scenario_decalage_negatif()
-	couleurVert est un entier = RVB(0, 255, 0)
-	img est une Image
-	res est un booléen
+	couleurVert est un entier  = RVB(0, 255, 0)
+	img         est une Image
+	res         est un booléen
 
 	// Créer une image verte
 	img = dCréeImage(6, 6, couleurVert)
 
 	// Décaler de -120 degrés (vert -> bleu)
-	res = dModifieTeinte(img,-120)
+	res = dModifieTeinte(img, -120)
 	dbgVérifieEgalité(res, Vrai, "decalage negatif reussi")
 	dbgVérifieEgalité(img..Valide, Vrai, "image valide apres decalage negatif")
 FIN
 
 PROCEDURE PUBLIQUE scenario_decalage_zero()
-	couleurBleu est un entier = RVB(0, 0, 255)
-	cheminPNG est une chaîne = "test_teinte_zero_tmp.png"
-	img est une Image
-	res est un booléen
+	couleurBleu est un entier  = RVB(0, 0, 255)
+	cheminPNG   est une chaîne = "test_teinte_zero_tmp.png"
+	img         est une Image
+	res         est un booléen
 
 	// Créer une image bleue
 	img = dCréeImage(5, 5, couleurBleu)
@@ -78,7 +78,7 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_image_invalide()
 	imgInvalide est une Image
-	res est un booléen
+	res         est un booléen
 
 	// Tenter de modifier la teinte d'une image invalide
 	res = dModifieTeinte(imgInvalide, 90)
@@ -90,9 +90,9 @@ FIN
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PRIVÉE scenario_edge_decalage_360_degres()
-	couleurJaune est un entier = RVB(255, 255, 0)
-	img est une Image
-	res est un booléen
+	couleurJaune est un entier  = RVB(255, 255, 0)
+	img          est une Image
+	res          est un booléen
 
 	// Créer une image jaune
 	img = dCréeImage(4, 4, couleurJaune)
@@ -104,9 +104,9 @@ PROCEDURE PRIVÉE scenario_edge_decalage_360_degres()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_decalage_large_positif()
-	couleurCyan est un entier = RVB(0, 255, 255)
-	img est une Image
-	res est un booléen
+	couleurCyan est un entier  = RVB(0, 255, 255)
+	img         est une Image
+	res         est un booléen
 
 	// Créer une image cyan
 	img = dCréeImage(3, 3, couleurCyan)
@@ -118,23 +118,23 @@ PROCEDURE PRIVÉE scenario_edge_decalage_large_positif()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_decalage_large_negatif()
-	couleurMagenta est un entier = RVB(255, 0, 255)
-	img est une Image
-	res est un booléen
+	couleurMagenta est un entier  = RVB(255, 0, 255)
+	img            est une Image
+	res            est un booléen
 
 	// Créer une image magenta
 	img = dCréeImage(2, 2, couleurMagenta)
 
 	// Décalage large -540 degrés (1.5 cycle, modulo -360 attendu)
-	res = dModifieTeinte(img,-540)
+	res = dModifieTeinte(img, -540)
 	dbgVérifieEgalité(res, Vrai, "decalage large -540 degres reussi")
 	dbgVérifieEgalité(img..Valide, Vrai, "image valide apres decalage -540")
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_decalage_180_complementaires()
-	couleurRouge est un entier = RVB(255, 0, 0)
-	img est une Image
-	res est un booléen
+	couleurRouge est un entier  = RVB(255, 0, 0)
+	img          est une Image
+	res          est un booléen
 
 	// Créer une image rouge
 	img = dCréeImage(7, 7, couleurRouge)
@@ -146,9 +146,9 @@ PROCEDURE PRIVÉE scenario_edge_decalage_180_complementaires()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_image_1x1_pixel()
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	img est une Image
-	res est un booléen
+	couleurBlanc est un entier  = RVB(255, 255, 255)
+	img          est une Image
+	res          est un booléen
 
 	// Image minimale 1x1 pixel
 	img = dCréeImage(1, 1, couleurBlanc)
@@ -160,15 +160,15 @@ PROCEDURE PRIVÉE scenario_edge_image_1x1_pixel()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_decalage_negatif_180()
-	couleurVert est un entier = RVB(0, 255, 0)
-	img est une Image
-	res est un booléen
+	couleurVert est un entier  = RVB(0, 255, 0)
+	img         est une Image
+	res         est un booléen
 
 	// Créer une image verte
 	img = dCréeImage(5, 5, couleurVert)
 
 	// Décalage de -180 degrés (équivalent à +180, couleurs complémentaires)
-	res = dModifieTeinte(img,-180)
+	res = dModifieTeinte(img, -180)
 	dbgVérifieEgalité(res, Vrai, "decalage -180 degres reussi")
 	dbgVérifieEgalité(img..Valide, Vrai, "image valide apres decalage -180")
 FIN

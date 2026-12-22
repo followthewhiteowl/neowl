@@ -22,7 +22,7 @@
 // sortie[2][2] = 5*1 + 6*0 + 8*0 + 9*1 = 5+9 = 14  (fenêtre [[5,6],[8,9]])
 PROCEDURE PUBLIQUE scenario_convolution2d_forward_mono_canal()
 	entrée est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]).Redimensionne([1, 1, 3, 3])
-	poids est un Tenseur = Tenseur([1.0, 0.0, 0.0, 1.0]).Redimensionne([1, 1, 2, 2])
+	poids  est un Tenseur = Tenseur([1.0, 0.0, 0.0, 1.0]).Redimensionne([1, 1, 2, 2])
 	sortie est un Tenseur = entrée.Convolution2D(poids, 1, 0)
 
 	dbgVérifieEgalité(sortie..Forme[1], 1, "B=1 conservé")
@@ -48,7 +48,7 @@ FIN
 // Avec le noyau [[1,0],[0,1]], sortie[i][j] = rempli[i][j] + rempli[i+1][j+1].
 PROCEDURE PUBLIQUE scenario_convolution2d_forward_avec_remplissage()
 	entrée est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]).Redimensionne([1, 1, 3, 3])
-	poids est un Tenseur = Tenseur([1.0, 0.0, 0.0, 1.0]).Redimensionne([1, 1, 2, 2])
+	poids  est un Tenseur = Tenseur([1.0, 0.0, 0.0, 1.0]).Redimensionne([1, 1, 2, 2])
 	sortie est un Tenseur = entrée.Convolution2D(poids, 1, 1)
 
 	dbgVérifieEgalité(sortie..Forme[3], 4, "H' = (3+2*1-2)/1+1 = 4")
@@ -76,7 +76,7 @@ FIN
 // Sortie = canal1 + canal2 = [12+4, 16+0, 24+0, 28+4] = [16, 16, 24, 32]
 PROCEDURE PUBLIQUE scenario_convolution2d_forward_multi_canal()
 	entrée est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0]).Redimensionne([1, 2, 3, 3])
-	poids est un Tenseur = Tenseur([1.0, 1.0, 1.0, 1.0, 2.0, 0.0, 0.0, 2.0]).Redimensionne([1, 2, 2, 2])
+	poids  est un Tenseur = Tenseur([1.0, 1.0, 1.0, 1.0, 2.0, 0.0, 0.0, 2.0]).Redimensionne([1, 2, 2, 2])
 	sortie est un Tenseur = entrée.Convolution2D(poids, 1, 0)
 
 	dbgVérifieEgalité(sortie..Forme[2], 1, "1 canal de sortie (le noyau n'a qu'1 canal de sortie)")
@@ -114,9 +114,9 @@ FIN
 // dEntrée[3][3] = grad_sortie[2][2]*poids[2][2] = 28*1 = 28
 PROCEDURE PUBLIQUE scenario_convolution2d_backward_dpoids_et_dentree()
 	entrée est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]).Redimensionne([1, 1, 3, 3])
-	poids est un Tenseur = Tenseur([1.0, 0.0, 0.0, 1.0]).Redimensionne([1, 1, 2, 2])
+	poids  est un Tenseur = Tenseur([1.0, 0.0, 0.0, 1.0]).Redimensionne([1, 1, 2, 2])
 	sortie est un Tenseur = entrée.Convolution2D(poids, 1, 0)
-	q est un Tenseur = sortie * sortie
+	q      est un Tenseur = sortie * sortie
 	q.Rétropropage()
 
 	dbgVérifieEgalité(poids..Gradient[1][1][1][1], 280.0, "dPoids[1][1] = 1*12+2*16+4*24+5*28 = 280")
@@ -140,10 +140,10 @@ FIN
 // doit rendre exactement le même résultat que la méthode fluente.
 PROCEDURE PUBLIQUE scenario_convolution2d_forme_native_egale_methode()
 	entrée est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]).Redimensionne([1, 1, 3, 3])
-	poids est un Tenseur = Tenseur([1.0, 0.0, 0.0, 1.0]).Redimensionne([1, 1, 2, 2])
+	poids  est un Tenseur = Tenseur([1.0, 0.0, 0.0, 1.0]).Redimensionne([1, 1, 2, 2])
 
 	sortieMéthode est un Tenseur = entrée.Convolution2D(poids, 1, 0)
-	sortieNative est un Tenseur = TenseurConvolution2D(entrée, poids, 1, 0)
+	sortieNative  est un Tenseur = TenseurConvolution2D(entrée, poids, 1, 0)
 
 	dbgVérifieEgalité(sortieNative..Valeur[1][1][1][1], sortieMéthode..Valeur[1][1][1][1], "native et méthode rendent la même cellule [1][1]")
 	dbgVérifieEgalité(sortieNative..Valeur[1][1][2][2], sortieMéthode..Valeur[1][1][2][2], "native et méthode rendent la même cellule [2][2]")
@@ -156,7 +156,7 @@ FIN
 // multiplie par 2 -> [2*1, 2*3, 2*9, 2*11] = [2, 6, 18, 22]
 PROCEDURE PRIVÉE scenario_convolution2d_edge_pas_2_noyau_1x1()
 	entrée est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0]).Redimensionne([1, 1, 4, 4])
-	poids est un Tenseur = Tenseur([2.0]).Redimensionne([1, 1, 1, 1])
+	poids  est un Tenseur = Tenseur([2.0]).Redimensionne([1, 1, 1, 1])
 	sortie est un Tenseur = entrée.Convolution2D(poids, 2, 0)
 
 	dbgVérifieEgalité(sortie..Forme[3], 2, "H' = (4-1)/2+1 = 2 (division entière)")

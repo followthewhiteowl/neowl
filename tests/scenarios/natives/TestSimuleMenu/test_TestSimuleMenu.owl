@@ -12,10 +12,10 @@
 
 // État observé côté script — alimenté par callback_etat, invoqué depuis
 // FEN_TSimulMenu.RemonteEtat().
-nNouveau_obs est un entier = -1
-nQuitter_obs est un entier = -1
-nCopier_obs est un entier = -1
-sStatut_obs est une chaîne = ""
+nNouveau_obs est un entier  = -1
+nQuitter_obs est un entier  = -1
+nCopier_obs  est un entier  = -1
+sStatut_obs  est une chaîne = ""
 
 PROCEDURE callback_etat(nNouveau est un entier, nQuitter est un entier, nCopier est un entier, sStatut est une chaîne)
 	nNouveau_obs = nNouveau

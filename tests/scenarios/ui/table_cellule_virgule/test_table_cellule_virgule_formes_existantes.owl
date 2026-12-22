@@ -9,7 +9,7 @@
 TestModeHeadless(Faux)
 
 CST_ROUGE est un entier = RVB(200, 30, 30)
-CST_VERT est un entier = RVB(0, 110, 60)
+CST_VERT  est un entier = RVB(0, 110, 60)
 
 PROCEDURE PUBLIQUE scenario_forme_double_crochet_inchangee()
 	OuvreSoeur(FEN_CelluleVirgule)

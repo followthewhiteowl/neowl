@@ -8,7 +8,7 @@
 // La fenêtre voisine FEN_EnvoieTouche.owl expose LireEnvoiCompteur()
 // pour transmettre l'état observé via callback_envoie_etat.
 
-nEnvoiCountObs est un entier = 0
+nEnvoiCountObs    est un entier = 0
 nDerniereEnvoiObs est un entier = -1
 
 PROCEDURE callback_envoie_touche(nTouche est un entier)

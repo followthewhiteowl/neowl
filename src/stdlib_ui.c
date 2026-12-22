@@ -1281,6 +1281,12 @@ static void kanban_sync_widget(ObjUiControlInstance* board);
  * No-op si le controle n'a pas de widget (headless / console). */
 static void calendrier_sync_widget(ObjUiControlInstance* uici);
 
+/*  — pousse l'etat du store d'un Champ Agenda (mode, nombre de jours,
+ * position, plage horaire PUIS les rendez-vous) vers son widget frais. Declaree
+ * ici pour le sync initial dans build_control. No-op si le champ n'a pas de
+ * widget (headless / console). */
+static void agenda_initial_sync(ObjUiControlInstance* uici);
+
 /*  lot 3 — retrouve l'ObjUiControlInstance de la fenetre courante
  * correspondant a un OwlControlDecl (ou a un nom). Le store de cette instance
  * est la source de verite unique des props (composees + scalaires), partagee
@@ -2713,6 +2719,14 @@ static OwlControl* build_control(OwlWindow* parent, const OwlControlDecl* ctrl,
              * ecriture de prop / selection via les natives. */
             widget = owl_ui_calendrier_create(parent, x, y, w, h);
             break;
+        case OWL_CONTROL_AGENDA:
+            /*  lot 1 — Champ Agenda : socle statique. Le champ se
+             * materialise en placeholder VIDE (QWidget nu a la geometrie
+             * declaree) : ni grille horaire ni rendez-vous rendu a ce lot. Le
+             * rendu (vues jour/semaine/mois) et les natives Agenda* arrivent aux
+             * lots ulterieurs. */
+            widget = owl_ui_agenda_create(parent, x, y, w, h);
+            break;
         case OWL_CONTROL_WINDOW:
             /* Virtuel — un controle de kind WINDOW ne devrait pas atterrir
              * dans build_control. Silencieux pour eviter warning -Wswitch. */
@@ -2749,6 +2763,12 @@ static OwlControl* build_control(OwlWindow* parent, const OwlControlDecl* ctrl,
              * jour deja seede depuis le declaratif) vers le QCalendarWidget. */
             if (ctrl->kind == OWL_CONTROL_CALENDRIER)
                 calendrier_sync_widget(uici);
+            /*  — Agenda : pousse mode/position/plage horaire PUIS les
+             * rendez-vous vers le widget frais. Couvre une config posee avant le
+             * montage (top-level fenetre, widget encore NULL) ; sans ce sync la
+             * grille s'affichait au defaut malgre un modele correct. */
+            if (ctrl->kind == OWL_CONTROL_AGENDA)
+                agenda_initial_sync(uici);
         }
 
         bool visible = prop_bool(ctrl->properties, ctrl->property_count,
@@ -5899,6 +5919,65 @@ static void read_kanban_style(ObjInstance* style, OwlKanbanStyleSpec* spec) {
     #undef KANBAN_TEXT_COLOR
 }
 
+/*  — remplit un OwlAgendaStyleSpec depuis une instance styleAgenda.
+ * Cinq sous-elements (Grille, Entête, Carte, CarteSélectionnée, Aperçu). Chaque
+ * champ non pose reste a -1 : owl_ui_agenda_set_style ne fusionne que les champs
+ * != -1 sur le defaut du widget. Les feuilles couleur passent par
+ * instance_get_color (entier nu OU instance Couleur) ; l'alpha n'est pas porte
+ * par cette palette (fonds opaques). */
+static void read_agenda_style(ObjInstance* style, OwlAgendaStyleSpec* spec) {
+    int a = 255;  /* alpha ignore : la palette Agenda est opaque */
+    spec->gutter_bg = spec->surface_bg = spec->offhours_bg = -1;
+    spec->work_start_min = spec->work_end_min = -1;
+    spec->hour_line = spec->half_line = spec->col_line = -1;
+    spec->day_name_fg = spec->date_fg = spec->today_tint = spec->today_fg = -1;
+    spec->header_h = spec->time_col_w = spec->time_fg = -1;
+    spec->card_bg = spec->card_border = spec->card_radius = -1;
+    spec->card_accent = spec->title_fg = spec->time_fg_card = spec->tint_pct = -1;
+    spec->sel_border = -1;
+    spec->preview_fill = spec->preview_border = spec->preview_fg = -1;
+
+    ObjInstance* grille = instance_get_instance(style, "Grille");
+    if (grille) {
+        instance_get_color(grille, "CouleurGouttiere",      &spec->gutter_bg,  &a);
+        instance_get_color(grille, "CouleurFond",           &spec->surface_bg, &a);
+        instance_get_color(grille, "CouleurHorsPlage",      &spec->offhours_bg, &a);
+        spec->work_start_min = instance_get_int(grille, "DebutPlage", -1);
+        spec->work_end_min   = instance_get_int(grille, "FinPlage",   -1);
+        instance_get_color(grille, "CouleurTraitHeure",     &spec->hour_line, &a);
+        instance_get_color(grille, "CouleurTraitDemiHeure", &spec->half_line, &a);
+        instance_get_color(grille, "CouleurTraitColonne",   &spec->col_line,  &a);
+    }
+    ObjInstance* entete = instance_get_instance(style, "Entete");
+    if (entete) {
+        instance_get_color(entete, "CouleurJour",           &spec->day_name_fg, &a);
+        instance_get_color(entete, "CouleurDate",           &spec->date_fg,     &a);
+        instance_get_color(entete, "CouleurFondAujourdhui", &spec->today_tint,  &a);
+        instance_get_color(entete, "CouleurAujourdhui",     &spec->today_fg,    &a);
+        spec->header_h   = instance_get_int(entete, "Hauteur",          -1);
+        spec->time_col_w = instance_get_int(entete, "LargeurGouttiere", -1);
+        instance_get_color(entete, "CouleurHeure",          &spec->time_fg,     &a);
+    }
+    ObjInstance* carte = instance_get_instance(style, "Carte");
+    if (carte) {
+        instance_get_color(carte, "CouleurFond",    &spec->card_bg,      &a);
+        instance_get_color(carte, "CouleurBordure", &spec->card_border,  &a);
+        spec->card_radius = instance_get_int(carte, "Arrondi", -1);
+        instance_get_color(carte, "CouleurAccent",  &spec->card_accent,  &a);
+        instance_get_color(carte, "CouleurTitre",   &spec->title_fg,     &a);
+        instance_get_color(carte, "CouleurHeure",   &spec->time_fg_card, &a);
+        spec->tint_pct = instance_get_int(carte, "PourcentageTeinte", -1);
+    }
+    ObjInstance* sel = instance_get_instance(style, "CarteSelectionnee");
+    if (sel) instance_get_color(sel, "CouleurBordure", &spec->sel_border, &a);
+    ObjInstance* apercu = instance_get_instance(style, "Apercu");
+    if (apercu) {
+        instance_get_color(apercu, "CouleurFond",    &spec->preview_fill,   &a);
+        instance_get_color(apercu, "CouleurBordure", &spec->preview_border, &a);
+        instance_get_color(apercu, "CouleurTexte",   &spec->preview_fg,     &a);
+    }
+}
+
 /*  — remplit un OwlJaugeStyleSpec depuis une instance styleJauge.
  * Trois sous-elements : CadreExtérieur (piste + bordure), Remplissage (barre :
  * CouleurFond) et Libellé (texte % : Couleur). extBorder est fourni par le
@@ -6871,6 +6950,15 @@ static void apply_style_to_control(OwlControl* w, ObjInstance* style,
         OwlKanbanStyleSpec spec;
         read_kanban_style(style, &spec);
         owl_ui_kanban_set_style(w, &spec);
+    }
+
+    /*  — Champ Agenda stylé (styleAgenda widget). La spec lue surcharge
+     * le défaut du widget feuille par feuille (sentinelle -1 = défaut inchangé) :
+     * grille, en-tête, cartes, sélection et aperçu de geste. */
+    if (kind == OWL_CONTROL_AGENDA) {
+        OwlAgendaStyleSpec spec;
+        read_agenda_style(style, &spec);
+        owl_ui_agenda_set_style(w, &spec);
     }
 
     /*  — Champ Conteneur stylé (styleConteneur widget). Groupeur passif :
@@ -11988,6 +12076,235 @@ static Value fn_debug_calendrier_pixel_jour(int argCount, Value* args) {
     if (!w) return INTEGER_VAL(-1);
     ObjDate* d = AS_DATE(args[1]);
     return INTEGER_VAL(owl_ui_calendrier_debug_day_pixel(w, d->year, d->month, d->day));
+}
+
+/*  — __DebugAgendaEtat(champ) : plage visible REELLE du widget Agenda
+ * monte, descripteur "debut=AAAAMMJJ|jours=N" (ou "mois" en vue mois). "" si le
+ * champ est introuvable ou non monte. Lit le widget, PAS le store : verrouille le
+ * sync initial modele->widget au montage (un rendu reste au defaut rend
+ * "debut=<aujourd'hui>|jours=1" en vue jour). */
+static Value fn_debug_agenda_etat(int argCount, Value* args) {
+    char buf[64] = "";
+    if (argCount >= 1) {
+        ObjWindowInstance* inst = vm_window_stack_top();
+        if (inst != NULL) {
+            const char* ctrlName = resolve_ui_control_name_arg(args[0]);
+            if (!ctrlName && IS_STRING(args[0])) ctrlName = AS_CSTRING(args[0]);
+            if (ctrlName) {
+                int idx = ui_find_control_index(inst, ctrlName);
+                if (idx >= 0 && idx < inst->control_count) {
+                    ObjUiControlInstance* uici = inst->controls[idx];
+                    if (uici && uici->widget)
+                        owl_ui_agenda_debug_state((OwlControl*)uici->widget,
+                                                  buf, (int)sizeof(buf));
+                }
+            }
+        }
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/*  — __DebugAgendaStyle(champ) : style EFFECTIF du widget Agenda monte,
+ * descripteur "header_h|time_col_w|card_radius" (hauteur d'en-tete, largeur de
+ * gouttiere, arrondi de carte). "" si le champ est introuvable ou non monte. Lit
+ * le widget, PAS le store : verrouille la surcharge styleAgenda poussee au montage. */
+static Value fn_debug_agenda_style(int argCount, Value* args) {
+    char buf[64] = "";
+    if (argCount >= 1) {
+        ObjWindowInstance* inst = vm_window_stack_top();
+        if (inst != NULL) {
+            const char* ctrlName = resolve_ui_control_name_arg(args[0]);
+            if (!ctrlName && IS_STRING(args[0])) ctrlName = AS_CSTRING(args[0]);
+            if (ctrlName) {
+                int idx = ui_find_control_index(inst, ctrlName);
+                if (idx >= 0 && idx < inst->control_count) {
+                    ObjUiControlInstance* uici = inst->controls[idx];
+                    if (uici && uici->widget)
+                        owl_ui_agenda_debug_style((OwlControl*)uici->widget,
+                                                  buf, (int)sizeof(buf));
+                }
+            }
+        }
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/*  — __DebugAgendaMoisChrome(champ) : dimensions REELLES de l'en-tete
+ * compact de la vue mois du widget Agenda monte, descripteur "entete_h|semcol_w"
+ * (hauteur de la rangee des jours | largeur de la colonne n° de semaine, lues sur
+ * la vue interne du calendrier enfant). "" si le champ est introuvable ou non
+ * monte, "-1|-1" si la vue interne est introuvable. */
+static Value fn_debug_agenda_mois_chrome(int argCount, Value* args) {
+    char buf[64] = "";
+    if (argCount >= 1) {
+        ObjWindowInstance* inst = vm_window_stack_top();
+        if (inst != NULL) {
+            const char* ctrlName = resolve_ui_control_name_arg(args[0]);
+            if (!ctrlName && IS_STRING(args[0])) ctrlName = AS_CSTRING(args[0]);
+            if (ctrlName) {
+                int idx = ui_find_control_index(inst, ctrlName);
+                if (idx >= 0 && idx < inst->control_count) {
+                    ObjUiControlInstance* uici = inst->controls[idx];
+                    if (uici && uici->widget)
+                        owl_ui_agenda_debug_month_chrome((OwlControl*)uici->widget,
+                                                         buf, (int)sizeof(buf));
+                }
+            }
+        }
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/*  — __DebugAgendaMoisPixelJour(champ, date) : couleur de FOND REELLEMENT
+ * PEINTE pour un jour de la vue mois du widget Agenda monte, echantillonnee sur un
+ * grab offscreen du calendrier enfant (entier couleur OWL). Mesure le RENDU de la
+ * cellule (habillage agenda : surface claire / teintes jour / weekend), pas le
+ * store. Rend -1 si le champ est introuvable / non monte / la date n'est pas sur
+ * la page affichee (donc jamais peinte). */
+static Value fn_debug_agenda_mois_pixel_jour(int argCount, Value* args) {
+    if (argCount < 2 || !IS_DATE(args[1])) return INTEGER_VAL(-1);
+    ObjWindowInstance* inst = vm_window_stack_top();
+    if (inst == NULL) return INTEGER_VAL(-1);
+    const char* ctrlName = resolve_ui_control_name_arg(args[0]);
+    if (!ctrlName && IS_STRING(args[0])) ctrlName = AS_CSTRING(args[0]);
+    if (!ctrlName) return INTEGER_VAL(-1);
+    int idx = ui_find_control_index(inst, ctrlName);
+    if (idx < 0 || idx >= inst->control_count) return INTEGER_VAL(-1);
+    ObjUiControlInstance* uici = inst->controls[idx];
+    if (!uici || !uici->widget) return INTEGER_VAL(-1);
+    ObjDate* d = AS_DATE(args[1]);
+    return INTEGER_VAL(owl_ui_agenda_debug_month_day_pixel(
+        (OwlControl*)uici->widget, d->year, d->month, d->day));
+}
+
+/*  — __DebugAgendaMoisSimuleThemeSombre(champ) : force un theme systeme
+ * sombre sur le calendrier enfant de la vue mois du widget Agenda monte, pour
+ * exposer le fond de cellule reellement peint sous une base de palette sombre
+ * (reproduit un poste a theme sombre). No-op si le champ est introuvable / non
+ * monte. */
+static Value fn_debug_agenda_mois_simule_sombre(int argCount, Value* args) {
+    if (argCount < 1) return NIL_VAL;
+    ObjWindowInstance* inst = vm_window_stack_top();
+    if (inst == NULL) return NIL_VAL;
+    const char* ctrlName = resolve_ui_control_name_arg(args[0]);
+    if (!ctrlName && IS_STRING(args[0])) ctrlName = AS_CSTRING(args[0]);
+    if (!ctrlName) return NIL_VAL;
+    int idx = ui_find_control_index(inst, ctrlName);
+    if (idx < 0 || idx >= inst->control_count) return NIL_VAL;
+    ObjUiControlInstance* uici = inst->controls[idx];
+    if (uici && uici->widget)
+        owl_ui_agenda_debug_month_simulate_dark((OwlControl*)uici->widget);
+    return NIL_VAL;
+}
+
+/*  — __DebugAgendaResultatDeplacement(champ, pressPm, releasePm) :
+ * resultat d'un DragMove simule sur le premier rendez-vous du widget monte, sans
+ * muter le modele. pressPm/releasePm = position verticale en pour-mille de la
+ * hauteur de la carte (500 = centre, 900 = moitie basse). Descripteur
+ * "debutKey|finKey" (cles AAAAMMJJHHMMSS). "" si champ introuvable / non monte.
+ * Verrouille que le delta de deplacement suit le mouvement reel de la souris
+ * (press->release) : press == release => aucun deplacement. */
+static Value fn_debug_agenda_resultat_deplacement(int argCount, Value* args) {
+    char buf[64] = "";
+    if (argCount >= 3 && IS_INTEGER(args[1]) && IS_INTEGER(args[2])) {
+        ObjWindowInstance* inst = vm_window_stack_top();
+        if (inst != NULL) {
+            const char* ctrlName = resolve_ui_control_name_arg(args[0]);
+            if (!ctrlName && IS_STRING(args[0])) ctrlName = AS_CSTRING(args[0]);
+            if (ctrlName) {
+                int idx = ui_find_control_index(inst, ctrlName);
+                if (idx >= 0 && idx < inst->control_count) {
+                    ObjUiControlInstance* uici = inst->controls[idx];
+                    if (uici && uici->widget)
+                        owl_ui_agenda_debug_move_result((OwlControl*)uici->widget,
+                            (int)AS_INTEGER(args[1]), (int)AS_INTEGER(args[2]),
+                            buf, (int)sizeof(buf));
+                }
+            }
+        }
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/*  — __DebugAgendaCurseur(champ, posPm) : forme d'interaction resolue au
+ * survol du premier rendez-vous du widget Agenda monte, "resize" (bord =
+ * redimensionnement du creneau) / "move" (corps = deplacement) / "defaut" (hors
+ * carte, ou vue mois). posPm = position verticale en pour-mille de la hauteur de
+ * la carte (10 = bord haut, 500 = centre, > 1000 = sous la carte). "" si le champ
+ * est introuvable / non monte. Verrouille la partition de zones qui pilote le
+ * curseur affiche au survol (meme geometrie que les gestes). */
+static Value fn_debug_agenda_curseur(int argCount, Value* args) {
+    char buf[32] = "";
+    if (argCount >= 2 && IS_INTEGER(args[1])) {
+        ObjWindowInstance* inst = vm_window_stack_top();
+        if (inst != NULL) {
+            const char* ctrlName = resolve_ui_control_name_arg(args[0]);
+            if (!ctrlName && IS_STRING(args[0])) ctrlName = AS_CSTRING(args[0]);
+            if (ctrlName) {
+                int idx = ui_find_control_index(inst, ctrlName);
+                if (idx >= 0 && idx < inst->control_count) {
+                    ObjUiControlInstance* uici = inst->controls[idx];
+                    if (uici && uici->widget)
+                        owl_ui_agenda_debug_cursor_zone((OwlControl*)uici->widget,
+                            (int)AS_INTEGER(args[1]), buf, (int)sizeof(buf));
+                }
+            }
+        }
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/*  — __DebugAgendaAimante(champ, nRawMin) : applique les deux fonctions
+ * d'aimantation effectives du widget Agenda monte a une valeur brute en minutes,
+ * descripteur "dep=N|dur=M" (N = debut au pas de deplacement, M = duree au pas de
+ * duree). "" si le champ est introuvable / non monte. Verrouille que la
+ * granularite posee par propriete pilote bien les deux pas, independamment. */
+static Value fn_debug_agenda_aimante(int argCount, Value* args) {
+    char buf[32] = "";
+    if (argCount >= 2 && IS_INTEGER(args[1])) {
+        ObjWindowInstance* inst = vm_window_stack_top();
+        if (inst != NULL) {
+            const char* ctrlName = resolve_ui_control_name_arg(args[0]);
+            if (!ctrlName && IS_STRING(args[0])) ctrlName = AS_CSTRING(args[0]);
+            if (ctrlName) {
+                int idx = ui_find_control_index(inst, ctrlName);
+                if (idx >= 0 && idx < inst->control_count) {
+                    ObjUiControlInstance* uici = inst->controls[idx];
+                    if (uici && uici->widget)
+                        owl_ui_agenda_debug_granularite((OwlControl*)uici->widget,
+                            (int)AS_INTEGER(args[1]), buf, (int)sizeof(buf));
+                }
+            }
+        }
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/*  — __DebugAgendaClicNavigation(champ, sens) : simule un clic au centre
+ * de la fleche de navigation peinte (sens < 0 precedente, sens > 0 suivante) du
+ * widget Agenda monte, via son vrai hit-test de clic, puis retourne la plage
+ * visible resultante ("debut=AAAAMMJJ|jours=N"). "" si le champ est introuvable,
+ * non monte, ou si les fleches sont inertes (vue mois). Verrouille que la zone
+ * peinte des fleches declenche bien la navigation de periode. */
+static Value fn_debug_agenda_clic_navigation(int argCount, Value* args) {
+    char buf[64] = "";
+    if (argCount >= 2 && IS_INTEGER(args[1])) {
+        ObjWindowInstance* inst = vm_window_stack_top();
+        if (inst != NULL) {
+            const char* ctrlName = resolve_ui_control_name_arg(args[0]);
+            if (!ctrlName && IS_STRING(args[0])) ctrlName = AS_CSTRING(args[0]);
+            if (ctrlName) {
+                int idx = ui_find_control_index(inst, ctrlName);
+                if (idx >= 0 && idx < inst->control_count) {
+                    ObjUiControlInstance* uici = inst->controls[idx];
+                    if (uici && uici->widget)
+                        owl_ui_agenda_debug_click_nav((OwlControl*)uici->widget,
+                            (int)AS_INTEGER(args[1]), buf, (int)sizeof(buf));
+                }
+            }
+        }
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
 }
 
 /*  — __DebugFenetreMinTaille() : taille minimale effective de la fenetre
@@ -20367,6 +20684,1434 @@ static Value fn_kanban_filtre(int argCount, Value* args) {
     return NIL_VAL;
 }
 
+/* ===========================================================================
+ * Champ Agenda — natives de vue/navigation (sans rendez-vous).
+ *
+ * Modele headless = source de verite (comme Kanban/Calendrier) : l'etat (mode,
+ * nombre de jours, date d'ancrage, plage horaire visible) vit dans le
+ * headless_store de l'instance sous des cles internes "__Agz*". En GUI, les
+ * setters owl_ui_agenda_set_* repoussent cet etat vers le widget pour le rendu.
+ * =========================================================================== */
+
+/* Cles internes du store Agenda (prefixe "__" : hors espace des props declarees). */
+#define AGZ_K_MODE    "__AgzMode"
+#define AGZ_K_NBJOURS "__AgzNbJours"
+#define AGZ_K_ANCRE   "__AgzAncre"
+#define AGZ_K_HDEBUT  "__AgzHDebut"
+#define AGZ_K_HFIN    "__AgzHFin"
+
+/* Arithmetique calendaire locale (meme algo que stdlib_date.c, statiques la-bas). */
+static int64_t agz_to_jdn(int y, int m, int d) {
+    int a = (14 - m) / 12;
+    int yy = y + 4800 - a;
+    int mm = m + 12 * a - 3;
+    return d + (153 * mm + 2) / 5 + 365 * yy + yy / 4 - yy / 100 + yy / 400 - 32045;
+}
+static void agz_from_jdn(int64_t jdn, int* y, int* m, int* d) {
+    int64_t a = jdn + 32044;
+    int64_t b = (4 * a + 3) / 146097;
+    int64_t c = a - (146097 * b) / 4;
+    int64_t dd = (4 * c + 3) / 1461;
+    int64_t e = c - (1461 * dd) / 4;
+    int64_t mm = (5 * e + 2) / 153;
+    *d = (int)(e - (153 * mm + 2) / 5 + 1);
+    *m = (int)(mm + 3 - 12 * (mm / 10));
+    *y = (int)(100 * b + dd - 4800 + mm / 10);
+}
+/* 0 = lundi .. 6 = dimanche. */
+static int agz_dow(int y, int m, int d) {
+    return (int)(agz_to_jdn(y, m, d) % 7);
+}
+static void agz_add_days(int* y, int* m, int* d, int delta) {
+    agz_from_jdn(agz_to_jdn(*y, *m, *d) + delta, y, m, d);
+}
+/* Decale de deltaMonths mois en gardant le 1er du mois. */
+static void agz_add_months_first(int* y, int* m, int* d, int deltaMonths) {
+    int total = (*y) * 12 + (*m - 1) + deltaMonths;
+    *y = total / 12;
+    *m = total % 12 + 1;
+    *d = 1;
+}
+
+/* Resout l'instance du Champ Agenda depuis le 1er argument (reference ou nom). */
+static ObjUiControlInstance* agenda_from_arg(Value v) {
+    const char* name = resolve_ui_control_name_arg(v);
+    if (!name) return NULL;
+    ObjUiControlInstance* uici = current_window_uici_by_name(name);
+    if (!uici || !uici->decl || uici->decl->kind != OWL_CONTROL_AGENDA) return NULL;
+    return uici;
+}
+
+/* Mode courant stocke (defaut agzJour si rien pose). */
+static int agenda_current_mode(ObjUiControlInstance* uici) {
+    Value v;
+    if (obj_ui_control_instance_headless_get(uici, AGZ_K_MODE, &v) && IS_INTEGER(v))
+        return (int)AS_INTEGER(v);
+    if ((obj_ui_control_instance_headless_get(uici, "ModeAffichage", &v)
+         || obj_ui_control_instance_headless_get(uici, "DisplayMode", &v))
+        && IS_INTEGER(v))
+        return (int)AS_INTEGER(v);
+    return OWL_AGZ_JOUR;
+}
+static int agenda_current_nbjours(ObjUiControlInstance* uici) {
+    Value v;
+    if (obj_ui_control_instance_headless_get(uici, AGZ_K_NBJOURS, &v) && IS_INTEGER(v))
+        return (int)AS_INTEGER(v);
+    return -1;
+}
+/* Date d'ancrage posee (defaut : date du jour). */
+static void agenda_anchor(ObjUiControlInstance* uici, int* y, int* m, int* d) {
+    Value v;
+    if (obj_ui_control_instance_headless_get(uici, AGZ_K_ANCRE, &v) && IS_DATE(v)) {
+        ObjDate* dt = AS_DATE(v);
+        *y = dt->year; *m = dt->month; *d = dt->day;
+        return;
+    }
+    time_t t = time(NULL);
+    struct tm lt;
+#if defined(_WIN32)
+    localtime_s(&lt, &t);
+#else
+    localtime_r(&t, &lt);
+#endif
+    *y = lt.tm_year + 1900; *m = lt.tm_mon + 1; *d = lt.tm_mday;
+}
+static void agenda_store_anchor(ObjUiControlInstance* uici, int y, int m, int d) {
+    ObjDate* dt = obj_new_date(y, m, d);
+    vm_push(OBJ_VAL(dt));
+    obj_ui_control_instance_headless_set(uici, AGZ_K_ANCRE, OBJ_VAL(dt));
+    vm_pop();
+    if (uici->widget)
+        owl_ui_agenda_set_position((OwlControl*)uici->widget, y, m, d);
+}
+
+/* AgendaChangeMode(<Agenda>, <mode agz*> [, <nombre de jours>]) — pose le mode de
+ * vue. Le nombre de jours n'a de sens que pour agzSemaine / agzNbJourPersonnalise ;
+ * agzSemaine avec 5 jours equivaut a agzSemaineSur5. */
+static Value fn_agenda_change_mode(int argCount, Value* args) {
+    if (argCount < 2 || argCount > 3) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaChangeMode", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = agenda_from_arg(args[0]);
+    if (!uici) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaChangeMode", NULL);
+        return NIL_VAL;
+    }
+    if (!IS_INTEGER(args[1])) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaChangeMode", NULL);
+        return NIL_VAL;
+    }
+    int mode = (int)AS_INTEGER(args[1]);
+    int nb = (argCount == 3 && IS_INTEGER(args[2])) ? (int)AS_INTEGER(args[2]) : -1;
+
+    int storedMode = mode, storedNb = -1;
+    if (mode == OWL_AGZ_SEMAINE) {
+        if (nb >= 0) {
+            if (nb == 5) storedMode = OWL_AGZ_SEMAINE_SUR5;
+            else         storedNb = nb;
+        }
+    } else if (mode == OWL_AGZ_NB_JOUR_PERSO) {
+        storedNb = (nb >= 0) ? nb : -1;
+    } else {
+        /* agzJour / agzMois / agzSemaineSur5 : un nombre de jours est rejete. */
+        if (nb >= 0) {
+            owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaChangeMode", NULL);
+            return NIL_VAL;
+        }
+    }
+
+    obj_ui_control_instance_headless_set(uici, AGZ_K_MODE, INTEGER_VAL(storedMode));
+    obj_ui_control_instance_headless_set(uici, AGZ_K_NBJOURS, INTEGER_VAL(storedNb));
+    if (uici->widget)
+        owl_ui_agenda_set_mode((OwlControl*)uici->widget, storedMode, storedNb);
+    return NIL_VAL;
+}
+
+/* AgendaMode(<Agenda>) — relit le mode de vue courant (constante agz*). */
+static Value fn_agenda_mode(int argCount, Value* args) {
+    if (argCount != 1) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaMode", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = agenda_from_arg(args[0]);
+    if (!uici) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaMode", NULL);
+        return NIL_VAL;
+    }
+    return INTEGER_VAL(agenda_current_mode(uici));
+}
+
+/* Nombre de jours effectivement affiches selon le mode (pour calculer la borne de
+ * fin et le pas de navigation). */
+static int agenda_span_days(int mode, int nb) {
+    switch (mode) {
+        case OWL_AGZ_JOUR:          return 1;
+        case OWL_AGZ_SEMAINE:       return nb > 0 ? nb : 7;
+        case OWL_AGZ_SEMAINE_SUR5:  return 5;
+        case OWL_AGZ_NB_JOUR_PERSO: return nb > 0 ? nb : 1;
+        default:                    return 1;
+    }
+}
+/* Premier jour affiche selon le mode (lundi de la semaine en vue semaine). */
+static void agenda_first_day(int mode, int ay, int am, int ad, int* y, int* m, int* d) {
+    *y = ay; *m = am; *d = ad;
+    if (mode == OWL_AGZ_SEMAINE || mode == OWL_AGZ_SEMAINE_SUR5)
+        agz_add_days(y, m, d, -agz_dow(ay, am, ad));
+    else if (mode == OWL_AGZ_MOIS)
+        *d = 1;
+}
+
+/* AgendaPosition — 2 formes :
+ *  - SET : AgendaPosition(<Agenda>, <date>)       positionne la date affichee.
+ *  - LIRE: <date> = AgendaPosition(<Agenda> [, <constante ag*>])  relit une borne
+ *          de la plage affichee (debut par defaut, fin, 1re date-heure visible,
+ *          1er du mois). */
+static Value fn_agenda_position(int argCount, Value* args) {
+    if (argCount < 1 || argCount > 2) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaPosition", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = agenda_from_arg(args[0]);
+    if (!uici) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaPosition", NULL);
+        return NIL_VAL;
+    }
+
+    /* SET : 2e argument = date (objet Date) ou chaine "AAAAMMJJ". */
+    if (argCount == 2 && (IS_DATE(args[1]) || IS_STRING(args[1]))) {
+        int y, m, d;
+        if (IS_DATE(args[1])) {
+            ObjDate* dt = AS_DATE(args[1]);
+            y = dt->year; m = dt->month; d = dt->day;
+        } else {
+            const char* s = AS_CSTRING(args[1]);
+            if ((int)strlen(s) != 8) {
+                owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaPosition", NULL);
+                return NIL_VAL;
+            }
+            y = (s[0]-'0')*1000 + (s[1]-'0')*100 + (s[2]-'0')*10 + (s[3]-'0');
+            m = (s[4]-'0')*10 + (s[5]-'0');
+            d = (s[6]-'0')*10 + (s[7]-'0');
+        }
+        agenda_store_anchor(uici, y, m, d);
+        return NIL_VAL;
+    }
+
+    /* LIRE : constante de date recherchee (debut par defaut). */
+    int which = OWL_AG_POS_DEBUT;
+    if (argCount == 2 && IS_INTEGER(args[1])) which = (int)AS_INTEGER(args[1]);
+
+    int mode = agenda_current_mode(uici);
+    int nb   = agenda_current_nbjours(uici);
+    int ay, am, ad;
+    agenda_anchor(uici, &ay, &am, &ad);
+
+    int fy, fm, fd;
+    agenda_first_day(mode, ay, am, ad, &fy, &fm, &fd);
+
+    int ry = fy, rm = fm, rd = fd;
+    switch (which) {
+        case OWL_AG_POS_FIN: {
+            int span = agenda_span_days(mode, nb);
+            if (mode == OWL_AGZ_MOIS) {
+                /* dernier jour du mois affiche = (1er du mois suivant) - 1 jour. */
+                ry = fy; rm = fm; rd = fd;
+                agz_add_months_first(&ry, &rm, &rd, 1);
+                agz_add_days(&ry, &rm, &rd, -1);
+            } else {
+                agz_add_days(&ry, &rm, &rd, span - 1);
+            }
+            break;
+        }
+        case OWL_AG_POS_MOIS_EN_COURS:
+            ry = ay; rm = am; rd = 1;
+            break;
+        case OWL_AG_POS_DH_1ER_VISIBLE: {
+            /* 1re date-heure visible = debut de plage a minuit (pas de defilement). */
+            ObjDateTime* dh = obj_new_datetime(fy, fm, fd, 0, 0, 0, 0);
+            return OBJ_VAL(dh);
+        }
+        case OWL_AG_POS_DEBUT:
+        default:
+            /* debut de plage (deja dans fy/fm/fd). */
+            break;
+    }
+    ObjDate* out = obj_new_date(ry, rm, rd);
+    return OBJ_VAL(out);
+}
+
+/* Decale l'ancre d'une periode selon le mode courant (sens = +1 suivante, -1
+ * precedente). Coeur partage par les natives de navigation et par le clic sur
+ * les fleches peintes du widget (owl_agenda_on_navigate). */
+static void agenda_shift_period_core(ObjUiControlInstance* uici, int sens) {
+    int mode = agenda_current_mode(uici);
+    int nb   = agenda_current_nbjours(uici);
+    int ay, am, ad;
+    agenda_anchor(uici, &ay, &am, &ad);
+
+    if (mode == OWL_AGZ_MOIS) {
+        agz_add_months_first(&ay, &am, &ad, sens);
+    } else {
+        int span = agenda_span_days(mode, nb);
+        agz_add_days(&ay, &am, &ad, sens * span);
+    }
+    agenda_store_anchor(uici, ay, am, ad);
+}
+
+/* Decale la periode affichee selon le mode courant (sens = +1 suivante, -1
+ * precedente). Observable via AgendaPosition. */
+static Value agenda_shift_period(const char* fnName, int argCount, Value* args, int sens) {
+    if (argCount != 1) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, fnName, NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = agenda_from_arg(args[0]);
+    if (!uici) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, fnName, NULL);
+        return NIL_VAL;
+    }
+    agenda_shift_period_core(uici, sens);
+    return NIL_VAL;
+}
+static Value fn_agenda_periode_suivante(int argCount, Value* args) {
+    return agenda_shift_period("AgendaAffichePeriodeSuivante", argCount, args, +1);
+}
+static Value fn_agenda_periode_precedente(int argCount, Value* args) {
+    return agenda_shift_period("AgendaAffichePeriodePrecedente", argCount, args, -1);
+}
+
+/* "HHMM" ou "HH" -> minutes depuis minuit ; -1 si invalide. */
+static int agz_parse_hhmm(const char* s) {
+    if (!s) return -1;
+    int len = (int)strlen(s);
+    for (int i = 0; i < len; ++i) if (s[i] < '0' || s[i] > '9') return -1;
+    int val = atoi(s);
+    int hh, mm;
+    if (len <= 2) { hh = val; mm = 0; }
+    else          { hh = val / 100; mm = val % 100; }
+    if (hh < 0 || hh > 24 || mm < 0 || mm > 59) return -1;
+    return hh * 60 + mm;
+}
+
+/* AgendaHeureAffichee(<Agenda>, <heure debut>, <heure fin>) — fixe la plage
+ * horaire visible des vues jour/semaine (format "HHMM" ou "HH"). Pose uniquement :
+ * pas de relecture au canon. */
+static Value fn_agenda_heure_affichee(int argCount, Value* args) {
+    if (argCount != 3) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaHeureAffichee", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = agenda_from_arg(args[0]);
+    if (!uici) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaHeureAffichee", NULL);
+        return NIL_VAL;
+    }
+    const char* sDeb = IS_STRING(args[1]) ? AS_CSTRING(args[1]) : NULL;
+    const char* sFin = IS_STRING(args[2]) ? AS_CSTRING(args[2]) : NULL;
+    int deb = agz_parse_hhmm(sDeb);
+    int fin = agz_parse_hhmm(sFin);
+    if (deb < 0 || fin < 0 || fin <= deb) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaHeureAffichee", NULL);
+        return NIL_VAL;
+    }
+    obj_ui_control_instance_headless_set(uici, AGZ_K_HDEBUT, INTEGER_VAL(deb));
+    obj_ui_control_instance_headless_set(uici, AGZ_K_HFIN, INTEGER_VAL(fin));
+    if (uici->widget)
+        owl_ui_agenda_set_hour_range((OwlControl*)uici->widget, deb, fin);
+    return NIL_VAL;
+}
+
+/* ===========================================================================
+ * Champ Agenda — rendez-vous (CRUD + liste). Lot 3.
+ *
+ * Modele headless source de verite : le champ porte sa collection de rendez-vous
+ * dans le store sous AGZ_K_RDV (ObjArray de RendezVous clones). Chaque ajout
+ * clone la fiche source (semantique valeur : la source n'est pas mutee) et lui
+ * attribue une identite chaine unique (compteur monotone AGZ_K_SEQ), posee dans
+ * la valeur de verite _id lue par le getter computed ..ID. En GUI,
+ * agenda_sync_widget repousse le modele vers OwlAgendaWidget pour le rendu.
+ * =========================================================================== */
+#define AGZ_K_RDV "__AgzRdv"
+#define AGZ_K_SEQ "__AgzSeq"
+#define AGZ_K_SEL "__AgzSel"   /* identite (chaine) du rendez-vous selectionne */
+
+/* Collection des rendez-vous du champ (ObjArray). create = la cree si absente. */
+static ObjArray* agenda_rdv_array(ObjUiControlInstance* uici, bool create) {
+    Value v;
+    if (obj_ui_control_instance_headless_get(uici, AGZ_K_RDV, &v) && IS_ARRAY(v))
+        return AS_ARRAY(v);
+    if (!create) return NULL;
+    ObjArray* arr = obj_new_array();
+    obj_ui_control_instance_headless_set(uici, AGZ_K_RDV, OBJ_VAL(arr));
+    return arr;
+}
+
+/* Cle chronologique "AAAAMMJJHHMMSS" d'un champ date du rendez-vous. Lit une
+ * chaine telle quelle, formate une dateheure / une date. buf = "" + false si le
+ * champ est absent ou vide. Les cles ainsi normalisees se comparent par strcmp
+ * (meme longueur, lexicographique = chronologique). */
+static bool agenda_rdv_datekey(ObjInstance* rdv, const char* field,
+                               char* buf, size_t n) {
+    buf[0] = '\0';
+    Value v;
+    if (!instance_get_value(rdv, field, &v)) return false;
+    if (IS_STRING(v)) {
+        const char* s = AS_CSTRING(v);
+        if (s[0] == '\0') return false;
+        snprintf(buf, n, "%s", s);
+        return true;
+    }
+    if (IS_DATETIME(v)) {
+        ObjDateTime* d = AS_DATETIME(v);
+        snprintf(buf, n, "%04d%02d%02d%02d%02d%02d",
+                 d->year, d->month, d->day, d->hour, d->minute, d->second);
+        return true;
+    }
+    if (IS_DATE(v)) {
+        ObjDate* d = AS_DATE(v);
+        snprintf(buf, n, "%04d%02d%02d000000", d->year, d->month, d->day);
+        return true;
+    }
+    return false;
+}
+
+/* Libelle de categorie du rendez-vous pour la puce du widget ("" si absent). */
+static const char* agenda_rdv_categorie(ObjInstance* rdv) {
+    Value v;
+    if (instance_get_value(rdv, "Categorie", &v) && IS_STRING(v))
+        return AS_CSTRING(v);
+    return "";
+}
+
+/* Libelle de lieu du rendez-vous pour la 3e ligne de la carte ("" si absent). */
+static const char* agenda_rdv_lieu(ObjInstance* rdv) {
+    Value v;
+    if (instance_get_value(rdv, "Lieu", &v) && IS_STRING(v))
+        return AS_CSTRING(v);
+    return "";
+}
+
+/* 1 si le rendez-vous couvre la journee entiere (bande dediee du widget). */
+static int agenda_rdv_journee_entiere(ObjInstance* rdv) {
+    Value v;
+    if (instance_get_value(rdv, "JourneeEntiere", &v) && IS_BOOL(v))
+        return AS_BOOL(v) ? 1 : 0;
+    return 0;
+}
+
+/* Decoupe une cle "AAAAMMJJHHMMSS" en composantes (zeros si trop courte). */
+static void agenda_split_key(const char* k, int* y, int* mo, int* d,
+                             int* h, int* mi) {
+    char f[16];
+    snprintf(f, sizeof f, "%-14.14s", k ? k : "");
+    for (int i = 0; i < 14; ++i) if (f[i] < '0' || f[i] > '9') f[i] = '0';
+    *y  = (f[0]-'0')*1000 + (f[1]-'0')*100 + (f[2]-'0')*10 + (f[3]-'0');
+    *mo = (f[4]-'0')*10 + (f[5]-'0');
+    *d  = (f[6]-'0')*10 + (f[7]-'0');
+    *h  = (f[8]-'0')*10 + (f[9]-'0');
+    *mi = (f[10]-'0')*10 + (f[11]-'0');
+}
+
+/* Récurrence : un rendez-vous dont ..Répétition..Type n'est pas AUCUNE. */
+static bool agz_is_recurrent(ObjInstance* rdv) {
+    Value rep, tv;
+    if (!instance_get_value(rdv, "Repetition", &rep) || !IS_INSTANCE(rep)) return false;
+    if (!instance_get_value(AS_INSTANCE(rep), "Type", &tv) || !IS_STRING(tv)) return false;
+    const char* t = AS_CSTRING(tv);
+    return t[0] && strcasecmp(t, "AUCUNE") != 0;
+}
+/* Expanse un maître récurrent sur [pDebutKey, pFinKey[ et pousse chaque
+ * occurrence vers le widget. Défini plus bas (section récurrence). */
+static void agz_sync_master_to_widget(OwlControl* w, ObjInstance* master,
+                                      const char* pDebutKey, const char* pFinKey);
+
+/* Repousse le modele des rendez-vous vers le widget : vide puis re-pose chaque
+ * rendez-vous (geometrie derivee par OwlAgendaWidget). Un maître récurrent est
+ * expansé en occurrences sur la plage de dates affichée. No-op headless. */
+static void agenda_sync_widget(ObjUiControlInstance* uici) {
+    if (!uici || !uici->widget) return;
+    OwlControl* w = (OwlControl*)uici->widget;
+    owl_ui_agenda_clear_rdv(w);
+    ObjArray* arr = agenda_rdv_array(uici, false);
+    if (!arr) return;
+    char rDebut[16], rFin[16];
+    bool haveRange = owl_ui_agenda_visible_range(w, rDebut, rFin, sizeof rDebut);
+    for (int i = 0; i < arr->elements.count; i++) {
+        Value cv = arr->elements.values[i];
+        if (!IS_INSTANCE(cv)) continue;
+        ObjInstance* rdv = AS_INSTANCE(cv);
+        if (haveRange && agz_is_recurrent(rdv)) {
+            agz_sync_master_to_widget(w, rdv, rDebut, rFin);
+            continue;
+        }
+        char ks[16], ke[16];
+        if (!agenda_rdv_datekey(rdv, "DateDebut", ks, sizeof ks)) continue;
+        if (!agenda_rdv_datekey(rdv, "DateFin", ke, sizeof ke))
+            memcpy(ke, ks, sizeof ke);
+        int sy, smo, sd, sh, smi, ey, emo, ed, eh, emi;
+        agenda_split_key(ks, &sy, &smo, &sd, &sh, &smi);
+        agenda_split_key(ke, &ey, &emo, &ed, &eh, &emi);
+        const char* title = "";
+        Value tv;
+        if (instance_get_value(rdv, "Titre", &tv) && IS_STRING(tv))
+            title = AS_CSTRING(tv);
+        const char* id = "";
+        Value idv;
+        if (instance_get_value(rdv, "_id", &idv) && IS_STRING(idv))
+            id = AS_CSTRING(idv);
+        int bg, bgA, fg, fgA;
+        instance_get_color(rdv, "CouleurFond", &bg, &bgA);
+        instance_get_color(rdv, "CouleurTexte", &fg, &fgA);
+        const char* cat = agenda_rdv_categorie(rdv);
+        int allDay = agenda_rdv_journee_entiere(rdv);
+        const char* lieu = agenda_rdv_lieu(rdv);
+        owl_ui_agenda_add_rdv(w, sy, smo, sd, sh, smi,
+                              ey, emo, ed, eh, emi, title, id, bg, fg, cat,
+                              allDay, lieu);
+    }
+    /* surbrillance du rendez-vous selectionne (identite ; "" = aucun). */
+    Value sv;
+    const char* selId = "";
+    if (obj_ui_control_instance_headless_get(uici, AGZ_K_SEL, &sv) && IS_STRING(sv))
+        selId = AS_CSTRING(sv);
+    owl_ui_agenda_set_selected(w, selId);
+}
+
+/* Re-sync tous les Champs Agenda de la fenetre courante (apres mutation). */
+static void agenda_sync_current_window(void) {
+    ObjWindowInstance* inst = vm_window_stack_top();
+    if (!inst) return;
+    for (int i = 0; i < inst->control_count; i++) {
+        ObjUiControlInstance* u = inst->controls[i];
+        if (u && u->decl && u->decl->kind == OWL_CONTROL_AGENDA)
+            agenda_sync_widget(u);
+    }
+}
+
+/*  — sync initial au montage : pousse l'etat du store vers le widget
+ * frais pour couvrir une config posee AVANT que le widget existe (top-level
+ * fenetre : il tourne avant build_control). Les natives Agenda* n'ecrivent au
+ * widget que si uici->widget existe deja ; sinon la config ne vit que dans le
+ * store et le widget s'affiche au defaut (vue jour, aujourd'hui, grille vide).
+ * L'ordre compte : mode + position + plage horaire d'abord, car agenda_sync_widget
+ * LIT la plage visible du widget (derivee du mode + position) pour borner les
+ * rendez-vous recurrents. Mirror de kanban_sync_widget / calendrier_sync_widget. */
+static void agenda_initial_sync(ObjUiControlInstance* uici) {
+    if (!uici || !uici->widget) return;
+    OwlControl* w = (OwlControl*)uici->widget;
+    owl_ui_agenda_set_mode(w, agenda_current_mode(uici),
+                           agenda_current_nbjours(uici));
+    int ay, am, ad;
+    agenda_anchor(uici, &ay, &am, &ad);
+    owl_ui_agenda_set_position(w, ay, am, ad);
+    /* Premier jour de semaine (enum jourSemaine 0=dim..6=sam). Absent du store
+     * => defaut lundi (1), comportement historique de firstDay(). */
+    Value vJour;
+    int premierJour = 1;   /* jourLundi */
+    if ((obj_ui_control_instance_headless_get(uici, "Num1erJourDeLaSemaine", &vJour)
+         || obj_ui_control_instance_headless_get(uici, "Num1stDayOfTheWeek", &vJour))
+        && IS_INTEGER(vJour))
+        premierJour = (int)AS_INTEGER(vJour);
+    owl_ui_agenda_set_first_day(w, premierJour);
+    /* Granularite d'aimantation (minutes). Absente du store => defaut 15 (pas
+     * historique de snap()). Debut (deplacement) et duree (redimensionnement)
+     * reglables independamment. */
+    Value vGMov;
+    if ((obj_ui_control_instance_headless_get(uici, "Granularit\xc3\xa9""D\xc3\xa9placement", &vGMov)
+         || obj_ui_control_instance_headless_get(uici, "GranularityMovement", &vGMov))
+        && IS_INTEGER(vGMov))
+        owl_ui_agenda_set_gran_mouvement(w, (int)AS_INTEGER(vGMov));
+    Value vGDur;
+    if ((obj_ui_control_instance_headless_get(uici, "Granularit\xc3\xa9""Dur\xc3\xa9""e", &vGDur)
+         || obj_ui_control_instance_headless_get(uici, "GranularityDuration", &vGDur))
+        && IS_INTEGER(vGDur))
+        owl_ui_agenda_set_gran_duree(w, (int)AS_INTEGER(vGDur));
+    Value vDeb, vFin;
+    if (obj_ui_control_instance_headless_get(uici, AGZ_K_HDEBUT, &vDeb)
+        && IS_INTEGER(vDeb)
+        && obj_ui_control_instance_headless_get(uici, AGZ_K_HFIN, &vFin)
+        && IS_INTEGER(vFin))
+        owl_ui_agenda_set_hour_range(w, (int)AS_INTEGER(vDeb), (int)AS_INTEGER(vFin));
+    agenda_sync_widget(uici);
+}
+
+/* AgendaAjouteRendezVous(<Agenda>, <rdv>) — ajoute par copie, attribue et renvoie
+ * une identite chaine unique. La fiche source n'est pas mutee. */
+static Value fn_agenda_ajoute_rdv(int argCount, Value* args) {
+    if (argCount != 2) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaAjouteRendezVous", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = agenda_from_arg(args[0]);
+    if (!uici || !IS_INSTANCE(args[1])) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaAjouteRendezVous", NULL);
+        return NIL_VAL;
+    }
+
+    int64_t seq = 0;
+    Value sv;
+    if (obj_ui_control_instance_headless_get(uici, AGZ_K_SEQ, &sv) && IS_INTEGER(sv))
+        seq = AS_INTEGER(sv);
+    seq += 1;
+    char idbuf[32];
+    snprintf(idbuf, sizeof idbuf, "rdv-%lld", (long long)seq);
+
+    /* Rendez-vous stocke par COPIE (semantique valeur). Rooté pendant les
+     * allocations qui suivent (pose _id, croissance de l'array). */
+    Value cloned = owl_value_deep_clone(args[1]);
+    vm_push(cloned);
+    if (IS_INSTANCE(cloned))
+        inst_field_set_str(AS_INSTANCE(cloned), "_id", idbuf);
+    ObjArray* arr = agenda_rdv_array(uici, true);
+    obj_array_push(arr, cloned);
+    vm_pop(); /* cloned */
+    obj_ui_control_instance_headless_set(uici, AGZ_K_SEQ, INTEGER_VAL(seq));
+
+    agenda_sync_current_window();
+    return OBJ_VAL(obj_copy_string(idbuf, (int)strlen(idbuf)));
+}
+
+/* 2e forme d'AgendaListeRendezVous : (champ, <type agRdv*>) — renvoie un tableau
+ * de 0 ou 1 element, le rendez-vous courant designe par l'etat d'interaction.
+ * agRdvSélectionné = rendez-vous selectionne (AGZ_K_SEL). agRdvSurvolé = rendez-
+ * vous survole par la souris : pas d'etat de survol headless (pilote souris, lot
+ * ulterieur) -> tableau vide. */
+static Value agenda_liste_rdv_selection(ObjUiControlInstance* uici, int which) {
+    ObjArray* out = obj_new_array();
+    vm_push(OBJ_VAL(out));
+
+    const char* selId = NULL;
+    Value sv;
+    if (which == OWL_AG_RDV_SELECTIONNE
+        && obj_ui_control_instance_headless_get(uici, AGZ_K_SEL, &sv) && IS_STRING(sv))
+        selId = AS_CSTRING(sv);
+
+    if (selId) {
+        ObjArray* src = agenda_rdv_array(uici, false);
+        if (src) {
+            for (int i = 0; i < src->elements.count; i++) {
+                Value cv = src->elements.values[i];
+                if (!IS_INSTANCE(cv)) continue;
+                Value idv;
+                if (instance_get_value(AS_INSTANCE(cv), "_id", &idv) && IS_STRING(idv)
+                    && strcmp(AS_CSTRING(idv), selId) == 0) {
+                    Value cloned = owl_value_deep_clone(cv);
+                    vm_push(cloned);
+                    obj_array_push(out, cloned);
+                    vm_pop();
+                    break;
+                }
+            }
+        }
+    }
+    vm_pop(); /* out */
+    return OBJ_VAL(out);
+}
+
+/* ===========================================================================
+ * Récurrence — expansion d'un rendez-vous maître en occurrences. Lot 6.
+ *
+ * Calendrier civil grégorien. Numérotation des jours de la semaine :
+ * 1=Lundi … 7=Dimanche (aligné sur DateVersJourDeLaSemaine). Les instants sont
+ * comptés en secondes = jdn*86400 + heure-du-jour : monotones, comparables par
+ * `<`. L'ancre d'une série est le DateDebut du rendez-vous maître ; chaque
+ * occurrence préserve l'heure et la durée de l'ancre, seul le quantième bouge.
+ * =========================================================================== */
+
+static int agz_days_in_month(int y, int m) {
+    static const int dim[] = {0,31,28,31,30,31,30,31,31,30,31,30,31};
+    if (m < 1 || m > 12) return 30;
+    if (m == 2 && (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0))) return 29;
+    return dim[m];
+}
+
+/* agz_to_jdn / agz_from_jdn : réutilise l'arithmétique calendaire définie plus
+ * haut dans cette section. 0=Lundi … 6=Dimanche depuis un jdn. */
+static int agz_dow0(int64_t jdn) {
+    int r = (int)(jdn % 7);
+    return (r + 7) % 7;
+}
+
+/* "AAAAMMJJHHMMSS" -> secondes (jdn*86400 + h*3600 + m*60 + s).
+ * false si la clé est vide ou désigne un mois/jour hors domaine. */
+static bool agz_key_to_sec(const char* key, int64_t* out) {
+    if (!key || !*key) return false;
+    int y, mo, d, h, mi;
+    agenda_split_key(key, &y, &mo, &d, &h, &mi);
+    int s = 0;
+    if (strlen(key) >= 14) {
+        char c0 = key[12], c1 = key[13];
+        if (c0 >= '0' && c0 <= '9' && c1 >= '0' && c1 <= '9')
+            s = (c0 - '0') * 10 + (c1 - '0');
+    }
+    if (mo < 1 || mo > 12 || d < 1) return false;
+    *out = agz_to_jdn(y, mo, d) * 86400LL + h * 3600LL + mi * 60LL + s;
+    return true;
+}
+
+static void agz_sec_to_key(int64_t sec, char* buf, size_t n) {
+    int64_t days = sec / 86400;
+    int64_t rem = sec - days * 86400;
+    int y, m, d;
+    agz_from_jdn(days, &y, &m, &d);
+    int h = (int)(rem / 3600); rem -= (int64_t)h * 3600;
+    int mi = (int)(rem / 60);
+    int s = (int)(rem - (int64_t)mi * 60);
+    snprintf(buf, n, "%04d%02d%02d%02d%02d%02d", y, m, d, h, mi, s);
+}
+
+/* Normalise une valeur d'exception (dateheure / date / chaîne clé) en secondes. */
+static bool agz_value_to_sec(Value v, int64_t* out) {
+    char buf[16];
+    if (IS_STRING(v)) {
+        const char* s = AS_CSTRING(v);
+        if (!s[0]) return false;
+        return agz_key_to_sec(s, out);
+    }
+    if (IS_DATETIME(v)) {
+        ObjDateTime* d = AS_DATETIME(v);
+        snprintf(buf, sizeof buf, "%04d%02d%02d%02d%02d%02d",
+                 d->year, d->month, d->day, d->hour, d->minute, d->second);
+        return agz_key_to_sec(buf, out);
+    }
+    if (IS_DATE(v)) {
+        ObjDate* d = AS_DATE(v);
+        snprintf(buf, sizeof buf, "%04d%02d%02d000000", d->year, d->month, d->day);
+        return agz_key_to_sec(buf, out);
+    }
+    return false;
+}
+
+/* Une occurrence candidate : début/fin en secondes + index du maître dans la
+ * collection source. `recur` distingue une occurrence générée (dont le début
+ * est réécrit sur le clone) d'un rendez-vous ponctuel repris tel quel. */
+typedef struct { int64_t startSec; int64_t endSec; int master; bool recur; } AgzOcc;
+typedef struct { AgzOcc* data; int count; int cap; } AgzVec;
+
+static void agz_vec_push(AgzVec* v, AgzOcc o) {
+    if (v->count == v->cap) {
+        int nc = v->cap ? v->cap * 2 : 16;
+        AgzOcc* nd = (AgzOcc*)realloc(v->data, sizeof(AgzOcc) * (size_t)nc);
+        if (!nd) return;
+        v->data = nd; v->cap = nc;
+    }
+    v->data[v->count++] = o;
+}
+
+/* Filtre + bornage d'une occurrence candidate. Retourne false pour stopper la
+ * génération (plafond de compte atteint, borne DateFin franchie, ou candidat
+ * au-delà de la période — toutes monotones). genIdx compte les occurrences de
+ * la série depuis l'ancre (y compris hors période), base de NombreOccurrences. */
+static bool agz_consider(int64_t candSec, int64_t dur, int master,
+                         int64_t* genIdx, int64_t nombreOcc,
+                         bool hasDateFin, int64_t dateFinSec,
+                         int64_t pDebutSec, int64_t pFinSec,
+                         const int64_t* exc, int excN, AgzVec* out) {
+    if (nombreOcc > 0 && *genIdx >= nombreOcc) return false;
+    if (hasDateFin && candSec >= dateFinSec) return false;
+    if (candSec >= pFinSec) return false;
+    (*genIdx)++;
+    if (candSec >= pDebutSec) {
+        bool excluded = false;
+        for (int i = 0; i < excN; i++)
+            if (exc[i] == candSec) { excluded = true; break; }
+        if (!excluded) {
+            AgzOcc o; o.startSec = candSec; o.endSec = candSec + dur;
+            o.master = master; o.recur = true;
+            agz_vec_push(out, o);
+        }
+    }
+    return true;
+}
+
+/* Expanse le rendez-vous maître `master` (indice masterIdx dans la collection)
+ * en occurrences tombant dans [pDebutSec, pFinSec[, poussées dans `out`. Un
+ * type AUCUNE (ou pas de récurrence) reprend la sémantique d'intersection de
+ * période du rendez-vous ponctuel. */
+static void agz_expand(ObjInstance* master, int masterIdx,
+                       int64_t pDebutSec, int64_t pFinSec, AgzVec* out) {
+    Value rep;
+    ObjInstance* repInst = NULL;
+    const char* type = "AUCUNE";
+    if (instance_get_value(master, "Repetition", &rep) && IS_INSTANCE(rep)) {
+        repInst = AS_INSTANCE(rep);
+        Value tv;
+        if (instance_get_value(repInst, "Type", &tv) && IS_STRING(tv) && AS_CSTRING(tv)[0])
+            type = AS_CSTRING(tv);
+    }
+
+    char ks[16], ke[16];
+    if (!agenda_rdv_datekey(master, "DateDebut", ks, sizeof ks)) return;
+    if (!agenda_rdv_datekey(master, "DateFin", ke, sizeof ke))
+        memcpy(ke, ks, sizeof ke);
+    int64_t startSec, endSec;
+    if (!agz_key_to_sec(ks, &startSec)) return;
+    if (!agz_key_to_sec(ke, &endSec)) endSec = startSec;
+    int64_t dur = endSec - startSec;
+    if (dur < 0) dur = 0;
+
+    if (!repInst || strcasecmp(type, "AUCUNE") == 0) {
+        /* Ponctuel : intersection demi-ouverte [début,fin[ (lot 3). */
+        if (startSec < pFinSec && endSec > pDebutSec) {
+            AgzOcc o; o.startSec = startSec; o.endSec = endSec;
+            o.master = masterIdx; o.recur = false;
+            agz_vec_push(out, o);
+        }
+        return;
+    }
+
+    int interval = 1;
+    Value v;
+    if (instance_get_value(repInst, "Intervalle", &v) && IS_INTEGER(v) && AS_INTEGER(v) > 0)
+        interval = (int)AS_INTEGER(v);
+    int64_t nombreOcc = 0;
+    if (instance_get_value(repInst, "NombreOccurrences", &v) && IS_INTEGER(v))
+        nombreOcc = AS_INTEGER(v);
+    bool hasDateFin = false;
+    int64_t dateFinSec = 0;
+    { char kf[16];
+      if (agenda_rdv_datekey(repInst, "DateFin", kf, sizeof kf)
+          && agz_key_to_sec(kf, &dateFinSec))
+          hasDateFin = true; }
+
+    int64_t* exc = NULL;
+    int excN = 0;
+    if (instance_get_value(repInst, "Exceptions", &v) && IS_ARRAY(v)) {
+        ObjArray* ea = AS_ARRAY(v);
+        if (ea->elements.count > 0)
+            exc = (int64_t*)malloc(sizeof(int64_t) * (size_t)ea->elements.count);
+        if (exc) {
+            for (int i = 0; i < ea->elements.count; i++) {
+                int64_t es;
+                if (agz_value_to_sec(ea->elements.values[i], &es))
+                    exc[excN++] = es;
+            }
+        }
+    }
+
+    int64_t anchorJDN = startSec / 86400;
+    int64_t timeOfDay = startSec - anchorJDN * 86400;
+    int ay, am, ad;
+    agz_from_jdn(anchorJDN, &ay, &am, &ad);
+    int64_t genIdx = 0;
+    const int64_t SAFETY = 2000000;
+
+#define AGZ_CONSIDER(cand) \
+    agz_consider((cand), dur, masterIdx, &genIdx, nombreOcc, \
+                 hasDateFin, dateFinSec, pDebutSec, pFinSec, exc, excN, out)
+
+    if (strcasecmp(type, "JOUR") == 0) {
+        for (int64_t k = 0; k < SAFETY; k++) {
+            int64_t cand = (anchorJDN + k * interval) * 86400 + timeOfDay;
+            if (!AGZ_CONSIDER(cand)) break;
+        }
+    } else if (strcasecmp(type, "ANNEE") == 0) {
+        for (int64_t k = 0; k < SAFETY; k++) {
+            int yy = ay + (int)(k * interval);
+            int dim = agz_days_in_month(yy, am);
+            if (ad > dim) {       /* 29 février hors année bissextile : ignoré. */
+                if (agz_to_jdn(yy, am, 1) * 86400 >= pFinSec) break;
+                continue;
+            }
+            int64_t cand = agz_to_jdn(yy, am, ad) * 86400 + timeOfDay;
+            if (!AGZ_CONSIDER(cand)) break;
+        }
+    } else if (strcasecmp(type, "MOIS") == 0) {
+        Value mmv;
+        bool rang = (instance_get_value(repInst, "ModeMensuel", &mmv)
+                     && IS_STRING(mmv) && strcasecmp(AS_CSTRING(mmv), "RANG") == 0);
+        int64_t baseMonth = (int64_t)ay * 12 + (am - 1);
+        if (!rang) {
+            for (int64_t k = 0; k < SAFETY; k++) {
+                int64_t mi = baseMonth + k * interval;
+                int yy = (int)(mi / 12);
+                int mm = (int)(mi % 12) + 1;
+                int dim = agz_days_in_month(yy, mm);
+                if (ad > dim) {   /* 31 dans un mois court : ignoré. */
+                    if (agz_to_jdn(yy, mm, 1) * 86400 >= pFinSec) break;
+                    continue;
+                }
+                int64_t cand = agz_to_jdn(yy, mm, ad) * 86400 + timeOfDay;
+                if (!AGZ_CONSIDER(cand)) break;
+            }
+        } else {
+            int rangSem = 1, jourSem = 1;
+            if (instance_get_value(repInst, "RangSemaine", &v) && IS_INTEGER(v))
+                rangSem = (int)AS_INTEGER(v);
+            if (instance_get_value(repInst, "JourSemaine", &v) && IS_INTEGER(v))
+                jourSem = (int)AS_INTEGER(v);
+            int target = (((jourSem - 1) % 7) + 7) % 7;   /* 0=Lundi */
+            for (int64_t k = 0; k < SAFETY; k++) {
+                int64_t mi = baseMonth + k * interval;
+                int yy = (int)(mi / 12);
+                int mm = (int)(mi % 12) + 1;
+                int64_t dayJDN;
+                if (rangSem < 0) {          /* dernier jour-de-semaine du mois. */
+                    int64_t last = agz_to_jdn(yy, mm, agz_days_in_month(yy, mm));
+                    int back = (agz_dow0(last) - target + 7) % 7;
+                    dayJDN = last - back;
+                } else {
+                    int64_t first = agz_to_jdn(yy, mm, 1);
+                    int fwd = (target - agz_dow0(first) + 7) % 7;
+                    dayJDN = first + fwd + (int64_t)(rangSem - 1) * 7;
+                    int cy, cm, cd;
+                    agz_from_jdn(dayJDN, &cy, &cm, &cd);
+                    if (cm != mm || cy != yy) {   /* 5e occurrence inexistante. */
+                        if (agz_to_jdn(yy, mm, 1) * 86400 >= pFinSec) break;
+                        continue;
+                    }
+                }
+                int64_t cand = dayJDN * 86400 + timeOfDay;
+                if (!AGZ_CONSIDER(cand)) break;
+            }
+        }
+    } else if (strcasecmp(type, "SEMAINE") == 0) {
+        int joursSemaine = 0;
+        if (instance_get_value(repInst, "JoursSemaine", &v) && IS_INTEGER(v))
+            joursSemaine = (int)AS_INTEGER(v);
+        if (joursSemaine == 0)                 /* repli : jour-de-semaine de l'ancre. */
+            joursSemaine = 1 << agz_dow0(anchorJDN);
+        int64_t anchorWeekMon = anchorJDN - agz_dow0(anchorJDN);
+        bool stop = false;
+        for (int64_t w = 0; w < SAFETY && !stop; w++) {
+            int64_t weekMon = anchorWeekMon + w * 7;
+            if (weekMon * 86400 >= pFinSec) break;
+            if (w % interval != 0) continue;
+            for (int wd = 0; wd < 7; wd++) {
+                if (!(joursSemaine & (1 << wd))) continue;
+                int64_t dayJDN = weekMon + wd;
+                if (dayJDN < anchorJDN) continue;   /* avant l'ancre de la série. */
+                int64_t cand = dayJDN * 86400 + timeOfDay;
+                if (!AGZ_CONSIDER(cand)) { stop = true; break; }
+            }
+        }
+    }
+    /* Type inconnu : aucune occurrence (série muette, pas d'erreur). */
+
+#undef AGZ_CONSIDER
+    free(exc);
+}
+
+/* Pousse les occurrences d'un maître (récurrent ou non) tombant dans
+ * [pDebutKey, pFinKey[ vers le widget agenda, pour le rendu de la grille. */
+static void agz_sync_master_to_widget(OwlControl* w, ObjInstance* master,
+                                      const char* pDebutKey, const char* pFinKey) {
+    int64_t pDebutSec, pFinSec;
+    if (!agz_key_to_sec(pDebutKey, &pDebutSec)) return;
+    if (!agz_key_to_sec(pFinKey, &pFinSec)) return;
+    const char* title = "";
+    Value tv;
+    if (instance_get_value(master, "Titre", &tv) && IS_STRING(tv))
+        title = AS_CSTRING(tv);
+    const char* id = "";
+    Value idv;
+    if (instance_get_value(master, "_id", &idv) && IS_STRING(idv))
+        id = AS_CSTRING(idv);
+    int bg, bgA, fg, fgA;
+    instance_get_color(master, "CouleurFond", &bg, &bgA);
+    instance_get_color(master, "CouleurTexte", &fg, &fgA);
+    const char* cat = agenda_rdv_categorie(master);
+    int allDay = agenda_rdv_journee_entiere(master);
+    const char* lieu = agenda_rdv_lieu(master);
+    AgzVec occ = {0};
+    agz_expand(master, 0, pDebutSec, pFinSec, &occ);
+    for (int i = 0; i < occ.count; i++) {
+        char ks[16], ke[16];
+        agz_sec_to_key(occ.data[i].startSec, ks, sizeof ks);
+        agz_sec_to_key(occ.data[i].endSec,   ke, sizeof ke);
+        int sy, smo, sd, sh, smi, ey, emo, ed, eh, emi;
+        agenda_split_key(ks, &sy, &smo, &sd, &sh, &smi);
+        agenda_split_key(ke, &ey, &emo, &ed, &eh, &emi);
+        owl_ui_agenda_add_rdv(w, sy, smo, sd, sh, smi,
+                              ey, emo, ed, eh, emi, title, id, bg, fg, cat,
+                              allDay, lieu);
+    }
+    free(occ.data);
+}
+
+/* AgendaListeRendezVous — 2 formes :
+ *  - periode : (champ, <début>, <fin>) renvoie les occurrences dont le début
+ *    tombe dans [début, fin[ (fins exclusives), en ordre chronologique. Un
+ *    rendez-vous récurrent (..Répétition..Type != AUCUNE) est expansé en
+ *    autant d'occurrences que sa règle en produit ; un rendez-vous ponctuel
+ *    reprend la sémantique d'intersection de période.
+ *  - selection : (champ, <type agRdv*>) renvoie le rendez-vous courant (0 ou 1). */
+static Value fn_agenda_liste_rdv(int argCount, Value* args) {
+    if (argCount < 2 || argCount > 3) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaListeRendezVous", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = agenda_from_arg(args[0]);
+    if (!uici) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaListeRendezVous", NULL);
+        return NIL_VAL;
+    }
+    /* forme selection : 2e argument = constante agRdv* (entier). */
+    if (argCount == 2 && IS_INTEGER(args[1]))
+        return agenda_liste_rdv_selection(uici, (int)AS_INTEGER(args[1]));
+
+    if (argCount != 3 || !IS_STRING(args[1]) || !IS_STRING(args[2])) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaListeRendezVous", NULL);
+        return NIL_VAL;
+    }
+    int64_t pDebutSec, pFinSec;
+    if (!agz_key_to_sec(AS_CSTRING(args[1]), &pDebutSec)) pDebutSec = 0;
+    if (!agz_key_to_sec(AS_CSTRING(args[2]), &pFinSec))   pFinSec = 0;
+
+    ObjArray* out = obj_new_array();
+    vm_push(OBJ_VAL(out));
+
+    ObjArray* src = agenda_rdv_array(uici, false);
+    if (src && src->elements.count > 0) {
+        AgzVec occ = {0};
+        for (int i = 0; i < src->elements.count; i++) {
+            Value cv = src->elements.values[i];
+            if (!IS_INSTANCE(cv)) continue;
+            agz_expand(AS_INSTANCE(cv), i, pDebutSec, pFinSec, &occ);
+        }
+        /* tri chronologique stable (début, puis indice maître) : plusieurs
+         * séries entrelacées restent déterministes. */
+        for (int a = 1; a < occ.count; a++) {
+            AgzOcc cur = occ.data[a];
+            int b = a - 1;
+            while (b >= 0 && (occ.data[b].startSec > cur.startSec
+                   || (occ.data[b].startSec == cur.startSec
+                       && occ.data[b].master > cur.master))) {
+                occ.data[b+1] = occ.data[b];
+                b--;
+            }
+            occ.data[b+1] = cur;
+        }
+        for (int a = 0; a < occ.count; a++) {
+            AgzOcc o = occ.data[a];
+            Value cloned = owl_value_deep_clone(src->elements.values[o.master]);
+            vm_push(cloned);
+            if (o.recur && IS_INSTANCE(cloned)) {
+                char kb[16];
+                agz_sec_to_key(o.startSec, kb, sizeof kb);
+                inst_field_set_str(AS_INSTANCE(cloned), "DateDebut", kb);
+                agz_sec_to_key(o.endSec, kb, sizeof kb);
+                inst_field_set_str(AS_INSTANCE(cloned), "DateFin", kb);
+            }
+            obj_array_push(out, cloned);
+            vm_pop();
+        }
+        free(occ.data);
+    }
+    vm_pop(); /* out */
+    return OBJ_VAL(out);
+}
+
+/* AgendaSupprimeRendezVous(<Agenda>, <id>) — retire le rendez-vous d'identite id.
+ * Identite inconnue = sans effet. */
+static Value fn_agenda_supprime_rdv(int argCount, Value* args) {
+    if (argCount != 2) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaSupprimeRendezVous", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = agenda_from_arg(args[0]);
+    if (!uici || !IS_STRING(args[1])) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaSupprimeRendezVous", NULL);
+        return NIL_VAL;
+    }
+    const char* id = AS_CSTRING(args[1]);
+    ObjArray* arr = agenda_rdv_array(uici, false);
+    if (arr) {
+        for (int i = 0; i < arr->elements.count; i++) {
+            Value cv = arr->elements.values[i];
+            if (!IS_INSTANCE(cv)) continue;
+            Value idv;
+            if (instance_get_value(AS_INSTANCE(cv), "_id", &idv) && IS_STRING(idv)
+                && strcmp(AS_CSTRING(idv), id) == 0) {
+                for (int j = i; j < arr->elements.count - 1; j++)
+                    arr->elements.values[j] = arr->elements.values[j+1];
+                arr->elements.count--;
+                break;
+            }
+        }
+    }
+    agenda_sync_current_window();
+    return NIL_VAL;
+}
+
+/* AgendaSupprimeTout(<Agenda>) — vide tous les rendez-vous. */
+static Value fn_agenda_supprime_tout(int argCount, Value* args) {
+    if (argCount != 1) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaSupprimeTout", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = agenda_from_arg(args[0]);
+    if (!uici) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaSupprimeTout", NULL);
+        return NIL_VAL;
+    }
+    ObjArray* arr = agenda_rdv_array(uici, false);
+    if (arr) arr->elements.count = 0;
+    obj_ui_control_instance_headless_set(uici, AGZ_K_SEL, NIL_VAL);
+    agenda_sync_current_window();
+    return NIL_VAL;
+}
+
+/* Vrai si un rendez-vous d'identite id existe dans le champ. */
+static bool agenda_has_rdv(ObjUiControlInstance* uici, const char* id) {
+    ObjArray* arr = agenda_rdv_array(uici, false);
+    if (!arr) return false;
+    for (int i = 0; i < arr->elements.count; i++) {
+        Value cv = arr->elements.values[i];
+        if (!IS_INSTANCE(cv)) continue;
+        Value idv;
+        if (instance_get_value(AS_INSTANCE(cv), "_id", &idv) && IS_STRING(idv)
+            && strcmp(AS_CSTRING(idv), id) == 0)
+            return true;
+    }
+    return false;
+}
+
+/* AgendaSelectPlus(<Agenda>, <id>) — selectionne le rendez-vous d'identite id
+ * (selection unique : remplace la precedente). Identite inconnue = sans effet. */
+static Value fn_agenda_select_plus(int argCount, Value* args) {
+    if (argCount != 2) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaSelectPlus", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = agenda_from_arg(args[0]);
+    if (!uici || !IS_STRING(args[1])) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaSelectPlus", NULL);
+        return NIL_VAL;
+    }
+    if (agenda_has_rdv(uici, AS_CSTRING(args[1]))) {
+        obj_ui_control_instance_headless_set(uici, AGZ_K_SEL, args[1]);
+        agenda_sync_current_window();
+    }
+    return NIL_VAL;
+}
+
+/* AgendaSelectMoins(<Agenda> [, <id>]) — desellectionne. Sans identite : vide la
+ * selection courante. Avec une identite : ne vide que si elle correspond a la
+ * selection courante (sinon sans effet). */
+static Value fn_agenda_select_moins(int argCount, Value* args) {
+    if (argCount < 1 || argCount > 2) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaSelectMoins", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = agenda_from_arg(args[0]);
+    if (!uici) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaSelectMoins", NULL);
+        return NIL_VAL;
+    }
+    bool clear = true;
+    if (argCount == 2) {
+        if (!IS_STRING(args[1])) {
+            owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaSelectMoins", NULL);
+            return NIL_VAL;
+        }
+        Value sv;
+        clear = obj_ui_control_instance_headless_get(uici, AGZ_K_SEL, &sv)
+                && IS_STRING(sv)
+                && strcmp(AS_CSTRING(sv), AS_CSTRING(args[1])) == 0;
+    }
+    if (clear) {
+        obj_ui_control_instance_headless_set(uici, AGZ_K_SEL, NIL_VAL);
+        agenda_sync_current_window();
+    }
+    return NIL_VAL;
+}
+
+/* ===========================================================================
+ * Champ Agenda — interactions (lot 5) : hit-test pixel + plage selectionnee.
+ *
+ * Le hit-test est une FORMULE C PURE calculee depuis le modele (geometrie
+ * declaree du champ + mode + plage horaire), sans lire la geometrie Qt : il
+ * fonctionne donc headless (widget absent). Les constantes de grille internes
+ * (gouttiere des heures, bandeau des jours) sont volontairement sobres et non
+ * figees par un test — elles bougeront a l'habillage ; seules les frontieres
+ * (hors champ -> vide/-1 ; aucun rendez-vous -> -1) sont contractuelles.
+ * =========================================================================== */
+
+/* Plage horaire visible en minutes depuis minuit (defaut 8h..18h si non posee). */
+static void agenda_hour_window(ObjUiControlInstance* uici, int* mStart, int* mEnd) {
+    Value v;
+    int ds = 8 * 60, de = 18 * 60;
+    if (obj_ui_control_instance_headless_get(uici, AGZ_K_HDEBUT, &v) && IS_INTEGER(v))
+        ds = (int)AS_INTEGER(v);
+    if (obj_ui_control_instance_headless_get(uici, AGZ_K_HFIN, &v) && IS_INTEGER(v))
+        de = (int)AS_INTEGER(v);
+    if (de <= ds) { ds = 8 * 60; de = 18 * 60; }
+    *mStart = ds; *mEnd = de;
+}
+
+/* Geometrie declaree du champ (modele, pas Qt). Defauts = catalogue Agenda. */
+static void agenda_field_size(ObjUiControlInstance* uici, int* w, int* h) {
+    int W = 460, H = 340;
+    if (uici->decl) {
+        W = prop_int(uici->decl->properties, uici->decl->property_count,
+                     "Largeur", "Width", 460);
+        H = prop_int(uici->decl->properties, uici->decl->property_count,
+                     "Hauteur", "Height", 340);
+    }
+    if (W <= 0) W = 460;
+    if (H <= 0) H = 340;
+    *w = W; *h = H;
+}
+
+/* Projette une position pixel (relative au champ) sur une date-heure du modele.
+ * Renvoie false si la position tombe hors des bornes du champ. Le cas positif
+ * (dans la grille) n'est pas fige par un test : formule sobre, revisable a
+ * l'habillage. */
+static bool agenda_xy_to_datetime(ObjUiControlInstance* uici, int x, int y,
+                                  int* oy, int* omo, int* od, int* oh, int* omi) {
+    int W, H;
+    agenda_field_size(uici, &W, &H);
+    if (x < 0 || y < 0 || x >= W || y >= H) return false;
+
+    int mode = agenda_current_mode(uici);
+    int nb   = agenda_current_nbjours(uici);
+    int ay, am, ad;
+    agenda_anchor(uici, &ay, &am, &ad);
+    int fy, fm, fd;
+    agenda_first_day(mode, ay, am, ad, &fy, &fm, &fd);
+
+    if (mode == OWL_AGZ_MOIS) {
+        /* Grille 7 colonnes x 6 lignes a partir du lundi de la 1re semaine. */
+        int startDow = agz_dow(fy, fm, fd);           /* 0 = lundi */
+        int gy = fy, gmo = fm, gd = fd;
+        agz_add_days(&gy, &gmo, &gd, -startDow);       /* 1re cellule affichee */
+        int col = (x * 7) / W; if (col > 6) col = 6;
+        int row = (y * 6) / H; if (row > 5) row = 5;
+        agz_add_days(&gy, &gmo, &gd, row * 7 + col);
+        *oy = gy; *omo = gmo; *od = gd; *oh = 0; *omi = 0;
+        return true;
+    }
+
+    /* Vues jour / semaine : colonnes = jours, axe vertical = plage horaire. */
+    int span = agenda_span_days(mode, nb);
+    if (span < 1) span = 1;
+    int col = (x * span) / W; if (col >= span) col = span - 1;
+    int gy = fy, gmo = fm, gd = fd;
+    agz_add_days(&gy, &gmo, &gd, col);
+
+    int mStart, mEnd;
+    agenda_hour_window(uici, &mStart, &mEnd);
+    int minutes = mStart + (int)(((int64_t)y * (mEnd - mStart)) / (H > 0 ? H : 1));
+    if (minutes < 0) minutes = 0;
+    if (minutes > 23 * 60 + 59) minutes = 23 * 60 + 59;
+    *oy = gy; *omo = gmo; *od = gd;
+    *oh = minutes / 60; *omi = minutes % 60;
+    return true;
+}
+
+/* Indice 1-based du rendez-vous dont la periode [debut, fin[ contient la
+ * date-heure (y,mo,d,h,mi), ou -1 si aucun. Ordre du tableau interne. */
+static int agenda_rdv_index_at(ObjUiControlInstance* uici,
+                               int y, int mo, int d, int h, int mi) {
+    ObjArray* arr = agenda_rdv_array(uici, false);
+    if (!arr) return -1;
+    char hit[16];
+    snprintf(hit, sizeof hit, "%04d%02d%02d%02d%02d00", y, mo, d, h, mi);
+    for (int i = 0; i < arr->elements.count; i++) {
+        Value cv = arr->elements.values[i];
+        if (!IS_INSTANCE(cv)) continue;
+        ObjInstance* rdv = AS_INSTANCE(cv);
+        char ks[16], ke[16];
+        if (!agenda_rdv_datekey(rdv, "DateDebut", ks, sizeof ks)) continue;
+        if (!agenda_rdv_datekey(rdv, "DateFin", ke, sizeof ke))
+            memcpy(ke, ks, sizeof ke);
+        if (strcmp(ks, hit) <= 0 && strcmp(hit, ke) < 0)
+            return i + 1;   /* 1-based, comme l'indexation AGD[n] du canon */
+    }
+    return -1;
+}
+
+/* AgendaInfoXY(<Agenda>, <type agi*>, <X>, <Y>) — hit-test pixel -> info.
+ * agiRendezVous -> indice (ou -1). agiDateHeure -> date-heure (ou chaine vide).
+ * agiOrigineEcran est un modificateur combinable (par addition) : repere ecran. */
+static Value fn_agenda_info_xy(int argCount, Value* args) {
+    if (argCount != 4) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaInfoXY", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = agenda_from_arg(args[0]);
+    if (!uici || !IS_INTEGER(args[1]) || !IS_INTEGER(args[2]) || !IS_INTEGER(args[3])) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaInfoXY", NULL);
+        return NIL_VAL;
+    }
+    int64_t info = AS_INTEGER(args[1]);
+    int x = (int)AS_INTEGER(args[2]);
+    int y = (int)AS_INTEGER(args[3]);
+
+    /* Modificateur combinable agiOrigineEcran (addition) : on le detache pour
+     * retrouver le type simple. En repere ecran sans widget monte (headless),
+     * la conversion ecran->champ est indisponible : on traite alors les
+     * coordonnees telles quelles (meilleur effort). */
+    if (info == (int64_t)OWL_AG_INFO_DATEHEURE + OWL_AG_INFO_ORIGINE_ECRAN) {
+        info = OWL_AG_INFO_DATEHEURE;
+    } else if (info == (int64_t)OWL_AG_INFO_RENDEZVOUS + OWL_AG_INFO_ORIGINE_ECRAN) {
+        info = OWL_AG_INFO_RENDEZVOUS;
+    }
+
+    int ry, rmo, rd, rh, rmi;
+    bool valid = agenda_xy_to_datetime(uici, x, y, &ry, &rmo, &rd, &rh, &rmi);
+
+    if (info == OWL_AG_INFO_RENDEZVOUS) {
+        if (!valid) return INTEGER_VAL(-1);
+        return INTEGER_VAL(agenda_rdv_index_at(uici, ry, rmo, rd, rh, rmi));
+    }
+    if (info == OWL_AG_INFO_DATEHEURE) {
+        if (!valid) return OBJ_VAL(obj_copy_string("", 0));
+        return OBJ_VAL(obj_new_datetime(ry, rmo, rd, rh, rmi, 0, 0));
+    }
+    /* agiOrigineEcran seule ou type inconnu : usage invalide (cf. canon). */
+    owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaInfoXY", NULL);
+    return NIL_VAL;
+}
+
+/* Lit une borne de la plage de periode selectionnee depuis les props du champ
+ * (..DateDebut / ..DateFin). Null si la borne n'est pas posee (aucune
+ * selection). */
+static Value fn_agenda_plage_selectionnee(int argCount, Value* args) {
+    if (argCount < 1 || argCount > 2) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaPlageS\xc3\xa9lectionn\xc3\xa9""e", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = agenda_from_arg(args[0]);
+    if (!uici) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "AgendaPlageS\xc3\xa9lectionn\xc3\xa9""e", NULL);
+        return NIL_VAL;
+    }
+    int which = OWL_AG_POS_DEBUT;   /* defaut : debut de la plage. */
+    if (argCount == 2 && IS_INTEGER(args[1])) which = (int)AS_INTEGER(args[1]);
+
+    const char* key = (which == OWL_AG_POS_FIN) ? "DateFin" : "DateD\xc3\xa9""but";
+    Value v;
+    if (obj_ui_control_instance_headless_get(uici, key, &v)
+        && !IS_NIL(v))
+        return v;
+    return NIL_VAL;   /* aucune selection -> Null (idiome OWL). */
+}
+
+/* ===========================================================================
+ * Champ Agenda — ponts GUI des interactions souris (lot 5).
+ *
+ * Appeles par le backend Qt (OwlAgendaWidget) au relachement d'un geste. Ils
+ * mutent le MEME modele headless que les natives (seule verite), re-synchronisent
+ * la vue, puis tirent l'event declare. Pattern identique au drag Kanban
+ * (owl_kanban_on_drop). Cles date-heure au format "AAAAMMJJHHMMSS".
+ * =========================================================================== */
+
+/* Resout l'instance du Champ Agenda monte a partir de son widget Qt. */
+static ObjUiControlInstance* agenda_inst_from_widget(void* agendaWidget) {
+    if (!agendaWidget) return NULL;
+    ObjWindowInstance* inst = vm_window_stack_top();
+    if (!inst) return NULL;
+    for (int i = 0; i < inst->control_count; i++) {
+        ObjUiControlInstance* u = inst->controls[i];
+        if (u && u->decl && u->decl->kind == OWL_CONTROL_AGENDA
+            && (void*)u->widget == agendaWidget) return u;
+    }
+    return NULL;
+}
+
+/* Construit une Value date-heure depuis une cle "AAAAMMJJHHMMSS" (NIL si vide). */
+static Value agenda_datetime_from_key(const char* key) {
+    if (!key || !key[0]) return NIL_VAL;
+    int y, mo, d, h, mi;
+    agenda_split_key(key, &y, &mo, &d, &h, &mi);
+    int s = 0;
+    size_t n = strlen(key);
+    if (n >= 14) s = (key[12]-'0')*10 + (key[13]-'0');
+    return OBJ_VAL(obj_new_datetime(y, mo, d, h, mi, s, 0));
+}
+
+/* Rendez-vous stocke (mutable) d'identite id, ou NULL. */
+static ObjInstance* agenda_rdv_by_id(ObjUiControlInstance* uici, const char* id) {
+    ObjArray* arr = agenda_rdv_array(uici, false);
+    if (!arr || !id) return NULL;
+    for (int i = 0; i < arr->elements.count; i++) {
+        Value cv = arr->elements.values[i];
+        if (!IS_INSTANCE(cv)) continue;
+        Value idv;
+        if (instance_get_value(AS_INSTANCE(cv), "_id", &idv) && IS_STRING(idv)
+            && strcmp(AS_CSTRING(idv), id) == 0)
+            return AS_INSTANCE(cv);
+    }
+    return NULL;
+}
+
+/* Clic sur une fleche de navigation peinte dans le widget (sens = -1 periode
+ * precedente, +1 suivante) : decale la periode affichee selon le mode courant,
+ * en reutilisant exactement la logique des natives AgendaAffichePeriode*. Le
+ * decalage passe par le modele (store_anchor) qui re-synchronise le widget. */
+void owl_agenda_on_navigate(void* agendaWidget, int sens) {
+    ObjUiControlInstance* uici = agenda_inst_from_widget(agendaWidget);
+    if (!uici) return;
+    agenda_shift_period_core(uici, sens);
+}
+
+/* Deplacement/redimensionnement termine : repose DateDebut/DateFin du rendez-vous
+ * (cles "AAAAMMJJHHMMSS"), re-synchronise, tire surDeplacementRendezVous(rdv). */
+void owl_agenda_on_move_rdv(void* agendaWidget, const char* id,
+                            const char* newStartKey, const char* newEndKey) {
+    ObjUiControlInstance* uici = agenda_inst_from_widget(agendaWidget);
+    if (!uici) return;
+    ObjInstance* rdv = agenda_rdv_by_id(uici, id);
+    if (!rdv) return;
+    if (newStartKey && newStartKey[0])
+        inst_field_set_str(rdv, "DateDebut", newStartKey);
+    if (newEndKey && newEndKey[0])
+        inst_field_set_str(rdv, "DateFin", newEndKey);
+    agenda_sync_current_window();
+
+    if (!uici->decl) return;
+    CallbackSource s = CB_SOURCE_NONE;
+    ObjFunction* fn = find_callback_fn(uici->decl,
+        "surD\xc3\xa9""placementRendezVous", "onMoveAppointment", &s);
+    if (!fn) return;
+    Value sender = moimeme_widget_value_for_name(uici->decl->name);
+    Value payload[1] = { OBJ_VAL(rdv) };
+    invoke_callback_payload_with_sender(fn, s, payload, 1, sender);
+}
+
+/* Glisser sur un creneau vide termine : pose la plage selectionnee dans les
+ * props ..DateDebut/..DateFin, puis tire surCreationRendezVous(debut, fin). */
+void owl_agenda_on_create_rdv(void* agendaWidget,
+                              const char* startKey, const char* endKey) {
+    ObjUiControlInstance* uici = agenda_inst_from_widget(agendaWidget);
+    if (!uici) return;
+    Value vd = agenda_datetime_from_key(startKey);
+    if (IS_OBJ(vd)) vm_push(vd);
+    Value vf = agenda_datetime_from_key(endKey);
+    if (IS_OBJ(vf)) vm_push(vf);
+    obj_ui_control_instance_headless_set(uici, "DateD\xc3\xa9""but", vd);
+    obj_ui_control_instance_headless_set(uici, "DateFin", vf);
+    if (IS_OBJ(vf)) vm_pop();
+    if (IS_OBJ(vd)) vm_pop();
+
+    if (!uici->decl) return;
+    CallbackSource s = CB_SOURCE_NONE;
+    ObjFunction* fn = find_callback_fn(uici->decl,
+        "surCr\xc3\xa9""ationRendezVous", "onCreateAppointment", &s);
+    if (!fn) return;
+    Value sender = moimeme_widget_value_for_name(uici->decl->name);
+    Value payload[2] = { vd, vf };
+    invoke_callback_payload_with_sender(fn, s, payload, 2, sender);
+}
+
+/* Double-clic sur un rendez-vous : tire surEditionRendezVous(rdv). */
+void owl_agenda_on_edit_rdv(void* agendaWidget, const char* id) {
+    ObjUiControlInstance* uici = agenda_inst_from_widget(agendaWidget);
+    if (!uici || !uici->decl) return;
+    ObjInstance* rdv = agenda_rdv_by_id(uici, id);
+    if (!rdv) return;
+    CallbackSource s = CB_SOURCE_NONE;
+    ObjFunction* fn = find_callback_fn(uici->decl,
+        "sur\xc3\x89""ditionRendezVous", "onEditAppointment", &s);
+    if (!fn) return;
+    Value sender = moimeme_widget_value_for_name(uici->decl->name);
+    Value payload[1] = { OBJ_VAL(rdv) };
+    invoke_callback_payload_with_sender(fn, s, payload, 1, sender);
+}
+
 /* Injecte les implementations Qt (fn_*) dans l'array DEFS Qt-free de
  * stdlib_ui_defs.c. A appeler AVANT stdlib_ui_defs_register() (owl_stdlib.c,
  * ordre wire-before-register -> register_module prend le chemin normal et le
@@ -20384,6 +22129,24 @@ void stdlib_ui_impls_wire(void) {
     stdlib_ui_defs_set_impl("KanbanIndiceListe", fn_kanban_indice_liste);
     stdlib_ui_defs_set_impl("KanbanSupprimeToutCarte", fn_kanban_supprime_tout_carte);
     stdlib_ui_defs_set_impl("KanbanFiltre", fn_kanban_filtre);
+    /* Champ Agenda — vues + navigation (lot 2). */
+    stdlib_ui_defs_set_impl("AgendaChangeMode", fn_agenda_change_mode);
+    stdlib_ui_defs_set_impl("AgendaMode", fn_agenda_mode);
+    stdlib_ui_defs_set_impl("AgendaPosition", fn_agenda_position);
+    stdlib_ui_defs_set_impl("AgendaAffichePeriodeSuivante", fn_agenda_periode_suivante);
+    stdlib_ui_defs_set_impl("AgendaAffichePeriodePrecedente", fn_agenda_periode_precedente);
+    stdlib_ui_defs_set_impl("AgendaHeureAffichee", fn_agenda_heure_affichee);
+    /* Champ Agenda — rendez-vous (CRUD + liste, lot 3). */
+    stdlib_ui_defs_set_impl("AgendaAjouteRendezVous", fn_agenda_ajoute_rdv);
+    stdlib_ui_defs_set_impl("AgendaListeRendezVous", fn_agenda_liste_rdv);
+    stdlib_ui_defs_set_impl("AgendaSupprimeRendezVous", fn_agenda_supprime_rdv);
+    stdlib_ui_defs_set_impl("AgendaSupprimeTout", fn_agenda_supprime_tout);
+    /* Champ Agenda — selection de rendez-vous (lot 4). */
+    stdlib_ui_defs_set_impl("AgendaSelectPlus", fn_agenda_select_plus);
+    stdlib_ui_defs_set_impl("AgendaSelectMoins", fn_agenda_select_moins);
+    /* Champ Agenda — interactions (lot 5) : hit-test + plage selectionnee. */
+    stdlib_ui_defs_set_impl("AgendaInfoXY", fn_agenda_info_xy);
+    stdlib_ui_defs_set_impl("AgendaPlageS\xc3\xa9lectionn\xc3\xa9""e", fn_agenda_plage_selectionnee);
     stdlib_ui_defs_set_impl("Info", fn_info);
     stdlib_ui_defs_set_impl("Erreur", fn_erreur);
     stdlib_ui_defs_set_impl("Avertissement", fn_avertissement);
@@ -20449,6 +22212,17 @@ void stdlib_ui_impls_wire(void) {
     stdlib_ui_defs_set_impl("__DebugCalendrierLocale", fn_debug_calendrier_locale);
     stdlib_ui_defs_set_impl("__DebugCalendrierTaille", fn_debug_calendrier_taille);
     stdlib_ui_defs_set_impl("__DebugCalendrierPixelJour", fn_debug_calendrier_pixel_jour);
+    stdlib_ui_defs_set_impl("__DebugAgendaEtat", fn_debug_agenda_etat);
+    stdlib_ui_defs_set_impl("__DebugAgendaStyle", fn_debug_agenda_style);
+    stdlib_ui_defs_set_impl("__DebugAgendaMoisChrome", fn_debug_agenda_mois_chrome);
+    stdlib_ui_defs_set_impl("__DebugAgendaMoisPixelJour", fn_debug_agenda_mois_pixel_jour);
+    stdlib_ui_defs_set_impl("__DebugAgendaMoisSimuleThemeSombre", fn_debug_agenda_mois_simule_sombre);
+    stdlib_ui_defs_set_impl("__DebugAgendaCurseur", fn_debug_agenda_curseur);
+    stdlib_ui_defs_set_impl("__DebugAgendaResultatDeplacement",
+                            fn_debug_agenda_resultat_deplacement);
+    stdlib_ui_defs_set_impl("__DebugAgendaAimante", fn_debug_agenda_aimante);
+    stdlib_ui_defs_set_impl("__DebugAgendaClicNavigation",
+                            fn_debug_agenda_clic_navigation);
     stdlib_ui_defs_set_impl("__DebugFenetreMinTaille", fn_debug_fenetre_min_taille);
     /*  — branche le pont GUI du Champ Calendrier (owl_core -> backend
      * Qt) : les natives Calendrier repoussent le modele vers le widget reel. */

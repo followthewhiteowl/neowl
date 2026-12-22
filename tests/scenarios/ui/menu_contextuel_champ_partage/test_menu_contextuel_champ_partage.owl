@@ -6,8 +6,8 @@
 
 TestModeHeadless(Vrai)
 
-nCopier_obs est un entier = -1
-nColler_obs est un entier = -1
+nCopier_obs    est un entier = -1
+nColler_obs    est un entier = -1
 nSupprimer_obs est un entier = -1
 
 PROCEDURE cb_partage_compteurs(nCopier est un entier, nColler est un entier, nSupprimer est un entier)

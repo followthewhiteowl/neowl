@@ -1,0 +1,30 @@
+// Fenêtre voisine — ressource pour test_champ_agenda_mois_chrome.owl.
+//
+// Le Champ Agenda est basculé en vue mois dans le TOP-LEVEL de la fenêtre,
+// AVANT que le widget n'existe : le mode ne vit alors que dans le modèle, et
+// c'est au montage qu'il doit être poussé vers le widget réel (même mécanique
+// que le sync de champ_agenda_sync_montage). En vue mois, le calendrier enfant
+// est monté et doit recevoir l'habillage compact (en-tête des jours à hauteur
+// réduite + colonne n° de semaine étroite).
+
+FEN_AgendaMoisChrome est une Fenêtre
+	PROPRIETES
+		Titre       = "Agenda vue mois"
+		Disposition = dispLibre
+		Largeur     = 640
+		Hauteur     = 460
+	FIN
+
+	AGE_MoisChrome est un Champ Agenda
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 600
+			Hauteur = 400
+		FIN
+	FIN
+
+	// Top-level fenêtre : vue mois posée avant le montage du widget.
+	AgendaChangeMode(AGE_MoisChrome, agzMois)
+	AgendaPosition(AGE_MoisChrome, "20260617")
+FIN

@@ -41,7 +41,7 @@ PROCEDURE PRIVÉE scenario_date_invalide()
 	// Le coerce strict rejette les composants hors plage, la native
 	// retourne "" + ErreurDétectée.
 	ErreurRAZ()
-	res est une chaîne = DateVersMoisEnLettre("20250001")
+	res  est une chaîne = DateVersMoisEnLettre("20250001")
 	bErr est un booléen = ErreurDétectée
 	dbgVérifieEgalité(res, "", "Mois 00 invalide -> chaîne vide")
 	dbgVérifieVrai(bErr, "Mois 00 invalide -> ErreurDétectée")

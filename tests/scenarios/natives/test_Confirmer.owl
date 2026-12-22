@@ -42,7 +42,7 @@ FIN
 // dialogue de confirmation.
 PROCEDURE scenario_avec_interpolation()
 	sFichier est une chaîne = "rapport_final.pdf"
-	nRes est un entier = Confirmer("Le fichier [%sFichier%] va être supprimé.", "Confirmer la suppression ?")
+	nRes     est un entier  = Confirmer("Le fichier [%sFichier%] va être supprimé.", "Confirmer la suppression ?")
 	dbgVérifieEgalité(nRes, Oui, "Retour Oui")
 	dbgVérifieVrai(MockVérifieAppelé(mockConfirm, 1), "Appel unique")
 FIN
@@ -203,7 +203,7 @@ FIN
 // vérifie que l'appel aboutit sans crash.
 PROCEDURE PRIVÉE scenario_message_long()
 	sLong est une chaîne = Répète("X", 4000)
-	nRes est un entier = Confirmer(sLong)
+	nRes  est un entier  = Confirmer(sLong)
 	dbgVérifieEgalité(nRes, Oui, "Retour Oui sur message long")
 	dbgVérifieVrai(MockVérifieAppelé(mockConfirm, 1), "Appel unique")
 FIN
@@ -214,7 +214,7 @@ FIN
 // l'appel aboutit.
 PROCEDURE PRIVÉE scenario_message_tronque_silencieux()
 	sTresLong est une chaîne = Répète("Y", 5000)
-	nRes est un entier = Confirmer(sTresLong)
+	nRes      est un entier  = Confirmer(sTresLong)
 	dbgVérifieEgalité(nRes, Oui, "Retour Oui sur message tronqué")
 	dbgVérifieVrai(MockVérifieAppelé(mockConfirm, 1), "Appel unique, troncature silencieuse")
 FIN

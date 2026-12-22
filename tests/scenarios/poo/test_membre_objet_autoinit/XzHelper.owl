@@ -1,0 +1,14 @@
+// Classe auxiliaire a constructeur par defaut (sans argument), utilisee
+// comme type d'un membre-objet d'une autre classe.
+XzHelper est une Classe
+PUBLIC
+	nValeur est un entier
+
+	PROCEDURE Constructeur()
+		:nValeur = 42
+	FIN
+
+	PROCEDURE LitValeur() : entier
+		RENVOYER :nValeur
+	FIN
+FIN

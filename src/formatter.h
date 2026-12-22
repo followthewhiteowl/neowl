@@ -193,4 +193,12 @@ const char* owl_formatter_magic_const_canonical(const char* name);
  * variable homonyme — d'ou un warning de masquage a message distinct. */
 const char* owl_formatter_eol_legacy_canonical(const char* name);
 
+/* Digue VERIFY du cache de resolution native. Quand arme, chaque
+ * resolution memoisee recalcule l'impl directe et compare : toute divergence
+ * fait abort() avec un diagnostic. JAMAIS arme en prod `owl fmt` (la perf
+ * mourrait : double scan a chaque appel). Reserve au self-test fmt-stability,
+ * qui l'arme sur les DEUX backends (registry owl.exe + catalogue owl-lsp) —
+ * leçon  : une preuve sur un seul backend ne vaut rien pour l'autre. */
+void owl_format_memo_set_verify(bool on);
+
 #endif

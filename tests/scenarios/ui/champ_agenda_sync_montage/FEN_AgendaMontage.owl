@@ -1,0 +1,36 @@
+// Fenêtre voisine — ressource pour test_champ_agenda_sync_montage.owl.
+//
+// Le Champ Agenda est configuré dans le TOP-LEVEL de la fenêtre (mode semaine,
+// position, un rendez-vous) : ce code s'exécute AVANT que le widget n'existe.
+// La configuration ne vit alors que dans le modèle du champ ; c'est au montage
+// qu'elle doit être poussée vers le widget réel, sinon la grille s'affiche au
+// défaut (vue jour, aujourd'hui, vide) malgré un modèle correct.
+
+FEN_AgendaMontage est une Fenêtre
+	PROPRIETES
+		Titre       = "Agenda montage"
+		Disposition = dispLibre
+		Largeur     = 640
+		Hauteur     = 460
+	FIN
+
+	AGE_Montage est un Champ Agenda
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 600
+			Hauteur = 400
+		FIN
+	FIN
+
+	// Top-level fenêtre : configuration posée avant le montage du widget.
+	// 2026-06-17 est un mercredi ; le lundi de sa semaine est le 2026-06-15.
+	AgendaChangeMode(AGE_Montage, agzSemaine)
+	AgendaPosition(AGE_Montage, "20260617")
+
+	rdvMontage est un RendezVous
+	rdvMontage..Titre     = "Réunion de lancement"
+	rdvMontage..DateDébut = "20260617093000"
+	rdvMontage..DateFin   = "20260617103000"
+	AgendaAjouteRendezVous(AGE_Montage, rdvMontage)
+FIN

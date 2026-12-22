@@ -9,7 +9,7 @@
 PROCEDURE PUBLIQUE scenario_aes128_cbc_pkcs()
 	msg est une chaîne = "aes128 cbc pkcs"
 	cle est une chaîne = "cle-128"
-	buf est un buffer = CrypteStandard(msg, cle, crypteAES128, crypteCBC, cryptePaddingPKCS)
+	buf est un buffer  = CrypteStandard(msg, cle, crypteAES128, crypteCBC, cryptePaddingPKCS)
 	dbgVérifieVrai(Taille(buf) > 0, "AES-128-CBC-PKCS : buffer chiffré non vide")
 	clair est un buffer = DécrypteStandard(buf, cle, crypteAES128, crypteCBC, cryptePaddingPKCS)
 	dbgVérifieEgalité(clair, msg, "AES-128-CBC-PKCS : round-trip restitue le clair")
@@ -18,40 +18,40 @@ FIN
 
 // AES-128-CBC-Zéro : round-trip nominal.
 PROCEDURE PUBLIQUE scenario_aes128_cbc_zero()
-	msg est une chaîne = "aes128 cbc zero"
-	cle est une chaîne = "cle-128"
-	buf est un buffer = CrypteStandard(msg, cle, crypteAES128, crypteCBC, cryptePaddingZéro)
-	clair est un buffer = DécrypteStandard(buf, cle, crypteAES128, crypteCBC, cryptePaddingZéro)
+	msg   est une chaîne = "aes128 cbc zero"
+	cle   est une chaîne = "cle-128"
+	buf   est un buffer  = CrypteStandard(msg, cle, crypteAES128, crypteCBC, cryptePaddingZéro)
+	clair est un buffer  = DécrypteStandard(buf, cle, crypteAES128, crypteCBC, cryptePaddingZéro)
 	dbgVérifieEgalité(clair, msg, "AES-128-CBC-Zéro : round-trip restitue le clair")
 FIN
 
 
 // AES-128-CFB : round-trip nominal (mode flux, sans padding).
 PROCEDURE PUBLIQUE scenario_aes128_cfb()
-	msg est une chaîne = "aes128 cfb flux"
-	cle est une chaîne = "cle-128"
-	buf est un buffer = CrypteStandard(msg, cle, crypteAES128, crypteCFB)
-	clair est un buffer = DécrypteStandard(buf, cle, crypteAES128, crypteCFB)
+	msg   est une chaîne = "aes128 cfb flux"
+	cle   est une chaîne = "cle-128"
+	buf   est un buffer  = CrypteStandard(msg, cle, crypteAES128, crypteCFB)
+	clair est un buffer  = DécrypteStandard(buf, cle, crypteAES128, crypteCFB)
 	dbgVérifieEgalité(clair, msg, "AES-128-CFB : round-trip restitue le clair")
 FIN
 
 
 // AES-128-CTR : round-trip nominal (mode flux, sans padding).
 PROCEDURE PUBLIQUE scenario_aes128_ctr()
-	msg est une chaîne = "aes128 ctr flux"
-	cle est une chaîne = "cle-128"
-	buf est un buffer = CrypteStandard(msg, cle, crypteAES128, crypteCTR)
-	clair est un buffer = DécrypteStandard(buf, cle, crypteAES128, crypteCTR)
+	msg   est une chaîne = "aes128 ctr flux"
+	cle   est une chaîne = "cle-128"
+	buf   est un buffer  = CrypteStandard(msg, cle, crypteAES128, crypteCTR)
+	clair est un buffer  = DécrypteStandard(buf, cle, crypteAES128, crypteCTR)
 	dbgVérifieEgalité(clair, msg, "AES-128-CTR : round-trip restitue le clair")
 FIN
 
 
 // AES-128-GCM : round-trip nominal (mode authentifié, sans padding).
 PROCEDURE PUBLIQUE scenario_aes128_gcm()
-	msg est une chaîne = "aes128 gcm auth"
-	cle est une chaîne = "cle-128"
-	buf est un buffer = CrypteStandard(msg, cle, crypteAES128, crypteGCM)
-	clair est un buffer = DécrypteStandard(buf, cle, crypteAES128, crypteGCM)
+	msg   est une chaîne = "aes128 gcm auth"
+	cle   est une chaîne = "cle-128"
+	buf   est un buffer  = CrypteStandard(msg, cle, crypteAES128, crypteGCM)
+	clair est un buffer  = DécrypteStandard(buf, cle, crypteAES128, crypteGCM)
 	dbgVérifieEgalité(clair, msg, "AES-128-GCM : round-trip restitue le clair")
 FIN
 
@@ -62,7 +62,7 @@ FIN
 PROCEDURE PUBLIQUE scenario_aes256_cbc_pkcs()
 	msg est une chaîne = "aes256 cbc pkcs"
 	cle est une chaîne = "cle-256-longue"
-	buf est un buffer = CrypteStandard(msg, cle, crypteAES256, crypteCBC, cryptePaddingPKCS)
+	buf est un buffer  = CrypteStandard(msg, cle, crypteAES256, crypteCBC, cryptePaddingPKCS)
 	dbgVérifieVrai(Taille(buf) > 0, "AES-256-CBC-PKCS : buffer chiffré non vide")
 	clair est un buffer = DécrypteStandard(buf, cle, crypteAES256, crypteCBC, cryptePaddingPKCS)
 	dbgVérifieEgalité(clair, msg, "AES-256-CBC-PKCS : round-trip restitue le clair")
@@ -71,40 +71,40 @@ FIN
 
 // AES-256-CBC-Zéro : round-trip nominal.
 PROCEDURE PUBLIQUE scenario_aes256_cbc_zero()
-	msg est une chaîne = "aes256 cbc zero"
-	cle est une chaîne = "cle-256-longue"
-	buf est un buffer = CrypteStandard(msg, cle, crypteAES256, crypteCBC, cryptePaddingZéro)
-	clair est un buffer = DécrypteStandard(buf, cle, crypteAES256, crypteCBC, cryptePaddingZéro)
+	msg   est une chaîne = "aes256 cbc zero"
+	cle   est une chaîne = "cle-256-longue"
+	buf   est un buffer  = CrypteStandard(msg, cle, crypteAES256, crypteCBC, cryptePaddingZéro)
+	clair est un buffer  = DécrypteStandard(buf, cle, crypteAES256, crypteCBC, cryptePaddingZéro)
 	dbgVérifieEgalité(clair, msg, "AES-256-CBC-Zéro : round-trip restitue le clair")
 FIN
 
 
 // AES-256-CFB : round-trip nominal.
 PROCEDURE PUBLIQUE scenario_aes256_cfb()
-	msg est une chaîne = "aes256 cfb flux"
-	cle est une chaîne = "cle-256-longue"
-	buf est un buffer = CrypteStandard(msg, cle, crypteAES256, crypteCFB)
-	clair est un buffer = DécrypteStandard(buf, cle, crypteAES256, crypteCFB)
+	msg   est une chaîne = "aes256 cfb flux"
+	cle   est une chaîne = "cle-256-longue"
+	buf   est un buffer  = CrypteStandard(msg, cle, crypteAES256, crypteCFB)
+	clair est un buffer  = DécrypteStandard(buf, cle, crypteAES256, crypteCFB)
 	dbgVérifieEgalité(clair, msg, "AES-256-CFB : round-trip restitue le clair")
 FIN
 
 
 // AES-256-CTR : round-trip nominal.
 PROCEDURE PUBLIQUE scenario_aes256_ctr()
-	msg est une chaîne = "aes256 ctr flux"
-	cle est une chaîne = "cle-256-longue"
-	buf est un buffer = CrypteStandard(msg, cle, crypteAES256, crypteCTR)
-	clair est un buffer = DécrypteStandard(buf, cle, crypteAES256, crypteCTR)
+	msg   est une chaîne = "aes256 ctr flux"
+	cle   est une chaîne = "cle-256-longue"
+	buf   est un buffer  = CrypteStandard(msg, cle, crypteAES256, crypteCTR)
+	clair est un buffer  = DécrypteStandard(buf, cle, crypteAES256, crypteCTR)
 	dbgVérifieEgalité(clair, msg, "AES-256-CTR : round-trip restitue le clair")
 FIN
 
 
 // AES-256-GCM : round-trip nominal.
 PROCEDURE PUBLIQUE scenario_aes256_gcm()
-	msg est une chaîne = "aes256 gcm auth"
-	cle est une chaîne = "cle-256-longue"
-	buf est un buffer = CrypteStandard(msg, cle, crypteAES256, crypteGCM)
-	clair est un buffer = DécrypteStandard(buf, cle, crypteAES256, crypteGCM)
+	msg   est une chaîne = "aes256 gcm auth"
+	cle   est une chaîne = "cle-256-longue"
+	buf   est un buffer  = CrypteStandard(msg, cle, crypteAES256, crypteGCM)
+	clair est un buffer  = DécrypteStandard(buf, cle, crypteAES256, crypteGCM)
 	dbgVérifieEgalité(clair, msg, "AES-256-GCM : round-trip restitue le clair")
 FIN
 
@@ -114,15 +114,15 @@ FIN
 // Sans paramètres optionnels : le comportement reste AES-256-CBC (compatibilité
 // des données existantes préservée).
 PROCEDURE PUBLIQUE scenario_defaut_preserve()
-	msg est une chaîne = "defaut aes256 cbc"
-	cle est une chaîne = "cle-defaut"
-	buf est un buffer = CrypteStandard(msg, cle)
-	clair est un buffer = DécrypteStandard(buf, cle)
+	msg   est une chaîne = "defaut aes256 cbc"
+	cle   est une chaîne = "cle-defaut"
+	buf   est un buffer  = CrypteStandard(msg, cle)
+	clair est un buffer  = DécrypteStandard(buf, cle)
 	dbgVérifieEgalité(clair, msg, "appel sans params : round-trip AES-256-CBC préservé")
 
 	// Le buffer chiffré avec défaut est déchiffrable avec AES-256-CBC explicite
 	// (et inversement) — même algorithme sous-jacent.
-	bufExplicite est un buffer = CrypteStandard(msg, cle, crypteAES256, crypteCBC)
+	bufExplicite   est un buffer = CrypteStandard(msg, cle, crypteAES256, crypteCBC)
 	clairExplicite est un buffer = DécrypteStandard(bufExplicite, cle)
 	dbgVérifieEgalité(clairExplicite, msg, "buffer AES-256-CBC explicite déchiffrable avec défaut")
 FIN
@@ -140,8 +140,8 @@ PROCEDURE PUBLIQUE scenario_distinction_algo_observable()
 	buf256 est un buffer = CrypteStandard(msg, cle, crypteAES256, crypteCBC)
 
 	ErreurRAZ()
-	resultatMismatch est un buffer = DécrypteStandard(buf256, cle, crypteAES128, crypteCBC)
-	bErreur est un booléen = ErreurDétectée
+	resultatMismatch est un buffer  = DécrypteStandard(buf256, cle, crypteAES128, crypteCBC)
+	bErreur          est un booléen = ErreurDétectée
 
 	// Observable : soit une erreur a été levée, soit le résultat n'est pas le clair d'origine.
 	// On ne teste pas le détail d'implémentation, seulement que l'opération mismatch
@@ -162,7 +162,7 @@ FIN
 PROCEDURE PUBLIQUE scenario_gcm_rejet_alteration()
 	msg est une chaîne = "message gcm authentifie"
 	cle est une chaîne = "cle-gcm"
-	buf est un buffer = CrypteStandard(msg, cle, crypteAES256, crypteGCM)
+	buf est un buffer  = CrypteStandard(msg, cle, crypteAES256, crypteGCM)
 
 	// Format GCM : IV(12) || tag(16) || ciphertext
 	// On altère un octet dans la zone ciphertext (après les 28 premiers octets).
@@ -172,7 +172,7 @@ PROCEDURE PUBLIQUE scenario_gcm_rejet_alteration()
 
 	// Copier le buffer et modifier un octet dans le corps chiffré (position 30, base 1).
 	bufAltere est un buffer = buf
-	posAlt est un entier = 30
+	posAlt    est un entier = 30
 	SI tailleBuf <= 30 ALORS
 		posAlt = 29
 	FIN
@@ -181,8 +181,8 @@ PROCEDURE PUBLIQUE scenario_gcm_rejet_alteration()
 	BufferÉcritOctet(bufAltere, posAlt, octetOriginal || 0xFF)
 
 	ErreurRAZ()
-	clairAltere est un buffer = DécrypteStandard(bufAltere, cle, crypteAES256, crypteGCM)
-	bErreur est un booléen = ErreurDétectée
+	clairAltere est un buffer  = DécrypteStandard(bufAltere, cle, crypteAES256, crypteGCM)
+	bErreur     est un booléen = ErreurDétectée
 
 	// GCM DOIT rejeter : soit erreur, soit résultat vide.
 	// Il ne doit PAS retourner un clair (corrompu ou non).
@@ -198,7 +198,7 @@ FIN
 
 // Message vide avec chaque mode : le chiffrement doit fonctionner sans crash.
 PROCEDURE PRIVÉE scenario_message_vide_chaque_mode()
-	cle est une chaîne = "cle-vide"
+	cle  est une chaîne = "cle-vide"
 	vide est une chaîne = ""
 
 	bufCbc est un buffer = CrypteStandard(vide, cle, crypteAES256, crypteCBC)

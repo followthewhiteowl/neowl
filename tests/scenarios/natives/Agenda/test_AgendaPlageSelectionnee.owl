@@ -1,0 +1,50 @@
+// @sujet : AgendaPlageSélectionnée, OrganizerSelectedRange
+// @résumé : relit la date-heure de début ou de fin de la plage horaire
+// sélectionnée (souris) dans un champ Agenda. Aucune sélection de plage n'a
+// été effectuée dans ces scénarios (la sélection de plage se pose par souris
+// uniquement, cf. résolution canon du lot précédent — pas de setter
+// programmatique documenté) : seul le cas « aucune sélection » est couvert
+// ici. Le sentinel « aucune sélection » est modélisé par Null (convention
+// OWL pour l'absence de valeur typée, cf. test_dbgVerifieNull.owl), à
+// confirmer auprès du coordinator avant implémentation.
+//
+// Ressources DSL : FEN_Agenda.owl (FR) et FEN_AgendaEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_agendaPlageSelectionnee_aucuneSelection_rendDebutAbsent()
+	Ouvre(FEN_Agenda)
+
+	résultat est une dateheure = AgendaPlageSélectionnée(AGD_Principal, agDateDébut)
+	dbgVérifieNull(résultat, "aucune sélection de plage : AgendaPlageSélectionnée(agDateDébut) rend Null")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_agendaPlageSelectionnee_aucuneSelection_rendFinAbsente()
+	Ouvre(FEN_Agenda)
+
+	résultat est une dateheure = AgendaPlageSélectionnée(AGD_Principal, agDateFin)
+	dbgVérifieNull(résultat, "aucune sélection de plage : AgendaPlageSélectionnée(agDateFin) rend Null")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_organizerSelectedRange_bilingue_aucuneSelection()
+	Ouvre(FEN_AgendaEN)
+
+	résultat est une dateheure = OrganizerSelectedRange(AGD_EN, agDateDébut)
+	dbgVérifieNull(résultat, "OrganizerSelectedRange mirrors AgendaPlageSélectionnée")
+
+	Ferme(FEN_AgendaEN)
+FIN
+
+
+// Note : le 2e argument facultatif (<Début ou fin de la plage>) n'a pas de
+// défaut spécifié pour cette fonction (contrairement à
+// AgendaPosition, où le défaut agDateDébut est explicite). Pas de scénario
+// « appel sans argument » ici — fabriquer une assertion sans connaître le
+// défaut réel serait une tautologie. Remonté au coordinator.

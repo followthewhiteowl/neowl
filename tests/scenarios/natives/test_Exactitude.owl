@@ -13,9 +13,9 @@
 // Cibles [0,2,1] : 2 lignes sur 3 correctes -> exactitude 2/3.
 PROCEDURE PUBLIQUE scenario_exactitude_scores_2d()
 	matScores est une Matrice = [[2.0, 1.0, 0.0], [0.0, 1.0, 2.0], [1.0, 0.0, 0.0]]
-	preds est un Tenseur = Tenseur(matScores)
-	cibles est un Tenseur = Tenseur([0.0, 2.0, 1.0])
-	taux est un réel = Exactitude(preds, cibles)
+	preds     est un Tenseur  = Tenseur(matScores)
+	cibles    est un Tenseur  = Tenseur([0.0, 2.0, 1.0])
+	taux      est un réel     = Exactitude(preds, cibles)
 	dbgVérifieVrai(Abs(taux - 0.6666666666666666) < 0.0000001, "2 lignes correctes sur 3 -> ~0.6666667")
 FIN
 
@@ -23,9 +23,9 @@ FIN
 // Prédictions déjà sous forme d'indices 1D : mêmes classes [0,2,0] passées
 // directement, mêmes cibles [0,2,1] -> même exactitude 2/3 que la forme 2D.
 PROCEDURE PUBLIQUE scenario_exactitude_indices_1d()
-	preds est un Tenseur = Tenseur([0.0, 2.0, 0.0])
+	preds  est un Tenseur = Tenseur([0.0, 2.0, 0.0])
 	cibles est un Tenseur = Tenseur([0.0, 2.0, 1.0])
-	taux est un réel = Exactitude(preds, cibles)
+	taux   est un réel    = Exactitude(preds, cibles)
 	dbgVérifieVrai(Abs(taux - 0.6666666666666666) < 0.0000001, "indices [0,2,0] vs [0,2,1] -> ~0.6666667")
 FIN
 
@@ -33,18 +33,18 @@ FIN
 // Prédictions parfaites : chaque indice égale sa cible -> exactitude 1.0
 // exactement (valeur exacte, sans tolérance).
 PROCEDURE PUBLIQUE scenario_exactitude_parfaite()
-	preds est un Tenseur = Tenseur([3.0, 1.0, 0.0, 2.0])
+	preds  est un Tenseur = Tenseur([3.0, 1.0, 0.0, 2.0])
 	cibles est un Tenseur = Tenseur([3.0, 1.0, 0.0, 2.0])
-	taux est un réel = Exactitude(preds, cibles)
+	taux   est un réel    = Exactitude(preds, cibles)
 	dbgVérifieEgalité(taux, 1.0, "toutes les prédictions correctes -> exactitude 1.0")
 FIN
 
 
 // Exactement la moitié correcte : 4 exemples, 2 bons -> 0.5 exactement.
 PROCEDURE PUBLIQUE scenario_exactitude_moitie()
-	preds est un Tenseur = Tenseur([0.0, 1.0, 0.0, 1.0])
+	preds  est un Tenseur = Tenseur([0.0, 1.0, 0.0, 1.0])
 	cibles est un Tenseur = Tenseur([0.0, 0.0, 0.0, 0.0])
-	taux est un réel = Exactitude(preds, cibles)
+	taux   est un réel    = Exactitude(preds, cibles)
 	dbgVérifieEgalité(taux, 0.5, "2 exemples corrects sur 4 -> 0.5")
 FIN
 
@@ -57,9 +57,9 @@ FIN
 //   exemple 2 : réelle 1, prédite 0 -> [2][1]
 PROCEDURE PUBLIQUE scenario_matrice_confusion_scores_2d()
 	matScores est une Matrice = [[2.0, 1.0, 0.0], [0.0, 1.0, 2.0], [1.0, 0.0, 0.0]]
-	preds est un Tenseur = Tenseur(matScores)
-	cibles est un Tenseur = Tenseur([0.0, 2.0, 1.0])
-	conf est une Matrice = MatriceDeConfusion(preds, cibles)
+	preds     est un Tenseur  = Tenseur(matScores)
+	cibles    est un Tenseur  = Tenseur([0.0, 2.0, 1.0])
+	conf      est une Matrice = MatriceDeConfusion(preds, cibles)
 
 	dbgVérifieEgalité(conf..Lignes, 3, "3 classes -> 3 lignes")
 	dbgVérifieEgalité(conf..Colonnes, 3, "3 classes -> 3 colonnes")
@@ -78,9 +78,9 @@ FIN
 // Formes anglaises Accuracy / ConfusionMatrix : même calcul que leurs
 // équivalents français.
 PROCEDURE PUBLIQUE scenario_formes_anglaises()
-	preds est un Tenseur = Tenseur([0.0, 2.0, 0.0])
+	preds  est un Tenseur = Tenseur([0.0, 2.0, 0.0])
 	cibles est un Tenseur = Tenseur([0.0, 2.0, 1.0])
-	taux est un réel = Accuracy(preds, cibles)
+	taux   est un réel    = Accuracy(preds, cibles)
 	dbgVérifieVrai(Abs(taux - 0.6666666666666666) < 0.0000001, "Accuracy = Exactitude")
 
 	conf est une Matrice = ConfusionMatrix(preds, cibles)
@@ -96,9 +96,9 @@ FIN
 // un seul 1 en [4][4], tout le reste à zéro.
 PROCEDURE PRIVÉE scenario_edge_classe_absente()
 	matScores est une Matrice = [[0.0, 0.0, 0.0, 5.0], [0.0, 0.0, 0.0, 9.0]]
-	preds est un Tenseur = Tenseur(matScores)
-	cibles est un Tenseur = Tenseur([3.0, 3.0])
-	conf est une Matrice = MatriceDeConfusion(preds, cibles)
+	preds     est un Tenseur  = Tenseur(matScores)
+	cibles    est un Tenseur  = Tenseur([3.0, 3.0])
+	conf      est une Matrice = MatriceDeConfusion(preds, cibles)
 	dbgVérifieEgalité(conf..Lignes, 4, "4 classes déduites des colonnes")
 	dbgVérifieEgalité(conf..Colonnes, 4, "4 classes déduites des colonnes")
 	dbgVérifieEgalité(conf[4][4], 2.0, "2 exemples réelle 3 prédite 3")
@@ -111,9 +111,9 @@ FIN
 // instruction (la sentinelle d'erreur fraîche ne survit qu'à un OP_CALL).
 PROCEDURE PRIVÉE scenario_edge_tailles_incoherentes()
 	ErreurRAZ()
-	preds est un Tenseur = Tenseur([0.0, 1.0, 0.0])
+	preds  est un Tenseur = Tenseur([0.0, 1.0, 0.0])
 	cibles est un Tenseur = Tenseur([0.0])
-	taux est un réel = Exactitude(preds, cibles)
+	taux   est un réel    = Exactitude(preds, cibles)
 	dbgVérifieVrai(ErreurDétectée, "tailles incohérentes -> ErreurDétectée")
 FIN
 
@@ -123,9 +123,9 @@ FIN
 PROCEDURE PRIVÉE scenario_edge_cibles_2d_refusees()
 	ErreurRAZ()
 	matScores est une Matrice = [[2.0, 1.0], [0.0, 1.0]]
-	preds est un Tenseur = Tenseur(matScores)
+	preds     est un Tenseur  = Tenseur(matScores)
 	matCibles est une Matrice = [[1.0, 0.0], [0.0, 1.0]]
-	cibles est un Tenseur = Tenseur(matCibles)
-	taux est un réel = Exactitude(preds, cibles)
+	cibles    est un Tenseur  = Tenseur(matCibles)
+	taux      est un réel     = Exactitude(preds, cibles)
 	dbgVérifieVrai(ErreurDétectée, "cibles 2D -> ErreurDétectée")
 FIN

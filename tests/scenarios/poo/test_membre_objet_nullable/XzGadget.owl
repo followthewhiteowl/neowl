@@ -1,0 +1,14 @@
+// Classe auxiliaire a constructeur par defaut, utilisee comme type d'un
+// membre-objet nullable (cf. XzBoite).
+XzGadget est une Classe
+PUBLIC
+	nSerie est un entier
+
+	PROCEDURE Constructeur()
+		:nSerie = 7
+	FIN
+
+	PROCEDURE LitSerie() : entier
+		RENVOYER :nSerie
+	FIN
+FIN

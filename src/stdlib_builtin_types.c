@@ -301,6 +301,10 @@ static ObjInstance* build_Projet_template(void) {
      * Reecrit par le bloc PROPRIETES (liste de chemins). */
     ObjArray* polices = obj_new_array();
     inst_field_set_value(tpl, "Polices", OBJ_VAL(polices));
+    /*  — Ressources : tableau vide par defaut (projet sans
+     * ressource declaree). Reecrit par le bloc PROPRIETES (liste de chemins). */
+    ObjArray* ressources = obj_new_array();
+    inst_field_set_value(tpl, "Ressources", OBJ_VAL(ressources));
     /*  — PropriétésPersonnaliséesTousChamps : tableau des noms de props
      * custom declarees (vide par defaut). Reecrit par le bloc PROPRIETES. */
     ObjArray* customProps = obj_new_array();
@@ -1551,6 +1555,138 @@ static ObjInstance* build_styleKanban_template(void) {
     return tpl;
 }
 
+/* styleAgendaGrille — grille horaire du Champ Agenda. Feuilles plates :
+ * couleurs de fond/traits + bornes de la plage ouvrable. Sentinelles -1 = « non pose ». */
+static ObjInstance* build_styleAgendaGrille_template(void) {
+    ObjString* name = obj_copy_string("styleAgendaGrille", 17);
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    inst_field_set_int(tpl, "CouleurGouttiere",      -1);
+    inst_field_set_int(tpl, "CouleurFond",           -1);
+    inst_field_set_int(tpl, "CouleurHorsPlage",      -1);
+    inst_field_set_int(tpl, "DebutPlage",            -1);
+    inst_field_set_int(tpl, "FinPlage",              -1);
+    inst_field_set_int(tpl, "CouleurTraitHeure",     -1);
+    inst_field_set_int(tpl, "CouleurTraitDemiHeure", -1);
+    inst_field_set_int(tpl, "CouleurTraitColonne",   -1);
+    vm_pop();
+    return tpl;
+}
+
+/* styleAgendaEntete — bandeau d'en-tete des colonnes-jours. Feuilles
+ * plates : couleurs jour/date/heure, accent du jour courant, hauteur du bandeau,
+ * largeur de la gouttiere des heures. Sentinelles -1 = « non pose ». */
+static ObjInstance* build_styleAgendaEntete_template(void) {
+    ObjString* name = obj_copy_string("styleAgendaEntete", 17);
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    inst_field_set_int(tpl, "CouleurJour",           -1);
+    inst_field_set_int(tpl, "CouleurDate",           -1);
+    inst_field_set_int(tpl, "CouleurFondAujourdhui", -1);
+    inst_field_set_int(tpl, "CouleurAujourdhui",     -1);
+    inst_field_set_int(tpl, "Hauteur",               -1);
+    inst_field_set_int(tpl, "LargeurGouttiere",      -1);
+    inst_field_set_int(tpl, "CouleurHeure",          -1);
+    vm_pop();
+    return tpl;
+}
+
+/* styleAgendaCarte — carte de rendez-vous (etat de base). Feuilles
+ * plates : fond/bordure/arrondi/accent/titre/heure + pourcentage de teinte du
+ * fond vers l'accent. Sentinelles -1 = « non pose ». */
+static ObjInstance* build_styleAgendaCarte_template(void) {
+    ObjString* name = obj_copy_string("styleAgendaCarte", 16);
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    inst_field_set_int(tpl, "CouleurFond",       -1);
+    inst_field_set_int(tpl, "CouleurBordure",    -1);
+    inst_field_set_int(tpl, "Arrondi",           -1);
+    inst_field_set_int(tpl, "CouleurAccent",     -1);
+    inst_field_set_int(tpl, "CouleurTitre",      -1);
+    inst_field_set_int(tpl, "CouleurHeure",      -1);
+    inst_field_set_int(tpl, "PourcentageTeinte", -1);
+    vm_pop();
+    return tpl;
+}
+
+/* styleAgendaCarteEtat — surcharge plate d'une carte de rendez-vous
+ * sous interaction (CarteSélectionnée) : CouleurBordure. Sentinelle -1 = « non pose ». */
+static ObjInstance* build_styleAgendaCarteEtat_template(void) {
+    ObjString* name = obj_copy_string("styleAgendaCarteEtat", 20);
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    inst_field_set_int(tpl, "CouleurBordure", -1);
+    vm_pop();
+    return tpl;
+}
+
+/* styleAgendaApercu — apercu de geste (creation/deplacement/redim).
+ * Feuilles plates : remplissage/bordure/texte. Sentinelles -1 = « non pose ». */
+static ObjInstance* build_styleAgendaApercu_template(void) {
+    ObjString* name = obj_copy_string("styleAgendaApercu", 17);
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    inst_field_set_int(tpl, "CouleurFond",    -1);
+    inst_field_set_int(tpl, "CouleurBordure", -1);
+    inst_field_set_int(tpl, "CouleurTexte",   -1);
+    vm_pop();
+    return tpl;
+}
+
+/* styleAgenda — modele de style typé du Champ Agenda. Cinq
+ * sous-elements : Grille, Entête, Carte, CarteSélectionnée, Aperçu. Surcharge le
+ * defaut (owl_ui_agenda_default_style), feuille par feuille (sentinelle -1 =
+ * defaut inchange). */
+static ObjInstance* build_styleAgenda_template(void) {
+    ObjString* name = obj_copy_string("styleAgenda", 11);
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    {
+        ObjInstance* g = build_styleAgendaGrille_template();
+        vm_push(OBJ_VAL(g));
+        set_field_instance(tpl, "Grille", g);
+        vm_pop();
+    }
+    {
+        ObjInstance* e = build_styleAgendaEntete_template();
+        vm_push(OBJ_VAL(e));
+        set_field_instance(tpl, "Entete", e);
+        vm_pop();
+    }
+    {
+        ObjInstance* c = build_styleAgendaCarte_template();
+        vm_push(OBJ_VAL(c));
+        set_field_instance(tpl, "Carte", c);
+        vm_pop();
+    }
+    {
+        ObjInstance* sel = build_styleAgendaCarteEtat_template();
+        vm_push(OBJ_VAL(sel));
+        set_field_instance(tpl, "CarteSelectionnee", sel);
+        vm_pop();
+    }
+    {
+        ObjInstance* ap = build_styleAgendaApercu_template();
+        vm_push(OBJ_VAL(ap));
+        set_field_instance(tpl, "Apercu", ap);
+        vm_pop();
+    }
+    vm_pop();
+    return tpl;
+}
+
 /* styleCalendrierCellule — brique texte d'une categorie de cellule
  * du Calendrier (jour, week-end, en-tete, ...). Feuilles plates CouleurFond /
  * Couleur + sous-objet Police (surcharge). Sentinelles -1 = « non pose ». */
@@ -2036,6 +2172,7 @@ static ObjInstance* build_CommandeOptions_template(void) {
     inst_field_set_int(tpl, "Timeout", 0);
     inst_field_set_str(tpl, "EntreeStandard", "");
     set_field_assoc_chaines(tpl, "Environnement");
+    inst_field_set_bool(tpl, "Detache", false);
 
     return tpl;
 }
@@ -2054,6 +2191,10 @@ static ObjInstance* build_AWSSession_template(void) {
     inst_field_set_str(tpl, "CleSecrete", "");
     inst_field_set_str(tpl, "Jeton",      "");
     inst_field_set_str(tpl, "Endpoint",   "");
+    /* Timeouts : 0 = non posé. Le plancher effectif (20000 ms) vit sur le
+     * gabarit httpRequête, pas sur la session. */
+    inst_field_set_int(tpl, "TimeoutConnexion", 0);
+    inst_field_set_int(tpl, "DureeNonReponse",  0);
     return tpl;
 }
 
@@ -2317,6 +2458,7 @@ static const OwlField FIELDS_CommandeOptions[] = {
     {"Timeout",           NULL,                "entier", "0", "délai maximal en millisecondes avant de tuer le process (0 = illimité)", "maximum delay in milliseconds before killing the process (0 = unlimited)", .nameEN="Timeout"},
     {"EntreeStandard",    "EntréeStandard",    "chaîne", "\"\"", "texte écrit sur l'entrée standard du process, puis l'entrée est fermée", "text written to the process standard input, then the input is closed", .nameEN="StandardInput"},
     {"Environnement",     NULL,                "tableau associatif de chaînes", "", "variables d'environnement ajoutées ou écrasées en plus de l'environnement hérité (overlay)", "environment variables added to or overriding the inherited environment (overlay)", .nameEN="Environment"},
+    {"Detache",           "Détaché",           "booléen", "Faux", "lance le programme sans attendre sa fin et rend la main aussitôt avec son PID (les flux ne sont pas capturés, Timeout et EntréeStandard sont ignorés)", "launches the program without waiting for it to finish and returns immediately with its PID (streams are not captured, Timeout and StandardInput are ignored)", .nameEN="Detached"},
     {0},
 };
 
@@ -2326,6 +2468,8 @@ static const OwlField FIELDS_AWSSession[] = {
     {"CleSecrete", "CléSecrète", "chaîne", "\"\"", "clé d'accès secrète", "secret access key", .nameEN="SecretKey"},
     {"Jeton",      NULL,         "chaîne", "\"\"", "jeton de session optionnel (credentials temporaires)", "optional session token (temporary credentials)", .nameEN="Token"},
     {"Endpoint",   NULL,         "chaîne", "\"\"", "endpoint personnalisé (vide = dérivé du service et de la région)", "custom endpoint (empty = derived from service and region)", .nameEN="Endpoint"},
+    {"TimeoutConnexion", NULL,   "entier", "0", "timeout de connexion en ms appliqué aux requêtes de la session (0 = non posé, le gabarit fait plancher)", "connection timeout in ms applied to the session requests (0 = unset, the request template is the floor)", .nameEN="ConnectionTimeout"},
+    {"DureeNonReponse", "DuréeNonRéponse", "entier", "0", "timeout de réponse en ms appliqué aux requêtes de la session (0 = non posé, le gabarit fait plancher)", "response timeout in ms applied to the session requests (0 = unset, the request template is the floor)", .nameEN="Timeout"},
     {0},
 };
 
@@ -2503,6 +2647,188 @@ static const OwlField FIELDS_kanbanCarte[] = {
     {"Visible",        NULL,             "booléen",   "Vrai",
      "Vrai si la carte est affichée", "True if the card is displayed",
      .nameEN="Visible"},
+    {0},
+};
+
+/* ================================================================
+ * Agenda / Planning — types données partagés : rendez-vous + récurrence.
+ *
+ * RendezVous est la fiche de donnée pure d'un rendez-vous (titre, période,
+ * catégorie, présentation...). Type partagé entre les champs Agenda et
+ * Planning (nom canon non préfixé). Il agrège une sous-instance Répétition
+ * (récurrence) accessible en `..Répétition`, et une propriété ..ID en lecture
+ * seule : son identité est attribuée par le champ qui le porte (valeur de
+ * vérité interne _id, défaut ""). Le getter computé fn_agendardv_id la lit ;
+ * l'écriture est refusée compile-time (computeGetter ⇒ readonly, ).
+ * Aucun rendu ni moteur de récurrence ici : affichage et planification
+ * relèvent du champ porteur (lots séparés).
+ *
+ * Répétition décrit la récurrence (fréquence, intervalle, bornes,
+ * exceptions). DÉCLARÉ seulement — pas de moteur d'expansion en occurrences.
+ * ================================================================ */
+
+/* ..ID : getter computé (lecture de la valeur de vérité interne _id), branché
+ * via FIELDS_rendezVous. Rend "" tant qu'aucune identité n'est posée. */
+static Value fn_agendardv_id(int argCount, Value* args) {
+    if (argCount >= 1 && IS_INSTANCE(args[0])) {
+        Value v;
+        if (kanban_field_value(AS_INSTANCE(args[0]), "_id", &v)) return v;
+    }
+    return OBJ_VAL(obj_copy_string("", 0));
+}
+
+/* Répétition — instance fraîche. Défauts canon de la référence :
+ * Type="AUCUNE", Intervalle=1, ModeMensuel="DATE", RangSemaine=1,
+ * JourSemaine=1, le reste à zéro, Exceptions = tableau vide. */
+static ObjInstance* build_repetition_instance(void) {
+    const char* nm = "R\xc3\xa9p\xc3\xa9tition";  /* Répétition */
+    ObjString* name = obj_copy_string(nm, (int)strlen(nm));
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    inst_field_set_str(tpl, "Type",              "AUCUNE");
+    inst_field_set_int(tpl, "Intervalle",        1);
+    inst_field_set_int(tpl, "JoursSemaine",      0);
+    inst_field_set_str(tpl, "ModeMensuel",       "DATE");
+    inst_field_set_int(tpl, "RangSemaine",       1);
+    inst_field_set_int(tpl, "JourSemaine",       1);
+    inst_field_set_int(tpl, "NombreOccurrences", 0);
+    inst_field_set_str(tpl, "DateFin",           "");
+    {
+        ObjArray* exc = obj_new_array();
+        vm_push(OBJ_VAL(exc));
+        inst_field_set_value(tpl, "Exceptions", OBJ_VAL(exc));
+        vm_pop();
+    }
+    vm_pop();
+    return tpl;
+}
+
+/* RendezVous — instance fraîche (sous-instance récurrence neuve, ID
+ * vide). Sert de template vm.types (résolution de chaîne `rdv..Répétition..X`
+ * au compile) et de corps de la factory runtime. */
+static ObjInstance* build_rendezVous_instance(void) {
+    const char* nm = "RendezVous";
+    ObjString* name = obj_copy_string(nm, (int)strlen(nm));
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    inst_field_set_str(tpl, "Titre",          "");
+    inst_field_set_str(tpl, "Contenu",        "");
+    inst_field_set_str(tpl, "DateDebut",      "");
+    inst_field_set_str(tpl, "DateFin",        "");
+    inst_field_set_bool(tpl, "JourneeEntiere", false);
+    inst_field_set_str(tpl, "Categorie",      "");
+    inst_field_set_str(tpl, "Lieu",           "");
+    inst_field_set_str(tpl, "CouleurFond",    "");
+    inst_field_set_str(tpl, "CouleurTexte",   "");
+    inst_field_set_str(tpl, "Bulle",          "");
+    inst_field_set_bool(tpl, "LectureSeule",  false);
+    inst_field_set_int(tpl, "Priorite",       0);
+    inst_field_set_int(tpl, "Statut",         0);
+    {
+        ObjInstance* sub = build_repetition_instance();
+        set_field_instance(tpl, "Repetition", sub);
+    }
+    /* Valeur de vérité de la propriété RO ..ID (shadow par le getter computé). */
+    inst_field_set_str(tpl, "_id", "");
+    vm_pop();
+    return tpl;
+}
+
+/* Factories arité 0 émises par le compilateur pour `x est un/une <type>` :
+ * instance FRAÎCHE à chaque déclaration (sous-instances neuves). */
+static Value fn_repetition_nouveau(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(build_repetition_instance());
+}
+static Value fn_rendezVous_nouveau(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    return OBJ_VAL(build_rendezVous_instance());
+}
+
+static const OwlField FIELDS_repetition[] = {
+    {"Type",              NULL, "chaîne",    "\"AUCUNE\"",
+     "fréquence de base de la récurrence (ex. AUCUNE, JOUR, SEMAINE, MOIS, ANNEE)",
+     "base frequency of the recurrence (e.g. NONE, DAY, WEEK, MONTH, YEAR)",
+     .nameEN="Type"},
+    {"Intervalle",        NULL, "entier",    "1",
+     "intervalle entre deux occurrences, exprimé dans l'unité du type",
+     "interval between two occurrences, expressed in the unit of the type",
+     .nameEN="Interval"},
+    {"JoursSemaine",      NULL, "entier",    "0",
+     "jours de la semaine retenus, en combinaison de bits (lundi=1 … dimanche=7 ; chaque jour ajoute 2^(jour-1)), pour une récurrence hebdomadaire",
+     "weekdays kept, as a bit combination (Monday=1 … Sunday=7; each day adds 2^(day-1)), for a weekly recurrence",
+     .nameEN="WeekDays"},
+    {"ModeMensuel",       NULL, "chaîne",    "\"DATE\"",
+     "mode d'une récurrence mensuelle : par date du mois ou par rang de jour",
+     "mode of a monthly recurrence: by day-of-month or by weekday rank",
+     .nameEN="MonthlyMode"},
+    {"RangSemaine",       NULL, "entier",    "1",
+     "rang de la semaine dans le mois (1 à 5), pour le mode mensuel par rang",
+     "week rank within the month (1 to 5), for the monthly-by-rank mode",
+     .nameEN="WeekRank"},
+    {"JourSemaine",       NULL, "entier",    "1",
+     "jour de la semaine ciblé, pour le mode mensuel par rang",
+     "targeted weekday, for the monthly-by-rank mode",
+     .nameEN="WeekDay"},
+    {"NombreOccurrences", NULL, "entier",    "0",
+     "nombre d'occurrences générées (0 = non borné par un compte)",
+     "number of generated occurrences (0 = not bounded by a count)",
+     .nameEN="OccurrenceCount"},
+    {"DateFin",           NULL, "dateheure", "\"\"",
+     "date de fin de la récurrence (distincte de la fin d'un rendez-vous)",
+     "end date of the recurrence (distinct from an appointment's end)",
+     .nameEN="EndDate"},
+    {"Exceptions",        NULL, "tableau",   "[]",
+     "dates exclues de la récurrence (liste, vide par défaut)",
+     "dates excluded from the recurrence (list, empty by default)",
+     .nameEN="Exceptions"},
+    {0},
+};
+
+static const OwlField FIELDS_rendezVous[] = {
+    {"Titre",          NULL,            "chaîne",    "\"\"",
+     "titre du rendez-vous", "appointment title", .nameEN="Title"},
+    {"Contenu",        NULL,            "chaîne",    "\"\"",
+     "contenu détaillé du rendez-vous, stocké tel quel", "detailed appointment content, stored verbatim",
+     .nameEN="Content"},
+    {"DateDebut",      "DateDébut",     "dateheure", "\"\"",
+     "début du rendez-vous", "appointment start", .nameEN="StartDate"},
+    {"DateFin",        NULL,            "dateheure", "\"\"",
+     "fin du rendez-vous (borne exclusive, stockée telle quelle)",
+     "appointment end (exclusive bound, stored verbatim)", .nameEN="EndDate"},
+    {"JourneeEntiere", "JournéeEntière", "booléen",  "Faux",
+     "Vrai si le rendez-vous couvre la journée entière", "True if the appointment spans the whole day",
+     .nameEN="AllDay"},
+    {"Categorie",      "Catégorie",     "chaîne",    "\"\"",
+     "catégorie du rendez-vous", "appointment category", .nameEN="Category"},
+    {"Lieu",           NULL,            "chaîne",    "\"\"",
+     "lieu du rendez-vous", "appointment location", .nameEN="Location"},
+    {"CouleurFond",    NULL,            "chaîne",    "\"\"",
+     "couleur de fond du rendez-vous", "appointment background color", .nameEN="BackgroundColor"},
+    {"CouleurTexte",   NULL,            "chaîne",    "\"\"",
+     "couleur du texte du rendez-vous", "appointment text color", .nameEN="TextColor"},
+    {"Bulle",          NULL,            "chaîne",    "\"\"",
+     "texte d'info-bulle du rendez-vous", "appointment tooltip text", .nameEN="Tooltip"},
+    {"LectureSeule",   NULL,            "booléen",   "Faux",
+     "Vrai si le rendez-vous est en lecture seule", "True if the appointment is read-only",
+     .nameEN="ReadOnly"},
+    {"Priorite",       "Priorité",      "entier",    "0",
+     "priorité du rendez-vous", "appointment priority", .nameEN="Priority"},
+    {"Statut",         NULL,            "entier",    "0",
+     "statut du rendez-vous (code entier)", "appointment status (integer code)",
+     .nameEN="Status"},
+    {"Repetition",     "Répétition",    "Répétition", "récurrence par défaut",
+     "récurrence du rendez-vous (sous-objet Répétition)",
+     "recurrence of the appointment (Répétition sub-object)",
+     .nameEN="Recurrence"},
+    {"ID",             NULL,            "chaîne",    "\"\"",
+     "identité du rendez-vous dans son champ Agenda (lecture seule)",
+     "identity of the appointment within its Agenda field (read-only)",
+     .nameEN="ID", .computeGetter=fn_agendardv_id},
     {0},
 };
 
@@ -2745,6 +3071,16 @@ static const char* const ALIAS_styleKanbanColonne[]          = { "styleKanbanCol
 static const char* const ALIAS_styleKanbanCarte[]            = { "styleKanbanCard", NULL };
 static const char* const ALIAS_styleKanbanCarteEtat[]        = { "styleKanbanCardState", NULL };
 static const char* const ALIAS_styleKanbanCarteEnDeplacement[] = { "styleKanbanDraggedCard", NULL };
+
+/*  — styleAgenda : type racine avec forme EN distincte ("organizerStyle",
+ * coherente avec le Champ Agenda ⇄ Organizer), sous-types avec formes EN
+ * parent-prefixees (styleOrganizer*). */
+static const char* const ALIAS_styleAgenda[]           = { "organizerStyle", NULL };
+static const char* const ALIAS_styleAgendaGrille[]     = { "styleOrganizerGrid", NULL };
+static const char* const ALIAS_styleAgendaEntete[]     = { "styleOrganizerHeader", NULL };
+static const char* const ALIAS_styleAgendaCarte[]      = { "styleOrganizerCard", NULL };
+static const char* const ALIAS_styleAgendaCarteEtat[]  = { "styleOrganizerCardState", NULL };
+static const char* const ALIAS_styleAgendaApercu[]     = { "styleOrganizerPreview", NULL };
 
 /*  — styleCalendrier : type racine avec forme EN distincte
  * ("Calendar"), sous-types avec formes EN parent-prefixees. */
@@ -3633,6 +3969,167 @@ static const OwlField FIELDS_styleKanban[] = {
     {0},
 };
 
+/* styleAgendaGrille — grille horaire : couleurs de fond + traits
+ * et bornes de la plage ouvrable (en minutes depuis minuit). */
+static const OwlField FIELDS_styleAgendaGrille[] = {
+    {"CouleurGouttiere", NULL, "entier", "-1",
+     "Couleur de fond de la gouttière des heures, colonne de gauche (RVB packé BGR ; -1 = défaut).",
+     "Background color of the hours gutter, left column (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="GutterColor"},
+    {"CouleurFond", NULL, "entier", "-1",
+     "Couleur de fond des cellules de la grille (RVB packé BGR ; -1 = défaut).",
+     "Background color of the grid cells (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="BackgroundColor"},
+    {"CouleurHorsPlage", NULL, "entier", "-1",
+     "Teinte des heures hors de la plage ouvrable (RVB packé BGR ; -1 = défaut).",
+     "Tint of the hours outside the working range (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="OffHoursColor"},
+    {"DebutPlage", "D\xc3\xa9""butPlage", "entier", "-1",
+     "Début de la plage ouvrable en minutes depuis minuit (-1 = défaut).",
+     "Working range start in minutes since midnight (-1 = default).",
+     .nameEN="RangeStart"},
+    {"FinPlage", NULL, "entier", "-1",
+     "Fin de la plage ouvrable en minutes depuis minuit (-1 = défaut).",
+     "Working range end in minutes since midnight (-1 = default).",
+     .nameEN="RangeEnd"},
+    {"CouleurTraitHeure", NULL, "entier", "-1",
+     "Couleur du trait horaire plein (RVB packé BGR ; -1 = défaut).",
+     "Color of the solid hour line (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="HourLineColor"},
+    {"CouleurTraitDemiHeure", NULL, "entier", "-1",
+     "Couleur du trait de demi-heure atténué (RVB packé BGR ; -1 = défaut).",
+     "Color of the faint half-hour line (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="HalfHourLineColor"},
+    {"CouleurTraitColonne", NULL, "entier", "-1",
+     "Couleur du trait vertical entre les colonnes-jours (RVB packé BGR ; -1 = défaut).",
+     "Color of the vertical line between day columns (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="ColumnLineColor"},
+    {0},
+};
+
+/* styleAgendaEntete — bandeau d'en-tete des colonnes-jours : couleurs
+ * de texte, accent du jour courant, hauteur du bandeau, largeur de gouttiere. */
+static const OwlField FIELDS_styleAgendaEntete[] = {
+    {"CouleurJour", NULL, "entier", "-1",
+     "Couleur du nom du jour, étage haut de l'en-tête (RVB packé BGR ; -1 = défaut).",
+     "Color of the day name, top row of the header (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="DayColor"},
+    {"CouleurDate", NULL, "entier", "-1",
+     "Couleur du numéro de date, étage bas de l'en-tête (RVB packé BGR ; -1 = défaut).",
+     "Color of the date number, bottom row of the header (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="DateColor"},
+    {"CouleurFondAujourdhui", NULL, "entier", "-1",
+     "Teinte du fond de la colonne du jour courant (RVB packé BGR ; -1 = défaut).",
+     "Tint of the current day column background (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="TodayBackgroundColor"},
+    {"CouleurAujourdhui", NULL, "entier", "-1",
+     "Couleur d'accent du jour courant, date et trait d'heure (RVB packé BGR ; -1 = défaut).",
+     "Accent color of the current day, date and current-time line (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="TodayColor"},
+    {"Hauteur", NULL, "entier", "-1",
+     "Hauteur du bandeau d'en-tête en pixels (-1 = défaut).",
+     "Header band height in pixels (-1 = default).",
+     .nameEN="Height"},
+    {"LargeurGouttiere", "LargeurGoutti\xc3\xa8re", "entier", "-1",
+     "Largeur de la gouttière des heures en pixels (-1 = défaut).",
+     "Width of the hours gutter in pixels (-1 = default).",
+     .nameEN="GutterWidth"},
+    {"CouleurHeure", NULL, "entier", "-1",
+     "Couleur des libellés d'heures dans la gouttière (RVB packé BGR ; -1 = défaut).",
+     "Color of the hour labels in the gutter (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="HourColor"},
+    {0},
+};
+
+/* styleAgendaCarte — carte de rendez-vous (etat de base) : fond,
+ * bordure, arrondi, accent, textes, pourcentage de teinte du fond vers l'accent. */
+static const OwlField FIELDS_styleAgendaCarte[] = {
+    {"CouleurFond", NULL, "entier", "-1",
+     "Couleur de fond par défaut de la carte, sans catégorie (RVB packé BGR ; -1 = défaut).",
+     "Default card background color, with no category (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="BackgroundColor"},
+    {"CouleurBordure", NULL, "entier", "-1",
+     "Couleur du cadre de la carte (RVB packé BGR ; -1 = défaut).",
+     "Card frame color (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="BorderColor"},
+    {"Arrondi", NULL, "entier", "-1",
+     "Rayon des coins de la carte en pixels (-1 = défaut).",
+     "Card corner radius in pixels (-1 = default).",
+     .nameEN="CornerRadius"},
+    {"CouleurAccent", NULL, "entier", "-1",
+     "Couleur d'accent par défaut, bande de gauche sans catégorie (RVB packé BGR ; -1 = défaut).",
+     "Default accent color, left strip with no category (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="AccentColor"},
+    {"CouleurTitre", NULL, "entier", "-1",
+     "Couleur du titre du rendez-vous (RVB packé BGR ; -1 = défaut).",
+     "Appointment title color (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="TitleColor"},
+    {"CouleurHeure", NULL, "entier", "-1",
+     "Couleur de la ligne d'heure sous le titre (RVB packé BGR ; -1 = défaut).",
+     "Color of the time line under the title (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="HourColor"},
+    {"PourcentageTeinte", NULL, "entier", "-1",
+     "Pourcentage de teinte de l'accent vers la surface pour le fond de carte (-1 = défaut).",
+     "Tint percentage from accent toward the surface for the card background (-1 = default).",
+     .nameEN="TintPercent"},
+    {0},
+};
+
+/* styleAgendaCarteEtat — surcharge d'une carte sous interaction
+ * (CarteSélectionnée). Une feuille : CouleurBordure. */
+static const OwlField FIELDS_styleAgendaCarteEtat[] = {
+    {"CouleurBordure", NULL, "entier", "-1",
+     "Couleur du cadre d'accent de la carte sélectionnée (RVB packé BGR ; -1 = défaut).",
+     "Accent frame color of the selected card (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="BorderColor"},
+    {0},
+};
+
+/* styleAgendaApercu — apercu de geste (creation/deplacement/redim) :
+ * remplissage, bordure, texte du candidat. */
+static const OwlField FIELDS_styleAgendaApercu[] = {
+    {"CouleurFond", NULL, "entier", "-1",
+     "Couleur de remplissage léger de l'aperçu (RVB packé BGR ; -1 = défaut).",
+     "Light fill color of the preview (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="BackgroundColor"},
+    {"CouleurBordure", NULL, "entier", "-1",
+     "Couleur du cadre plein de l'aperçu (RVB packé BGR ; -1 = défaut).",
+     "Solid frame color of the preview (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="BorderColor"},
+    {"CouleurTexte", NULL, "entier", "-1",
+     "Couleur du texte de l'aperçu, heure et titre du candidat (RVB packé BGR ; -1 = défaut).",
+     "Color of the preview text, candidate time and title (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="TextColor"},
+    {0},
+};
+
+/* styleAgenda — modele de style typé du Champ Agenda. Cinq
+ * sous-elements : Grille, Entête, Carte, CarteSélectionnée, Aperçu. Pas de props
+ * plates a la racine. */
+static const OwlField FIELDS_styleAgenda[] = {
+    {"Grille", NULL, "styleAgendaGrille", "{}",
+     "Sous-élément grille horaire (couleurs de fond et de traits, bornes de la plage ouvrable).",
+     "Time grid sub-element (background and line colors, working range bounds).",
+     .nameEN="Grid"},
+    {"Entete", "Ent\xc3\xaate", "styleAgendaEntete", "{}",
+     "Sous-élément en-tête des colonnes-jours (couleurs de texte, accent du jour courant, hauteur, largeur de gouttière).",
+     "Day columns header sub-element (text colors, current day accent, height, gutter width).",
+     .nameEN="Header"},
+    {"Carte", NULL, "styleAgendaCarte", "{}",
+     "Sous-élément carte de rendez-vous (fond, bordure, arrondi, accent, titre, heure, teinte).",
+     "Appointment card sub-element (background, border, radius, accent, title, time, tint).",
+     .nameEN="Card"},
+    {"CarteSelectionnee", "CarteS\xc3\xa9lectionn\xc3\xa9""e", "styleAgendaCarteEtat", "{}",
+     "Sous-élément carte sélectionnée (CouleurBordure).",
+     "Selected card sub-element (BorderColor).",
+     .nameEN="SelectedCard"},
+    {"Apercu", "Aper\xc3\xa7u", "styleAgendaApercu", "{}",
+     "Sous-élément aperçu de geste (remplissage, bordure, texte du candidat).",
+     "Gesture preview sub-element (fill, border, candidate text).",
+     .nameEN="Preview"},
+    {0},
+};
+
 /* styleCalendrierCellule — brique texte d'une categorie de cellule
  * du Calendrier. CouleurFond + Couleur + sous-objet Police. */
 static const OwlField FIELDS_styleCalendrierCellule[] = {
@@ -4193,6 +4690,23 @@ static const OwlField FIELDS_Projet[] = {
      "or unreadable path stops startup with an error pointing to the path. "
      "Example: Fonts = [\"fonts/manrope.ttf\", \"fonts/cinzel.woff2\"].",
      .nameEN="Fonts"},
+    {"Ressources",  NULL, "tableau de chemins de ressource", "[]",
+     "Ressources embarqu\xc3\xa9" "es par le projet (images, ic\xc3\xb4nes, sons, "
+     "JSON, documents...) : tableau de chemins de fichiers relatifs au dossier "
+     "du projet, toujours entre crochets. La cl\xc3\xa9 d'acc\xc3\xa8s d'une "
+     "ressource est son nom de fichier, qui doit \xc3\xaatre unique. Chaque "
+     "ressource est soud\xc3\xa9" "e dans l'ex\xc3\xa9" "cutable au build et lue "
+     "par programme via fChargeRessource (son contenu) ou fExtraitRessource "
+     "(vers un fichier). Exemple : Ressources = [\"data/cgv.pdf\", "
+     "\"img/logo.png\"].",
+     "Resources bundled by the project (images, icons, sounds, JSON, "
+     "documents...): array of file paths relative to the project folder, always "
+     "between brackets. A resource's access key is its file name, which must be "
+     "unique. Each resource is embedded into the executable at build time and "
+     "read programmatically through fLoadResource (its contents) or "
+     "fExtractResource (to a file). Example: Resources = [\"data/cgv.pdf\", "
+     "\"img/logo.png\"].",
+     .nameEN="Resources"},
     {"Theme",       "Th\xc3\xa8me", "Th\xc3\xa8me", "\"\"",
      "Th\xc3\xa8me appliqu\xc3\xa9 au projet : r\xc3\xa9" "f\xc3\xa9" "rence "
      "vers une instance d\xc3\xa9" "clar\xc3\xa9" "e `est un Th\xc3\xa8me` "
@@ -4759,6 +5273,60 @@ static const OwlTypeDef TYPES[] = {
       .fields         = FIELDS_styleKanbanCarteEnDeplacement,
       .nameEN         = "styleKanbanDraggedCard",
       .genre          = OWL_GENRE_F },   /* la carte en déplacement */
+    { .canonical      = "styleAgenda",
+      .canonicalAscii = "styleAgenda",
+      .aliases        = ALIAS_styleAgenda,
+      .category       = "Affichage",
+      .descFR         = "Descripteur de style typé du Champ Agenda (planning jour/semaine). Struct de sous-éléments : Grille (couleurs de fond et de traits, bornes de la plage ouvrable DébutPlage/FinPlage), Entête (couleurs des noms de jour, dates et heures, accent du jour courant, Hauteur du bandeau et LargeurGouttière des heures), Carte (CouleurFond, CouleurBordure, Arrondi, CouleurAccent, CouleurTitre, CouleurHeure et PourcentageTeinte), CarteSélectionnée (CouleurBordure) et Aperçu (CouleurFond, CouleurBordure, CouleurTexte du geste en cours). Surcharge l'apparence par défaut feuille par feuille. Appliqué via 'AGE_X..Style = STY_Y'.",
+      .descEN         = "Typed style descriptor for the Organizer field (day/week planner). Struct of sub-elements: Grid (background and line colors, working range bounds RangeStart/RangeEnd), Header (day name, date and hour colors, current day accent, band Height and hours GutterWidth), Card (BackgroundColor, BorderColor, CornerRadius, AccentColor, TitleColor, HourColor and TintPercent), SelectedCard (BorderColor) and Preview (BackgroundColor, BorderColor, TextColor of the ongoing gesture). Overrides the default appearance leaf by leaf. Applied via 'AGE_X..Style = STY_Y'.",
+      .fields         = FIELDS_styleAgenda,
+      .nameEN         = "organizerStyle",
+      .genre          = OWL_GENRE_M },   /* le style d'Agenda */
+    { .canonical      = "styleAgendaGrille",
+      .canonicalAscii = "styleAgendaGrille",
+      .aliases        = ALIAS_styleAgendaGrille,
+      .category       = "Affichage",
+      .descFR         = "Sous-élément grille horaire d'un styleAgenda. Feuilles : CouleurGouttiere, CouleurFond, CouleurHorsPlage, DébutPlage, FinPlage, CouleurTraitHeure, CouleurTraitDemiHeure et CouleurTraitColonne. Statique.",
+      .descEN         = "Time grid sub-element of a styleAgenda. Leaves: GutterColor, BackgroundColor, OffHoursColor, RangeStart, RangeEnd, HourLineColor, HalfHourLineColor and ColumnLineColor. Static.",
+      .fields         = FIELDS_styleAgendaGrille,
+      .nameEN         = "styleOrganizerGrid",
+      .genre          = OWL_GENRE_F },   /* la grille */
+    { .canonical      = "styleAgendaEntete",
+      .canonicalAscii = "styleAgendaEntete",
+      .aliases        = ALIAS_styleAgendaEntete,
+      .category       = "Affichage",
+      .descFR         = "Sous-élément en-tête des colonnes-jours d'un styleAgenda. Feuilles : CouleurJour, CouleurDate, CouleurFondAujourdhui, CouleurAujourdhui, Hauteur, LargeurGouttière et CouleurHeure. Statique.",
+      .descEN         = "Day columns header sub-element of a styleAgenda. Leaves: DayColor, DateColor, TodayBackgroundColor, TodayColor, Height, GutterWidth and HourColor. Static.",
+      .fields         = FIELDS_styleAgendaEntete,
+      .nameEN         = "styleOrganizerHeader",
+      .genre          = OWL_GENRE_M },   /* l'en-tête */
+    { .canonical      = "styleAgendaCarte",
+      .canonicalAscii = "styleAgendaCarte",
+      .aliases        = ALIAS_styleAgendaCarte,
+      .category       = "Affichage",
+      .descFR         = "Sous-élément carte de rendez-vous d'un styleAgenda. Feuilles : CouleurFond, CouleurBordure, Arrondi, CouleurAccent, CouleurTitre, CouleurHeure et PourcentageTeinte. Statique.",
+      .descEN         = "Appointment card sub-element of a styleAgenda. Leaves: BackgroundColor, BorderColor, CornerRadius, AccentColor, TitleColor, HourColor and TintPercent. Static.",
+      .fields         = FIELDS_styleAgendaCarte,
+      .nameEN         = "styleOrganizerCard",
+      .genre          = OWL_GENRE_F },   /* la carte */
+    { .canonical      = "styleAgendaCarteEtat",
+      .canonicalAscii = "styleAgendaCarteEtat",
+      .aliases        = ALIAS_styleAgendaCarteEtat,
+      .category       = "Affichage",
+      .descFR         = "Surcharge d'une carte de rendez-vous sous interaction (CarteSélectionnée). Une feuille : CouleurBordure. Statique.",
+      .descEN         = "Override of an appointment card under interaction (SelectedCard). One leaf: BorderColor. Static.",
+      .fields         = FIELDS_styleAgendaCarteEtat,
+      .nameEN         = "styleOrganizerCardState",
+      .genre          = OWL_GENRE_M },   /* le style d'état de carte */
+    { .canonical      = "styleAgendaApercu",
+      .canonicalAscii = "styleAgendaApercu",
+      .aliases        = ALIAS_styleAgendaApercu,
+      .category       = "Affichage",
+      .descFR         = "Sous-élément aperçu de geste d'un styleAgenda (création, déplacement, redimensionnement). Feuilles : CouleurFond, CouleurBordure et CouleurTexte. Statique.",
+      .descEN         = "Gesture preview sub-element of a styleAgenda (create, move, resize). Leaves: BackgroundColor, BorderColor and TextColor. Static.",
+      .fields         = FIELDS_styleAgendaApercu,
+      .nameEN         = "styleOrganizerPreview",
+      .genre          = OWL_GENRE_M },   /* l'aperçu */
     { .canonical      = "styleCalendrier",
       .canonicalAscii = "styleCalendrier",
       .aliases        = ALIAS_styleCalendrier,
@@ -5042,8 +5610,8 @@ static const OwlTypeDef TYPES[] = {
       .canonicalAscii = "Projet",
       .aliases        = ALIAS_Projet,
       .category       = "Projet",
-      .descFR         = "Métadonnées déclaratives du projet, écrites dans le fichier projet.owl sous la forme 'MonApp est un Projet PROPRIETES ... FIN FIN'. L'identifiant choisi dans la déclaration (ici MonApp) devient une variable globale du projet, lisible en cascade depuis un autre fichier via ce même nom : MonApp..Auteur. Catalogue figé : Langues (liste de constantes langueXxx, la 1ère étant la langue par défaut) est obligatoire — au moins une langue ; Description, Auteur, Licence (chaînes) sont optionnels ; Polices (optionnel) est un tableau de chemins de fichiers de police embarqués par le projet, chargés au démarrage ; Thème (optionnel) est une référence typée vers une instance « X est un Thème » déclarée dans un fichier voisin (ex. theme.owl), pas une chaîne. Un champ hors catalogue est rejeté à la compilation.",
-      .descEN         = "Declarative project metadata, written in the projet.owl file as 'MyApp is a Project PROPERTIES ... END END'. The identifier chosen in the declaration (here MyApp) becomes a project-wide global, readable via cascade from another file through that same name: MyApp..Author. Fixed catalog: Langues (list of langueXxx constants, the first being the default language) is mandatory — at least one language; Description, Auteur, Licence (strings) are optional; Polices (optional) is an array of font file paths bundled by the project, loaded at startup; Theme (optional) is a typed reference to an instance 'X is a Theme' declared in a neighbor file (e.g. theme.owl), not a string. An unknown field is rejected at compile time.",
+      .descFR         = "Métadonnées déclaratives du projet, écrites dans le fichier projet.owl sous la forme 'MonApp est un Projet PROPRIETES ... FIN FIN'. L'identifiant choisi dans la déclaration (ici MonApp) devient une variable globale du projet, lisible en cascade depuis un autre fichier via ce même nom : MonApp..Auteur. Catalogue figé : Langues (liste de constantes langueXxx, la 1ère étant la langue par défaut) est obligatoire — au moins une langue ; Description, Auteur, Licence (chaînes) sont optionnels ; Polices (optionnel) est un tableau de chemins de fichiers de police embarqués par le projet, chargés au démarrage ; Ressources (optionnel) est un tableau de chemins de fichiers embarqués par le projet (images, sons, JSON...), lisibles par nom de fichier via fChargeRessource ; Thème (optionnel) est une référence typée vers une instance « X est un Thème » déclarée dans un fichier voisin (ex. theme.owl), pas une chaîne. Un champ hors catalogue est rejeté à la compilation.",
+      .descEN         = "Declarative project metadata, written in the projet.owl file as 'MyApp is a Project PROPERTIES ... END END'. The identifier chosen in the declaration (here MyApp) becomes a project-wide global, readable via cascade from another file through that same name: MyApp..Author. Fixed catalog: Langues (list of langueXxx constants, the first being the default language) is mandatory — at least one language; Description, Auteur, Licence (strings) are optional; Polices (optional) is an array of font file paths bundled by the project, loaded at startup; Ressources (optional) is an array of file paths bundled by the project (images, sounds, JSON...), readable by file name via fChargeRessource; Theme (optional) is a typed reference to an instance 'X is a Theme' declared in a neighbor file (e.g. theme.owl), not a string. An unknown field is rejected at compile time.",
       .fields         = FIELDS_Projet,
       .nameEN         = "Project",
       .genre          = OWL_GENRE_M },   /* le projet */
@@ -5081,6 +5649,27 @@ static const OwlTypeDef TYPES[] = {
       .fields         = FIELDS_kanbanActionAutorisee,
       .nameEN         = "kanbanActionAllowed",
       .genre          = OWL_GENRE_F },   /* une action autorisée */
+    { .canonical      = "RendezVous",
+      .category       = "Agenda",
+      .descFR         = "Rendez-vous d'un champ Agenda ou Planning : données pures d'une fiche (titre, période, catégorie, lieu, présentation, priorité, statut). ..DateDébut / ..DateFin délimitent la période (fin exclusive). ..JournéeEntière marque un rendez-vous sur la journée complète. ..Répétition porte la récurrence (sous-objet Répétition). ..ID est en lecture seule : l'identité est attribuée par le champ qui porte le rendez-vous. Le rendu et la planification sont l'affaire du champ, pas de ce type.",
+      .descEN         = "Appointment of an Agenda or Planning field: pure data of an entry (title, period, category, location, presentation, priority, status). ..StartDate / ..EndDate delimit the period (exclusive end). ..AllDay marks a whole-day appointment. ..Recurrence holds the recurrence (Répétition sub-object). ..ID is read-only: identity is assigned by the field holding the appointment. Rendering and scheduling are the control's job, not this type's.",
+      .fields         = FIELDS_rendezVous,
+      .hasDefault     = true,
+      .defaultValue   = NIL_VAL,
+      .nameEN         = "Appointment",
+      .genre          = OWL_GENRE_M,   /* un RendezVous */
+      .defaultFactoryNative = "__RendezVousNouveau" },
+    { .canonical      = "R\xc3\xa9p\xc3\xa9tition",   /* Répétition */
+      .canonicalAscii = "Repetition",
+      .category       = "Agenda",
+      .descFR         = "Récurrence d'un rendez-vous : données pures décrivant la répétition (..Type de fréquence, ..Intervalle, ..JoursSemaine, mode mensuel ..ModeMensuel / ..RangSemaine / ..JourSemaine, ..NombreOccurrences, ..DateFin, ..Exceptions). Le type porte les données de répétition ; l'expansion en occurrences est réalisée par AgendaListeRendezVous lors de la liste d'une période.",
+      .descEN         = "Recurrence of an appointment: pure data describing the repetition (..Type frequency, ..Interval, ..WeekDays, monthly mode ..MonthlyMode / ..WeekRank / ..WeekDay, ..OccurrenceCount, ..EndDate, ..Exceptions). The type holds the repetition data; expansion into occurrences is performed by AgendaListeRendezVous when listing a period.",
+      .fields         = FIELDS_repetition,
+      .hasDefault     = true,
+      .defaultValue   = NIL_VAL,
+      .nameEN         = "Repetition",
+      .genre          = OWL_GENRE_F,   /* une Répétition */
+      .defaultFactoryNative = "__RepetitionNouveau" },
     { .canonical  = "UUID",
       .category   = "UUID",
       .descFR     = "Identifiant unique de taille fixe 128 bits — c'est l'unique taille du type : il n'existe pas de variante 256 bits. Versions supportées : v4 (aléatoire, RFC 4122) et v7 (timestamp epoch-ms + aléatoire, RFC 9562, sortable lexicographiquement) ; pas d'autre version (v1/v3/v5). Construit via DonneUUID() ou DonneUUID(uuidV7). Sérialisation via .VersChaîne([uuidFormatStandard | uuidFormatCompact | uuidFormatAccolades]) — 36, 32 ou 38 caractères. Représentation interne opaque (16 octets, non exposés directement). Pour un jeton ou une clé aléatoire de taille arbitraire (256 bits ou plus), utiliser HasardSécuriséOctets(n).",
@@ -5678,6 +6267,39 @@ void register_builtin_types(void) {
         vm_push(OBJ_VAL(styleKanbanTpl));
         register_global_instance("styleKanban", styleKanbanTpl);  /* "Kanban" identique FR/EN, pas d'alias distinct */
 
+        /* styleAgenda — modele widget du Champ Agenda. 5 sous-elements
+         * (Grille, Entête, Carte, CarteSélectionnée, Aperçu). Forme EN distincte
+         * "organizerStyle" ; sous-types avec alias EN parent-prefixes (styleOrganizer*). */
+        ObjInstance* styleAgGrilleTpl = build_styleAgendaGrille_template();
+        vm_push(OBJ_VAL(styleAgGrilleTpl));
+        register_global_instance("styleAgendaGrille",  styleAgGrilleTpl);
+        register_global_instance("styleOrganizerGrid", styleAgGrilleTpl);  /* alias EN */
+
+        ObjInstance* styleAgEnteteTpl = build_styleAgendaEntete_template();
+        vm_push(OBJ_VAL(styleAgEnteteTpl));
+        register_global_instance("styleAgendaEntete",    styleAgEnteteTpl);
+        register_global_instance("styleOrganizerHeader", styleAgEnteteTpl);  /* alias EN */
+
+        ObjInstance* styleAgCarteTpl = build_styleAgendaCarte_template();
+        vm_push(OBJ_VAL(styleAgCarteTpl));
+        register_global_instance("styleAgendaCarte",   styleAgCarteTpl);
+        register_global_instance("styleOrganizerCard", styleAgCarteTpl);  /* alias EN */
+
+        ObjInstance* styleAgCarteEtatTpl = build_styleAgendaCarteEtat_template();
+        vm_push(OBJ_VAL(styleAgCarteEtatTpl));
+        register_global_instance("styleAgendaCarteEtat",    styleAgCarteEtatTpl);
+        register_global_instance("styleOrganizerCardState", styleAgCarteEtatTpl);  /* alias EN */
+
+        ObjInstance* styleAgApercuTpl = build_styleAgendaApercu_template();
+        vm_push(OBJ_VAL(styleAgApercuTpl));
+        register_global_instance("styleAgendaApercu",     styleAgApercuTpl);
+        register_global_instance("styleOrganizerPreview", styleAgApercuTpl);  /* alias EN */
+
+        ObjInstance* styleAgendaTpl = build_styleAgenda_template();
+        vm_push(OBJ_VAL(styleAgendaTpl));
+        register_global_instance("styleAgenda",    styleAgendaTpl);
+        register_global_instance("organizerStyle", styleAgendaTpl);  /* alias EN */
+
         /* styleCalendrier — modele widget du Champ Calendrier.
          * 9 sous-elements (Fond + 8 cellules par categorie). Forme EN distincte
          * "styleCalendar" ; sous-types avec alias EN parent-prefixes. */
@@ -5887,6 +6509,29 @@ void register_builtin_types(void) {
         vm_pop();
 
         owl_define_native("__KanbanCarteNouveau", fn_kanbancarte_nouveau, 0);
+    }
+
+    /* Agenda / Planning — templates vm.types pour la résolution de chaîne au
+     * compile (`rdv..Répétition..X`) ; au runtime les instances viennent des
+     * factories __RendezVousNouveau / __RepetitionNouveau (sous-instances
+     * fraîches à chaque déclaration). Type partagé Agenda/Planning, nom canon
+     * non préfixé. La forme EN de Répétition (Repetition) coïncide avec sa
+     * forme ASCII : une seule inscription couvre les deux. */
+    {
+        ObjInstance* repTpl = build_repetition_instance();
+        vm_push(OBJ_VAL(repTpl));
+        register_global_instance("R\xc3\xa9p\xc3\xa9tition", repTpl); /* accentué */
+        register_global_instance("Repetition",             repTpl); /* ASCII + EN */
+        vm_pop();
+
+        ObjInstance* rdvTpl = build_rendezVous_instance();
+        vm_push(OBJ_VAL(rdvTpl));
+        register_global_instance("RendezVous",  rdvTpl);
+        register_global_instance("Appointment", rdvTpl);  /* forme EN */
+        vm_pop();
+
+        owl_define_native("__RepetitionNouveau", fn_repetition_nouveau, 0);
+        owl_define_native("__RendezVousNouveau", fn_rendezVous_nouveau, 0);
     }
 
     /* FichierTéléversé — fichier multipart reçu en paramètre de surRequête

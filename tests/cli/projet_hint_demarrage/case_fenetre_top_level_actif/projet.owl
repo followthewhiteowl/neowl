@@ -1,0 +1,12 @@
+//  — cas négatif : une Fenêtre est déclarée (compagnon) SANS
+// FenêtreDémarrage, MAIS le top-level du projet produit un travail observable
+// (sortie console). Ce n'est donc pas le cas « sortie 0 muette » visé par le
+// hint : aucun hint de guidage ne doit être émis quand le lancement a produit
+// quelque chose de visible.
+AppTopLevelActif est un Projet
+	PROPRIETES
+		Langues = [langueFrançais]
+	FIN
+
+	ConsoleEcrit("travail observable du projet")
+FIN

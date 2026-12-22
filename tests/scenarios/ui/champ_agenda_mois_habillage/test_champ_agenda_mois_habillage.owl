@@ -1,0 +1,49 @@
+// @sujet : Champ Agenda, vue mois, Organizer
+// @résumé : en vue mois, le Champ Agenda monte un calendrier enfant qui doit
+// recevoir l'habillage visuel de l'agenda — cellules à fond CLAIR (surface de
+// l'agenda), indépendamment du thème système. Le fond des cellules « jour » du
+// widget calendrier dépend sinon de la base de palette du système : sous un
+// thème sombre, les jours sans fond explicite sont peints en sombre (« cellules
+// noires »). L'habillage pose un fond clair EXPLICITE, donc les cellules
+// restent claires même sous un thème sombre.
+//
+// Le test force un thème sombre sur le calendrier enfant (reproduit un poste à
+// thème sombre), puis échantillonne la couleur de fond RÉELLEMENT PEINTE d'un
+// jour sur un grab hors écran (pas une valeur de modèle). 16777215 = blanc
+// (surface claire de l'agenda) ; 2105376 = la base sombre simulée.
+//
+// Ressource DSL : FEN_AgendaMoisHabillage.owl (voisine), qui bascule le champ en
+// vue mois et y pose des rendez-vous catégorisés (puces de la vue mois).
+//
+// Note : TestModeHeadless(Faux) est requis pour monter le widget réel (hors
+// écran). En headless pur le widget est NULL et la couleur mesurée serait -1.
+
+TestModeHeadless(Faux)
+
+
+PROCEDURE PUBLIQUE scenario_vue_mois_cellules_claires_sous_theme_sombre()
+	OuvreSoeur(FEN_AgendaMoisHabillage)
+	Temporise(50)
+
+	// Reproduit un poste à thème système sombre : sans habillage explicite, les
+	// cellules « jour » retomberaient sur cette base sombre.
+	__DebugAgendaMoisSimuleThemeSombre(AGE_MoisHabillage)
+	Temporise(30)
+
+	// Jour ordinaire de juin 2026, dans le mois, lundi (hors week-end), ni
+	// sélectionné (ancre = 17) ni aujourd'hui (hors page) : cellule « Jour ».
+	// Fond RÉEL échantillonné sur le grab = surface claire de l'agenda (blanc),
+	// pas la base sombre (2105376).
+	nFondJour est un entier = __DebugAgendaMoisPixelJour(AGE_MoisHabillage, ChaîneVersDate("20260610"))
+	dbgVérifieEgalité(nFondJour, 16777215,
+	"la cellule d'un jour ordinaire de la vue mois reste en surface claire sous un thème sombre")
+
+	// Jour porteur d'un rendez-vous catégorisé : la cellule reste claire (les
+	// puces ne noircissent pas le fond ; le coin haut-gauche échantillonné est
+	// surface).
+	nFondRdv est un entier = __DebugAgendaMoisPixelJour(AGE_MoisHabillage, ChaîneVersDate("20260615"))
+	dbgVérifieEgalité(nFondRdv, 16777215,
+	"la cellule d'un jour porteur de rendez-vous reste en surface claire sous un thème sombre")
+
+	Ferme(FEN_AgendaMoisHabillage)
+FIN

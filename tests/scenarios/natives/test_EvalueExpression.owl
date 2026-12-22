@@ -33,8 +33,8 @@ FIN
 
 // Cas limite : expression vide se dégrade en résultat Null, sans erreur posée.
 PROCEDURE PUBLIQUE scenario_evalue_expression_vide()
-	v est une chaîne? = EvalueExpression("")
-	bErreur est un booléen = ErreurDétectée
+	v       est une chaîne? = EvalueExpression("")
+	bErreur est un booléen  = ErreurDétectée
 	dbgVérifieVrai(EstNul(v), "expression vide → résultat Null")
 	dbgVérifieVrai(PAS bErreur, "expression vide ne pose pas d'erreur")
 FIN
@@ -43,8 +43,8 @@ FIN
 // Cas limite : expression syntaxiquement incomplète se dégrade en Null, sans crash,
 // et signale l'échec via le canal d'erreur standard.
 PROCEDURE PUBLIQUE scenario_evalue_expression_invalide()
-	v est une chaîne? = EvalueExpression("2 +")
-	bErreur est un booléen = ErreurDétectée
+	v       est une chaîne? = EvalueExpression("2 +")
+	bErreur est un booléen  = ErreurDétectée
 	dbgVérifieVrai(EstNul(v), "expression incomplète '2 +' → résultat Null")
 	dbgVérifieVrai(bErreur, "expression incomplète signale ErreurDétectée")
 FIN

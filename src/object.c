@@ -2384,6 +2384,7 @@ ObjClass* obj_new_class(ObjString* name) {
     table_init(&klass->methods);
     table_init(&klass->defaults);
     table_init(&klass->staticFields);
+    table_init(&klass->autoMembers);  /*  */
     table_init(&klass->interfaces);  /*  */
     return klass;
 }
@@ -3282,6 +3283,7 @@ void object_free(Obj* object) {
             table_free(&klass->methods);
             table_free(&klass->defaults);
             table_free(&klass->staticFields);
+            table_free(&klass->autoMembers);  /*  */
             table_free(&klass->interfaces);  /*  */
             FREE(ObjClass, object);
             break;

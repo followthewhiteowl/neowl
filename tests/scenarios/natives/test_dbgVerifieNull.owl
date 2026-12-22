@@ -9,14 +9,14 @@ PROCEDURE PUBLIQUE scenario_valeur_null_simple()
 	// Vérifie qu'une valeur Null passe l'assertion
 	// Cas nominal : tester qu'une absence de valeur est bien détectée
 
-	vNull est une chaîne = Null
-	compteurAvant est un entier = dbgBilanTest()
+	vNull         est une chaîne = Null
+	compteurAvant est un entier  = dbgBilanTest()
 
 	dbgVérifieNull(vNull, "Variable explicitement Null")
 
 	// Le compteur d'échecs ne doit pas avoir bougé (PASS attendu)
 	compteurApres est un entier = dbgBilanTest()
-	deltaEchecs est un entier = compteurApres - compteurAvant
+	deltaEchecs   est un entier = compteurApres - compteurAvant
 
 	dbgVérifieEgalité(deltaEchecs, 0, "Aucun echec pour Null detecte")
 FIN

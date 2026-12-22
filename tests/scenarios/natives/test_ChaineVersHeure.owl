@@ -18,7 +18,7 @@ PROCEDURE PUBLIQUE scenario_formats_acceptes()
 	// Formats separes : HH:MM:SS:CC, HH:MM:SS, HH:MM, HH:MM:SS.CC
 
 	colon est une chaîne = Caract(58)
-	dot est une chaîne = Caract(46)
+	dot   est une chaîne = Caract(46)
 
 	// Solide 8 digits
 	h1 est une heure = ChaîneVersHeure("14253099")
@@ -30,22 +30,22 @@ PROCEDURE PUBLIQUE scenario_formats_acceptes()
 
 	// Separe AVEC colons ET centiemes
 	s_cc est une chaîne = "14" + colon + "25" + colon + "30" + colon + "99"
-	h3 est une heure = ChaîneVersHeure(s_cc)
+	h3   est une heure  = ChaîneVersHeure(s_cc)
 	dbgVérifieVrai(HeureVersEntier(h3) = 5193099, `Separe AVEC colons ET centiemes OK`)
 
 	// Separe sans centiemes
 	s_sec est une chaîne = "14" + colon + "25" + colon + "30"
-	h4 est une heure = ChaîneVersHeure(s_sec)
+	h4    est une heure  = ChaîneVersHeure(s_sec)
 	dbgVérifieVrai(HeureVersEntier(h4) = 5193000, `Separe sans centiemes OK`)
 
 	// Separe minutes seulement
 	s_min est une chaîne = "14" + colon + "25"
-	h5 est une heure = ChaîneVersHeure(s_min)
+	h5    est une heure  = ChaîneVersHeure(s_min)
 	dbgVérifieVrai(HeureVersEntier(h5) = 5190000, `Separe minutes seulement OK`)
 
 	// Separe AVEC dot pour centiemes
 	s_dot est une chaîne = "14" + colon + "25" + colon + "30" + dot + "99"
-	h6 est une heure = ChaîneVersHeure(s_dot)
+	h6    est une heure  = ChaîneVersHeure(s_dot)
 	dbgVérifieVrai(HeureVersEntier(h6) = 5193099, `Separe AVEC dot centiemes OK`)
 FIN
 
@@ -56,22 +56,22 @@ PROCEDURE PUBLIQUE scenario_valeurs_limites()
 
 	// Minuit
 	s_minuit est une chaîne = "00" + colon + "00" + colon + "00"
-	h_minuit est une heure = ChaîneVersHeure(s_minuit)
+	h_minuit est une heure  = ChaîneVersHeure(s_minuit)
 	dbgVérifieVrai(HeureVersEntier(h_minuit) = 0, `Minuit donne 0`)
 
 	// Derniere seconde valide
 	s_max est une chaîne = "23" + colon + "59" + colon + "59"
-	h_max est une heure = ChaîneVersHeure(s_max)
+	h_max est une heure  = ChaîneVersHeure(s_max)
 	dbgVérifieVrai(HeureVersEntier(h_max) = 8639900, `23:59:59 donne valeur Max`)
 
 	// Valeur 60 minutes (hors plage : le parser valide les minutes 0..59)
 	s_60min est une chaîne = "14" + colon + "60" + colon + "00"
-	h_60min est une heure = ChaîneVersHeure(s_60min)
+	h_60min est une heure  = ChaîneVersHeure(s_60min)
 	dbgVérifieNull(h_60min, `60 minutes hors plage retourne Null`)
 
 	// Valeur 24 heures (hors plage : le parser valide les heures 0..23)
 	s_24h est une chaîne = "24" + colon + "00" + colon + "00"
-	h_24h est une heure = ChaîneVersHeure(s_24h)
+	h_24h est une heure  = ChaîneVersHeure(s_24h)
 	dbgVérifieNull(h_24h, `24 heures hors plage retourne Null`)
 FIN
 
@@ -95,13 +95,13 @@ PROCEDURE PUBLIQUE scenario_erreurs_parse()
 
 	// Caracteres Non-numeriques doivent echouer
 	s_alpha est une chaîne = `14h25m30s`
-	h_alpha est une heure = ChaîneVersHeure(s_alpha)
+	h_alpha est une heure  = ChaîneVersHeure(s_alpha)
 	dbgVérifieNull(h_alpha, `Caracteres Non-numeriques retournent Null`)
 
 	// Separateurs AVEC digits incomplets doivent echouer
-	colon est une chaîne = Caract(58)
+	colon       est une chaîne = Caract(58)
 	s_incomplet est une chaîne = "1" + colon + "2"
-	h_incomplet est une heure = ChaîneVersHeure(s_incomplet)
+	h_incomplet est une heure  = ChaîneVersHeure(s_incomplet)
 	dbgVérifieNull(h_incomplet, `Separateurs AVEC digits incomplets retourne Null`)
 FIN
 
@@ -119,9 +119,9 @@ PROCEDURE PRIVÉE scenario_centiemes_max()
 	dbgVérifieVrai(HeureVersEntier(h_99) = 5193099, `Centiemes 99 acceptes`)
 
 	// AVEC dot pour centiemes
-	dot est une chaîne = Caract(46)
+	dot    est une chaîne = Caract(46)
 	s_cc99 est une chaîne = "12" + colon + "34" + colon + "56" + dot + "99"
-	h_cc99 est une heure = ChaîneVersHeure(s_cc99)
+	h_cc99 est une heure  = ChaîneVersHeure(s_cc99)
 	dbgVérifieVrai(HeureVersEntier(h_cc99) = 4529699, `dot AVEC 99 centiemes parse`)
 FIN
 

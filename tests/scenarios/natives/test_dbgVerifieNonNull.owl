@@ -9,7 +9,7 @@ PROCEDURE PUBLIQUE scenario_valeur_non_null_simple()
 	// Vérifie qu'une valeur définie (non-Null) passe l'assertion
 	// Cas nominal : la plupart des valeurs testées sont non-Null
 
-	x est un entier = 42
+	x est un entier  = 42
 	s est une chaîne = "texte"
 	b est un booléen = Vrai
 
@@ -33,9 +33,9 @@ PROCEDURE PUBLIQUE scenario_valeurs_limites_non_null()
 	// Cas limites : valeurs "vides" ou "zéro" mais qui ne sont PAS Null
 	// Zéro, chaîne vide, faux sont des valeurs définies (non-Null)
 
-	entierZero est un entier = 0
+	entierZero est un entier  = 0
 	chaineVide est une chaîne = ""
-	booFaux est un booléen = Faux
+	booFaux    est un booléen = Faux
 
 	dbgVérifieNonNull(entierZero, "Zero est une valeur definie")
 	dbgVérifieNonNull(chaineVide, "Chaine vide est definie")
@@ -60,9 +60,9 @@ PROCEDURE PRIVÉE scenario_edge_types_numeriques()
 	// Types numériques avec valeurs sentinel
 	// Aucune valeur numérique n'est Null (seul Null est Null)
 
-	min est un entier = -2147483648
-	max est un entier = 2147483647
-	valeurReelle est un réel = 3.14159
+	min          est un entier = -2147483648
+	max          est un entier = 2147483647
+	valeurReelle est un réel   = 3.14159
 
 	dbgVérifieNonNull(min, "INT32_MIN non nul")
 	dbgVérifieNonNull(max, "INT32_MAX non nul")
@@ -74,7 +74,7 @@ PROCEDURE PRIVÉE scenario_edge_chaine_multibyte_utf8()
 	// Vérifie qu'une chaîne avec contenu exotique reste détectée non-Null
 
 	accentue est une chaîne = "résumé café"
-	emoji est une chaîne = "test 🔥"
+	emoji    est une chaîne = "test 🔥"
 
 	dbgVérifieNonNull(accentue, "Chaine avec accents non nulle")
 	dbgVérifieNonNull(emoji, "Chaine avec emoji non nulle")

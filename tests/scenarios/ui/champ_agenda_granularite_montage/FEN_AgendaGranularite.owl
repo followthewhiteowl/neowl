@@ -1,0 +1,28 @@
+// Fenêtre voisine — ressource pour test_champ_agenda_granularite_montage.owl.
+//
+// Le Champ Agenda règle sa granularité d'aimantation : le DÉBUT des rendez-vous
+// (création / déplacement) sur un multiple de 30 min, la DURÉE (redimensionnement)
+// sur un multiple de 20 min. Les deux pas sont indépendants.
+
+FEN_AgendaGranularite est une Fenêtre
+	PROPRIETES
+		Titre       = "Agenda granularité réglée"
+		Disposition = dispLibre
+		Largeur     = 640
+		Hauteur     = 460
+	FIN
+
+	AGE_Gran est un Champ Agenda
+		PROPRIETES
+			X                      = 10
+			Y                      = 10
+			Largeur                = 600
+			Hauteur                = 400
+			ModeAffichage          = agzSemaine
+			GranularitéDéplacement = 30
+			GranularitéDurée       = 20
+		FIN
+	FIN
+
+	AgendaPosition(AGE_Gran, "20260617")
+FIN

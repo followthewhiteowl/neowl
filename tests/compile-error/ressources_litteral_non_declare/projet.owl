@@ -1,0 +1,9 @@
+// Frontière projet ( / ) qui déclare une ressource. Le voisin
+// main.owl y référence un nom déclaré (accepté) et un nom absent (refusé à la
+// compilation :  §4, durcissement des clés de ressource en chaîne).
+AppRessourceLitteral est un Projet
+	PROPRIETES
+		Langues    = [langueFrançais]
+		Ressources = ["data/declaree.txt"]
+	FIN
+FIN

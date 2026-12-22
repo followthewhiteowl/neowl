@@ -1,0 +1,32 @@
+// Fenêtre voisine — ressource pour test_champ_agenda_curseur_montage.owl.
+//
+// Un Champ Agenda en vue semaine, ancré au 2026-06-17 (mercredi), avec un unique
+// rendez-vous 09:00-11:00. Le widget est monté offscreen par le test : la carte
+// réelle sert de cible au survol simulé (bord / corps / hors carte).
+
+FEN_AgendaCurseur est une Fenêtre
+	PROPRIETES
+		Titre       = "Agenda curseur"
+		Disposition = dispLibre
+		Largeur     = 640
+		Hauteur     = 460
+	FIN
+
+	AGE_Curseur est un Champ Agenda
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 600
+			Hauteur = 400
+		FIN
+	FIN
+
+	AgendaChangeMode(AGE_Curseur, agzSemaine)
+	AgendaPosition(AGE_Curseur, "20260617")
+
+	rdvCur est un RendezVous
+	rdvCur..Titre     = "Atelier"
+	rdvCur..DateDébut = "20260617090000"
+	rdvCur..DateFin   = "20260617110000"
+	AgendaAjouteRendezVous(AGE_Curseur, rdvCur)
+FIN

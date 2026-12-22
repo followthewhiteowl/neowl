@@ -1,0 +1,12 @@
+// Fenêtre de démarrage qui se referme elle-même depuis FinInitialisation (même
+// pattern que tests/cli/renvoyer_exit_code/case_projet_fenetre_fermeture) pour
+// ne pas bloquer la boucle événementielle en exécution offscreen.
+FEN_C est une Fenêtre
+	PROPRIETES
+		Titre = "demarrage"
+	FIN
+
+	PROCEDURE FinInitialisation()
+		Ferme()
+	FIN
+FIN

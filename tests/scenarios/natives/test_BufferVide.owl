@@ -6,7 +6,7 @@
 PROCEDURE PUBLIQUE scenario_buffervide_260_octets()
 	buf est un buffer = BufferVide(260)
 	dbgVérifieEgalité(Taille(buf), 260, "BufferVide(260) produit 260 octets")
-	o1 est un entier = BufferLitOctet(buf, 1)
+	o1   est un entier = BufferLitOctet(buf, 1)
 	o130 est un entier = BufferLitOctet(buf, 130)
 	o260 est un entier = BufferLitOctet(buf, 260)
 	dbgVérifieEgalité(o1, 0, "octet 1 = 0 (initialisé à zéro)")
@@ -38,8 +38,8 @@ FIN
 // Illustre le cas d'usage : réserver un tampon de padding dans un bloc binaire.
 PROCEDURE PUBLIQUE scenario_buffervide_composition()
 	debut est un buffer = EntierVersBuffer(255, 1)
-	pad est un buffer = BufferVide(2)
-	buf est un buffer = debut + pad
+	pad   est un buffer = BufferVide(2)
+	buf   est un buffer = debut + pad
 	dbgVérifieEgalité(Taille(buf), 3, "1 octet de données + buffer vide de 2 = 3 octets")
 	o1 est un entier = BufferLitOctet(buf, 1)
 	o2 est un entier = BufferLitOctet(buf, 2)

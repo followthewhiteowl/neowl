@@ -132,7 +132,7 @@ PROCEDURE PUBLIQUE scenario_kanban_deplace_carte_refuse_colonne_pleine()
 
 	cDest est un kanbanCarte
 	cDest..Titre = "Déjà faite"
-	KanbanAjouteCarte(KAN_Principal, colDest, cDest)   // colDest pleine (1/1)
+	KanbanAjouteCarte(KAN_Principal, colDest, cDest) // colDest pleine (1/1)
 
 	cOrig est un kanbanCarte
 	cOrig..Titre = "A déplacer"
@@ -222,7 +222,7 @@ PROCEDURE PRIVÉE scenario_edge_reordonne_dans_colonne_pleine_autorise()
 	c2 est un kanbanCarte
 	c2..Titre = "Carte 2"
 	KanbanAjouteCarte(KAN_Principal, col, c1)
-	KanbanAjouteCarte(KAN_Principal, col, c2)   // col pleine (2/2)
+	KanbanAjouteCarte(KAN_Principal, col, c2) // col pleine (2/2)
 
 	cible est un kanbanCarte = col..Carte[1]
 	bOk   est un booléen     = KanbanDéplaceCarte(KAN_Principal, cible, 2)

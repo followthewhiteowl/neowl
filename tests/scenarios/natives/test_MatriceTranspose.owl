@@ -33,9 +33,9 @@ FIN
 // La méthode fluente .Transpose() produit exactement le même résultat que
 // la native préfixée.
 PROCEDURE PUBLIQUE scenario_fluent_equivalent_natif()
-	m est une Matrice = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
+	m          est une Matrice = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
 	tViaFluent est une Matrice = m.Transpose()
-	tViaNatif est une Matrice = MatriceTranspose(m)
+	tViaNatif  est une Matrice = MatriceTranspose(m)
 	dbgVérifieEgalité(tViaFluent..Lignes, tViaNatif..Lignes, "m.Transpose()..Lignes == MatriceTranspose(m)..Lignes")
 	dbgVérifieEgalité(tViaFluent[2][1], tViaNatif[2][1], "m.Transpose()[2][1] == MatriceTranspose(m)[2][1]")
 FIN
@@ -54,7 +54,7 @@ FIN
 // Transposer deux fois de suite redonne la matrice d'origine :
 // transpose(transpose(m)) == m.
 PROCEDURE PUBLIQUE scenario_involution()
-	m est une Matrice = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
+	m  est une Matrice = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
 	tt est une Matrice = MatriceTranspose(MatriceTranspose(m))
 	dbgVérifieEgalité(tt..Lignes, m..Lignes, "transpose(transpose(m))..Lignes == m..Lignes")
 	dbgVérifieEgalité(tt..Colonnes, m..Colonnes, "transpose(transpose(m))..Colonnes == m..Colonnes")

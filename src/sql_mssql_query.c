@@ -400,6 +400,9 @@ typedef struct {
     bool needs_prec_scale;     /* DECIMAL/NUMERIC */
     bool needs_scale_only;     /* TIME, DATETIME2, DATETIMEOFFSET */
     bool needs_collation;      /* texte avec collation */
+    bool no_meta_len;          /* DATE/TIME/DATETIME2/DATETIMEOFFSET : pas de
+                                * champ length en COLMETADATA (la longueur ROW
+                                * est fixe ou derivee du scale). */
 } TdsTypeSpec;
 
 static const TdsTypeSpec TYPE_TABLE[] = {
@@ -425,10 +428,10 @@ static const TdsTypeSpec TYPE_TABLE[] = {
     { 0x6D, TDS_LEN_BYTE, 0, false, false, false },   /* FLTN */
     { 0x6E, TDS_LEN_BYTE, 0, false, false, false },   /* MONEYN */
     { 0x6F, TDS_LEN_BYTE, 0, false, false, false },   /* DATETIMN */
-    { 0x28, TDS_LEN_BYTE, 0, false, false, false },   /* DATEN (TDS 7.3+) */
-    { 0x29, TDS_LEN_BYTE, 0, false, true,  false },   /* TIMEN (scale) */
-    { 0x2A, TDS_LEN_BYTE, 0, false, true,  false },   /* DATETIME2N (scale) */
-    { 0x2B, TDS_LEN_BYTE, 0, false, true,  false },   /* DATETIMEOFFSETN (scale) */
+    { 0x28, TDS_LEN_BYTE, 0, false, false, false, true },  /* DATEN (TDS 7.3+) — aucun length/scale en COLMETADATA */
+    { 0x29, TDS_LEN_BYTE, 0, false, true,  false, true },  /* TIMEN (scale seul, pas de length) */
+    { 0x2A, TDS_LEN_BYTE, 0, false, true,  false, true },  /* DATETIME2N (scale seul, pas de length) */
+    { 0x2B, TDS_LEN_BYTE, 0, false, true,  false, true },  /* DATETIMEOFFSETN (scale seul, pas de length) */
 
     /* USHORTLEN (length u16, max 8000) */
     { 0xA5, TDS_LEN_USHORT, 0, false, false, false }, /* BIGVARBINARY */
@@ -507,18 +510,21 @@ static bool parse_one_column(OwlLeBuffer* b, OwlMssqlColumn* col, char* err) {
         }
     }
 
-    /* Length declaree selon categorie. */
+    /* Length declaree selon categorie. Les types date/time TDS 7.3+ (DATE,
+     * TIME, DATETIME2, DATETIMEOFFSET) n'ont PAS de champ length en
+     * COLMETADATA : la taille ROW est fixe (DATE=3) ou derivee du scale. */
     switch (spec->cat) {
         case TDS_LEN_FIXED:
             /* rien */
             break;
         case TDS_LEN_BYTE: {
+            if (spec->no_meta_len) break;   /* DATE/TIME/DATETIME2/DATETIMEOFFSET */
             uint8_t max_len;
             if (!owl_le_buffer_read_u8(b, &max_len)) {
                 if (err) snprintf(err, 128, "colmetadata: max_len u8 absent");
                 return false;
             }
-            col->fixed_size = max_len;   /* utile pour DATEN qui est BYTELEN avec taille 3 */
+            col->fixed_size = max_len;
             break;
         }
         case TDS_LEN_USHORT: {
@@ -527,7 +533,12 @@ static bool parse_one_column(OwlLeBuffer* b, OwlMssqlColumn* col, char* err) {
                 if (err) snprintf(err, 128, "colmetadata: max_len u16 absent");
                 return false;
             }
-            (void)max_len;
+            /* max_len == 0xFFFF marque un type (N)VARCHAR(MAX)/VARBINARY(MAX) :
+             * les donnees ROW arrivent en PLP (u64 total + chunks), pas en
+             * USHORTLEN. On bascule la colonne en categorie PART. */
+            if (max_len == 0xFFFF) {
+                col->len_cat = TDS_LEN_PART;
+            }
             break;
         }
         case TDS_LEN_LONG: {
@@ -562,15 +573,16 @@ static bool parse_one_column(OwlLeBuffer* b, OwlMssqlColumn* col, char* err) {
         col->has_collation = true;
     }
 
-    /* TableName : seulement pour TEXT/NTEXT/IMAGE. Format : u16 LE count
-     * + UCS-2 LE. On skip. */
+    /* TableName : seulement pour TEXT/NTEXT/IMAGE. Format (MS-TDS 2.2.7.4) :
+     * NumParts u8, puis chaque partie en US_VARCHAR (len u16 LE + UCS-2 LE).
+     * On skip le tout. */
     if (type_byte == 0x22 || type_byte == 0x23 || type_byte == 0x63) {
-        uint16_t tn_parts;
-        if (!owl_le_buffer_read_u16(b, &tn_parts)) {
+        uint8_t tn_parts;
+        if (!owl_le_buffer_read_u8(b, &tn_parts)) {
             if (err) snprintf(err, 128, "colmetadata: tablename parts");
             return false;
         }
-        for (uint16_t i = 0; i < tn_parts; ++i) {
+        for (uint8_t i = 0; i < tn_parts; ++i) {
             uint16_t part_len;
             if (!owl_le_buffer_read_u16(b, &part_len)) {
                 if (err) snprintf(err, 128, "colmetadata: tablename part");
@@ -664,12 +676,86 @@ static bool parse_one_cell(OwlLeBuffer* b, const OwlMssqlColumn* col,
             }
             break;
         }
-        case TDS_LEN_LONG:
-            if (err) snprintf(err, 128, "TEXT/NTEXT/IMAGE non supporté");
-            return false;
-        case TDS_LEN_PART:
-            if (err) snprintf(err, 128, "PARTLEN non supporté");
-            return false;
+        case TDS_LEN_LONG: {
+            /* TEXT/NTEXT/IMAGE en ROW (MS-TDS 2.2.5.5.1) :
+             *   TextPointerLen u8 ; si 0 => valeur NULL.
+             *   TextPointer (TextPointerLen octets)
+             *   Timestamp (8 octets)
+             *   DataLen u32 LE
+             *   Data (DataLen octets) */
+            uint8_t tp_len;
+            if (!owl_le_buffer_read_u8(b, &tp_len)) {
+                if (err) snprintf(err, 128, "row: textptr len absente (col %s)", col->name);
+                return false;
+            }
+            if (tp_len == 0) {
+                cell->is_null = true;
+                break;
+            }
+            if (!owl_le_buffer_read_skip(b, tp_len) ||
+                !owl_le_buffer_read_skip(b, 8)) {
+                if (err) snprintf(err, 128, "row: textptr/timestamp tronque");
+                return false;
+            }
+            uint32_t data_len;
+            if (!owl_le_buffer_read_u32(b, &data_len)) {
+                if (err) snprintf(err, 128, "row: text datalen absente");
+                return false;
+            }
+            if (owl_le_buffer_remaining(b) < data_len) {
+                if (err) snprintf(err, 128, "row: text data tronque");
+                return false;
+            }
+            cell->data = (data_len > 0) ? (b->data + b->pos) : NULL;
+            cell->len  = data_len;
+            owl_le_buffer_read_skip(b, data_len);
+            break;
+        }
+        case TDS_LEN_PART: {
+            /* PLP (Partially Length-Prefixed), MS-TDS 2.2.5.2.3 :
+             *   TotalLen u64 LE :
+             *     0xFFFFFFFFFFFFFFFF => NULL
+             *     0xFFFFFFFFFFFFFFFE => longueur inconnue (chunked quand meme)
+             *     sinon              => longueur totale (indicative)
+             *   puis suite de chunks { ChunkLen u32 LE ; ChunkData } jusqu'a
+             *   un ChunkLen == 0 (PLP_TERMINATOR).
+             * Les chunks sont compactes en place dans le buffer source (la
+             * forme compactee est toujours plus courte : on retire les
+             * prefixes de longueur), de sorte que cell->data reste un pointeur
+             * contigu dans payload_keep. */
+            uint64_t total;
+            if (!owl_le_buffer_read_u64(b, &total)) {
+                if (err) snprintf(err, 128, "row: PLP total len absente (col %s)", col->name);
+                return false;
+            }
+            if (total == 0xFFFFFFFFFFFFFFFFULL) {
+                cell->is_null = true;
+                break;
+            }
+            uint8_t* write = b->data + b->pos;   /* destination compactee */
+            size_t   out_len = 0;
+            for (;;) {
+                uint32_t chunk_len;
+                if (!owl_le_buffer_read_u32(b, &chunk_len)) {
+                    if (err) snprintf(err, 128, "row: PLP chunk len absente");
+                    return false;
+                }
+                if (chunk_len == 0) break;   /* PLP_TERMINATOR */
+                if (owl_le_buffer_remaining(b) < chunk_len) {
+                    if (err) snprintf(err, 128, "row: PLP chunk data tronque");
+                    return false;
+                }
+                /* memmove : dest (write+out_len) est toujours en arriere de la
+                 * source (b->pos), overlap sans danger. */
+                memmove(write + out_len, b->data + b->pos, chunk_len);
+                out_len += chunk_len;
+                owl_le_buffer_read_skip(b, chunk_len);
+            }
+            cell->data = (out_len > 0) ? write : NULL;
+            cell->len  = out_len;
+            cell->is_null = false;
+            break;
+        }
     }
     return true;
 }
@@ -793,6 +879,12 @@ bool owl_mssql_query_parse_response(const uint8_t* payload, size_t len,
     /* row_count vit dans r */
     OwlMssqlCell* row_buf = NULL;
     bool got_done = false;
+    /* Toute reponse TDS bien formee se termine par un jeton DONE-family
+     * (DONE pour un batch, DONEPROC pour un RPC). Si le flux s'epuise sans
+     * qu'aucun n'ait ete vu, le parseur a desynchronise (lu un mauvais nombre
+     * d'octets) et a couru au-dela de la fin : on refuse au lieu de renvoyer
+     * un succes silencieux avec des donnees partielles / "0 ligne" trompeur. */
+    bool saw_done_token = false;
 
     while (owl_le_buffer_remaining(&b) > 0 && !got_done) {
         uint8_t tok;
@@ -909,6 +1001,7 @@ bool owl_mssql_query_parse_response(const uint8_t* payload, size_t len,
                     free(row_buf); return false;
                 }
                 r->rows_affected = row_count;
+                saw_done_token = true;
                 if (tok == TDS_TOK_DONE) {
                     r->done_received = true;
                     got_done = true;
@@ -953,6 +1046,14 @@ bool owl_mssql_query_parse_response(const uint8_t* payload, size_t len,
                 free(row_buf);
                 return false;
         }
+    }
+
+    if (!saw_done_token) {
+        if (parse_err) snprintf(parse_err, 128,
+            "réponse incomplète : flux terminé sans jeton DONE "
+            "(désynchronisation du parseur probable)");
+        free(row_buf);
+        return false;
     }
 
     r->cells = row_buf;

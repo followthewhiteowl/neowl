@@ -1608,6 +1608,133 @@ static double g_etat_fond_rect[4] = {0, 0, 0, 0};
  * pendant le replay pied/entete on ne teste PAS le debordement. */
 static bool g_in_page_hook = false;
 
+/* ============================================================
+ *  — moteur de rupture programmee
+ *
+ * Avant chaque rendu de Corps (appels iImprimeBloc("Corps") ET le rendu
+ * automatique de fin de cycle), on evalue les ruptures de l'exterieur vers
+ * l'interieur (ordre de declaration). Le hook ValeurDeRupture() de chaque
+ * rupture renvoie Vrai = rupture ici. Un cassage externe FORCE le cassage de
+ * tous les niveaux internes : on ferme les groupes ouverts de l'interne vers
+ * l'externe jusqu'au niveau cassant, puis on rouvre de l'externe vers l'interne
+ * a partir de ce niveau. A iFinImprime (fin du cycle), on vide les groupes
+ * encore ouverts de l'interne vers l'externe.
+ *
+ * Etat par rupture = un simple booleen "groupe ouvert ?" ; le dev gere sa
+ * propre valeur precedente (cf. scenarios). Pas de nesting d'etats dans ces
+ * flux ; par prudence on sauve/restaure g_ruptures autour du cycle.
+ * ============================================================ */
+typedef struct {
+    const char*             name;   /* nom de rupture (pointe dans le decl) */
+    const OwlEtatBlockDecl* debut;  /* bande DebutDeRupture (ou NULL) */
+    const OwlEtatBlockDecl* fin;    /* bande FinDeRupture (ou NULL) */
+    ObjFunction*            hook;   /* ValeurDeRupture() resolu (Debut sinon Fin) */
+    bool                    open;   /* groupe actuellement ouvert ? */
+} OwlRuptureRT;
+
+static OwlRuptureRT* g_ruptures = NULL;
+static int           g_rupture_count = 0;
+static int           g_in_rupture_emit = 0;
+
+static void run_etat_block(OwlPdfDoc* d, const OwlEtatBlockDecl* b);  /* fwd */
+
+/* Construit la table des ruptures de l'etat courant (ordre de declaration =
+ * ordre d'imbrication, externe d'abord). Alloue g_ruptures ; libere par le
+ * teardown de fn_i_imprime_etat. */
+static void etat_ruptures_build(const OwlEtatDecl* etat) {
+    g_ruptures = NULL;
+    g_rupture_count = 0;
+    int cap = 0;
+    for (int i = 0; i < etat->block_count; i++) {
+        OwlEtatBlockKind k = etat->blocks[i].kind;
+        if (k == OWL_ETAT_BLOCK_DEBUT_RUPTURE || k == OWL_ETAT_BLOCK_FIN_RUPTURE) cap++;
+    }
+    if (cap == 0) return;
+    g_ruptures = (OwlRuptureRT*)calloc((size_t)cap, sizeof(OwlRuptureRT));
+    if (!g_ruptures) return;
+    for (int i = 0; i < etat->block_count; i++) {
+        const OwlEtatBlockDecl* b = &etat->blocks[i];
+        if (b->kind != OWL_ETAT_BLOCK_DEBUT_RUPTURE &&
+            b->kind != OWL_ETAT_BLOCK_FIN_RUPTURE) continue;
+        const char* rn = b->rupture_name ? b->rupture_name : "";
+        int idx = -1;
+        for (int j = 0; j < g_rupture_count; j++) {
+            if (strcmp(g_ruptures[j].name, rn) == 0) { idx = j; break; }
+        }
+        if (idx < 0) {
+            idx = g_rupture_count++;
+            g_ruptures[idx].name  = rn;
+            g_ruptures[idx].debut = NULL;
+            g_ruptures[idx].fin   = NULL;
+            g_ruptures[idx].hook  = NULL;
+            g_ruptures[idx].open  = false;
+        }
+        if (b->kind == OWL_ETAT_BLOCK_DEBUT_RUPTURE) g_ruptures[idx].debut = b;
+        else                                         g_ruptures[idx].fin   = b;
+    }
+    /* hook : celui de la bande Debut si presente, sinon celui de la Fin. */
+    for (int j = 0; j < g_rupture_count; j++) {
+        if (g_ruptures[j].debut && g_ruptures[j].debut->rupture_hook)
+            g_ruptures[j].hook = g_ruptures[j].debut->rupture_hook;
+        else if (g_ruptures[j].fin && g_ruptures[j].fin->rupture_hook)
+            g_ruptures[j].hook = g_ruptures[j].fin->rupture_hook;
+    }
+}
+
+/* Appelle le hook ValeurDeRupture() et renvoie son booleen (Faux si absent ou
+ * erreur d'execution). Modele re-entrant identique a call_etat_block_fn. */
+static bool rupture_hook_true(const OwlRuptureRT* r) {
+    if (!r->hook) return false;
+    Value fnVal = OBJ_VAL(r->hook);
+    vm_push(fnVal);
+    bool res = false;
+    if (vm_call_reentrant(fnVal, 0) == INTERPRET_OK) {
+        Value v = vm_peek(0);
+        res = IS_BOOL(v) ? AS_BOOL(v) : false;
+        vm_pop();  /* resultat */
+    }
+    return res;
+}
+
+/* Evalue les ruptures avant un rendu de Corps. */
+static void etat_ruptures_evaluate(OwlPdfDoc* d) {
+    if (g_rupture_count == 0) return;
+    /* Niveau le plus EXTERNE qui casse (premier Vrai en ordre de declaration).
+     * Un cassage externe force le cassage de tous les niveaux internes. */
+    int level = -1;
+    for (int i = 0; i < g_rupture_count; i++) {
+        if (rupture_hook_true(&g_ruptures[i])) { level = i; break; }
+    }
+    if (level < 0) return;
+    g_in_rupture_emit = 1;
+    /* Ferme les groupes ouverts de l'INTERNE vers l'EXTERNE jusqu'au niveau. */
+    for (int i = g_rupture_count - 1; i >= level; i--) {
+        if (g_ruptures[i].open) {
+            if (g_ruptures[i].fin) run_etat_block(d, g_ruptures[i].fin);
+            g_ruptures[i].open = false;
+        }
+    }
+    /* Rouvre de l'EXTERNE vers l'INTERNE a partir du niveau. */
+    for (int i = level; i < g_rupture_count; i++) {
+        if (g_ruptures[i].debut) run_etat_block(d, g_ruptures[i].debut);
+        g_ruptures[i].open = true;
+    }
+    g_in_rupture_emit = 0;
+}
+
+/* Vide les groupes encore ouverts, de l'INTERNE vers l'EXTERNE (fin de cycle). */
+static void etat_ruptures_flush(OwlPdfDoc* d) {
+    if (g_rupture_count == 0) return;
+    g_in_rupture_emit = 1;
+    for (int i = g_rupture_count - 1; i >= 0; i--) {
+        if (g_ruptures[i].open) {
+            if (g_ruptures[i].fin) run_etat_block(d, g_ruptures[i].fin);
+            g_ruptures[i].open = false;
+        }
+    }
+    g_in_rupture_emit = 0;
+}
+
 /* Lookup d'une prop boolean dans les props d'un bloc. dflt si absente. */
 /* Lookup d'une prop de bloc par nom, bilingue FR/EN via le catalogue (meme
  * chokepoint que ctrl_find_prop, cf. ). owl_etat_block_catalog_find
@@ -1664,6 +1791,13 @@ static double etat_reserve_bas(void) {
  * (repetition/conservation/reset) seront introduites avec iImprimeEtat. */
 static void run_etat_block(OwlPdfDoc* d, const OwlEtatBlockDecl* b) {
     if (!b) return;
+    /*  — avant tout rendu de Corps (appel manuel iImprimeBloc OU rendu
+     * automatique de fin de cycle), evaluer les ruptures. Jamais pendant le
+     * replay pied/entete (g_in_page_hook) ni pendant l'emission des bandes de
+     * rupture elles-memes (g_in_rupture_emit, anti-recursion). */
+    if (b->kind == OWL_ETAT_BLOCK_CORPS && !g_in_page_hook && !g_in_rupture_emit) {
+        etat_ruptures_evaluate(d);
+    }
     /* Respect Visible : Faux = skip total. */
     if (!block_prop_bool(b, "Visible", true)) return;
 
@@ -2328,6 +2462,12 @@ static Value fn_i_imprime_etat(int argCount, Value* args) {
     const OwlEtatDecl* prev_current = g_current_etat;
     g_current_etat = etat;
 
+    /*  — table des ruptures de CE cycle d'impression. Sauvee/restauree
+     * par prudence (pas de nesting d'etats dans ces flux). Liberee au teardown. */
+    OwlRuptureRT* prev_ruptures = g_ruptures;
+    int           prev_rupture_count = g_rupture_count;
+    etat_ruptures_build(etat);
+
     /*  lot D — materialisation de l'Etat vivant. Cree une
      * ObjEtatInstance + une ObjUiControlInstance par sous-champ de chaque
      * bloc, seede les props declaratives dans le headless_store de chaque
@@ -2508,6 +2648,10 @@ static Value fn_i_imprime_etat(int argCount, Value* args) {
     b = owl_etat_decl_find_canon_block(etat, OWL_ETAT_BLOCK_CORPS);
     if (b) run_etat_block(d, b);
 
+    /*  — fin du flux Corps : vide les groupes de rupture encore
+     * ouverts (bandes Fin), de l'interne vers l'externe, avant FinDeDocument. */
+    etat_ruptures_flush(d);
+
     /* 6. FinDeDocument (canon : a la fin du flux Corps, position courante). */
     b = owl_etat_decl_find_canon_block(etat, OWL_ETAT_BLOCK_FINDOC);
     if (b) run_etat_block(d, b);
@@ -2551,6 +2695,12 @@ static Value fn_i_imprime_etat(int argCount, Value* args) {
      * sous-champs au prochain cycle, sauf si referencees ailleurs. */
     if (vm_etat_stack_top() == etat_inst) vm_etat_stack_pop();
     vm_pop();
+
+    /*  — libere la table des ruptures de ce cycle, restaure l'eventuel
+     * contexte englobant. */
+    free(g_ruptures);
+    g_ruptures = prev_ruptures;
+    g_rupture_count = prev_rupture_count;
 
     g_current_etat = prev_current;
     /*  : auto-finalisation (écrit/spoole, ferme le doc). Sautée pendant
@@ -2762,6 +2912,18 @@ static Value fn_i_imprime_bloc(int argCount, Value* args) {
     }
     const char* blocName = AS_CSTRING(args[0]);
     const OwlEtatBlockDecl* b = owl_etat_decl_find_block_by_name(g_current_etat, blocName);
+    if (!b) {
+        /*  — fallback commodite : "Corps"/"Body"/"EnTêteDocument"...
+         * resolvent la bande canon de ce genre meme si elle porte un autre nom
+         * utilisateur. Le match exact par nom reste prioritaire (teste avant).
+         * Exclus : Iteration et les 2 bandes de rupture — pas de bande "canon
+         * unique" de ces genres (plusieurs coexistent, identifiees par nom). */
+        int k = owl_etat_block_kind_from_name(blocName);
+        if (k >= 0 && k != OWL_ETAT_BLOCK_ITERATION
+            && k != OWL_ETAT_BLOCK_DEBUT_RUPTURE && k != OWL_ETAT_BLOCK_FIN_RUPTURE) {
+            b = owl_etat_decl_find_canon_block(g_current_etat, (OwlEtatBlockKind)k);
+        }
+    }
     if (!b) {
         owl_emit_native_error(E_NATIVE_PDF_BLOC_NOT_FOUND, "iImprimeBloc",
                               "native", "iImprimeBloc",
@@ -3498,7 +3660,23 @@ static int echelle_mode_from_sentinel(Value v, double* out_zoom_pct) {
 static Value fn_i_imprime_image(int argCount, Value* args) {
     OwlPdfDoc* d = require_doc("iImprimeImage");
     if (!d) return BOOL_VAL(false);
-    const char* path = arg_str(args[0], "");
+
+    /*  — le 1er argument accepte desormais une Image en memoire
+     * (dCreeImage + d* -> PDF sans aller-retour disque) EN PLUS du chemin de
+     * fichier historique. Dispatch sur le type : Image -> buffer RGBA interne
+     * draine directement vers le backend PDF ; sinon chemin fichier (non
+     * regresse). Les 3 syntaxes canon (position / zone / decoupe) routent la
+     * forme memoire de maniere uniforme. */
+    const char* path = NULL;
+    const unsigned char* rgba = NULL;
+    int imgW = 0, imgH = 0;
+    bool isMem = stdlib_image_is_instance(args[0]);
+    if (isMem) {
+        rgba = stdlib_image_get_rgba(args[0], &imgW, &imgH);
+        if (!rgba) return BOOL_VAL(false);  /* Image invalide/vide */
+    } else {
+        path = arg_str(args[0], "");
+    }
 
     if (argCount == 3 || argCount == 4) {
         /* S2 : position seule + zoom optionnel */
@@ -3509,7 +3687,8 @@ static Value fn_i_imprime_image(int argCount, Value* args) {
             mode = echelle_mode_from_sentinel(args[3], &zoom_pct);
         }
         /* On signale via x2<=x1 que c'est S2 (taille native + zoom). */
-        owl_pdf_image(d, path, x1, y1, x1, y1, mode, zoom_pct);
+        if (isMem) owl_pdf_image_mem(d, rgba, imgW, imgH, x1, y1, x1, y1, mode, zoom_pct);
+        else       owl_pdf_image(d, path, x1, y1, x1, y1, mode, zoom_pct);
         return BOOL_VAL(true);
     }
     if (argCount == 5 || argCount == 6) {
@@ -3521,7 +3700,8 @@ static Value fn_i_imprime_image(int argCount, Value* args) {
         if (argCount == 6) {
             mode = echelle_mode_from_sentinel(args[5], &zoom_pct);
         }
-        owl_pdf_image(d, path, x1, y1, x2, y2, mode, zoom_pct);
+        if (isMem) owl_pdf_image_mem(d, rgba, imgW, imgH, x1, y1, x2, y2, mode, zoom_pct);
+        else       owl_pdf_image(d, path, x1, y1, x2, y2, mode, zoom_pct);
         return BOOL_VAL(true);
     }
     if (argCount == 9 || argCount == 10) {
@@ -3535,7 +3715,9 @@ static Value fn_i_imprime_image(int argCount, Value* args) {
         if (argCount == 10) {
             mode = echelle_mode_from_sentinel(args[9], &zoom_pct);
         }
-        owl_pdf_image_part(d, path, x1, y1, x2, y2, sx1, sy1, sx2, sy2, mode);
+        if (isMem) owl_pdf_image_part_mem(d, rgba, imgW, imgH, x1, y1, x2, y2,
+                                          sx1, sy1, sx2, sy2, mode);
+        else       owl_pdf_image_part(d, path, x1, y1, x2, y2, sx1, sy1, sx2, sy2, mode);
         return BOOL_VAL(true);
     }
     /* Arity non couverte par la signature catalog : ne devrait pas arriver. */

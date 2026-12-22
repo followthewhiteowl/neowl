@@ -483,6 +483,64 @@ static const OwlEventDef CALENDRIER_SPECIFIC_EVENTS[] = {
       .paramCount = 1, .params = P_calendrier_jour },
 };
 
+/* Champ Agenda — events d'interaction souris (lot 5).
+ * surDeplacementRendezVous(rendezVous) : au relachement d'un rendez-vous
+ *   deplace OU redimensionne. Le modele est deja mute (nouvelles DateDebut /
+ *   DateFin, duree conservee pour un deplacement, modifiee pour un
+ *   redimensionnement, aimantees a la granularite) ; le handler relit les
+ *   dates sur le rendez-vous recu.
+ * surCreationRendezVous(dateDebut, dateFin) : au relachement d'un glisser sur
+ *   un creneau vide. La plage selectionnee est posee en parallele dans les
+ *   proprietes ..DateDebut / ..DateFin du champ. L'application hote cree (ou
+ *   non) le rendez-vous : pas d'editeur natif integre.
+ * surEditionRendezVous(rendezVous) : au double-clic sur un rendez-vous. */
+static const OwlEventParam P_agenda_rdv[] = {
+    { "rendezVous", "RendezVous",
+      "Le rendez-vous concerne par l'interaction.",
+      "The appointment involved in the interaction." },
+};
+static const OwlEventParam P_agenda_periode[] = {
+    { "dateD\xc3\xa9""but", "dateheure",
+      "Date-heure de debut de la plage designee.",
+      "Start date-time of the designated range." },
+    { "dateFin", "dateheure",
+      "Date-heure de fin de la plage designee.",
+      "End date-time of the designated range." },
+};
+
+static const OwlEventDef AGENDA_SPECIFIC_EVENTS[] = {
+    { .canonical = "surD\xc3\xa9""placementRendezVous",
+      .nameEN = "onMoveAppointment",
+      .descFR = "Declenche au relachement d'un rendez-vous deplace ou "
+                "redimensionne a la souris. Le modele est deja mis a jour "
+                "(nouvelles dates, aimantees a la granularite). Recoit le "
+                "rendez-vous concerne.",
+      .descEN = "Fires when a dragged or resized appointment is released with "
+                "the mouse. The model is already updated (new dates, snapped to "
+                "the granularity). Receives the affected appointment.",
+      .paramCount = 1, .params = P_agenda_rdv },
+    { .canonical = "surCr\xc3\xa9""ationRendezVous",
+      .nameEN = "onCreateAppointment",
+      .descFR = "Declenche au relachement d'un glisser sur un creneau vide. La "
+                "plage designee est aussi posee dans ..DateDebut / ..DateFin. "
+                "Recoit les date-heures de debut et de fin ; l'application hote "
+                "gere la creation.",
+      .descEN = "Fires when a drag over an empty slot is released. The "
+                "designated range is also set in ..DateDebut / ..DateFin. "
+                "Receives the start and end date-times; the host application "
+                "handles creation.",
+      .paramCount = 2, .params = P_agenda_periode },
+    { .canonical = "sur\xc3\x89""ditionRendezVous",
+      .nameEN = "onEditAppointment",
+      .descFR = "Declenche au double-clic sur un rendez-vous. Recoit le "
+                "rendez-vous ; l'application hote gere l'edition (pas d'editeur "
+                "natif integre).",
+      .descEN = "Fires on double-click of an appointment. Receives the "
+                "appointment; the host application handles editing (no built-in "
+                "native editor).",
+      .paramCount = 1, .params = P_agenda_rdv },
+};
+
 /* Champ Canevas — event de rendu par frame. surRendu(dt) est appele une fois
  * par image : c'est la l'endroit canon pour peindre la surface (dDebutDessin /
  * primitives / dFinDessin). dt = secondes depuis la frame precedente. */
@@ -996,6 +1054,10 @@ void event_catalog_widgets_init(void) {
 
     /* --- Champ Calendrier : navigation mois + selection jour. --- */
     REG_FAM(OWL_CONTROL_CALENDRIER, CALENDRIER_SPECIFIC_EVENTS);
+
+    /* --- Champ Agenda : interactions souris (deplacement / redimensionnement /
+     *     creation / edition de rendez-vous) (lot 5). --- */
+    REG_FAM(OWL_CONTROL_AGENDA, AGENDA_SPECIFIC_EVENTS);
 
     /* OWL_CONTROL_CONTAINER : pas d'event en V1. */
     /* OWL_CONTROL_JAUGE : champ output-only, aucun event utilisateur. */

@@ -117,12 +117,12 @@ PROCEDURE PRIVÉE scenario_edge_type_invalide_rejete()
 	doc est un xlsDocument
 
 	// AlignementH attend un entier : une chaîne est rejetée.
-	bAlign est un booléen = Faux
+	bAlign    est un booléen = Faux
 	sMsgAlign est une chaîne = ""
 	QUAND EXCEPTION DANS
 		doc..Cellule[1, 1]..AlignementH = "x"
 	FAIRE
-		bAlign = Vrai
+		bAlign    = Vrai
 		sMsgAlign = ExceptionInfo(errMessage)
 	FIN
 	dbgVérifieVrai(bAlign, "AlignementH avec une chaîne lève une erreur")
@@ -172,10 +172,10 @@ FIN
 // Cas limite : les propriétés de style d'une cellule, d'une ligne ou d'une colonne jamais touchées renvoient leurs valeurs par défaut documentées.
 PROCEDURE PRIVÉE scenario_edge_style_par_defaut()
 	doc est un xlsDocument
-	dbgVérifieEgalité(doc..Cellule[9, 9]..CouleurFond,-1, "une cellule jamais stylée n'a pas de couleur de fond (-1)")
+	dbgVérifieEgalité(doc..Cellule[9, 9]..CouleurFond, -1, "une cellule jamais stylée n'a pas de couleur de fond (-1)")
 	dbgVérifieFaux(doc..Cellule[9, 9]..Multiligne, "une cellule jamais stylée n'a pas le retour à la ligne automatique")
 	dbgVérifieEgalité(doc..Cellule[9, 9]..Masque, "", "une cellule jamais stylée n'a pas de masque de format")
-	dbgVérifieEgalité(doc..Colonne[9]..Largeur,-1, "une colonne jamais stylée garde sa largeur par défaut (-1)")
-	dbgVérifieEgalité(doc..Ligne[9]..Hauteur,-1, "une ligne jamais stylée garde sa hauteur par défaut (-1)")
+	dbgVérifieEgalité(doc..Colonne[9]..Largeur, -1, "une colonne jamais stylée garde sa largeur par défaut (-1)")
+	dbgVérifieEgalité(doc..Ligne[9]..Hauteur, -1, "une ligne jamais stylée garde sa hauteur par défaut (-1)")
 	xlsFerme(doc)
 FIN

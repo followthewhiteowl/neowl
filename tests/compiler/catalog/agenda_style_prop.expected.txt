@@ -1,0 +1,2 @@
+Agenda.Style.type: object
+Agenda.Style.object_type: styleAgenda

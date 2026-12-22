@@ -45,7 +45,7 @@ PROCEDURE PUBLIQUE scenario_forward_bloc_residuel_egal_calcul_manuel()
 	tW est un Tenseur = mon.Poids(1)
 	tb est un Tenseur = mon.Biais(1)
 
-	x est un Tenseur = Tenseur([1.0,-2.0])
+	x est un Tenseur = Tenseur([1.0, -2.0])
 
 	matX    est une Matrice = [[1.0,-2.0]]
 	tX      est un Tenseur  = Tenseur(matX)
@@ -176,7 +176,7 @@ PROCEDURE PUBLIQUE scenario_erreur_dimensions_incoherentes_a_fin_bloc()
 	SI erreurALaFin ALORS
 		dbgVérifieVrai(erreurALaFin, "F qui change les dimensions (2->3) dans une branche signale une erreur à FusionneParAddition()")
 	SINON
-		x est un Tenseur = Tenseur([1.0,-1.0])
+		x est un Tenseur = Tenseur([1.0, -1.0])
 		ErreurRAZ()
 		mon.Infère(x)
 		dbgVérifieVrai(ErreurDétectée, "F qui change les dimensions (2->3) dans une branche signale une erreur au forward (.Infère), à défaut d'être détectée à FusionneParAddition()")
@@ -210,7 +210,7 @@ PROCEDURE PUBLIQUE scenario_erreur_debut_bloc_sans_fin()
 	mon.DébutBranches()
 	mon.AjouteCoucheReLU()
 
-	x est un Tenseur = Tenseur([1.0,-1.0])
+	x est un Tenseur = Tenseur([1.0, -1.0])
 	ErreurRAZ()
 	mon.Infère(x)
 	dbgVérifieVrai(ErreurDétectée, "DébutBranches() sans FusionneParAddition() correspondant signale une erreur au forward")
@@ -231,7 +231,7 @@ PROCEDURE PUBLIQUE scenario_formes_anglaises_bloc_residuel()
 	tW is a Tensor = mon.Weights(1)
 	tb is a Tensor = mon.Bias(1)
 
-	x is a Tensor = Tensor([1.0,-2.0])
+	x is a Tensor = Tensor([1.0, -2.0])
 
 	matX    is a Matrix = [[1.0,-2.0]]
 	tX      is a Tensor = Tensor(matX)
@@ -332,12 +332,12 @@ PROCEDURE PRIVÉE scenario_edge_bloc_residuel_vide_rend_deux_fois_x()
 	mon.BrancheSuivante()
 	mon.FusionneParAddition()
 
-	x      est un Tenseur = Tenseur([1.0,-2.0, 3.0])
+	x      est un Tenseur = Tenseur([1.0, -2.0, 3.0])
 	sortie est un Tenseur = mon.Infère(x)
 	val    est un Vecteur = sortie..Valeur
 
 	dbgVérifieEgalité(val[1], 2.0, "Deux branches vides : sortie = x + x = 2*1.0 = 2.0")
-	dbgVérifieEgalité(val[2],-4.0, "Deux branches vides : sortie = x + x = 2*(-2.0) = -4.0")
+	dbgVérifieEgalité(val[2], -4.0, "Deux branches vides : sortie = x + x = 2*(-2.0) = -4.0")
 	dbgVérifieEgalité(val[3], 6.0, "Deux branches vides : sortie = x + x = 2*3.0 = 6.0")
 FIN
 
@@ -356,7 +356,7 @@ PROCEDURE PRIVÉE scenario_edge_bloc_residuel_deux_couches_dans_f()
 	tW est un Tenseur = mon.Poids(1)
 	tb est un Tenseur = mon.Biais(1)
 
-	x       est un Tenseur  = Tenseur([1.0,-2.0])
+	x       est un Tenseur  = Tenseur([1.0, -2.0])
 	matX    est une Matrice = [[1.0,-2.0]]
 	tX      est un Tenseur  = Tenseur(matX)
 	tF      est un Tenseur  = (tX.ProduitMatriciel(tW) + tb).ReLU()
@@ -383,7 +383,7 @@ PROCEDURE PUBLIQUE scenario_persistance_bloc_residuel_round_trip()
 	mon.BrancheSuivante()
 	mon.FusionneParAddition()
 
-	x             est un Tenseur = Tenseur([1.0,-2.0])
+	x             est un Tenseur = Tenseur([1.0, -2.0])
 	sortieOrigine est un Tenseur = mon.Infère(x)
 	valOrigine    est un Vecteur = sortieOrigine..Valeur
 

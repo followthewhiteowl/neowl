@@ -74,7 +74,7 @@ PROCEDURE PRIVÉE scenario_edge_aucun_appel()
 
 	ErreurRAZ()
 	vRien est une chaîne = MockDernierArgument(mockVierge, 1)
-	bErr est un booléen = ErreurDétectée
+	bErr  est un booléen = ErreurDétectée
 	dbgVérifieVrai(bErr, "Aucun appel intercepté pose ErreurDetectee")
 	dbgVérifieNull(vRien, "Aucun appel intercepté → Null")
 
@@ -89,7 +89,7 @@ PROCEDURE PRIVÉE scenario_edge_indice_hors_bornes()
 
 	ErreurRAZ()
 	vRien est une chaîne = MockDernierArgument(mockInfo, 5)
-	bErr est un booléen = ErreurDétectée
+	bErr  est un booléen = ErreurDétectée
 	dbgVérifieVrai(bErr, "Indice hors bornes pose ErreurDetectee")
 	dbgVérifieNull(vRien, "Indice hors bornes → Null")
 FIN

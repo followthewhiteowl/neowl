@@ -16,7 +16,7 @@ FIN
 // rangée), avec forme et valeurs exactes.
 PROCEDURE PUBLIQUE scenario_indexation_directe_rend_sous_tenseur_rang_1()
 	plat est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0])
-	mat est un Tenseur = plat.Redimensionne([2, 2])
+	mat  est un Tenseur = plat.Redimensionne([2, 2])
 
 	ligne est un Tenseur = mat[1]
 	dbgVérifieEgalité(ligne..Rang, 1, "mat[1] est un sous-Tenseur de rang 1")
@@ -33,7 +33,7 @@ FIN
 // ré-indexé (accès brut chaîné) et passé à une autre opération de la famille.
 PROCEDURE PUBLIQUE scenario_sous_tenseur_reutilisable()
 	plat est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0])
-	mat est un Tenseur = plat.Redimensionne([2, 2])
+	mat  est un Tenseur = plat.Redimensionne([2, 2])
 
 	ligne est un Tenseur = mat[1]
 	dbgVérifieEgalité(ligne..Valeur[2], 2.0, "sous-Tenseur stocké, ré-indexé via ..Valeur")
@@ -64,7 +64,7 @@ FIN
 // sous-Tenseur vers la bonne tranche de mat, le reste à zéro.
 PROCEDURE PUBLIQUE scenario_autograd_gradient_remonte_a_la_bonne_tranche()
 	plat est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0])
-	mat est un Tenseur = plat.Redimensionne([2, 2])
+	mat  est un Tenseur = plat.Redimensionne([2, 2])
 
 	perte est un Tenseur = mat[1].Somme(1)
 	perte.Rétropropage()
@@ -81,7 +81,7 @@ FIN
 // rangée, la première reste à zéro.
 PROCEDURE PUBLIQUE scenario_autograd_gradient_deuxieme_rangee()
 	plat est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0])
-	mat est un Tenseur = plat.Redimensionne([2, 2])
+	mat  est un Tenseur = plat.Redimensionne([2, 2])
 
 	perte est un Tenseur = mat[2].Somme(1)
 	perte.Rétropropage()
@@ -99,7 +99,7 @@ FIN
 // directe mat[i].
 PROCEDURE PUBLIQUE scenario_acces_brut_valeur_inchange()
 	plat est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0])
-	mat est un Tenseur = plat.Redimensionne([2, 2])
+	mat  est un Tenseur = plat.Redimensionne([2, 2])
 
 	dbgVérifieEgalité(mat..Valeur[1][1], 1.0, "accès brut chaîné mat..Valeur[1][1] = 1.0 inchangé")
 	dbgVérifieEgalité(mat..Valeur[2][2], 4.0, "accès brut chaîné mat..Valeur[2][2] = 4.0 inchangé")
@@ -131,7 +131,7 @@ FIN
 // tranche — voir bloc nominal ci-dessus pour ça.
 PROCEDURE PRIVÉE scenario_edge_indice_zero_hors_borne()
 	plat est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0])
-	mat est un Tenseur = plat.Redimensionne([2, 2])
+	mat  est un Tenseur = plat.Redimensionne([2, 2])
 
 	capturé est une chaîne = ""
 	QUAND EXCEPTION DANS
@@ -147,7 +147,7 @@ FIN
 // Indice au-delà de forme[1] (2×2, forme[1] = 2) : exception rattrapable.
 PROCEDURE PRIVÉE scenario_edge_indice_superieur_a_la_forme_hors_borne()
 	plat est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0])
-	mat est un Tenseur = plat.Redimensionne([2, 2])
+	mat  est un Tenseur = plat.Redimensionne([2, 2])
 
 	capturé est une chaîne = ""
 	QUAND EXCEPTION DANS
@@ -163,7 +163,7 @@ FIN
 // Indice négatif : exception rattrapable.
 PROCEDURE PRIVÉE scenario_edge_indice_negatif_hors_borne()
 	plat est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0])
-	mat est un Tenseur = plat.Redimensionne([2, 2])
+	mat  est un Tenseur = plat.Redimensionne([2, 2])
 
 	capturé est une chaîne = ""
 	QUAND EXCEPTION DANS

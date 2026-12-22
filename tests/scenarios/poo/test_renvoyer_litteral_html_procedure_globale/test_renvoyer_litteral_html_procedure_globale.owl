@@ -1,0 +1,15 @@
+// Procédure globale qui renvoie directement un littéral composé (sans
+// passer par une variable intermédiaire typée).
+PROCEDURE ComposeHtmlGlobal() : HtmlNœud
+	RENVOYER {Balise = "p", Enfants = ["x"]}
+FIN
+
+// @sujet : HtmlNœudVersChaîne
+// @résumé : une procédure globale peut renvoyer un littéral composé directement, sans variable intermédiaire.
+
+// Témoin : une procédure globale qui renvoie un littéral composé directement
+// (sans variable intermédiaire) construit déjà le bon HtmlNœud.
+PROCEDURE PUBLIQUE scenario_renvoyer_litteral_direct_procedure_globale()
+	sRendu est une chaîne = HtmlNœudVersChaîne(ComposeHtmlGlobal())
+	dbgVérifieEgalité(sRendu, "<p>x</p>", "procédure globale : RENVOYER littéral direct construit le bon HtmlNœud")
+FIN

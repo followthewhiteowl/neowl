@@ -8,14 +8,14 @@
 // propriété n'est pas affectée, .Entraîne se comporte comme avant : aucun
 // appel, aucune différence observable.
 
-compteurAppels est un entier = 0
-dernierNumEpoque est un entier = 0
+compteurAppels     est un entier  = 0
+dernierNumEpoque   est un entier  = 0
 flagOrdreCroissant est un booléen = Vrai
-nEpoquesAttendues est un entier = 0
-flagTotalCoherent est un booléen = Vrai
-premierePerte est un réel = 0.0
-dernierePerte est un réel = 0.0
-sommeNumEpoques est un entier = 0
+nEpoquesAttendues  est un entier  = 0
+flagTotalCoherent  est un booléen = Vrai
+premierePerte      est un réel    = 0.0
+dernierePerte      est un réel    = 0.0
+sommeNumEpoques    est un entier  = 0
 
 // Callback de démonstration : compte les appels, vérifie l'ordre croissant
 // du numéro d'époque et le nombre total d'époques annoncé, capture la
@@ -58,9 +58,9 @@ PROCEDURE PUBLIQUE scenario_callback_appele_une_fois_par_epoque()
 	mon.AjouteCoucheDense(2, 2)
 
 	matX est une Matrice = [[3.0, 1.0], [2.0,-1.0], [-3.0, 1.0], [-2.0,-1.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	opts est un OptionsEntraînement
 	opts..Époques           = 5
@@ -85,9 +85,9 @@ PROCEDURE PUBLIQUE scenario_callback_numepoque_croissant_et_total_coherent()
 	mon.AjouteCoucheDense(2, 2)
 
 	matX est une Matrice = [[3.0, 1.0], [2.0,-1.0], [-3.0, 1.0], [-2.0,-1.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	opts est un OptionsEntraînement
 	opts..Époques           = 6
@@ -117,9 +117,9 @@ PROCEDURE PUBLIQUE scenario_callback_perte_decroissante()
 	mon.AjouteCoucheDense(2, 2)
 
 	matX est une Matrice = [[3.0, 1.0], [2.0,-1.0], [-3.0, 1.0], [-2.0,-1.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	opts est un OptionsEntraînement
 	opts..Époques           = 100
@@ -147,12 +147,12 @@ PROCEDURE PUBLIQUE scenario_sans_callback_comportement_inchange()
 	mon.AjouteCoucheDense(2, 2)
 
 	matX est une Matrice = [[3.0, 1.0], [2.0,-1.0], [-3.0, 1.0], [-2.0,-1.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
-	sortieAvant est un Tenseur = mon.Infère(tX)
-	valPerteAvant est un réel = sortieAvant.EntropieCroisée(tY)..Valeur[1]
+	sortieAvant   est un Tenseur = mon.Infère(tX)
+	valPerteAvant est un réel    = sortieAvant.EntropieCroisée(tY)..Valeur[1]
 
 	opts est un OptionsEntraînement
 	opts..Époques           = 100
@@ -165,8 +165,8 @@ PROCEDURE PUBLIQUE scenario_sans_callback_comportement_inchange()
 
 	mon.Entraîne(tX, tY, opts)
 
-	sortieApres est un Tenseur = mon.Infère(tX)
-	valPerteApres est un réel = sortieApres.EntropieCroisée(tY)..Valeur[1]
+	sortieApres   est un Tenseur = mon.Infère(tX)
+	valPerteApres est un réel    = sortieApres.EntropieCroisée(tY)..Valeur[1]
 
 	dbgVérifieEgalité(compteurAppels, 0, "..SurÉpoque non affecté : aucun appel de callback")
 	dbgVérifieVrai(valPerteApres < valPerteAvant, "l'entraînement fonctionne quand même : la perte diminue")
@@ -180,9 +180,9 @@ PROCEDURE PUBLIQUE scenario_callback_lit_ecrit_etat_englobant()
 	mon.AjouteCoucheDense(2, 2)
 
 	matX est une Matrice = [[3.0, 1.0], [2.0,-1.0], [-3.0, 1.0], [-2.0,-1.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	opts est un OptionsEntraînement
 	opts..Époques           = 8
@@ -206,9 +206,9 @@ PROCEDURE PUBLIQUE scenario_forme_anglaise_onepoch()
 	mon.AddDenseLayer(2, 2)
 
 	matX is a Matrix = [[3.0, 1.0], [2.0,-1.0], [-3.0, 1.0], [-2.0,-1.0]]
-	tX is a Tensor = Tensor(matX)
+	tX   is a Tensor = Tensor(matX)
 	matY is a Matrix = [[1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0]]
-	tY is a Tensor = Tensor(matY)
+	tY   is a Tensor = Tensor(matY)
 
 	opts is a TrainingOptions
 	opts..Epochs       = 5
@@ -238,9 +238,9 @@ PROCEDURE PUBLIQUE scenario_resolution_forward_helper_defini_plus_bas()
 	mon.AjouteCoucheDense(2, 2)
 
 	matX est une Matrice = [[3.0, 1.0], [2.0,-1.0], [-3.0, 1.0], [-2.0,-1.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	opts est un OptionsEntraînement
 	opts..Époques           = 4

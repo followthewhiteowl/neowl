@@ -5,8 +5,8 @@
 // Les opérateurs + - * / appliqués à deux Vecteur de même taille opèrent
 // élément par élément : le résultat est un nouveau Vecteur.
 PROCEDURE PUBLIQUE scenario_addition_element_par_element()
-	v1 est un Vecteur = [1.0, 2.0, 3.0]
-	v2 est un Vecteur = [4.0, 5.0, 6.0]
+	v1     est un Vecteur = [1.0, 2.0, 3.0]
+	v2     est un Vecteur = [4.0, 5.0, 6.0]
 	vSomme est un Vecteur = v1 + v2
 	dbgVérifieEgalité(vSomme..Taille, 3, "Addition élément-par-élément conserve la taille")
 	dbgVérifieEgalité(vSomme[1], 5.0, "1.0 + 4.0 = 5.0")
@@ -16,8 +16,8 @@ FIN
 
 
 PROCEDURE PUBLIQUE scenario_soustraction_element_par_element()
-	v1 est un Vecteur = [4.0, 5.0, 6.0]
-	v2 est un Vecteur = [1.0, 2.0, 3.0]
+	v1    est un Vecteur = [4.0, 5.0, 6.0]
+	v2    est un Vecteur = [1.0, 2.0, 3.0]
 	vDiff est un Vecteur = v1 - v2
 	dbgVérifieEgalité(vDiff[1], 3.0, "4.0 - 1.0 = 3.0")
 	dbgVérifieEgalité(vDiff[2], 3.0, "5.0 - 2.0 = 3.0")
@@ -26,8 +26,8 @@ FIN
 
 
 PROCEDURE PUBLIQUE scenario_multiplication_element_par_element()
-	v1 est un Vecteur = [1.0, 2.0, 3.0]
-	v2 est un Vecteur = [4.0, 5.0, 6.0]
+	v1       est un Vecteur = [1.0, 2.0, 3.0]
+	v2       est un Vecteur = [4.0, 5.0, 6.0]
 	vProduit est un Vecteur = v1 * v2
 	dbgVérifieEgalité(vProduit[1], 4.0, "1.0 * 4.0 = 4.0")
 	dbgVérifieEgalité(vProduit[2], 10.0, "2.0 * 5.0 = 10.0")
@@ -36,8 +36,8 @@ FIN
 
 
 PROCEDURE PUBLIQUE scenario_division_element_par_element()
-	v1 est un Vecteur = [4.0, 9.0, 6.0]
-	v2 est un Vecteur = [2.0, 3.0, 3.0]
+	v1        est un Vecteur = [4.0, 9.0, 6.0]
+	v2        est un Vecteur = [2.0, 3.0, 3.0]
 	vQuotient est un Vecteur = v1 / v2
 	dbgVérifieEgalité(vQuotient[1], 2.0, "4.0 / 2.0 = 2.0")
 	dbgVérifieEgalité(vQuotient[2], 3.0, "9.0 / 3.0 = 3.0")
@@ -80,11 +80,11 @@ FIN
 // La négation unaire inverse le signe de chaque élément dans un nouveau
 // Vecteur.
 PROCEDURE PUBLIQUE scenario_negation_unaire()
-	v est un Vecteur = [1.0,-2.0, 3.0]
+	v    est un Vecteur = [1.0, -2.0, 3.0]
 	vNeg est un Vecteur = -v
-	dbgVérifieEgalité(vNeg[1],-1.0, "-v : élément 1")
+	dbgVérifieEgalité(vNeg[1], -1.0, "-v : élément 1")
 	dbgVérifieEgalité(vNeg[2], 2.0, "-v : élément 2 (double négation)")
-	dbgVérifieEgalité(vNeg[3],-3.0, "-v : élément 3")
+	dbgVérifieEgalité(vNeg[3], -3.0, "-v : élément 3")
 
 FIN
 
@@ -95,21 +95,21 @@ PROCEDURE PUBLIQUE scenario_fluent_equivalent_operateurs()
 	v1 est un Vecteur = [1.0, 2.0, 3.0]
 	v2 est un Vecteur = [4.0, 5.0, 6.0]
 
-	vViaFluent est un Vecteur = v1.Ajoute(v2)
+	vViaFluent    est un Vecteur = v1.Ajoute(v2)
 	vViaOperateur est un Vecteur = v1 + v2
 	dbgVérifieEgalité(vViaFluent[1], vViaOperateur[1], "v1.Ajoute(v2) == v1 + v2 : élément 1")
 	dbgVérifieEgalité(vViaFluent[2], vViaOperateur[2], "v1.Ajoute(v2) == v1 + v2 : élément 2")
 	dbgVérifieEgalité(vViaFluent[3], vViaOperateur[3], "v1.Ajoute(v2) == v1 + v2 : élément 3")
 
-	vSoustraitFluent est un Vecteur = v2.Soustrait(v1)
+	vSoustraitFluent    est un Vecteur = v2.Soustrait(v1)
 	vSoustraitOperateur est un Vecteur = v2 - v1
 	dbgVérifieEgalité(vSoustraitFluent[1], vSoustraitOperateur[1], "v2.Soustrait(v1) == v2 - v1")
 
-	vMultiplieFluent est un Vecteur = v1.Multiplie(v2)
+	vMultiplieFluent    est un Vecteur = v1.Multiplie(v2)
 	vMultiplieOperateur est un Vecteur = v1 * v2
 	dbgVérifieEgalité(vMultiplieFluent[1], vMultiplieOperateur[1], "v1.Multiplie(v2) == v1 * v2")
 
-	vDiviseFluent est un Vecteur = v2.Divise(v1)
+	vDiviseFluent    est un Vecteur = v2.Divise(v1)
 	vDiviseOperateur est un Vecteur = v2 / v1
 	dbgVérifieEgalité(vDiviseFluent[1], vDiviseOperateur[1], "v2.Divise(v1) == v2 / v1")
 FIN
@@ -155,8 +155,8 @@ FIN
 // Un opérande entier est coercé en réel avant l'opération, comme pour une
 // variable réelle affectée depuis un entier.
 PROCEDURE PUBLIQUE scenario_coercion_entier_vers_reel()
-	v est un Vecteur = [1.0, 2.0, 3.0]
-	nFacteur est un entier = 2
+	v          est un Vecteur = [1.0, 2.0, 3.0]
+	nFacteur   est un entier  = 2
 	vMulEntier est un Vecteur = v * nFacteur
 	dbgVérifieEgalité(vMulEntier[1], 2.0, "v * entier(2) coercé en réel : élément 1")
 	dbgVérifieEgalité(vMulEntier[2], 4.0, "v * entier(2) coercé en réel : élément 2")
@@ -171,7 +171,7 @@ FIN
 // exactement comme la division scalaire réelle par zéro — pas de Inf/NaN
 // silencieux.
 PROCEDURE PUBLIQUE scenario_division_par_zero_leve_exception()
-	v1 est un Vecteur = [4.0, 5.0, 6.0]
+	v1        est un Vecteur = [4.0, 5.0, 6.0]
 	vAvecZero est un Vecteur = [2.0, 0.0, 3.0]
 
 	capturé est une chaîne = ""
@@ -188,9 +188,9 @@ FIN
 // Un débordement multiplicatif produit Inf en silence, comme la
 // multiplication scalaire réelle qui déborde.
 PROCEDURE PUBLIQUE scenario_overflow_multiplicatif_infini()
-	v est un Vecteur = [1e308, 1.0]
+	v               est un Vecteur = [1e308, 1.0]
 	vMultiplicateur est un Vecteur = [10.0, 1.0]
-	vRésultat est un Vecteur = v * vMultiplicateur
+	vRésultat       est un Vecteur = v * vMultiplicateur
 	dbgVérifieVrai(vRésultat[1] > 1.7976931348623157e308, "1e308 * 10.0 déborde vers Inf, sans exception")
 	dbgVérifieEgalité(vRésultat[2], 1.0, "1.0 * 1.0 reste inchangé, pas de débordement")
 FIN
@@ -201,7 +201,7 @@ FIN
 // tronquer ou compléter silencieusement.
 PROCEDURE PRIVÉE scenario_edge_tailles_incompatibles()
 	vCourt est un Vecteur = [1.0, 2.0]
-	vLong est un Vecteur = [1.0, 2.0, 3.0]
+	vLong  est un Vecteur = [1.0, 2.0, 3.0]
 
 	capturéAddition est une chaîne = ""
 	QUAND EXCEPTION DANS
@@ -244,8 +244,8 @@ FIN
 // Deux Vecteur vides sont de même taille (0) : l'opération élément-par-
 // élément est légale et produit un Vecteur vide.
 PROCEDURE PRIVÉE scenario_edge_vecteurs_vides()
-	vVide1 est un Vecteur = []
-	vVide2 est un Vecteur = []
+	vVide1    est un Vecteur = []
+	vVide2    est un Vecteur = []
 	vRésultat est un Vecteur = vVide1 + vVide2
 	dbgVérifieEgalité(vRésultat..Taille, 0, "Addition de deux Vecteur vides -> Vecteur vide")
 FIN

@@ -1,0 +1,113 @@
+// @sujet : iImprimeImage
+// @resume : Place une image dans un document PDF, depuis une Image en mémoire ou depuis un fichier disque
+
+// ════════════════════════════════════════════════════════════════════════════════════
+// SECTION PUBLIQUE — scénarios documentaires (usage typique, valeur pédagogique)
+// ════════════════════════════════════════════════════════════════════════════════════
+
+PROCEDURE PUBLIQUE scenario_image_memoire_vers_pdf()
+	// Un dessin fait en mémoire (dCréeImage + d*) doit atterrir dans le PDF
+	// sans passer par le disque : iImprimeImage prend directement l'Image.
+	img est une Image = dCréeImage(100, 100, Blanc)
+
+	dDébutDessin(img)
+	dFond(RVB(255, 0, 0))
+	dRectangle(img, 0, 0, 50, 50)
+	dFond(RVB(0, 0, 255))
+	dRectangle(img, 50, 50, 100, 100)
+	dFinDessin(img)
+
+	// Vérification forte : rasterise le document produit en Image (au lieu
+	// d'un fichier PDF) pour contrôler des pixels précis de la page.
+	tabPages est un tableau de Image
+
+	iDestination(iImageMémoire, tabPages)
+	iImprimeImage(img, 0, 0, 100, 100)
+	iFinImprime()
+
+	dbgVérifieEgalité(Taille(tabPages), 1, "le document produit une seule page")
+
+	page est une Image = tabPages[1]
+	dbgVérifieVrai(page..Valide, "la page rasterisee est une Image valide")
+
+	ratioX est un réel = page..Largeur / 210.0
+	ratioY est un réel = page..Hauteur / 297.0
+
+	// Point au coeur du quadrant rouge (dessiné en (0,0)-(50,50) dans l'image).
+	xRouge       est un entier = Arrondi(12 * ratioX)
+	yRouge       est un entier = Arrondi(12 * ratioY)
+	couleurRouge est un entier = dPixelCouleur(page, xRouge, yRouge)
+	dbgVérifieEgalité(couleurRouge, RVB(255, 0, 0),
+	"le quadrant rouge de l'image memoire atterrit sur la page PDF")
+
+	// Point au coeur du quadrant bleu (dessiné en (50,50)-(100,100) dans l'image).
+	xBleu       est un entier = Arrondi(87 * ratioX)
+	yBleu       est un entier = Arrondi(87 * ratioY)
+	couleurBleu est un entier = dPixelCouleur(page, xBleu, yBleu)
+	dbgVérifieEgalité(couleurBleu, RVB(0, 0, 255),
+	"le quadrant bleu de l'image memoire atterrit sur la page PDF, a la bonne position")
+FIN
+
+PROCEDURE PUBLIQUE scenario_image_fichier_vers_pdf()
+	// Non-régression : la forme historique (chemin de fichier) doit continuer
+	// à fonctionner après l'ajout du support Image en mémoire.
+	img est une Image = dCréeImage(100, 100, Blanc)
+
+	dDébutDessin(img)
+	dFond(RVB(0, 255, 0))
+	dRectangle(img, 0, 0, 100, 100)
+	dFinDessin(img)
+
+	cheminPNG est une chaîne = fRépertoireTemp() + fSep() + "owl_test_iImprimeImage_fichier.png"
+	resSauve  est un booléen = dSauveImage(img, cheminPNG)
+	dbgVérifieEgalité(resSauve, Vrai, "sauvegarde de l'image source reussie")
+
+	tabPages est un tableau de Image
+
+	iDestination(iImageMémoire, tabPages)
+	iImprimeImage(cheminPNG, 0, 0, 100, 100)
+	iFinImprime()
+
+	fSupprime(cheminPNG)
+
+	dbgVérifieEgalité(Taille(tabPages), 1, "le document produit une seule page")
+
+	page   est une Image = tabPages[1]
+	ratioX est un réel   = page..Largeur / 210.0
+	ratioY est un réel   = page..Hauteur / 297.0
+
+	xVert        est un entier = Arrondi(50 * ratioX)
+	yVert        est un entier = Arrondi(50 * ratioY)
+	couleurVerte est un entier = dPixelCouleur(page, xVert, yVert)
+	dbgVérifieEgalité(couleurVerte, RVB(0, 255, 0),
+	"l'image chargee depuis un chemin fichier atterrit toujours sur la page PDF")
+FIN
+
+// ════════════════════════════════════════════════════════════════════════════════════
+// SECTION PRIVÉE — cas limites, edge cases, valeurs extrêmes (non user-facing)
+// ════════════════════════════════════════════════════════════════════════════════════
+
+PROCEDURE PRIVÉE scenario_edge_image_memoire_position_seule()
+	// Syntaxe S2 (position seule, sans zone de fin) avec une Image en mémoire :
+	// l'image doit conserver sa taille native et se placer à l'origine donnée.
+	img est une Image = dCréeImage(50, 50, RVB(255, 255, 0))
+
+	tabPages est un tableau de Image
+
+	iDestination(iImageMémoire, tabPages)
+	iImprimeImage(img, 20, 20)
+	iFinImprime()
+
+	page   est une Image = tabPages[1]
+	ratioX est un réel   = page..Largeur / 210.0
+	ratioY est un réel   = page..Hauteur / 297.0
+
+	// Point a l'interieur de la zone (20,20)mm a (20 + 50*25.4/300, idem)mm —
+	// on reste tres proche de l'origine pour rester dans l'image quelle que
+	// soit la resolution native exacte du placement.
+	xJaune       est un entier = Arrondi(21 * ratioX)
+	yJaune       est un entier = Arrondi(21 * ratioY)
+	couleurJaune est un entier = dPixelCouleur(page, xJaune, yJaune)
+	dbgVérifieEgalité(couleurJaune, RVB(255, 255, 0),
+	"placement en syntaxe position seule avec une Image memoire")
+FIN

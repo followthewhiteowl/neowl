@@ -1,0 +1,21 @@
+// Compile-time error (RED pré-implémentation — ) : une bande
+// FinDeRupture "X" est valide seule (sans DébutDeRupture "X" apparié), à
+// condition de porter elle-même le hook ValeurDeRupture(). Ici aucune bande
+// "Fantome" ne déclare ce hook (ni via un DébutDeRupture absent, ni via
+// cette FinDeRupture elle-même) : la rupture est orpheline et incohérente,
+// le moteur n'a aucun moyen de savoir quand la déclencher.
+//
+// Oracle aspirationnel : à la date de dépôt de cette fixture, le bloc
+// FinDeRupture n'existe pas encore dans le compilateur, donc la sortie
+// réelle de --check aujourd'hui est une cascade d'erreurs "Type inconnu
+// 'FinDeRupture'" sans rapport avec le message ci-dessous. Une fois la
+// bande implémentée, régénérer ce snapshot via --check pour verrouiller le
+// message canon définitif.
+ETAT_RuptureFinOrpheline est un État
+	corps est un Corps
+	FIN
+
+	finFantome est une FinDeRupture "Fantome"
+		Trace("fin fantome")
+	FIN
+FIN

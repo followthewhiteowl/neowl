@@ -7,6 +7,7 @@
 // Vecteur. Conventions déterministes sans NaN : dénominateur nul -> 0.0,
 // P+R nul -> F1 = 0.0. Prédictions en Tenseur 2D (scores, ArgMax par ligne)
 // ou 1D (indices), cibles en indices 1D 0-based, comme les autres métriques.
+// fmt-check: skip — ce test exerce la forme anglaise « Precision » (= « Précision » sans accent) ; la canoniser effacerait la démonstration de la forme EN (Règle 2).
 
 
 // Jeu contrôlé à 3 classes (indices 1D). Ventilation par exemple :

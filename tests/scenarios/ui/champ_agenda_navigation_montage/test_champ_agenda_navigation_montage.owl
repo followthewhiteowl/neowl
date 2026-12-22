@@ -1,0 +1,75 @@
+// @sujet : Champ Agenda, Organizer
+// @résumé : les deux flèches de navigation peintes dans le Champ Agenda
+// décalent la période affichée (précédent / suivant) selon le mode courant,
+// en réutilisant la même logique que les natives de navigation. Un clic
+// synthétique au centre de la zone peinte de chaque flèche, routé par le vrai
+// hit-test du widget monté, doit faire avancer / reculer la plage visible d'une
+// période entière. Le test lit la plage visible EFFECTIVE du widget (pas le
+// modèle) avant et après chaque clic pour la verrouiller.
+//
+// Ressource DSL : FEN_AgendaNavigation.owl (voisine), vue semaine ancrée au
+// 2026-06-17 (début lundi 2026-06-15, 7 jours).
+//
+// Note : TestModeHeadless(Faux) est requis pour monter le widget réel (hors
+// écran) ; en headless pur le widget est NULL et les flèches n'existent pas.
+
+TestModeHeadless(Faux)
+
+
+PROCEDURE PUBLIQUE scenario_agenda_navigation_fleches_semaine()
+	OuvreSoeur(FEN_AgendaNavigation)
+	Temporise(50)
+
+	// Plage visible initiale : vue semaine ancrée au mercredi 2026-06-17 =>
+	// début au lundi 2026-06-15, 7 jours.
+	sAvant est une chaîne = __DebugAgendaEtat(AGE_Nav)
+	dbgVérifieEgalité(sAvant, "debut=20260615|jours=7",
+	"plage visible initiale : semaine du lundi 2026-06-15")
+
+	// Clic sur la flèche « suivant » (sens +1) : la période avance d'une
+	// semaine entière => début au lundi 2026-06-22. Le crochet renvoie la plage
+	// visible résultante lue sur le widget après le clic.
+	sApresSuivant est une chaîne = __DebugAgendaClicNavigation(AGE_Nav, 1)
+	dbgVérifieEgalité(sApresSuivant, "debut=20260622|jours=7",
+	"un clic sur la flèche suivant avance la période d'une semaine")
+
+	// Convergence : l'état effectif du widget reflète bien le décalage.
+	dbgVérifieEgalité(__DebugAgendaEtat(AGE_Nav), "debut=20260622|jours=7",
+	"la plage effective du widget suit le clic flèche suivant")
+
+	// Clic sur la flèche « précédent » (sens -1) : retour à la semaine du
+	// 2026-06-15.
+	sApresPrecedent est une chaîne = __DebugAgendaClicNavigation(AGE_Nav, -1)
+	dbgVérifieEgalité(sApresPrecedent, "debut=20260615|jours=7",
+	"un clic sur la flèche précédent recule la période d'une semaine")
+
+	// Un second clic précédent recule encore d'une semaine => 2026-06-08.
+	dbgVérifieEgalité(__DebugAgendaClicNavigation(AGE_Nav, -1), "debut=20260608|jours=7",
+	"deux clics précédent reculent de deux semaines")
+
+	Ferme(FEN_AgendaNavigation)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_agenda_navigation_fleches_jour()
+	OuvreSoeur(FEN_AgendaNavigation)
+	Temporise(50)
+
+	// Bascule en vue jour : la navigation décale alors d'un seul jour.
+	AgendaChangeMode(AGE_Nav, agzJour)
+	AgendaPosition(AGE_Nav, "20260617")
+	Temporise(20)
+
+	dbgVérifieEgalité(__DebugAgendaEtat(AGE_Nav), "debut=20260617|jours=1",
+	"plage visible initiale en vue jour : le 2026-06-17")
+
+	// Flèche suivant en vue jour => 2026-06-18.
+	dbgVérifieEgalité(__DebugAgendaClicNavigation(AGE_Nav, 1), "debut=20260618|jours=1",
+	"un clic suivant en vue jour avance d'un jour")
+
+	// Flèche précédent => retour au 2026-06-17.
+	dbgVérifieEgalité(__DebugAgendaClicNavigation(AGE_Nav, -1), "debut=20260617|jours=1",
+	"un clic précédent en vue jour recule d'un jour")
+
+	Ferme(FEN_AgendaNavigation)
+FIN

@@ -1,0 +1,77 @@
+// @sujet : AgendaInfoXY, OrganizerInfoXY
+// @résumé : renvoie une information de hit-test pixel pour un champ Agenda
+// (indice du rendez-vous ou date-heure survolée). Couvre ici uniquement les
+// cas frontières déterministes indépendamment de la grille interne : absence
+// de rendez-vous (agiRendezVous) et position hors du champ (agiDateHeure). Le
+// mapping positif pixel -> date (position connue à l'intérieur de la grille)
+// n'est pas couvert ici : la géométrie exacte de la grille (marges, en-tête,
+// colonne des heures) relève du rendu et n'est pas figée comme contrat testable.
+//
+// Ressources DSL : FEN_Agenda.owl (FR) et FEN_AgendaEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_agendaInfoXY_aucunRendezVous_rendIndiceAbsent()
+	Ouvre(FEN_Agenda)
+
+	nIndice est un entier = AgendaInfoXY(AGD_Principal, agiRendezVous, 100, 100)
+	dbgVérifieEgalité(nIndice, -1, "aucun rendez-vous dans le champ : agiRendezVous rend -1")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_agendaInfoXY_positionHorsChamp_rendDateVide()
+	Ouvre(FEN_Agenda)
+
+	sDate est une chaîne = AgendaInfoXY(AGD_Principal, agiDateHeure, 99999, 99999)
+	dbgVérifieEgalité(sDate, "", "position hors des bornes du champ : agiDateHeure rend une chaîne vide")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_organizerInfoXY_bilingue_aucunRendezVous()
+	Ouvre(FEN_AgendaEN)
+
+	nIndice est un entier = OrganizerInfoXY(AGD_EN, agiRendezVous, 100, 100)
+	dbgVérifieEgalité(nIndice, -1, "OrganizerInfoXY mirrors AgendaInfoXY")
+
+	Ferme(FEN_AgendaEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Position négative : hors champ des deux côtés, même sémantique que la
+// position trop grande.
+PROCEDURE PRIVÉE scenario_edge_agendaInfoXY_positionNegative_rendDateVide()
+	Ouvre(FEN_Agenda)
+
+	sDate est une chaîne = AgendaInfoXY(AGD_Principal, agiDateHeure, -50, -50)
+	dbgVérifieEgalité(sDate, "", "coordonnées négatives : agiDateHeure rend une chaîne vide")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Position hors champ pour agiRendezVous aussi : -1, pas seulement en
+// l'absence totale de rendez-vous.
+PROCEDURE PRIVÉE scenario_edge_agendaInfoXY_rendezVousPresent_maisPositionHorsChamp()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre     = "Présent"
+	rdv..DateDébut = "20260615100000"
+	rdv..DateFin   = "20260615110000"
+	AgendaAjouteRendezVous(AGD_Principal, rdv)
+
+	nIndice est un entier = AgendaInfoXY(AGD_Principal, agiRendezVous, 99999, 99999)
+	dbgVérifieEgalité(nIndice, -1, "position hors champ : aucun rendez-vous trouvé même si le champ en contient")
+
+	Ferme(FEN_Agenda)
+FIN

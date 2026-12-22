@@ -45,7 +45,7 @@ FEN_SyntheseTresorerie est une Fenêtre
 
 	PROCEDURE FinInitialisation()
 		TableAjouteLigne(TABLE_Synthese, "Labo Nord", 12400, 58)
-		TableAjouteLigne(TABLE_Synthese, "Labo Sud",-3250, 42)
+		TableAjouteLigne(TABLE_Synthese, "Labo Sud", -3250, 42)
 		TableAjouteLigne(TABLE_Synthese, "Labo Est", 7800, 6)
 	FIN
 FIN

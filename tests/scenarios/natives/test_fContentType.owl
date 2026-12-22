@@ -1,0 +1,46 @@
+// @sujet : fContentType
+// @résumé : Renvoie le type MIME d'un fichier d'après son extension (sans toucher au disque). La correspondance couvre les formats courants (images, documents, archives, texte, audio, vidéo, polices) et retourne "application/octet-stream" pour une extension inconnue ou absente. La résolution est insensible à la casse de l'extension. Utile pour renseigner un en-tête Content-Type ou le type d'une pièce jointe.
+
+
+// Cas A : extensions courantes — chaque extension connue donne son type MIME exact.
+PROCEDURE PUBLIQUE scenario_fcontenttype_formats_courants()
+	dbgVérifieEgalité(fContentType("photo.png"), "image/png", "le .png donne image/png")
+	dbgVérifieEgalité(fContentType("scan.jpg"), "image/jpeg", "le .jpg donne image/jpeg")
+	dbgVérifieEgalité(fContentType("rapport.pdf"), "application/pdf", "le .pdf donne application/pdf")
+	dbgVérifieEgalité(fContentType("data.json"), "application/json", "le .json donne application/json")
+	dbgVérifieEgalité(fContentType("notes.txt"), "text/plain", "le .txt donne text/plain")
+	dbgVérifieEgalité(fContentType("page.html"), "text/html", "le .html donne text/html")
+	dbgVérifieEgalité(fContentType("archive.zip"), "application/zip", "le .zip donne application/zip")
+FIN
+
+
+// Cas B : la résolution est insensible à la casse de l'extension.
+PROCEDURE PUBLIQUE scenario_fcontenttype_insensible_casse()
+	dbgVérifieEgalité(fContentType("PHOTO.PNG"), "image/png", "extension en majuscules reconnue")
+	dbgVérifieEgalité(fContentType("Film.Mp4"), "video/mp4", "casse mixte reconnue")
+FIN
+
+
+// Cas C : extension inconnue — repli sur le flux d'octets générique.
+PROCEDURE PUBLIQUE scenario_fcontenttype_inconnu_octet_stream()
+	dbgVérifieEgalité(fContentType("fichier.quelquechose"), "application/octet-stream", "extension inconnue : octet-stream")
+FIN
+
+
+// Cas D : le type est déterminé sur l'extension du dernier segment, chemin complet accepté.
+PROCEDURE PUBLIQUE scenario_fcontenttype_chemin_complet()
+	dbgVérifieEgalité(fContentType("C:\\dossier\\sous\\image.gif"), "image/gif", "chemin complet, extension du nom de fichier")
+	dbgVérifieEgalité(fContentType("/var/www/style.css"), "text/css", "chemin POSIX accepté")
+FIN
+
+
+// Cas limite : aucune extension — repli sur octet-stream.
+PROCEDURE PRIVÉE scenario_fcontenttype_edge_sans_extension()
+	dbgVérifieEgalité(fContentType("LISEZMOI"), "application/octet-stream", "pas d'extension : octet-stream")
+FIN
+
+
+// Cas limite : un point dans un segment de dossier ne compte pas comme extension du fichier.
+PROCEDURE PRIVÉE scenario_fcontenttype_edge_point_dans_dossier()
+	dbgVérifieEgalité(fContentType("/mon.dossier/fichier"), "application/octet-stream", "le point du dossier n'est pas l'extension")
+FIN

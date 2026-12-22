@@ -1,0 +1,11 @@
+// Espace preserve apres une virgule separatrice quand l'argument suivant
+// commence par un operateur unaire -/+. Les autres contextes unaires
+// legitimes (apres =, (, [) restent colles, sans espace de gauche.
+PROCEDURE T()
+	Truc(x, -7)
+	Truc(x, +7)
+	Truc(x, 7)
+	n = -1
+	m = (-3 + 2)
+	v = [-1, -2]
+FIN

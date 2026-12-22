@@ -7,9 +7,9 @@
 // entièrement nulle.
 PROCEDURE PUBLIQUE scenario_sigmoide2d_zero_forward()
 	matX est une Matrice = [[0.0, 0.0], [0.0, 0.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 
-	tR est un Tenseur = tX.Sigmoïde()
+	tR   est un Tenseur  = tX.Sigmoïde()
 	valR est une Matrice = tR..Valeur
 	dbgVérifieEgalité(valR..Lignes, 2, "Sigmoïde préserve la forme : 2 lignes")
 	dbgVérifieEgalité(valR..Colonnes, 2, "Sigmoïde préserve la forme : 2 colonnes")
@@ -22,7 +22,7 @@ FIN
 // 0.5*0.5 = 0.25 sur chaque case (amorce Rétropropage() à 1.0 partout).
 PROCEDURE PUBLIQUE scenario_sigmoide2d_zero_backward()
 	matX est une Matrice = [[0.0, 0.0], [0.0, 0.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 
 	tR est un Tenseur = tX.Sigmoïde()
 	tR.Rétropropage()
@@ -40,7 +40,7 @@ FIN
 // règle, indépendamment de ses voisines.
 PROCEDURE PRIVÉE scenario_edge_sigmoide2d_valeurs_melangees()
 	matZ est une Matrice = [[50.0,-50.0], [0.0, 0.0]]
-	tZ est un Tenseur = Tenseur(matZ)
+	tZ   est un Tenseur  = Tenseur(matZ)
 
 	tR est un Tenseur = tZ.Sigmoïde()
 	tR.Rétropropage()

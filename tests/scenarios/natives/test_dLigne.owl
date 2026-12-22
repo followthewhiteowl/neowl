@@ -6,10 +6,10 @@
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PUBLIQUE scenario_ligne_horizontale()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
 	couleurRouge est un entier = RVB(255, 0, 0)
-	pixelTrace est un entier
+	pixelTrace   est un entier
 
 	// Ligne horizontale rouge simple
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -24,10 +24,10 @@ PROCEDURE PUBLIQUE scenario_ligne_horizontale()
 FIN
 
 PROCEDURE PUBLIQUE scenario_ligne_verticale()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurBleu est un entier = RVB(0, 0, 255)
-	pixelTrace est un entier
+	couleurBleu  est un entier = RVB(0, 0, 255)
+	pixelTrace   est un entier
 
 	// Ligne verticale bleue
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -42,10 +42,10 @@ PROCEDURE PUBLIQUE scenario_ligne_verticale()
 FIN
 
 PROCEDURE PUBLIQUE scenario_ligne_diagonale()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurVert est un entier = RVB(0, 255, 0)
-	pixelTrace est un entier
+	couleurVert  est un entier = RVB(0, 255, 0)
+	pixelTrace   est un entier
 
 	// Ligne diagonale du coin supérieur gauche vers coin inférieur droit
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -60,10 +60,10 @@ PROCEDURE PUBLIQUE scenario_ligne_diagonale()
 FIN
 
 PROCEDURE PUBLIQUE scenario_ligne_avec_couleur_largeur_explicites()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
+	img            est un Image
+	couleurBlanc   est un entier = RVB(255, 255, 255)
 	couleurMagenta est un entier = RVB(255, 0, 255)
-	pixelTrace est un entier
+	pixelTrace     est un entier
 
 	// Ligne avec couleur et largeur spécifiées en arguments (sans dStylo)
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -77,10 +77,10 @@ PROCEDURE PUBLIQUE scenario_ligne_avec_couleur_largeur_explicites()
 FIN
 
 PROCEDURE PUBLIQUE scenario_ligne_courte()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
+	img           est un Image
+	couleurBlanc  est un entier = RVB(255, 255, 255)
 	couleurOrange est un entier = RVB(255, 165, 0)
-	pixelTrace est un entier
+	pixelTrace    est un entier
 
 	// Ligne très courte (5 pixels horizontaux)
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -99,7 +99,7 @@ FIN
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PRIVÉE scenario_ligne_point_longueur_zero()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
 	couleurJaune est un entier = RVB(255, 255, 0)
 
@@ -115,10 +115,10 @@ PROCEDURE PRIVÉE scenario_ligne_point_longueur_zero()
 FIN
 
 PROCEDURE PRIVÉE scenario_ligne_sortie_image_partiellement()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurCyan est un entier = RVB(0, 255, 255)
-	pixelTrace est un entier
+	couleurCyan  est un entier = RVB(0, 255, 255)
+	pixelTrace   est un entier
 
 	// Ligne partiellement hors image : départ dans l'image, arrivée hors limites
 	// Portion visible doit être tracée
@@ -134,10 +134,10 @@ PROCEDURE PRIVÉE scenario_ligne_sortie_image_partiellement()
 FIN
 
 PROCEDURE PRIVÉE scenario_ligne_entierement_hors_image()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
 	couleurRouge est un entier = RVB(255, 0, 0)
-	pixelCentre est un entier
+	pixelCentre  est un entier
 
 	// Ligne entièrement hors des limites de l'image : rien ne doit être tracé
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -152,17 +152,17 @@ PROCEDURE PRIVÉE scenario_ligne_entierement_hors_image()
 FIN
 
 PROCEDURE PRIVÉE scenario_ligne_coords_negatives()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
+	img           est un Image
+	couleurBlanc  est un entier = RVB(255, 255, 255)
 	couleurViolet est un entier = RVB(128, 0, 128)
-	pixelTrace est un entier
+	pixelTrace    est un entier
 
 	// Ligne avec coordonnées négatives (clip automatique attendu)
 	// Départ hors image à gauche, arrivée dans l'image
 	img = dCréeImage(100, 100, couleurBlanc)
 	dDébutDessin(img)
 	dStylo(couleurViolet, 0, 2)
-	dLigne(img,-20, 50, 80, 50)
+	dLigne(img, -20, 50, 80, 50)
 	dFinDessin(img)
 
 	// Le point (40,50) est dans la portion visible clippée de la ligne horizontale
@@ -171,10 +171,10 @@ PROCEDURE PRIVÉE scenario_ligne_coords_negatives()
 FIN
 
 PROCEDURE PRIVÉE scenario_ligne_tres_epaisse()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
+	img           est un Image
+	couleurBlanc  est un entier = RVB(255, 255, 255)
 	couleurIndigo est un entier = RVB(75, 0, 130)
-	pixelTrace est un entier
+	pixelTrace    est un entier
 
 	// Ligne très épaisse (15 pixels) : vérifier que la largeur est respectée
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -188,10 +188,10 @@ PROCEDURE PRIVÉE scenario_ligne_tres_epaisse()
 FIN
 
 PROCEDURE PRIVÉE scenario_ligne_largeur_un_pixel()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurNoir est un entier = RVB(0, 0, 0)
-	pixelTrace est un entier
+	couleurNoir  est un entier = RVB(0, 0, 0)
+	pixelTrace   est un entier
 
 	// Ligne fine (1 pixel) : vérifier qu'elle est quand même tracée
 	img = dCréeImage(100, 100, couleurBlanc)

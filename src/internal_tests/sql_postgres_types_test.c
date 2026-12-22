@@ -27,7 +27,7 @@ static void test_oid_category(void) {
     T_CHECK(postgres_oid_category(POSTGRES_OID_FLOAT4)      == POSTGRES_CAT_REAL,      "FLOAT4 -> CAT_REAL");
     T_CHECK(postgres_oid_category(POSTGRES_OID_FLOAT8)      == POSTGRES_CAT_REAL,      "FLOAT8 -> CAT_REAL");
     T_CHECK(postgres_oid_category(POSTGRES_OID_TEXT)        == POSTGRES_CAT_STRING,    "TEXT -> CAT_STRING");
-    T_CHECK(postgres_oid_category(POSTGRES_OID_NUMERIC)     == POSTGRES_CAT_STRING,    "NUMERIC -> CAT_STRING");
+    T_CHECK(postgres_oid_category(POSTGRES_OID_NUMERIC)     == POSTGRES_CAT_NUMERIC,   "NUMERIC -> CAT_NUMERIC");
     T_CHECK(postgres_oid_category(POSTGRES_OID_BYTEA)       == POSTGRES_CAT_BYTEA,     "BYTEA -> CAT_BYTEA");
     T_CHECK(postgres_oid_category(POSTGRES_OID_DATE)        == POSTGRES_CAT_DATE,      "DATE -> CAT_DATE");
     T_CHECK(postgres_oid_category(POSTGRES_OID_TIMESTAMP)   == POSTGRES_CAT_TIMESTAMP, "TIMESTAMP -> CAT_TIMESTAMP");

@@ -1,0 +1,21 @@
+// @sujet : Classe — membre-objet type par une autre classe, auto-initialise
+// @resume : Un membre-objet non-nullable dont la classe a un constructeur
+// par defaut est automatiquement instancie des la construction du porteur,
+// sans affectation prealable. Parite avec l'auto-instanciation deja en
+// vigueur pour les variables locales de type classe (forme courte).
+
+// Cas 1 : le membre-objet est appelable directement, sans que le
+// constructeur du porteur ne fasse ":oAide = XzHelper()".
+PROCEDURE PUBLIQUE scenario_membre_objet_autoinstancie()
+	o est un XzPorteur()
+
+	dbgVérifieEgalité(o.LitValeurAide(), 42, "membre-objet auto-instancie, methode appelable sans affectation explicite")
+FIN
+
+// Cas 2 : parite directe avec la variable locale de type classe (meme
+// classe XzHelper, forme courte sans parentheses).
+PROCEDURE PUBLIQUE scenario_variable_locale_autoinstanciee_parite()
+	oLocal est un XzHelper
+
+	dbgVérifieEgalité(oLocal.LitValeur(), 42, "variable locale de type classe auto-instanciee (parite membre-objet)")
+FIN

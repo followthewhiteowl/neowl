@@ -61,7 +61,7 @@ PROCEDURE PRIVÉE scenario_edge_taille_zero()
 	bOk est un booléen = dPolice(img, "assets/fonts/DejaVuSans-Regular.ttf", 0, iNormal, 0)
 	dbgVérifieEgalité(bOk, Vrai, "taille 0 clampée à 1, charge quand même")
 
-	bOk = dPolice(img, "assets/fonts/DejaVuSans-Regular.ttf",-5, iNormal, 0)
+	bOk = dPolice(img, "assets/fonts/DejaVuSans-Regular.ttf", -5, iNormal, 0)
 	dbgVérifieEgalité(bOk, Vrai, "taille négative clampée à 1")
 FIN
 

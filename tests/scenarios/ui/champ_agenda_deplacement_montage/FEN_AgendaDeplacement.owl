@@ -1,0 +1,32 @@
+// Fenêtre voisine — ressource pour test_champ_agenda_deplacement_montage.owl.
+//
+// Un Champ Agenda en vue semaine, ancré au 2026-06-17 (mercredi), avec un unique
+// rendez-vous 09:30-10:30. Le widget est monté offscreen par le test : la carte
+// réelle sert de cible au déplacement simulé (saisie/relâchement).
+
+FEN_AgendaDeplacement est une Fenêtre
+	PROPRIETES
+		Titre       = "Agenda déplacement"
+		Disposition = dispLibre
+		Largeur     = 640
+		Hauteur     = 460
+	FIN
+
+	AGE_Deplacement est un Champ Agenda
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 600
+			Hauteur = 400
+		FIN
+	FIN
+
+	AgendaChangeMode(AGE_Deplacement, agzSemaine)
+	AgendaPosition(AGE_Deplacement, "20260617")
+
+	rdvDep est un RendezVous
+	rdvDep..Titre     = "Point d'équipe"
+	rdvDep..DateDébut = "20260617093000"
+	rdvDep..DateFin   = "20260617103000"
+	AgendaAjouteRendezVous(AGE_Deplacement, rdvDep)
+FIN

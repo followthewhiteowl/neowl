@@ -55,15 +55,22 @@
 typedef SOCKET owl_socket_t;
 #define OWL_INVALID_SOCKET INVALID_SOCKET
 #define owl_close_socket(s) closesocket(s)
+#define OWL_SOCK_ERRNO  WSAGetLastError()
+#define OWL_INPROGRESS  WSAEWOULDBLOCK
 static int g_wsa_initialized = 0;
 #else
 #include <sys/socket.h>
 #include <netdb.h>
 #include <unistd.h>
 #include <sys/time.h>
+#include <sys/select.h>
+#include <fcntl.h>
+#include <errno.h>
 typedef int owl_socket_t;
 #define OWL_INVALID_SOCKET (-1)
 #define owl_close_socket(s) close(s)
+#define OWL_SOCK_ERRNO  errno
+#define OWL_INPROGRESS  EINPROGRESS
 #endif
 
 #include "mbedtls/ssl.h"
@@ -510,19 +517,52 @@ static int wsa_ensure(void) {
 }
 #endif
 
-static void set_socket_timeout(owl_socket_t s, int seconds) {
+/* Timeout d'E/S (recv/send) applique a un socket connecte, en MILLISECONDES.
+ * C'est la borne de la phase de reponse (DuréeNonRéponse), distincte du timeout
+ * de connexion. ms <= 0 laisse le defaut OS (pas de timeout d'E/S arme). */
+static void set_socket_timeout(owl_socket_t s, int ms) {
+    if (ms <= 0) return;
 #ifdef _WIN32
-    DWORD tv = (DWORD)(seconds * 1000);
+    DWORD tv = (DWORD)ms;
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tv, sizeof(tv));
     setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char*)&tv, sizeof(tv));
 #else
-    struct timeval tv; tv.tv_sec = seconds; tv.tv_usec = 0;
+    struct timeval tv; tv.tv_sec = ms / 1000; tv.tv_usec = (ms % 1000) * 1000;
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tv, sizeof(tv));
     setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char*)&tv, sizeof(tv));
 #endif
 }
 
-static owl_socket_t connect_tcp(const char* host, int port, int timeout_sec) {
+static bool sock_set_nonblocking(owl_socket_t fd) {
+#ifdef _WIN32
+    u_long mode = 1;
+    return ioctlsocket(fd, FIONBIO, &mode) == 0;
+#else
+    int flags = fcntl(fd, F_GETFL, 0);
+    if (flags < 0) return false;
+    return fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0;
+#endif
+}
+
+static bool sock_set_blocking(owl_socket_t fd) {
+#ifdef _WIN32
+    u_long mode = 0;
+    return ioctlsocket(fd, FIONBIO, &mode) == 0;
+#else
+    int flags = fcntl(fd, F_GETFL, 0);
+    if (flags < 0) return false;
+    return fcntl(fd, F_SETFL, flags & ~O_NONBLOCK) == 0;
+#endif
+}
+
+/* Etablit une connexion TCP en bornant DISTINCTEMENT la phase de connexion
+ * (`connect_timeout_ms`) et la phase d'E/S ulterieure (`io_timeout_ms`, pose en
+ * SO_RCVTIMEO/SO_SNDTIMEO = DuréeNonRéponse). Le connect est reellement a
+ * timeout (socket non-bloquant + select writable), si bien que
+ * TimeoutConnexion borne la connexion sans jamais etre confondu avec le timeout
+ * de reponse. connect_timeout_ms <= 0 => connect bloquant legacy (timeout OS). */
+static owl_socket_t connect_tcp(const char* host, int port,
+                                int connect_timeout_ms, int io_timeout_ms) {
     char port_str[8];
     snprintf(port_str, sizeof(port_str), "%d", port);
 
@@ -536,13 +576,67 @@ static owl_socket_t connect_tcp(const char* host, int port, int timeout_sec) {
     for (struct addrinfo* it = res; it != NULL; it = it->ai_next) {
         s = socket(it->ai_family, it->ai_socktype, it->ai_protocol);
         if (s == OWL_INVALID_SOCKET) continue;
-        if (connect(s, it->ai_addr, (int)it->ai_addrlen) == 0) break;
+
+        bool ok = false;
+        if (connect_timeout_ms <= 0) {
+            if (connect(s, it->ai_addr, (int)it->ai_addrlen) == 0) ok = true;
+        } else if (sock_set_nonblocking(s)) {
+            int crc = connect(s, it->ai_addr, (int)it->ai_addrlen);
+            if (crc == 0) {
+                ok = true;  /* succes immediat (loopback/cache) */
+            } else if (OWL_SOCK_ERRNO == OWL_INPROGRESS
+#ifndef _WIN32
+                       || OWL_SOCK_ERRNO == EAGAIN
+#endif
+                      ) {
+                fd_set wfds; FD_ZERO(&wfds); FD_SET(s, &wfds);
+                fd_set efds; FD_ZERO(&efds); FD_SET(s, &efds);
+                struct timeval tv = {
+                    connect_timeout_ms / 1000,
+                    (connect_timeout_ms % 1000) * 1000
+                };
+                int sel = select((int)s + 1, NULL, &wfds, &efds, &tv);
+                if (sel > 0) {
+                    int soerr = 0;
+                    socklen_t slen = sizeof(soerr);
+                    if (getsockopt(s, SOL_SOCKET, SO_ERROR, (char*)&soerr, &slen) == 0 &&
+                        soerr == 0 && FD_ISSET(s, &wfds)) {
+                        ok = true;
+                    }
+                }
+                /* sel == 0 => timeout de connexion ; sel < 0 => erreur. */
+            }
+            if (ok) sock_set_blocking(s);  /* I/O suivantes en bloquant (+ SO_*TIMEO) */
+        }
+
+        if (ok) break;
         owl_close_socket(s);
         s = OWL_INVALID_SOCKET;
     }
     freeaddrinfo(res);
-    if (s != OWL_INVALID_SOCKET) set_socket_timeout(s, timeout_sec);
+    if (s != OWL_INVALID_SOCKET) set_socket_timeout(s, io_timeout_ms);
     return s;
+}
+
+/* Points d'entree test : connect_tcp et le chemin recv sont static ;
+ * ces hooks exposent le split connexion/reponse aux tests C internes
+ * (src/internal_tests/http_timeout_split_test.c), sans dependre de la VM.
+ * intptr_t porte le SOCKET sur les deux plateformes ; -1 = echec. */
+intptr_t owl_http_connect_tcp_for_test(const char* host, int port,
+                                       int connect_ms, int io_ms) {
+#ifdef _WIN32
+    if (wsa_ensure() != 0) return (intptr_t)-1;
+#endif
+    owl_socket_t s = connect_tcp(host, port, connect_ms, io_ms);
+    return (s == OWL_INVALID_SOCKET) ? (intptr_t)-1 : (intptr_t)s;
+}
+
+int owl_http_recv_for_test(intptr_t sock, char* buf, int cap) {
+    return (int)recv((owl_socket_t)sock, buf, cap, 0);
+}
+
+void owl_http_close_for_test(intptr_t sock) {
+    owl_close_socket((owl_socket_t)sock);
 }
 
 static int tls_send_cb(void* ctx, const unsigned char* buf, size_t len) {
@@ -689,13 +783,14 @@ static int tls_handshake_on(HttpConn* c, const char* host, int verify,
     return 0;
 }
 
-static int tls_connect(HttpConn* c, const char* host, int port, int timeout_sec,
+static int tls_connect(HttpConn* c, const char* host, int port,
+                        int connect_timeout_ms, int io_timeout_ms,
                         int verify,
                         const char* client_cert_path,
                         const char* client_key_path,
                         const char* client_key_password,
                         int tls_version_bits) {
-    c->sock = connect_tcp(host, port, timeout_sec);
+    c->sock = connect_tcp(host, port, connect_timeout_ms, io_timeout_ms);
     if (c->sock == OWL_INVALID_SOCKET) return -1;
     return tls_handshake_on(c, host, verify, client_cert_path, client_key_path,
                              client_key_password, tls_version_bits);
@@ -1886,12 +1981,11 @@ int owl_http_get_borne(const char* url, int timeout_ms,
     ParsedURL u;
     if (parse_url(url, (int)strlen(url), &u) != 0) return -1;
 
-    int timeout_sec = (timeout_ms + 999) / 1000;
-    if (timeout_sec < 1) timeout_sec = 1;
+    if (timeout_ms < 1) timeout_ms = 1;
 
     HttpConn c;
     conn_init(&c);
-    c.sock = connect_tcp(u.host, u.port, timeout_sec);
+    c.sock = connect_tcp(u.host, u.port, timeout_ms, timeout_ms);
     if (c.sock == OWL_INVALID_SOCKET) { conn_close(&c); return -1; }
 
     if (u.is_https) {
@@ -1954,7 +2048,10 @@ struct HttpOpts {
     const char* auth_bearer;     int auth_bearer_len;
     ObjJson*    form;            /* JSON object: URL-encoded form */
     ObjJson*    multipart;       /* JSON object: {fields:{}, files:[]} */
-    int         timeout_sec;
+    /* Deux timeouts DISTINCTS (ms) : la connexion (TimeoutConnexion) et
+     * l'attente de reponse (DuréeNonRéponse / SO_RCVTIMEO). Plus de fusion. */
+    int         connect_timeout_ms;
+    int         recv_timeout_ms;
     int         follow_redirects;
     int         max_redirects;
     int         verify_tls;
@@ -1988,7 +2085,8 @@ static void http_opts_default(HttpOpts* o) {
     memset(o, 0, sizeof(*o));
     o->method = "GET";
     o->method_len = 3;
-    o->timeout_sec = DEFAULT_TIMEOUT_SEC;
+    o->connect_timeout_ms = DEFAULT_TIMEOUT_SEC * 1000;
+    o->recv_timeout_ms    = DEFAULT_TIMEOUT_SEC * 1000;
     o->follow_redirects = 1;
     o->max_redirects = DEFAULT_MAX_REDIRECTS;
     o->verify_tls = 1;
@@ -2017,7 +2115,10 @@ static void apply_http_globals(HttpOpts* o) {
         o->user_agent = g_http_params.user_agent;
         o->user_agent_len = g_http_params.user_agent_len;
     }
-    o->timeout_sec      = g_http_params.timeout_sec;
+    /* Le global httpParamTimeoutConnexion ne pilote PLUS que le defaut de
+     * CONNEXION. Le defaut de reponse reste porte par le champ/gabarit de
+     * requete (20000 ms), jamais par ce global. */
+    o->connect_timeout_ms = g_http_params.timeout_sec * 1000;
     o->follow_redirects = g_http_params.follow_redirects;
     o->max_redirects    = g_http_params.max_redirects;
     o->accept_gzip      = g_http_params.accept_gzip;
@@ -2251,7 +2352,12 @@ static void parse_json_options(ObjJson* opts, HttpOpts* o) {
     o->headers_obj      = json_get_object(opts, "headers_obj");
     o->form             = json_get_object(opts, "form");
     o->multipart        = json_get_object(opts, "multipart");
-    o->timeout_sec      = json_get_int(opts, "timeout", o->timeout_sec);
+    {
+        /* Option json heritee a un seul knob "timeout" (secondes) : applique
+         * aux deux phases, faute d'exposer separement connexion et reponse. */
+        int tmo = json_get_int(opts, "timeout", 0);
+        if (tmo > 0) { o->connect_timeout_ms = tmo * 1000; o->recv_timeout_ms = tmo * 1000; }
+    }
     o->follow_redirects = json_get_bool(opts, "follow_redirects", o->follow_redirects);
     o->max_redirects    = json_get_int(opts, "max_redirects", o->max_redirects);
     o->verify_tls       = json_get_bool(opts, "verify_tls", o->verify_tls);
@@ -2339,7 +2445,7 @@ static int do_http_request(const ParsedURL* u, HttpOpts* o, ByteBuf* resp_body) 
         pool_acquire(&c, u->host, u->port, u->is_https) >= 0) {
         reused_pool = 1;
     } else if (use_proxy) {
-        c.sock = connect_tcp(px.host, px.port, o->timeout_sec);
+        c.sock = connect_tcp(px.host, px.port, o->connect_timeout_ms, o->recv_timeout_ms);
         if (c.sock == OWL_INVALID_SOCKET) { conn_close(&c); return -1; }
         if (u->is_https) {
             if (proxy_connect_tunnel(c.sock, &px, u->host, u->port) != 0) {
@@ -2353,13 +2459,14 @@ static int do_http_request(const ParsedURL* u, HttpOpts* o, ByteBuf* resp_body) 
             }
         }
     } else if (u->is_https) {
-        if (tls_connect(&c, u->host, u->port, o->timeout_sec, o->verify_tls,
+        if (tls_connect(&c, u->host, u->port, o->connect_timeout_ms, o->recv_timeout_ms,
+                         o->verify_tls,
                          o->client_cert_path, o->client_key_path,
                          o->client_key_password, o->tls_version_bits) != 0) {
             conn_close(&c); return -1;
         }
     } else {
-        c.sock = connect_tcp(u->host, u->port, o->timeout_sec);
+        c.sock = connect_tcp(u->host, u->port, o->connect_timeout_ms, o->recv_timeout_ms);
         if (c.sock == OWL_INVALID_SOCKET) { conn_close(&c); return -1; }
     }
 
@@ -3489,15 +3596,16 @@ static Value fn_http_envoie(int argCount, Value* args) {
             envoie_build_headers(&opts, AS_ASSOC_ARRAY(vEn));
         }
 
-        /* Timeout override (ms). 0 = inherit global. */
+        /* Timeouts distincts (ms), champ > 0 override. TimeoutConnexion borne
+         * UNIQUEMENT la connexion ; DuréeNonRéponse UNIQUEMENT l'attente de
+         * reponse (recv). Aucune fusion des deux. */
         Value vTC = inst_field_or(req, "TimeoutConnexion", INTEGER_VAL(0));
         if (IS_INTEGER(vTC) && AS_INTEGER(vTC) > 0) {
-            opts.timeout_sec = (int)(AS_INTEGER(vTC) / 1000);
+            opts.connect_timeout_ms = (int)AS_INTEGER(vTC);
         }
         Value vDR = inst_field_or(req, "DureeNonReponse", INTEGER_VAL(0));
         if (IS_INTEGER(vDR) && AS_INTEGER(vDR) > 0) {
-            int secs = (int)(AS_INTEGER(vDR) / 1000);
-            if (secs > opts.timeout_sec) opts.timeout_sec = secs;
+            opts.recv_timeout_ms = (int)AS_INTEGER(vDR);
         }
 
         /* mTLS */

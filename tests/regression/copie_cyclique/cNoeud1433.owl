@@ -5,6 +5,6 @@
 
 cNoeud1433 est une Classe
 PUBLIC
-	oEnfant est un cNoeud1433
-	sNom est une chaîne = ""
+	oEnfant est un cNoeud1433 <nullable>
+	sNom    est une chaîne               = ""
 FIN

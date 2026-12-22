@@ -1,0 +1,1 @@
+{"errors":[{"line":11,"column":35,"message":"Deux ressources partagent le nom de fichier 'notes.txt'. La clé d'accès d'une ressource est son nom de fichier : il doit être unique dans le champ Ressources."}],"warnings":[]}

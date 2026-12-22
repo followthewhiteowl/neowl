@@ -81,6 +81,17 @@ const char* compiler_projet_boot_langue_tag(int index);
 int         compiler_projet_polices_count(void);
 const char* compiler_projet_polices_path(int index);
 
+/*  — ressources declarees dans le champ Ressources/Resources du bloc
+ * Projet (ordre de declaration). Chaque ressource expose son chemin RELATIF a la
+ * frontiere projet (_path, tel qu'ecrit) et son NOM DE FICHIER (_name, basename =
+ * cle d'acces canon-alignee). Meme fenetre de validite que
+ * compiler_projet_boot_langue. Lu par les natives fChargeRessource/
+ * fExtraitRessource/fListeRessource au runtime. _path/_name(i) retournent NULL
+ * hors plage. */
+int         compiler_projet_ressources_count(void);
+const char* compiler_projet_ressources_path(int index);
+const char* compiler_projet_ressources_name(int index);
+
 /*  — le DERNIER fichier compile declarait-il un bloc
  * `est une CollectionDeProcédures` ? Lu par project_run juste apres le
  * compile d'un compagnon pour gater la capture de son hook Terminaison :
@@ -153,6 +164,13 @@ void        compiler_projet_windows_reset(void);
 int         compiler_projet_window_count(void);
 const char* compiler_projet_window_name(int i);
 
+/*  — ressources declarees (basenames) captures au PRESCAN cross-fichier
+ * (symbols->ressources[]). Collecte reset+refill appelee a cote de
+ * compiler_projet_windows_collect dans compile_in_project(_split) : peuple la
+ * liste AVANT le compile de chaque fichier, source de verite du check
+ * compile-time du 1er arg litteral de fChargeRessource/fExtraitRessource. */
+void        compiler_projet_ressources_prescan_collect(const SymbolTable* symbols);
+
 /*  — materialise le global de metadonnees Projet (identifiant du bloc
  * `<Ident> est un Projet`) depuis la capture compile-time, TOT dans
  * project_run (avant les compagnons), pour que la cascade cross-fichier
@@ -177,6 +195,12 @@ void compiler_projet_globals_materialize(void);
  *
  * Idempotent : ecrase les entrees existantes (re-hydration safe). */
 void compiler_hydrate_constructor_arity_from_symbols(SymbolTable* t);
+
+/*  : hydrate le graphe compile-time des membres-objets non-nullable a
+ * constructeur par defaut (pour la detection de cycle cross-fichier). Appeler
+ * avant compile, comme les autres hydratations POO ; le graphe est consomme par
+ * compiler_validate_object_member_acyclicity apres compile de tout le perimetre. */
+void compiler_hydrate_object_members_from_symbols(SymbolTable* t);
 
 /*  : hydrate g_class_field_vis[] (visibilite des champs de classe) a
  * partir des membres prescan (ProjectMember.visibility >= 0). Remplace, dans la
@@ -343,6 +367,17 @@ void compile_reset_parser_error_state(void);
  *   anomalie. A appeler APRES compile de tout le perimetre. */
 void compiler_etat_print_sites_reset(void);
 bool compiler_validate_etat_inheritance(void);
+
+/*  — refuse un cycle de membres-objets tous non-nullable (construction
+ * genuinement infinie). Opere sur le graphe hydrate depuis le prescan
+ * (compiler_hydrate_object_members_from_symbols). `targetFileIndex` est l'index
+ * du fichier controle : le diagnostic est ancre sur une arete du cycle declaree
+ * dans ce fichier, pour qu'il rejoigne son rapport (mode --check). Passer un
+ * index < 0 (mode run/test, pas de scope fichier) ancre sur la 1re arete
+ * cyclique rencontree. Un cycle dont un maillon est <nullable> est legitime (le
+ * membre reste Null) et n'est pas signale. Retourne false si un cycle a ete
+ * signale (erreur emise), true sinon. */
+bool compiler_validate_object_member_acyclicity(int targetFileIndex);
 
 /*  — squiggles d'heritage d'Etat dans l'editeur (check projet mode
  * activeFile). Le CLI --check compile tous les compagnons avant de valider ;

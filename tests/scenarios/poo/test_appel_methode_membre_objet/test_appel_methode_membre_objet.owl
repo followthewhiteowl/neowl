@@ -1,0 +1,25 @@
+// @sujet : Appel de methode sur un membre-objet (:membre.methode())
+// @resume : Un membre d'instance type par une autre classe (membre-objet) doit accepter un appel de methode direct via le sigil :membre.methode(), exactement comme une variable locale du meme type. Le dispatch doit cibler l'instance contenue dans le membre, pas interpreter le type declare comme un nom de classe pour un appel d'ancetre.
+
+// Cas nominal : appel direct sur un membre-objet construit
+PROCEDURE scenario_appel_direct_sur_membre_objet()
+	c est un XzConteneur()
+
+	// :oAide.Salut() doit dispatcher sur l'instance contenue dans le membre,
+	// pas etre route vers le chemin super-call-by-name (le membre n'est pas
+	// un ancetre de XzConteneur).
+	sResultat est une chaîne = c.ViaSigil()
+
+	dbgVérifieEgalité(sResultat, "salut",
+	":oAide.Salut() dispatche sur l'instance du membre-objet construit")
+FIN
+
+// Cas temoin (doit deja marcher) : copier le membre dans un local avant d'appeler
+PROCEDURE scenario_copie_locale_du_membre_fonctionne_deja()
+	c est un XzConteneur()
+
+	sResultat est une chaîne = c.ViaCopieLocale()
+
+	dbgVérifieEgalité(sResultat, "salut",
+	"copier :oAide dans un local puis appeler Salut() fonctionne (contournement connu)")
+FIN

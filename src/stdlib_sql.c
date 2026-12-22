@@ -498,6 +498,22 @@ static Value pg_value_to_owl(const OwlPostgresColumn* col,
             if (postgres_parse_double(text, len, &d)) return REAL_VAL(d);
             return NIL_VAL;
         }
+        case POSTGRES_CAT_NUMERIC: {
+            /* numeric_from_string attend un C string ; DataRow n'est pas
+             * forcement null-termine -> copie locale (stack pour les cas
+             * courants, malloc au-dela). */
+            char stackbuf[64];
+            char* zbuf = stackbuf;
+            if (len + 1 > sizeof(stackbuf)) {
+                zbuf = (char*)malloc(len + 1);
+                if (!zbuf) return NIL_VAL;
+            }
+            memcpy(zbuf, text, len);
+            zbuf[len] = '\0';
+            Value num = numeric_from_string(zbuf);
+            if (zbuf != stackbuf) free(zbuf);
+            return num;
+        }
         case POSTGRES_CAT_BYTEA: {
             uint8_t* bytes = NULL; size_t blen = 0;
             if (postgres_parse_bytea_hex(text, len, &bytes, &blen)) {
@@ -726,6 +742,22 @@ static char* pg_value_to_text(Value v, bool* is_unsupported) {
         memcpy(out, s->chars, s->length);
         out[s->length] = '\0';
         return out;
+    }
+    /* numerique/monetaire -> texte decimal exact ; le serveur caste en NUMERIC.
+     * Piege memoire : l'appelant libere ce retour via free(), or
+     * numeric_format_alloc rend de la memoire mpd_free-able. On recopie donc
+     * dans un buffer free()-able et on libere l'original avec le bon free. */
+    if (IS_NUMERIC(v)) {
+        char* s = numeric_format_alloc(v, "f");
+        if (s == NULL) { *is_unsupported = true; return NULL; }
+        char* out = strdup(s);
+        owl_numeric_free_str(s);
+        return out;
+    }
+    if (IS_CURRENCY(v)) {
+        char buf[64];
+        currency_to_str(AS_CURRENCY(v), buf, sizeof buf);
+        return strdup(buf);
     }
     *is_unsupported = true;
     return NULL;
@@ -1016,8 +1048,13 @@ static char* transform_placeholders_mysql(const char* sql) {
 
 /* Convertit une Value OWL en valeur liee MySQL (non-ownante sur les bytes).
  * Retourne false si le type n'est pas bindable. */
-static bool mysql_value_to_bind(Value v, OwlMysqlBindValue* out) {
+/* out->s_bytes est non-ownant (valable pendant l'envoi). Pour chaine il
+ * pointe dans un ObjString GC-vivant ; pour numerique/monetaire on
+ * materialise la forme decimale exacte dans un buffer rendu via *owned_out,
+ * que l'appelant free() apres l'envoi. *owned_out reste NULL sinon. */
+static bool mysql_value_to_bind(Value v, OwlMysqlBindValue* out, char** owned_out) {
     memset(out, 0, sizeof(*out));
+    *owned_out = NULL;
     if (IS_NIL(v))     { out->kind = OWL_MYSQL_BIND_NULL; return true; }
     if (IS_BOOL(v))    { out->kind = OWL_MYSQL_BIND_BOOL; out->b_val = AS_BOOL(v); return true; }
     if (IS_INTEGER(v)) { out->kind = OWL_MYSQL_BIND_INT;  out->i_val = AS_INTEGER(v); return true; }
@@ -1027,6 +1064,28 @@ static bool mysql_value_to_bind(Value v, OwlMysqlBindValue* out) {
         out->kind    = OWL_MYSQL_BIND_STRING;
         out->s_bytes = (const uint8_t*)s->chars;
         out->s_len   = (size_t)s->length;
+        return true;
+    }
+    if (IS_NUMERIC(v) || IS_CURRENCY(v)) {
+        /* Decimale exacte en VAR_STRING : le serveur caste en DECIMAL/NUMERIC,
+         * aucun double intermediaire. */
+        char* owned;
+        if (IS_NUMERIC(v)) {
+            char* s = numeric_format_alloc(v, "f");
+            if (s == NULL) return false;
+            owned = strdup(s);
+            owl_numeric_free_str(s);
+        } else {
+            char tmp[64];
+            int n = currency_to_str(AS_CURRENCY(v), tmp, sizeof tmp);
+            owned = (char*)malloc((size_t)n + 1);
+            if (owned) { memcpy(owned, tmp, (size_t)n); owned[n] = '\0'; }
+        }
+        if (owned == NULL) return false;
+        out->kind    = OWL_MYSQL_BIND_STRING;
+        out->s_bytes = (const uint8_t*)owned;
+        out->s_len   = strlen(owned);
+        *owned_out   = owned;
         return true;
     }
     return false;
@@ -1085,7 +1144,13 @@ static Value envoie_mysql(ObjInstance* cnx, ObjInstance* req) {
         OwlMysqlBindValue* binds =
             (OwlMysqlBindValue*)calloc((size_t)(n_q ? n_q : 1),
                                        sizeof(OwlMysqlBindValue));
-        if (!binds) {
+        /* Buffers decimaux materialises : non-ownants cote bind, free() apres
+         * l'envoi (s_bytes doit rester vivant jusqu'a owl_mysql_prepared_query). */
+        char** owned_binds =
+            (char**)calloc((size_t)(n_q ? n_q : 1), sizeof(char*));
+        if (!binds || !owned_binds) {
+            free(binds);
+            free(owned_binds);
             free(sql2);
             owl_emit_native_error(E_NATIVE_OUT_OF_MEMORY, "SQLEnvoie (MySQL)",
                                   "native", "SQLEnvoie (MySQL)",
@@ -1112,7 +1177,7 @@ static Value envoie_mysql(ObjInstance* cnx, ObjInstance* req) {
                     if (!exists) {
                         binds[qi].kind = OWL_MYSQL_BIND_NULL;
                         qi++;
-                    } else if (!mysql_value_to_bind(v, &binds[qi])) {
+                    } else if (!mysql_value_to_bind(v, &binds[qi], &owned_binds[qi])) {
                         snprintf(bind_err_msg, sizeof(bind_err_msg),
                                  "SQLEnvoie (MySQL) bind {%.*s}: type non supporte",
                                  (int)nlen, sql + i + 1);
@@ -1134,6 +1199,8 @@ static Value envoie_mysql(ObjInstance* cnx, ObjInstance* req) {
             ok = false;
             snprintf(r.error_message, sizeof(r.error_message), "%s", bind_err_msg);
         }
+        for (int k = 0; k < n_q; k++) free(owned_binds[k]);
+        free(owned_binds);
         free(binds);
         free(sql2);
     } else {
@@ -2114,10 +2181,19 @@ static char* transform_placeholders_odbc(const char* sql,
     return out;
 }
 
-/* Convertit Value -> OwlOdbcParam (non-owning sur bytes). */
+/* Convertit Value -> OwlOdbcParam (non-owning sur bytes).
+ *
+ * out->bytes est non-ownant : pour chaine/buffer il pointe dans un Obj
+ * GC-vivant (reference par la requete rootee), donc valable jusqu'a
+ * l'execution. Pour numerique/monetaire il n'existe aucun Obj chaine a
+ * reutiliser : on materialise la forme decimale exacte dans un buffer
+ * alloue par nos soins, rendu via *owned_out. L'appelant DOIT le free()
+ * apres l'execution (sinon le pointeur bytes meurt avant l'envoi). Pour
+ * les autres types *owned_out reste NULL. */
 static bool owl_value_to_odbc_param(Value v, OwlOdbcParam* out,
-                                      const char** err) {
+                                      char** owned_out, const char** err) {
     memset(out, 0, sizeof(*out));
+    *owned_out = NULL;
     if (IS_NIL(v))     { out->kind = OWL_ODBC_PARAM_NULL; return true; }
     if (IS_BOOL(v))    { out->kind = OWL_ODBC_PARAM_BOOL; out->b_val = AS_BOOL(v); return true; }
     if (IS_INTEGER(v)) { out->kind = OWL_ODBC_PARAM_INTEGER; out->i_val = AS_INTEGER(v); return true; }
@@ -2136,7 +2212,27 @@ static bool owl_value_to_odbc_param(Value v, OwlOdbcParam* out,
         out->bytes_len = (size_t)b->length;
         return true;
     }
-    *err = "type non supporte (chaine/entier/reel/booleen/buffer/NULL)";
+    if (IS_NUMERIC(v) || IS_CURRENCY(v)) {
+        char* owned;
+        if (IS_NUMERIC(v)) {
+            char* s = numeric_format_alloc(v, "f");  /* mpd-alloue, exact */
+            if (s == NULL) { *err = "conversion numerique impossible"; return false; }
+            owned = strdup(s);  /* buffer free()-able, duree de vie controlee */
+            owl_numeric_free_str(s);
+        } else {
+            char tmp[64];
+            int n = currency_to_str(AS_CURRENCY(v), tmp, sizeof tmp);
+            owned = (char*)malloc((size_t)n + 1);
+            if (owned) { memcpy(owned, tmp, (size_t)n); owned[n] = '\0'; }
+        }
+        if (owned == NULL) { *err = "memoire insuffisante (parametre decimal)"; return false; }
+        out->kind = OWL_ODBC_PARAM_STRING_UTF8;
+        out->bytes = (const uint8_t*)owned;
+        out->bytes_len = strlen(owned);
+        *owned_out = owned;
+        return true;
+    }
+    *err = "type non supporte (chaine/entier/reel/booleen/numerique/monetaire/buffer/NULL)";
     return false;
 }
 
@@ -2196,7 +2292,14 @@ static Value envoie_odbc(ObjInstance* cnx, ObjInstance* req) {
 
         OwlOdbcParam* odbc_params =
             (OwlOdbcParam*)calloc((size_t)n_qmark, sizeof(OwlOdbcParam));
-        if (!odbc_params) {
+        /* Buffers decimaux materialises (numerique/monetaire) : non-ownants cote
+         * OwlOdbcParam, donc on garde les pointeurs ici pour les free() APRES
+         * l'execution (le param bytes doit rester vivant jusqu'a l'envoi). */
+        char** owned_params =
+            (char**)calloc((size_t)(n_qmark ? n_qmark : 1), sizeof(char*));
+        if (!odbc_params || !owned_params) {
+            free(odbc_params);
+            free(owned_params);
             free(sql2);
             for (int k = 0; k < n_names; k++) free(names[k]);
             free(names);
@@ -2232,10 +2335,13 @@ static Value envoie_odbc(ObjInstance* cnx, ObjInstance* req) {
                         conv_ok = false;
                         break;
                     }
-                    if (!owl_value_to_odbc_param(v, &odbc_params[qi++], &err_msg)) {
+                    if (!owl_value_to_odbc_param(v, &odbc_params[qi],
+                                                 &owned_params[qi], &err_msg)) {
+                        qi++;
                         conv_ok = false;
                         break;
                     }
+                    qi++;
                     i = end + 1;
                     continue;
                 }
@@ -2258,6 +2364,8 @@ static Value envoie_odbc(ObjInstance* cnx, ObjInstance* req) {
             ok = false;
         }
 
+        for (int k = 0; k < n_qmark; k++) free(owned_params[k]);
+        free(owned_params);
         free(odbc_params);
         free(sql2);
         for (int k = 0; k < n_names; k++) free(names[k]);
@@ -2497,6 +2605,22 @@ static int bind_value(sqlite3_stmt* stmt, int idx, Value v) {
          * explicite via un pointeur statique non-null. */
         if (b->length == 0) return sqlite3_bind_zeroblob(stmt, idx, 0);
         return sqlite3_bind_blob(stmt, idx, b->bytes, b->length, SQLITE_TRANSIENT);
+    }
+    /* numerique/monetaire : montants a precision exacte. La colonne de sortie
+     * d'un SELECT n'a pas d'affinite declaree, donc un bind TEXT (forme decimale
+     * exacte, jamais un double intermediaire) preserve la valeur caractere pour
+     * caractere. SQLITE_TRANSIENT copie, le buffer/alloc local peut mourir apres. */
+    if (IS_NUMERIC(v)) {
+        char* s = numeric_format_alloc(v, "f");  /* forme "f" reduite, exacte */
+        if (s == NULL) return SQLITE_NOMEM;
+        int rc = sqlite3_bind_text(stmt, idx, s, -1, SQLITE_TRANSIENT);
+        owl_numeric_free_str(s);
+        return rc;
+    }
+    if (IS_CURRENCY(v)) {
+        char buf[64];  /* int128 scale : <= 40 chiffres + signe + point */
+        int n = currency_to_str(AS_CURRENCY(v), buf, sizeof buf);
+        return sqlite3_bind_text(stmt, idx, buf, n, SQLITE_TRANSIENT);
     }
     /* Date/Heure/DateHeure et autres types complexes : non supportes en V1.
      * Pour binder une date, l'user fait `req.Parametres["d"] = MaDate.VersChaine()`

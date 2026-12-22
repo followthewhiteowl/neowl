@@ -43,7 +43,7 @@ FIN
 // Extension OWL : accepte une variable typée date. La composante date est
 // extraite et utilisée pour enregistrer un jour férié spécifique à l'année.
 PROCEDURE scenario_forme_date_typee()
-	d est une date = ChaîneVersDate("20260912")
+	d        est une date   = ChaîneVersDate("20260912")
 	résultat est un booléen = JourFériéAjoute(d)
 	dbgVérifieVrai(résultat)
 	dbgVérifieVrai(JourFérié(d))
@@ -53,8 +53,8 @@ FIN
 // Extension OWL : accepte une variable typée dateheure. La composante date est
 // utilisée, l'heure ignorée.
 PROCEDURE scenario_forme_dateheure_typee()
-	dh est une dateheure = ChaîneVersDate("2026-10-15 14:30:00", "AAAA-MM-JJ HH:MI:SS")
-	résultat est un booléen = JourFériéAjoute(dh)
+	dh       est une dateheure = ChaîneVersDate("2026-10-15 14:30:00", "AAAA-MM-JJ HH:MI:SS")
+	résultat est un booléen    = JourFériéAjoute(dh)
 	dbgVérifieVrai(résultat)
 	d est une date = ChaîneVersDate("20261015")
 	dbgVérifieVrai(JourFérié(d))

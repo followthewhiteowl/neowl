@@ -1,0 +1,325 @@
+// @sujet : AgendaListeRendezVous, OrganizerListAppointment
+// @résumé : un rendez-vous dont `..Répétition..Type` n'est pas AUCUNE est
+// expansé par `AgendaListeRendezVous` en autant d'occurrences que la règle
+// de récurrence en produit dans la période demandée (fins exclusives, ordre
+// chronologique). `..NombreOccurrences` / `..DateFin` de la récurrence
+// bornent l'expansion ; `..Exceptions` retire les occurrences dont le début
+// y figure. Numérotation des jours de la semaine : 1=Lundi … 7=Dimanche.
+//
+// Ressources DSL : FEN_Agenda.owl (FR) et FEN_AgendaEN.owl (EN), voisines.
+// Un seul fichier regroupe la récurrence (concept transversal porté par une
+// seule native, AgendaListeRendezVous) plutôt que d'éclater par type de
+// fréquence.
+
+TestModeHeadless(Vrai)
+
+
+// Fréquence JOUR : un intervalle de 2 jours ne génère une occurrence qu'un
+// jour sur deux depuis le début du rendez-vous.
+PROCEDURE PUBLIQUE scenario_agendaRecurrence_jour_intervalle_genere_un_jour_sur_n()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre                  = "Point quotidien"
+	rdv..DateDébut              = "20260601090000"
+	rdv..DateFin                = "20260601100000"
+	rdv..Répétition..Type       = "JOUR"
+	rdv..Répétition..Intervalle = 2
+	AgendaAjouteRendezVous(AGD_Principal, rdv)
+
+	tabRdv est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, "20260601000000", "20260608000000")
+
+	dbgVérifieEgalité(tabRdv..Occurrence, 4, "intervalle de 2 jours sur une semaine : 4 occurrences (1, 3, 5, 7 juin)")
+	dbgVérifieEgalité(tabRdv[1]..DateDébut, "20260601090000", "première occurrence au début du rendez-vous")
+	dbgVérifieEgalité(tabRdv[4]..DateDébut, "20260607090000", "dernière occurrence dans la période, ordre chronologique respecté")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Fréquence SEMAINE : `..JoursSemaine` (combinaison de bits, bit = jour-1)
+// restreint l'expansion aux jours de la semaine retenus.
+PROCEDURE PUBLIQUE scenario_agendaRecurrence_semaine_joursSemaine_selectionne_les_bons_jours()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre                    = "Mardi-jeudi"
+	rdv..DateDébut                = "20260602090000"
+	rdv..DateFin                  = "20260602093000"
+	rdv..Répétition..Type         = "SEMAINE"
+	rdv..Répétition..Intervalle   = 1
+	rdv..Répétition..JoursSemaine = 10
+	AgendaAjouteRendezVous(AGD_Principal, rdv)
+
+	tabRdv est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, "20260601000000", "20260615000000")
+
+	dbgVérifieEgalité(tabRdv..Occurrence, 4, "mardi (2 juin, 9 juin) et jeudi (4 juin, 11 juin) sur deux semaines")
+	dbgVérifieEgalité(tabRdv[1]..DateDébut, "20260602090000", "premier mardi retenu")
+	dbgVérifieEgalité(tabRdv[2]..DateDébut, "20260604090000", "premier jeudi retenu, après le mardi")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Fréquence MOIS, mode DATE : même quantième chaque mois.
+PROCEDURE PUBLIQUE scenario_agendaRecurrence_mois_modeDate_meme_quantieme_chaque_mois()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre                   = "Facture mensuelle"
+	rdv..DateDébut               = "20260115090000"
+	rdv..DateFin                 = "20260115093000"
+	rdv..Répétition..Type        = "MOIS"
+	rdv..Répétition..ModeMensuel = "DATE"
+	rdv..Répétition..Intervalle  = 1
+	AgendaAjouteRendezVous(AGD_Principal, rdv)
+
+	tabRdv est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, "20260101000000", "20260401000000")
+
+	dbgVérifieEgalité(tabRdv..Occurrence, 3, "15 janvier, 15 février, 15 mars : même quantième chaque mois")
+	dbgVérifieEgalité(tabRdv[2]..DateDébut, "20260215090000", "deuxième occurrence : 15 février")
+	dbgVérifieEgalité(tabRdv[3]..DateDébut, "20260315090000", "troisième occurrence : 15 mars")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Fréquence MOIS, mode RANG : rang de semaine + jour ciblé (ici le 3e mardi
+// de chaque mois).
+PROCEDURE PUBLIQUE scenario_agendaRecurrence_mois_modeRang_troisieme_mardi_chaque_mois()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre                   = "Comité mensuel"
+	rdv..DateDébut               = "20260101090000"
+	rdv..DateFin                 = "20260101100000"
+	rdv..Répétition..Type        = "MOIS"
+	rdv..Répétition..ModeMensuel = "RANG"
+	rdv..Répétition..RangSemaine = 3
+	rdv..Répétition..JourSemaine = 2
+	rdv..Répétition..Intervalle  = 1
+	AgendaAjouteRendezVous(AGD_Principal, rdv)
+
+	tabRdv est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, "20260101000000", "20260401000000")
+
+	dbgVérifieEgalité(tabRdv..Occurrence, 3, "3e mardi de janvier, février et mars 2026")
+	dbgVérifieEgalité(tabRdv[1]..DateDébut, "20260120090000", "3e mardi de janvier : le 20")
+	dbgVérifieEgalité(tabRdv[2]..DateDébut, "20260217090000", "3e mardi de février : le 17")
+	dbgVérifieEgalité(tabRdv[3]..DateDébut, "20260317090000", "3e mardi de mars : le 17")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Fréquence ANNEE : même mois et même jour, d'année en année.
+PROCEDURE PUBLIQUE scenario_agendaRecurrence_annee_meme_mois_jour_chaque_annee()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre                  = "Anniversaire du contrat"
+	rdv..DateDébut              = "20260315090000"
+	rdv..DateFin                = "20260315093000"
+	rdv..Répétition..Type       = "ANNEE"
+	rdv..Répétition..Intervalle = 1
+	AgendaAjouteRendezVous(AGD_Principal, rdv)
+
+	tabRdv est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, "20260101000000", "20290101000000")
+
+	dbgVérifieEgalité(tabRdv..Occurrence, 3, "15 mars 2026, 2027, 2028")
+	dbgVérifieEgalité(tabRdv[1]..DateDébut, "20260315090000", "première occurrence : 2026")
+	dbgVérifieEgalité(tabRdv[3]..DateDébut, "20280315090000", "dernière occurrence dans la période : 2028")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// `..NombreOccurrences` borne l'expansion même sur une période bien plus
+// large que ce que la récurrence produit.
+PROCEDURE PUBLIQUE scenario_agendaRecurrence_nombreOccurrences_borne_expansion()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre                         = "Suivi limité"
+	rdv..DateDébut                     = "20260601090000"
+	rdv..DateFin                       = "20260601100000"
+	rdv..Répétition..Type              = "JOUR"
+	rdv..Répétition..Intervalle        = 1
+	rdv..Répétition..NombreOccurrences = 3
+	AgendaAjouteRendezVous(AGD_Principal, rdv)
+
+	tabRdv est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, "20260601000000", "20270101000000")
+
+	dbgVérifieEgalité(tabRdv..Occurrence, 3, "NombreOccurrences=3 borne l'expansion malgré une période d'un an")
+	dbgVérifieEgalité(tabRdv[3]..DateDébut, "20260603090000", "troisième et dernière occurrence générée")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// `..DateFin` de la récurrence borne l'expansion (borne exclusive, comme
+// `..DateFin` d'un rendez-vous).
+PROCEDURE PUBLIQUE scenario_agendaRecurrence_dateFin_borne_expansion()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre                  = "Suivi borné dans le temps"
+	rdv..DateDébut              = "20260601090000"
+	rdv..DateFin                = "20260601100000"
+	rdv..Répétition..Type       = "JOUR"
+	rdv..Répétition..Intervalle = 1
+	rdv..Répétition..DateFin    = "20260604000000"
+	AgendaAjouteRendezVous(AGD_Principal, rdv)
+
+	tabRdv est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, "20260601000000", "20260610000000")
+
+	dbgVérifieEgalité(tabRdv..Occurrence, 3, "DateFin de la récurrence au 4 juin minuit exclut l'occurrence du 4 juin")
+	dbgVérifieEgalité(tabRdv[3]..DateDébut, "20260603090000", "dernière occurrence avant la borne : 3 juin")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// `..Exceptions` retire les occurrences dont le début y figure, sans
+// affecter les autres occurrences de la série.
+PROCEDURE PUBLIQUE scenario_agendaRecurrence_exceptions_exclut_occurrence_visee()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre                  = "Suivi avec une exception"
+	rdv..DateDébut              = "20260601090000"
+	rdv..DateFin                = "20260601100000"
+	rdv..Répétition..Type       = "JOUR"
+	rdv..Répétition..Intervalle = 1
+
+	exclue est une dateheure = "20260603090000"
+	TableauAjoute(rdv..Répétition..Exceptions, exclue)
+	AgendaAjouteRendezVous(AGD_Principal, rdv)
+
+	tabRdv est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, "20260601000000", "20260606000000")
+
+	dbgVérifieEgalité(tabRdv..Occurrence, 4, "5 jours de période moins l'occurrence du 3 juin en exception : 4 occurrences")
+	dbgVérifieEgalité(tabRdv[1]..DateDébut, "20260601090000", "1er juin présent")
+	dbgVérifieEgalité(tabRdv[2]..DateDébut, "20260602090000", "2 juin présent")
+	dbgVérifieEgalité(tabRdv[3]..DateDébut, "20260604090000", "3 juin exclu : l'occurrence suivante est le 4 juin")
+	dbgVérifieEgalité(tabRdv[4]..DateDébut, "20260605090000", "5 juin présent")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Forme anglaise : OrganizerListAppointment expanse aussi la récurrence.
+PROCEDURE PUBLIQUE scenario_Repetition_bilingue_jour_intervalle()
+	Ouvre(FEN_AgendaEN)
+
+	appt est an Appointment
+	appt..Title                = "Daily check"
+	appt..StartDate            = "20260601090000"
+	appt..EndDate              = "20260601093000"
+	appt..Recurrence..Type     = "JOUR"
+	appt..Recurrence..Interval = 2
+	OrganizerAddAppointment(AGD_EN, appt)
+
+	tabRdv est un tableau de Appointment = OrganizerListAppointment(AGD_EN, "20260601000000", "20260608000000")
+
+	dbgCheckEqual(tabRdv..Count, 4, "OrganizerListAppointment mirrors AgendaListeRendezVous' recurrence expansion")
+	dbgCheckEqual(tabRdv[4]..StartDate, "20260607090000", "last occurrence in the period")
+
+	Ferme(FEN_AgendaEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Un intervalle de 2 semaines ne retient que les semaines paires depuis la
+// semaine du début du rendez-vous.
+PROCEDURE PRIVÉE scenario_edge_agendaRecurrence_semaine_intervalle_saute_les_semaines_non_concernees()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre                    = "Un mardi sur deux semaines"
+	rdv..DateDébut                = "20260602090000"
+	rdv..DateFin                  = "20260602093000"
+	rdv..Répétition..Type         = "SEMAINE"
+	rdv..Répétition..Intervalle   = 2
+	rdv..Répétition..JoursSemaine = 2
+	AgendaAjouteRendezVous(AGD_Principal, rdv)
+
+	tabRdv est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, "20260601000000", "20260624000000")
+
+	dbgVérifieEgalité(tabRdv..Occurrence, 2, "intervalle de 2 semaines : la semaine du 9 juin est sautée")
+	dbgVérifieEgalité(tabRdv[1]..DateDébut, "20260602090000", "mardi de la semaine 1 retenu")
+	dbgVérifieEgalité(tabRdv[2]..DateDébut, "20260616090000", "mardi de la semaine 3 retenu, celui de la semaine 2 est sauté")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// `..RangSemaine` à -1 cible le dernier jour de semaine concerné du mois
+// (ici le dernier vendredi).
+PROCEDURE PRIVÉE scenario_edge_agendaRecurrence_mois_modeRang_rangSemaine_negatif_dernier_jour()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre                   = "Dernier vendredi du mois"
+	rdv..DateDébut               = "20260101090000"
+	rdv..DateFin                 = "20260101100000"
+	rdv..Répétition..Type        = "MOIS"
+	rdv..Répétition..ModeMensuel = "RANG"
+	rdv..Répétition..RangSemaine = -1
+	rdv..Répétition..JourSemaine = 5
+	rdv..Répétition..Intervalle  = 1
+	AgendaAjouteRendezVous(AGD_Principal, rdv)
+
+	tabRdv est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, "20260101000000", "20260401000000")
+
+	dbgVérifieEgalité(tabRdv..Occurrence, 3, "dernier vendredi de janvier, février et mars 2026")
+	dbgVérifieEgalité(tabRdv[1]..DateDébut, "20260130090000", "dernier vendredi de janvier : le 30")
+	dbgVérifieEgalité(tabRdv[2]..DateDébut, "20260227090000", "dernier vendredi de février : le 27")
+	dbgVérifieEgalité(tabRdv[3]..DateDébut, "20260327090000", "dernier vendredi de mars : le 27")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// `..Type` par défaut (AUCUNE) ne génère aucune occurrence supplémentaire :
+// un rendez-vous sans récurrence se comporte comme avant ce lot.
+PROCEDURE PRIVÉE scenario_edge_agendaRecurrence_type_aucune_pas_dexpansion()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre     = "Rendez-vous ponctuel"
+	rdv..DateDébut = "20260601090000"
+	rdv..DateFin   = "20260601100000"
+	AgendaAjouteRendezVous(AGD_Principal, rdv)
+
+	tabRdv est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, "20260601000000", "20260610000000")
+
+	dbgVérifieEgalité(tabRdv..Occurrence, 1, "Répétition..Type AUCUNE (défaut) : une seule occurrence, le rendez-vous lui-même")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// `..NombreOccurrences` à 1 est une borne valide : une seule occurrence est
+// générée, pas zéro.
+PROCEDURE PRIVÉE scenario_edge_agendaRecurrence_nombreOccurrences_un_seul()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre                         = "Une seule occurrence forcée"
+	rdv..DateDébut                     = "20260601090000"
+	rdv..DateFin                       = "20260601100000"
+	rdv..Répétition..Type              = "JOUR"
+	rdv..Répétition..Intervalle        = 1
+	rdv..Répétition..NombreOccurrences = 1
+	AgendaAjouteRendezVous(AGD_Principal, rdv)
+
+	tabRdv est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, "20260601000000", "20270101000000")
+
+	dbgVérifieEgalité(tabRdv..Occurrence, 1, "NombreOccurrences=1 : une seule occurrence générée, pas zéro")
+
+	Ferme(FEN_Agenda)
+FIN

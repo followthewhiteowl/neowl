@@ -22,14 +22,14 @@ CT_Statut est une Structure
 	droitsCourants est un cDroits = cDroits.Lecture + cDroits.Suppression
 
 	taille est un entier
-	actif est un booléen
+	actif  est un booléen
 FIN
 
 PROCEDURE PUBLIQUE scenario_enum_combi_imbriquees_structure()
 	c est un CT_Statut
-	c.nom = "config"
+	c.nom    = "config"
 	c.taille = 5
-	c.actif = Vrai
+	c.actif  = Vrai
 
 	// Champ AVANT les types imbriques : reste intact.
 	dbgVérifieEgalité(c.nom, "config", "champ avant le type imbrique reste accessible")

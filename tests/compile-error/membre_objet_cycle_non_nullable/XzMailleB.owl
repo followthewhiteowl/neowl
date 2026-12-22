@@ -1,0 +1,6 @@
+// Second maillon d'un cycle de membres-objets, tous les deux non-nullable
+// (cf. main.owl pour XzMailleA, qui ferme le cycle).
+XzMailleB est une Classe
+PUBLIC
+	oAutre est un XzMailleA
+FIN

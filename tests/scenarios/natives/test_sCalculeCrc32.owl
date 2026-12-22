@@ -4,6 +4,7 @@
 // Un second argument optionnel reprend un CRC déjà calculé pour enchaîner
 // le calcul sur plusieurs fragments successifs (chaînage) ; omis ou nul,
 // le calcul repart de zéro.
+// fmt-check: skip — ce test prouve l'insensibilité casse/accent au runtime ; ses identifiants sont volontairement non-canon, les canoniser effacerait l'intention du test (Règle 2).
 
 // ============================================
 // Cas pedagogiques (publics)

@@ -140,7 +140,7 @@ FIN
 // axe vaut 3 d'un côté, 4 de l'autre, ni égal ni de taille 1) restent
 // refusées par + : une exception est levée plutôt qu'un résultat erroné.
 PROCEDURE PRIVÉE scenario_edge_formes_incompatibles_addition_refusee()
-	ta est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).Redimensionne([2, 3])
+	ta           est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).Redimensionne([2, 3])
 	tbAutreForme est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0])
 
 	capturé est une chaîne = ""
@@ -156,7 +156,7 @@ FIN
 
 // Même refus pour * : ni égalité de forme ni taille 1 sur le dernier axe.
 PROCEDURE PRIVÉE scenario_edge_formes_incompatibles_multiplication_refusee()
-	ta est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).Redimensionne([2, 3])
+	ta           est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).Redimensionne([2, 3])
 	tbAutreForme est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0])
 
 	capturé est une chaîne = ""
@@ -174,7 +174,7 @@ FIN
 // Reshape / WHEN EXCEPTION IN ... DO ... END) pour vérifier que le refus
 // n'est pas spécifique au vocabulaire français.
 PROCEDURE PRIVATE scenario_edge_incompatible_shapes_refused_en()
-	ta is a Tensor = Tensor([1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).Reshape([2, 3])
+	ta          is a Tensor = Tensor([1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).Reshape([2, 3])
 	tOtherShape is a Tensor = Tensor([1.0, 2.0, 3.0, 4.0])
 
 	caught is a string = ""

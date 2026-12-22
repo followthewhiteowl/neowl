@@ -1,0 +1,12 @@
+//  — cas négatif : FenêtreDémarrage EST déclarée, le projet ouvre donc
+// sa fenêtre de démarrage normalement. Aucun hint de guidage ne doit être émis.
+// La fenêtre se referme elle-même depuis FinInitialisation (cf. FEN_C.owl) pour
+// ne pas bloquer la boucle événementielle en exécution offscreen.
+AppFenetreCablee est un Projet
+	PROPRIETES
+		Langues          = [langueFrançais]
+		FenêtreDémarrage = FEN_C
+	FIN
+
+	TestModeHeadless(Faux)
+FIN

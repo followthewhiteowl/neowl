@@ -1,0 +1,49 @@
+// @sujet : iImprimeBloc retrouve une bande par son nom de genre canon
+// (Corps/Body) même quand la bande porte un autre nom utilisateur.
+// @resume : la cible d'iImprimeBloc est résolue par nom utilisateur OU, à
+// défaut, par nom de genre canon. Une bande de corps nommée `ligne` est bien
+// imprimée par iImprimeBloc("Corps") et par la forme EN iImprimeBloc("Body").
+// Les genres sans bande « canon unique » (rupture) restent résolus par nom
+// seul : iImprimeBloc("DébutDeRupture") ne tombe pas sur `debGroupe`.
+//
+// Ressource voisine : ETAT_ImprimeBlocGenreCanon.owl.
+
+TestModeHeadless(Vrai)
+
+resFr      est un booléen = Faux
+resEn      est un booléen = Faux
+resRupture est un booléen = Vrai
+corpsCount est un entier  = 0
+
+PROCEDURE callback_resultat_fr(ok est un booléen)
+	resFr = ok
+FIN
+
+PROCEDURE callback_resultat_en(ok est un booléen)
+	resEn = ok
+FIN
+
+PROCEDURE callback_resultat_rupture(ok est un booléen)
+	resRupture = ok
+FIN
+
+PROCEDURE callback_corps_execute()
+	corpsCount = corpsCount + 1
+FIN
+
+PROCEDURE PUBLIQUE scenario_corps_resolu_par_genre_canon()
+	iDestination(iPDFGénérique, fRépertoireTemp() + "\owl_test_imprimebloc_genre_canon.pdf")
+	iImprimeEtat(ETAT_ImprimeBlocGenreCanon)
+	iFinImprime()
+
+	dbgVérifieEgalité(resFr, Vrai,
+	`iImprimeBloc("Corps") retrouve la bande de corps nommée "ligne"`)
+	dbgVérifieEgalité(resEn, Vrai,
+	`La forme EN iImprimeBloc("Body") retrouve aussi la bande de corps`)
+	dbgVérifieEgalité(corpsCount, 3,
+	`Le body de la bande de corps est joué 3x : 1 rendu du cycle + 2 iImprimeBloc résolus par genre canon`)
+	dbgVérifieEgalité(resRupture, Faux,
+	`iImprimeBloc("DébutDeRupture") ne tombe pas sur la bande de rupture par genre canon`)
+FIN
+
+dbgBilanTest()

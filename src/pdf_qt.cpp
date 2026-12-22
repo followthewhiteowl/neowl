@@ -819,16 +819,24 @@ static QRectF fit_to_mode(const QRectF& target, const QImage& img, int mode) {
     return fitted;
 }
 
-extern "C" void owl_pdf_image(OwlPdfDoc* doc, const char* image_path_utf8,
-                               double x1, double y1, double x2, double y2,
-                               int mode, double zoom_pct) {
-    if (!doc || !doc->painter || !image_path_utf8) return;
-    ensure_painter_begun(doc);
-    QImage rawImg(QString::fromUtf8(image_path_utf8));
-    if (rawImg.isNull()) {
-        fprintf(stderr, "[owl_pdf_image] impossible de charger '%s'\n", image_path_utf8);
-        return;
-    }
+/* Construit une QImage possedant ses pixels depuis un buffer RGBA8 top-down
+ * (R,G,B,A par pixel, stride w*4) — meme byte layout que le stockage interne
+ * du type Image OWL (owl_image_pixels / Format_RGBA8888). .copy() detache des
+ * pixels source (le buffer appartient a l'appelant). */
+static QImage qimage_from_rgba(const unsigned char* rgba, int w, int h) {
+    if (!rgba || w <= 0 || h <= 0) return QImage();
+    QImage shared(rgba, w, h, w * 4, QImage::Format_RGBA8888);
+    return shared.copy();
+}
+
+/* Dessine une image deja chargee selon les regles de placement de
+ * iImprimeImage : zone degeneree (x2<=x1 || y2<=y1) = taille native + zoom
+ * (syntaxe 2), sinon zone delimitee + fit_to_mode (syntaxes 1/3). Partage
+ * par les chemins fichier et Image memoire. */
+static void draw_qimage_into_doc(OwlPdfDoc* doc, const QImage& rawImg,
+                                 double x1, double y1, double x2, double y2,
+                                 int mode, double zoom_pct) {
+    if (rawImg.isNull()) return;
     QImage img = apply_magenta_transparency(rawImg);
     QRectF target;
     if (x2 <= x1 || y2 <= y1) {
@@ -853,17 +861,12 @@ extern "C" void owl_pdf_image(OwlPdfDoc* doc, const char* image_path_utf8,
     doc->painter->drawImage(fitted, img);
 }
 
-extern "C" void owl_pdf_image_part(OwlPdfDoc* doc, const char* image_path_utf8,
-                                    double x1, double y1, double x2, double y2,
-                                    double sx1, double sy1, double sx2, double sy2,
-                                    int mode) {
-    if (!doc || !doc->painter || !image_path_utf8) return;
-    ensure_painter_begun(doc);
-    QImage rawImg(QString::fromUtf8(image_path_utf8));
-    if (rawImg.isNull()) {
-        fprintf(stderr, "[owl_pdf_image_part] impossible de charger '%s'\n", image_path_utf8);
-        return;
-    }
+/* Variante "partie d'image" (syntaxe 3) partagee fichier/memoire. */
+static void draw_qimage_part_into_doc(OwlPdfDoc* doc, const QImage& rawImg,
+                                      double x1, double y1, double x2, double y2,
+                                      double sx1, double sy1, double sx2, double sy2,
+                                      int mode) {
+    if (rawImg.isNull()) return;
     QImage img = apply_magenta_transparency(rawImg);
     /* Source rect en mm — conversion vers pixels image via dpi du writer.
      * Note : la doc specifie le source rect en mm (idiosyncrasie canon),
@@ -880,6 +883,55 @@ extern "C" void owl_pdf_image_part(OwlPdfDoc* doc, const char* image_path_utf8,
     QImage cropped = img.copy(source.toRect());
     QRectF fitted = fit_to_mode(target, cropped, mode);
     doc->painter->drawImage(fitted, cropped);
+}
+
+extern "C" void owl_pdf_image(OwlPdfDoc* doc, const char* image_path_utf8,
+                               double x1, double y1, double x2, double y2,
+                               int mode, double zoom_pct) {
+    if (!doc || !doc->painter || !image_path_utf8) return;
+    ensure_painter_begun(doc);
+    QImage rawImg(QString::fromUtf8(image_path_utf8));
+    if (rawImg.isNull()) {
+        fprintf(stderr, "[owl_pdf_image] impossible de charger '%s'\n", image_path_utf8);
+        return;
+    }
+    draw_qimage_into_doc(doc, rawImg, x1, y1, x2, y2, mode, zoom_pct);
+}
+
+extern "C" void owl_pdf_image_mem(OwlPdfDoc* doc, const unsigned char* rgba,
+                                   int w, int h,
+                                   double x1, double y1, double x2, double y2,
+                                   int mode, double zoom_pct) {
+    if (!doc || !doc->painter || !rgba || w <= 0 || h <= 0) return;
+    ensure_painter_begun(doc);
+    draw_qimage_into_doc(doc, qimage_from_rgba(rgba, w, h),
+                         x1, y1, x2, y2, mode, zoom_pct);
+}
+
+extern "C" void owl_pdf_image_part(OwlPdfDoc* doc, const char* image_path_utf8,
+                                    double x1, double y1, double x2, double y2,
+                                    double sx1, double sy1, double sx2, double sy2,
+                                    int mode) {
+    if (!doc || !doc->painter || !image_path_utf8) return;
+    ensure_painter_begun(doc);
+    QImage rawImg(QString::fromUtf8(image_path_utf8));
+    if (rawImg.isNull()) {
+        fprintf(stderr, "[owl_pdf_image_part] impossible de charger '%s'\n", image_path_utf8);
+        return;
+    }
+    draw_qimage_part_into_doc(doc, rawImg, x1, y1, x2, y2,
+                              sx1, sy1, sx2, sy2, mode);
+}
+
+extern "C" void owl_pdf_image_part_mem(OwlPdfDoc* doc, const unsigned char* rgba,
+                                        int w, int h,
+                                        double x1, double y1, double x2, double y2,
+                                        double sx1, double sy1, double sx2, double sy2,
+                                        int mode) {
+    if (!doc || !doc->painter || !rgba || w <= 0 || h <= 0) return;
+    ensure_painter_begun(doc);
+    draw_qimage_part_into_doc(doc, qimage_from_rgba(rgba, w, h),
+                              x1, y1, x2, y2, sx1, sy1, sx2, sy2, mode);
 }
 
 extern "C" int owl_pdf_image_fullpage(OwlPdfDoc* doc, const char* image_path_utf8,

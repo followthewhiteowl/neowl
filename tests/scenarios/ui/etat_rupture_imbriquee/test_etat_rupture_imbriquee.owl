@@ -1,0 +1,35 @@
+// @sujet : Ruptures programmées imbriquées sur 2 niveaux
+// @résumé : Quand deux ruptures programmées changent en même temps à un
+// enregistrement, la fermeture se fait de l'intérieur vers l'extérieur
+// (Fin Ville puis Fin Région) et la réouverture de l'extérieur vers
+// l'intérieur (Début Région puis Début Ville).
+//
+// Ressource voisine : ETAT_RuptureImbriquee.owl.
+
+TestModeHeadless(Vrai)
+
+sSequence est une chaîne = ""
+
+PROCEDURE callback_bande(sEvenement est une chaîne)
+	SI sSequence <> "" ALORS
+		sSequence += "|"
+	FIN
+	sSequence += sEvenement
+FIN
+
+PROCEDURE PUBLIQUE scenario_rupture_imbriquee_ferme_interieur_puis_exterieur()
+	sChemin est une chaîne = fRépertoireTemp() + "\owl_test_etat_rupture_imbriquee.pdf"
+
+	iDestination(iPDFGénérique, sChemin)
+	iImprimeEtat(ETAT_RuptureImbriquee)
+	iFinImprime()
+
+	// Le Corps est rendu 1 fois de plus que les 3 appels explicites (rendu
+	// automatique de fin de séquence), sans rupture supplémentaire puisque
+	// aucune valeur n'a changé depuis le dernier rendu.
+	dbgVérifieEgalité(sSequence,
+	"debut_region:Nord|debut_ville:Paris|corps:Stylo|fin_ville:Paris|debut_ville:Lyon|corps:Cahier|fin_ville:Lyon|fin_region:Nord|debut_region:Sud|debut_ville:Marseille|corps:Gomme|corps:Gomme|fin_ville:Marseille|fin_region:Sud",
+	"Fermeture intérieur→extérieur, réouverture extérieur→intérieur, flush final intérieur puis extérieur")
+FIN
+
+dbgBilanTest()

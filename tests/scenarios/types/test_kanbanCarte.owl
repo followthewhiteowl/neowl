@@ -1,3 +1,4 @@
+// fmt-check: skip — ce test prouve l'insensibilité casse/accent au runtime ; ses identifiants sont volontairement non-canon, les canoniser effacerait l'intention du test (Règle 2).
 // @sujet : kanbanCarte / kanbanCard (type composé)
 // @résumé : Fiche de donnée pure d'une carte de tableau Kanban (titre, texte,
 // date, intervenant, visibilité...). Pas de rendu ici — ce type ne porte que

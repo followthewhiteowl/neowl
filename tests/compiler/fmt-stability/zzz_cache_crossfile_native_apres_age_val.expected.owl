@@ -1,0 +1,11 @@
+// Appel natif standalone, place alphabetiquement APRES le fichier voisin
+// qui declare des champs utilisateur homonymes
+// (aaa_cache_crossfile_voisin_premier_age_val.owl). Meme processus,
+// resolution independante attendue : verrou de non contamination d'un
+// cache de resolution eventuel.
+
+PROCEDURE TestAppelNatifApresChampsUtilisateur()
+	s est une chaîne = Age("1980-05-15")
+	n est un entier  = Val("123")
+	Trace(s, n)
+FIN

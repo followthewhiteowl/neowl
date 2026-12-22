@@ -835,6 +835,19 @@ static int collect_companions(const Project* project, int testIndex,
         if (mode == PROJECT_MODE_PROJECT) {
             /* Tout non-test sous l'arbre racine du projet. */
             inScope = path_under_root(p, projectRoot);
+            /*  — une frontiere de projet imbriquee (sous-dossier qui
+             * porte son propre projet.owl) est une ile isolee : un compagnon
+             * qui vit SOUS cette frontiere imbriquee appartient a l'autre
+             * projet, pas a celui du test. path_under_root le happait par
+             * simple appartenance au sous-arbre ; on exige que la frontiere
+             * PROPRE du compagnon soit exactement celle du test (resolve_
+             * project_root remonte au projet.owl le plus proche — s'il en
+             * existe un plus profond, p appartient au projet imbrique). */
+            if (inScope) {
+                char compRoot[1024];
+                resolve_project_root(p, compRoot, sizeof(compRoot));
+                if (strcasecmp(compRoot, projectRoot) != 0) inScope = false;
+            }
             /*  — meme digue que le vrai project_run : en
              * mode projet, un compagnon PLAT (aucun bloc DSL au top-level) est
              * un script prive, invisible au projet. Il n'est ni collecte, ni
@@ -1079,6 +1092,16 @@ int run_tests_ex(const TestOptions* opts) {
          * mais le fichier suivant repartira ON. */
         vm.headless_mode = true;
 
+        /*  — le chdir vers la frontiere projet du test est pose PLUS
+         * BAS, apres collect_companions : la collecte resout des
+         * chemins RELATIFS via owl_fullpath, qui depend du cwd. Chdir avant la
+         * collecte rootait toute resolution sous la frontiere du test -> tous
+         * les non-test de TOUTES les frontieres voisines happes comme compagnons
+         * (desync prescan collections cross-dir). */
+        char testSavedCwd[1024];
+        testSavedCwd[0] = '\0';
+        bool testDidChdir = false;
+
         /* Capture des warnings compile-time (variables inutilisées, etc.).
          * Buffer local par fichier pour rattachement au nom de la suite.
          * Lié aussi au runtime via test_warnings_bind() pour que la native
@@ -1104,6 +1127,25 @@ int run_tests_ex(const TestOptions* opts) {
                                                 companionIndices,
                                                 MAX_PROJECT_FILES);
         bool multifile = (companionCount > 0);
+
+        /*  — chdir vers la frontiere projet du test MAINTENANT, apres
+         * collect_companions ( le posait trop tot, cf. bloc plus haut).
+         * La collecte a resolu ses chemins relatifs sous le cwd de lancement ;
+         * le chdir rend actif le contexte projet pour le compile/exec du test et
+         * de ses compagnons (chemins relatifs du corps : fChargeBuffer,
+         * ressources). cwd restaure en fin d'iteration. Mode SCRIPT : pas de
+         * chdir (comportement historique). */
+        {
+            char testProjRoot[1024];
+            ProjectMode tpm = resolve_project_root(project.files[i].path,
+                                                   testProjRoot,
+                                                   sizeof(testProjRoot));
+            if (tpm == PROJECT_MODE_PROJECT
+                    && owl_getcwd(testSavedCwd, sizeof(testSavedCwd)) != NULL
+                    && owl_chdir(testProjRoot) == 0) {
+                testDidChdir = true;
+            }
+        }
 
         /*  : sous OWL_GC_POISON, log le nom AVANT execution sur
          * stderr line-buffered. En cas de SEGV UAF, on identifie le test
@@ -1420,6 +1462,14 @@ int run_tests_ex(const TestOptions* opts) {
                 #undef MAX_SCEN
             }
         }
+        /*  — restaure le cwd de lancement : le corps du test a tourne,
+         * la resolution du test suivant doit repartir de la racine de lancement
+         * (la suite du traitement ci-dessous — bilan, warnings — n'est pas
+         * sensible au cwd). */
+        if (testDidChdir && testSavedCwd[0] != '\0') {
+            owl_chdir(testSavedCwd);
+        }
+
         totalScenarios += fileScenarios;
         totalScenariosFailed += fileScenariosFailed;
         symtable_destroy(testSymbols);

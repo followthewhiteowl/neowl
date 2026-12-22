@@ -7,8 +7,8 @@
 
 PROCEDURE PUBLIQUE scenario_lecture_opacite_nominal()
 	couleurRouge est un entier = RVB(255, 0, 0)
-	img est une Image
-	opacite est un entier
+	img          est une Image
+	opacite      est un entier
 
 	// Créer une image avec canal alpha (10x5 pixels)
 	img = dCréeImage(10, 5, couleurRouge)
@@ -22,8 +22,8 @@ FIN
 PROCEDURE PUBLIQUE scenario_lecture_pixel_transparent()
 	couleurVert est un entier = RVB(0, 255, 0)
 	couleurNoir est un entier = RVB(0, 0, 0)
-	img est une Image
-	opacite est un entier
+	img         est une Image
+	opacite     est un entier
 
 	// Créer une image avec fond vert opaque
 	img = dCréeImage(10, 10, couleurVert)
@@ -38,10 +38,10 @@ PROCEDURE PUBLIQUE scenario_lecture_pixel_transparent()
 FIN
 
 PROCEDURE PUBLIQUE scenario_lecture_semi_transparent()
-	couleurBleu est un entier = RVB(0, 0, 255)
+	couleurBleu  est un entier = RVB(0, 0, 255)
 	couleurJaune est un entier = RVB(255, 255, 0)
-	img est une Image
-	opacite est un entier
+	img          est une Image
+	opacite      est un entier
 
 	// Créer une image avec fond bleu
 	img = dCréeImage(8, 8, couleurBleu)
@@ -56,8 +56,8 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_pixel_hors_limites()
 	couleurJaune est un entier = RVB(255, 255, 0)
-	img est une Image
-	opacite est un entier
+	img          est une Image
+	opacite      est un entier
 
 	// Créer une image 10x5
 	img = dCréeImage(10, 5, couleurJaune)
@@ -70,7 +70,7 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_image_invalide()
 	imgInvalide est une Image
-	opacite est un entier
+	opacite     est un entier
 
 	// Lire l'opacité sur une image invalide
 	// Comportement actuel : retourne 0 sans erreur (non-spécifié doc canon)
@@ -83,11 +83,11 @@ FIN
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PRIVÉE scenario_edge_opacite_limites()
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurGris est un entier = RVB(100, 100, 100)
+	couleurBlanc     est un entier = RVB(255, 255, 255)
+	couleurGris      est un entier = RVB(100, 100, 100)
 	couleurGrisClair est un entier = RVB(200, 200, 200)
-	img est une Image
-	opacite est un entier
+	img              est une Image
+	opacite          est un entier
 
 	// Créer une image avec fond blanc
 	img = dCréeImage(10, 10, couleurBlanc)
@@ -105,8 +105,8 @@ FIN
 
 PROCEDURE PRIVÉE scenario_edge_image_1x1()
 	couleurCyan est un entier = RVB(0, 255, 255)
-	img est une Image
-	opacite est un entier
+	img         est une Image
+	opacite     est un entier
 
 	// Créer une image minimale 1x1 pixel
 	img = dCréeImage(1, 1, couleurCyan)
@@ -118,8 +118,8 @@ FIN
 
 PROCEDURE PRIVÉE scenario_edge_coordonnees_limites()
 	couleurMagenta est un entier = RVB(255, 0, 255)
-	img est une Image
-	opacite est un entier
+	img            est une Image
+	opacite        est un entier
 
 	// Créer une image 20x15
 	img = dCréeImage(20, 15, couleurMagenta)

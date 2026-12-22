@@ -74,7 +74,7 @@ PROCEDURE PRIVÉE scenario_fct_edge_octets_invalides_utf8()
 	// Octet 0xE9 = é en Latin-1/Windows-1252, invalide seul en UTF-8
 	buf est un buffer = ChaîneVersBuffer("é", encLatin1)
 	fSauveBuffer(chemin, buf)
-	sLu est une chaîne = fChargeTexte(chemin)
+	sLu     est une chaîne = fChargeTexte(chemin)
 	bErreur est un booléen = ErreurDétectée
 	dbgVérifieFaux(bErreur, "lecture d'un fichier avec octets invalides UTF-8 ne déclenche pas ErreurDétectée")
 	fSupprime(chemin)

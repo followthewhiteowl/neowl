@@ -2517,6 +2517,11 @@ static void scan_one_source_for_user_symbols(const char* source, int docIndex,
                      * Kanban / Canevas : `CAL est un Champ Calendrier` enregistre
                      * le nom en property (vert fonce) a la decl comme a l'usage. */
                     bool isCalendrierKind   = tokenIsWidget && tokenKind == OWL_CONTROL_CALENDRIER;
+                    /*  — Champ Agenda : widget non ambigu (Agenda n'est
+                     * pas aussi un type variable). Meme traitement que Kanban /
+                     * Calendrier : `AGD est un Champ Agenda` enregistre le nom en
+                     * property (vert fonce) a la decl comme a l'usage. */
+                    bool isAgendaKind       = tokenIsWidget && tokenKind == OWL_CONTROL_AGENDA;
                     /*  — Champ CodeBarres : widget MAIS nom ambigu (cf.
                      * isCodeBarreType). Gate comme Image : seul le prefixe `Champ`
                      * ou un bloc PROPRIETES en fait un widget. */
@@ -2622,6 +2627,7 @@ static void scan_one_source_for_user_symbols(const char* source, int docIndex,
                              || isCanevasKind
                              || isKanbanKind
                              || isCalendrierKind
+                             || isAgendaKind
                              || isCodeBarreKind)
                                && userControlCount < 1024) {
                         int n = tok.length < 127 ? tok.length : 127;
@@ -2645,6 +2651,7 @@ static void scan_one_source_for_user_symbols(const char* source, int docIndex,
                             : isCanevasKind                     ? 'W'
                             : isKanbanKind                      ? 'H'
                             : isCalendrierKind                  ? 'c'
+                            : isAgendaKind                      ? 'a'
                             : isCodeBarreKind                   ? 'D'
                             : '?';
                         userControlCount++;
@@ -4002,6 +4009,7 @@ static const DslKindCharMap DSL_KIND_CHARS[] = {
     {'W', OWL_CONTROL_CANEVAS},      /* W = caneWas (C pris par colonne) */
     {'H', OWL_CONTROL_KANBAN},       /* H = kanbaH (K pris par Combo) */
     {'c', OWL_CONTROL_CALENDRIER},   /* c = Calendrier (C majuscule pris par Colonne) */
+    {'a', OWL_CONTROL_AGENDA},       /* a = Agenda (A pris par Arbre) */
     {'U', OWL_CONTROL_KANBAN_COLONNE}, /* U = colonne de kanban (ListeKanban,
                                         * receveur runtime non declarable : jamais
                                         * pousse par detect_dsl_context_ex, mais le
@@ -10889,11 +10897,18 @@ JsonValue* handle_completion(JsonValue* params) {
 static const OwlFieldInfo* owl_type_field_find(const OwlTypeInfo* ti,
                                                const char* name) {
     if (!ti || !name) return NULL;
+    /* Invariant 6.2 : accent- ET casse-insensible. On compare la forme
+     * accent-strippee du mot contre nameAscii (deja ASCII au catalogue),
+     * ce qui couvre toutes les variantes (DateDébut / DateDebut / DATEDEBUT
+     * / DATEDÉBUT). Le match direct sur name/nameEN reste pour la forme canon. */
+    char stripped[128];
+    scanner_strip_accents(name, (int)strlen(name), stripped, sizeof(stripped));
     for (int i = 0; i < ti->fieldCount; i++) {
         const OwlFieldInfo* f = &ti->fields[i];
-        if ((f->name      && strcasecmp(name, f->name)      == 0)
-         || (f->nameAscii && strcasecmp(name, f->nameAscii) == 0)
-         || (f->nameEN    && strcasecmp(name, f->nameEN)    == 0))
+        if ((f->name      && strcasecmp(name,     f->name)      == 0)
+         || (f->nameAscii && strcasecmp(stripped, f->nameAscii) == 0)
+         || (f->nameEN    && strcasecmp(name,     f->nameEN)    == 0)
+         || (f->nameEN    && strcasecmp(stripped, f->nameEN)    == 0))
             return f;
     }
     return NULL;
@@ -11581,6 +11596,34 @@ JsonValue* handle_hover(JsonValue* params) {
                             title, ftype, fdesc,
                             wantEN ? "Expected signature" : "Signature attendue",
                             sig,
+                            wantEN ? "Field of" : "Champ de", tTitle);
+                        JsonValue* hover = json_new_object();
+                        JsonValue* contents = json_new_object();
+                        json_object_set(contents, "kind", json_new_string("markdown"));
+                        json_object_set(contents, "value", json_new_string(md));
+                        json_object_set(hover, "contents", contents);
+                        return hover;
+                    }
+                    /*  — membre NON callback d'un type composé : hover
+                     * générique (type + desc), accent- et casse-insensible via
+                     * owl_type_field_find. Sans ça, `aTravaux..DateDébut` ne
+                     * résolvait rien alors que la fiche field existe au registre. */
+                    if (f) {
+                        bool fHasEN = (f->nameEN && *f->nameEN
+                                       && strcmp(f->name, f->nameEN) != 0);
+                        const char* title = (wantEN && fHasEN) ? f->nameEN : f->name;
+                        const char* ftype = (wantEN && f->typeEN && *f->typeEN)
+                                            ? f->typeEN : (f->type ? f->type : "?");
+                        const char* fdesc =
+                            (wantEN && f->descriptionEN && *f->descriptionEN)
+                            ? f->descriptionEN
+                            : (f->description ? f->description : "");
+                        const char* tTitle = (wantEN && ti->nameEN && *ti->nameEN)
+                                             ? ti->nameEN : ti->name;
+                        char md[1600];
+                        snprintf(md, sizeof(md),
+                            "```owl\n%s : <%s>\n```\n\n%s\n\n---\n*[%s %s]*",
+                            title, ftype, fdesc,
                             wantEN ? "Field of" : "Champ de", tTitle);
                         JsonValue* hover = json_new_object();
                         JsonValue* contents = json_new_object();

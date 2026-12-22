@@ -6,10 +6,10 @@
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PUBLIQUE scenario_rotation_45_degres()
-	couleurRouge est un entier = RVB(255, 0, 0)
+	couleurRouge est un entier  = RVB(255, 0, 0)
 	cheminTourne est une chaîne = "test_rotation_45.png"
-	img est une Image
-	res est un booléen
+	img          est une Image
+	res          est un booléen
 
 	// Créer une image carrée 20x20 pixels
 	img = dCréeImage(20, 20, couleurRouge)
@@ -32,9 +32,9 @@ FIN
 
 // Rotation cardinale de 90 degrés inverse largeur et hauteur
 PROCEDURE PUBLIQUE scenario_rotation_90_cardinale()
-	couleurVert est un entier = RVB(0, 255, 0)
-	img est une Image
-	res est un booléen
+	couleurVert      est un entier  = RVB(0, 255, 0)
+	img              est une Image
+	res              est un booléen
 	largeurOriginale est un entier
 	hauteurOriginale est un entier
 
@@ -54,15 +54,15 @@ FIN
 
 // Rotation avec angle négatif tourne dans le sens anti-horaire
 PROCEDURE PUBLIQUE scenario_rotation_negative_antihoraire()
-	couleurBleu est un entier = RVB(0, 0, 255)
-	img est une Image
-	res est un booléen
+	couleurBleu est un entier  = RVB(0, 0, 255)
+	img         est une Image
+	res         est un booléen
 
 	// Créer une image carrée 15x15 pixels
 	img = dCréeImage(15, 15, couleurBleu)
 
 	// Tourner de -30 degrés (sens anti-horaire)
-	res = dRotation(img,-30.0)
+	res = dRotation(img, -30.0)
 	dbgVérifieEgalité(res, Vrai, "rotation negative antihoraire reussie")
 	dbgVérifieEgalité(img..Valide, Vrai, "image tournee reste valide")
 	dbgVérifieVrai(img..Largeur > 15, "rotation negative agrandit aussi")
@@ -70,9 +70,9 @@ FIN
 
 // Option drAdapte réduit l'image tournée à sa taille initiale
 PROCEDURE PUBLIQUE scenario_option_adapte()
-	couleurJaune est un entier = RVB(255, 255, 0)
-	img est une Image
-	res est un booléen
+	couleurJaune     est un entier  = RVB(255, 255, 0)
+	img              est une Image
+	res              est un booléen
 	largeurOriginale est un entier
 	hauteurOriginale est un entier
 
@@ -92,9 +92,9 @@ FIN
 
 // Rotation de zéro degré ne change pas les dimensions de l'image
 PROCEDURE PUBLIQUE scenario_rotation_zero_idempotent()
-	couleurCyan est un entier = RVB(0, 255, 255)
-	img est une Image
-	res est un booléen
+	couleurCyan      est un entier  = RVB(0, 255, 255)
+	img              est une Image
+	res              est un booléen
 	largeurOriginale est un entier
 	hauteurOriginale est un entier
 
@@ -118,9 +118,9 @@ FIN
 
 // Rotation de 360 degrés (tour complet) doit revenir à l'orientation initiale
 PROCEDURE PRIVÉE scenario_edge_360_idempotent()
-	couleurMagenta est un entier = RVB(255, 0, 255)
-	img est une Image
-	res est un booléen
+	couleurMagenta   est un entier  = RVB(255, 0, 255)
+	img              est une Image
+	res              est un booléen
 	largeurOriginale est un entier
 	hauteurOriginale est un entier
 
@@ -140,9 +140,9 @@ FIN
 
 // Option drSansAgrandissement conserve les dimensions exactes, image tronquée si déborde
 PROCEDURE PRIVÉE scenario_edge_option_sans_agrandissement()
-	couleurGris est un entier = RVB(128, 128, 128)
-	img est une Image
-	res est un booléen
+	couleurGris      est un entier  = RVB(128, 128, 128)
+	img              est une Image
+	res              est un booléen
 	largeurOriginale est un entier
 	hauteurOriginale est un entier
 
@@ -162,9 +162,9 @@ FIN
 
 // Rotation de 720 degrés (deux tours complets) retourne à l'orientation initiale
 PROCEDURE PRIVÉE scenario_edge_rotation_grande_angle()
-	couleurOrange est un entier = RVB(255, 165, 0)
-	img est une Image
-	res est un booléen
+	couleurOrange    est un entier  = RVB(255, 165, 0)
+	img              est une Image
+	res              est un booléen
 	largeurOriginale est un entier
 	hauteurOriginale est un entier
 

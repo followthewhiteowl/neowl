@@ -19,9 +19,9 @@ FIN
 // Un littéral à éléments entiers est accepté : chaque élément est coercé
 // en réel dès la construction, exactement comme pour le Vecteur.
 PROCEDURE PUBLIQUE scenario_coercion_entiers_vers_reel()
-	m est une Matrice = [[1, 2], [3, 4]]
-	r11 est un réel = m[1][1]
-	r22 est un réel = m[2][2]
+	m   est une Matrice = [[1, 2], [3, 4]]
+	r11 est un réel     = m[1][1]
+	r22 est un réel     = m[2][2]
 	dbgVérifieEgalité(r11, 1.0, "Élément issu d'un littéral entier lu comme réel")
 	dbgVérifieEgalité(r22, 4.0, "Dernier élément coercé en réel")
 FIN
@@ -62,8 +62,8 @@ FIN
 // TypeVar distingue une Matrice d'un Vecteur, d'un tableau ou d'un de ses
 // éléments réels, et reste stable entre deux appels sur la même variable.
 PROCEDURE PUBLIQUE scenario_typevar_distinct_stable()
-	m est une Matrice = [[1.0, 2.0], [3.0, 4.0]]
-	v est un Vecteur = [1.0, 2.0]
+	m      est une Matrice         = [[1.0, 2.0], [3.0, 4.0]]
+	v      est un Vecteur          = [1.0, 2.0]
 	arrTab est un tableau de réels = [1.0, 2.0]
 
 	nTagAppel1 est un entier = TypeVar(m)

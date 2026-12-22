@@ -204,7 +204,34 @@ static void symtable_add_member(SymbolTable* t,
     m->line = line;
     m->column = column;
     m->visibility = visibility;
+    m->nullable = false;  /*  : pose a posteriori par l'appelant */
     t->memberCount++;
+}
+
+/*  — vrai si le scanner `s` (positionne juste apres le type d'un
+ * membre) voit un marqueur de nullabilite : suffixe court `?` ou attribut
+ * `<nullable>` (parmi d'autres attributs, casse-insensible). Ne consomme rien
+ * du scanner principal : copie locale. */
+static bool prescan_type_is_nullable(Scanner s) {
+    Token tok;
+    for (;;) {
+        tok = scanner_scan_token(&s);
+        if (tok.type != TOKEN_NEWLINE) break;
+    }
+    if (tok.type == TOKEN_QUESTION) return true;
+    if (tok.type != TOKEN_LESS) return false;
+    /* Bloc d'attributs <...> : cherche l'identifiant "nullable". */
+    for (;;) {
+        tok = scanner_scan_token(&s);
+        if (tok.type == TOKEN_GREATER || tok.type == TOKEN_EOF ||
+            tok.type == TOKEN_NEWLINE) {
+            return false;
+        }
+        if (tok.type == TOKEN_IDENTIFIER && tok.length == 8 &&
+            strncasecmp(tok.start, "nullable", 8) == 0) {
+            return true;
+        }
+    }
 }
 
 ProjectMember* symtable_find_member(SymbolTable* t,
@@ -719,6 +746,93 @@ PrescanEntryKind prescan_source_entry_block_kind(const char* source,
     return PRESCAN_ENTRY_NONE;
 }
 
+/*  — contenu decode d'un litteral chaine `"..."` dans out (NUL-termine,
+ * tronque a cap-1). Colle les guillemets doubles `""` -> `"`, comme le
+ * compilateur (seule sequence speciale de la DSL chaine). tok : un TOKEN_STRING
+ * (start sur le `"` ouvrant, length guillemets inclus). Retourne la longueur. */
+static int prescan_string_literal_decode(Token tok, char* out, int cap) {
+    int w = 0;
+    if (cap <= 0) return 0;
+    if (tok.length >= 2) {
+        const char* p   = tok.start + 1;
+        const char* end = tok.start + tok.length - 1;
+        while (p < end && w < cap - 1) {
+            if (*p == '"' && (p + 1) < end && p[1] == '"') { out[w++] = '"'; p += 2; continue; }
+            out[w++] = *p++;
+        }
+    }
+    out[w] = '\0';
+    return w;
+}
+
+/*  — basename (apres le dernier '/' ou '\'). Pointe dans s. */
+static const char* prescan_ressource_basename(const char* s) {
+    const char* base = s;
+    for (const char* p = s; *p != '\0'; p++)
+        if (*p == '/' || *p == '\\') base = p + 1;
+    return base;
+}
+
+/*  — un identifiant nomme-t-il le champ Ressources/Resources ? (casse
+ * insensible ; aucune de ces deux formes ne porte d'accent). */
+static bool prescan_ident_is_ressources_field(const char* start, int length) {
+    return (length == 10 && strncasecmp(start, "Ressources", 10) == 0)
+        || (length == 9  && strncasecmp(start, "Resources", 9) == 0);
+}
+
+/*  — si `source` porte un bloc `est un Projet` au top-level, capture les
+ * basenames (cle d'acces canon) du champ Ressources/Resources dans
+ * t->ressources[]. Scan lexical independant de la collecte de symboles de
+ * prescan_file (meme source, aucun effet de bord sur elle). Gate sur l'entry
+ * kind PROJET : seul un fichier-projet porte ce bloc, le champ y est non ambigu
+ * (projet.owl ne peut contenir que le bloc Projet, verrou compilateur). Le
+ * caractere additif est volontaire : la capture localisee ne touche pas le
+ * depth-tracker ni l'indexation (garde-fou prescan load-bearing). */
+static void prescan_collect_projet_ressources(SymbolTable* t, const char* source) {
+    if (t == NULL || source == NULL) return;
+    if (prescan_source_entry_block_kind(source, NULL, 0) != PRESCAN_ENTRY_PROJET)
+        return;
+    Scanner s;
+    scanner_init(&s, source);
+    for (;;) {
+        Token tok = scanner_scan_token(&s);
+        if (tok.type == TOKEN_EOF) break;
+        if (tok.type != TOKEN_IDENTIFIER) continue;
+        if (!prescan_ident_is_ressources_field(tok.start, tok.length)) continue;
+
+        /* `Ressources` suivi de `=` puis `[` : la liste de chemins de fichier. */
+        Token eq;
+        do { eq = scanner_scan_token(&s); } while (eq.type == TOKEN_NEWLINE);
+        if (eq.type != TOKEN_EQUAL) continue;
+        Token lb;
+        do { lb = scanner_scan_token(&s); } while (lb.type == TOKEN_NEWLINE);
+        if (lb.type != TOKEN_LEFT_BRACKET) continue;
+
+        for (;;) {
+            Token e;
+            do { e = scanner_scan_token(&s); } while (e.type == TOKEN_NEWLINE);
+            if (e.type == TOKEN_RIGHT_BRACKET || e.type == TOKEN_EOF) break;
+            if (e.type != TOKEN_STRING) continue;  /* virgules, elements non-chaine ignores ici */
+
+            char decoded[512];
+            prescan_string_literal_decode(e, decoded, sizeof(decoded));
+            if (decoded[0] == '\0') continue;
+            const char* base = prescan_ressource_basename(decoded);
+
+            bool seen = false;
+            for (int i = 0; i < t->ressourceCount; i++)
+                if (strcmp(t->ressources[i], base) == 0) { seen = true; break; }
+            if (seen || t->ressourceCount >= PRESCAN_MAX_RESSOURCES) continue;
+            size_t nb = strlen(base);
+            if (nb >= sizeof(t->ressources[0])) nb = sizeof(t->ressources[0]) - 1;
+            memcpy(t->ressources[t->ressourceCount], base, nb);
+            t->ressources[t->ressourceCount][nb] = '\0';
+            t->ressourceCount++;
+        }
+        break;  /* un seul champ Ressources par bloc Projet */
+    }
+}
+
 bool prescan_file(SymbolTable* t, const char* source, int fileIndex) {
     /*  — filtre de perimetre projet : un compagnon PLAT (aucun bloc
      * DSL au top-level, hors entree) sort de la decouverte. Ni indexe ni
@@ -727,6 +841,12 @@ bool prescan_file(SymbolTable* t, const char* source, int fileIndex) {
         && !prescan_source_is_dsl_block_file(source)) {
         return true;
     }
+
+    /*  — capture des ressources projet (basenames), additive, avant la
+     * collecte de symboles. projet.owl n'est jamais un compagnon PLAT exclu
+     * ci-dessus (c'est un bloc DSL), donc le champ Ressources est bien vu dans
+     * tous les flux. */
+    prescan_collect_projet_ressources(t, source);
 
     /*  : memoriser la source (non-owning) pour permettre a
      * compile_in_project de re-walker les voisins via prescan_source_unified
@@ -1446,6 +1566,7 @@ bool prescan_file(SymbolTable* t, const char* source, int fileIndex) {
                                     }
                                     if (est.type == TOKEN_EST) {
                                         char typeBuf[32];
+                                        int before = t->memberCount;
                                         prescan_capture_type_spec(&peekf, typeBuf);
                                         symtable_add_member(t, identTok.start,
                                             identTok.length, fieldName.start,
@@ -1453,6 +1574,12 @@ bool prescan_file(SymbolTable* t, const char* source, int fileIndex) {
                                             (int)strlen(typeBuf), fileIndex,
                                             fieldName.line, fieldName.column,
                                             inGlobalBlock ? -1 : curVis);
+                                        /*  : nullabilite du membre
+                                         * (peekf est juste apres le type). */
+                                        if (t->memberCount > before) {
+                                            t->members[t->memberCount - 1].nullable =
+                                                prescan_type_is_nullable(peekf);
+                                        }
                                         savedScan = peekf;
                                     }
                                     continue;

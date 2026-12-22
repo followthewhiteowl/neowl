@@ -1,0 +1,6 @@
+// Compagnon du projet PARENT.
+COL_Parent est une CollectionDeProcédures
+	PROCEDURE ProcParent()
+		RENVOYER "parent"
+	FIN
+FIN

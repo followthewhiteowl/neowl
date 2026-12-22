@@ -1,0 +1,45 @@
+// Ressource État pour le scénario « iImprimeBloc résout par nom de genre
+// canon ». La bande de corps porte un nom utilisateur (`ligne`) — pourtant
+// iImprimeBloc("Corps") / iImprimeBloc("Body") doit la retrouver via le nom
+// de genre canon, à défaut de match exact par nom.
+//
+// Une bande DébutDeRupture (`debGroupe`) sert de témoin de non-régression :
+// iImprimeBloc("DébutDeRupture") ne doit PAS tomber dessus par genre canon
+// (pas de bande « canon unique » de ce genre).
+//
+// La ressource vit à côté de test_imprimebloc_genre_canon.owl.
+
+ETAT_ImprimeBlocGenreCanon est un État
+	PROPRIETES
+		Format      = formatA4
+		Orientation = orientPortrait
+	FIN
+
+	ligne est un Corps
+		PROPRIETES
+			Hauteur = 10
+		FIN
+		callback_corps_execute()
+		RUB_X est un Champ Libellé
+			PROPRIETES
+				X       = 0
+				Y       = 0
+				Largeur = 80
+				Hauteur = 6
+				Libellé = "ligne"
+			FIN
+		FIN
+	FIN
+
+	debGroupe est un DébutDeRupture "Groupe"
+		PROCEDURE ValeurDeRupture() : booléen
+			RENVOYER Faux
+		FIN
+	FIN
+
+	PROCEDURE Lecture()
+		callback_resultat_fr(iImprimeBloc("Corps"))
+		callback_resultat_en(iImprimeBloc("Body"))
+		callback_resultat_rupture(iImprimeBloc("DébutDeRupture"))
+	FIN
+FIN

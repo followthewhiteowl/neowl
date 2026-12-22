@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-OWL-Runtime-Exception
-/* stdlib_ui_defs.c - Donnees de registre des natives UI (108).
+/* stdlib_ui_defs.c - Donnees de registre des natives UI (110).
  *
  * Partie Qt-FREE du module UI (cf. stdlib_ui_defs.h). Contient l'array DEFS
- * (108 natives) + ses tables OwlParam/OwlSignature/OwlMethodBinding + les enums
+ * (110 natives) + ses tables OwlParam/OwlSignature/OwlMethodBinding + les enums
  * et constantes UI, SANS aucune implementation C : chaque entree DEFS a
  * .impl=NULL a la declaration.
  *
@@ -736,6 +736,106 @@ static const OwlParam p_debug_calendrier_etat[] = {
 };
 static const OwlSignature sig_debug_calendrier_etat[] = {
     {1, p_debug_calendrier_etat, "chaine", "Descripteur sel|mois|min|max|premierjour lu sur le widget"},
+    {0}
+};
+/*  — __DebugAgendaEtat(champ) : plage visible REELLE du widget Agenda
+ * monte, descripteur "debut=AAAAMMJJ|jours=N" (ou "mois" en vue mois) (test-only). */
+static const OwlParam p_debug_agenda_etat[] = {
+    {"champ", "tout", "Champ Agenda dont on lit la plage visible effective du widget."},
+    {0}
+};
+static const OwlSignature sig_debug_agenda_etat[] = {
+    {1, p_debug_agenda_etat, "chaine", "Descripteur debut=AAAAMMJJ|jours=N lu sur le widget"},
+    {0}
+};
+/*  — __DebugAgendaStyle(champ) : style effectif du widget Agenda monte,
+ * descripteur "header_h|time_col_w|card_radius" (test-only). */
+static const OwlParam p_debug_agenda_style[] = {
+    {"champ", "tout", "Champ Agenda dont on lit le style effectif du widget."},
+    {0}
+};
+static const OwlSignature sig_debug_agenda_style[] = {
+    {1, p_debug_agenda_style, "chaine", "Descripteur header_h|time_col_w|card_radius lu sur le widget"},
+    {0}
+};
+/*  — __DebugAgendaMoisChrome(champ) : dimensions reelles de l'en-tete
+ * compact de la vue mois, descripteur "entete_h|semcol_w" (test-only). */
+static const OwlParam p_debug_agenda_mois_chrome[] = {
+    {"champ", "tout", "Champ Agenda dont on lit l'en-tete compact de la vue mois du widget."},
+    {0}
+};
+static const OwlSignature sig_debug_agenda_mois_chrome[] = {
+    {1, p_debug_agenda_mois_chrome, "chaine", "Descripteur entete_h|semcol_w lu sur le widget"},
+    {0}
+};
+/*  — __DebugAgendaMoisPixelJour(champ, date) : couleur de fond reellement
+ * peinte pour un jour de la vue mois Agenda, echantillonnee sur un grab offscreen
+ * (test-only). */
+static const OwlParam p_debug_agenda_mois_pixel_jour[] = {
+    {"champ", "tout", "Champ Agenda dont on echantillonne un jour de la vue mois du widget."},
+    {"date",  "date", "Jour precis dont on echantillonne le pixel de fond peint."},
+    {0}
+};
+static const OwlSignature sig_debug_agenda_mois_pixel_jour[] = {
+    {2, p_debug_agenda_mois_pixel_jour, "entier", "Entier couleur du fond peint (-1 si hors page affichee)"},
+    {0}
+};
+/*  — __DebugAgendaMoisSimuleThemeSombre(champ) : force un theme systeme
+ * sombre sur le calendrier enfant de la vue mois (test-only). */
+static const OwlParam p_debug_agenda_mois_simule_sombre[] = {
+    {"champ", "tout", "Champ Agenda dont on force le theme sombre sur la vue mois du widget."},
+    {0}
+};
+static const OwlSignature sig_debug_agenda_mois_simule_sombre[] = {
+    {1, p_debug_agenda_mois_simule_sombre, "rien", "Aucun retour (effet de bord : base de palette sombre)"},
+    {0}
+};
+/*  — __DebugAgendaResultatDeplacement(champ, pressPm, releasePm) :
+ * resultat d'un DragMove simule (press->release en pour-mille de la hauteur de
+ * la carte) sur le premier rendez-vous, descripteur "debutKey|finKey" (test-only). */
+static const OwlParam p_debug_agenda_resultat_deplacement[] = {
+    {"champ",     "tout",   "Champ Agenda dont on simule le deplacement du premier rendez-vous."},
+    {"pressPm",   "entier", "Position verticale du point de saisie, en pour-mille de la hauteur de la carte."},
+    {"releasePm", "entier", "Position verticale du point de relachement, en pour-mille de la hauteur de la carte."},
+    {0}
+};
+static const OwlSignature sig_debug_agenda_resultat_deplacement[] = {
+    {3, p_debug_agenda_resultat_deplacement, "chaine", "Descripteur debutKey|finKey de la position candidate"},
+    {0}
+};
+/*  — __DebugAgendaCurseur(champ, posPm) : forme d'interaction resolue au
+ * survol du premier rendez-vous, "resize"/"move"/"defaut" (test-only). */
+static const OwlParam p_debug_agenda_curseur[] = {
+    {"champ", "tout",   "Champ Agenda dont on resout la zone de survol du premier rendez-vous."},
+    {"posPm", "entier", "Position verticale du point de survol, en pour-mille de la hauteur de la carte."},
+    {0}
+};
+static const OwlSignature sig_debug_agenda_curseur[] = {
+    {2, p_debug_agenda_curseur, "chaine", "Forme d'interaction resolue : resize, move ou defaut"},
+    {0}
+};
+/*  — __DebugAgendaAimante(champ, nRawMin) : applique les deux fonctions
+ * d'aimantation effectives du widget Agenda a une valeur brute en minutes,
+ * descripteur "dep=N|dur=M" (test-only). */
+static const OwlParam p_debug_agenda_aimante[] = {
+    {"champ",   "tout",   "Champ Agenda dont on lit l'aimantation effective du widget."},
+    {"nRawMin", "entier", "Valeur brute en minutes a aimanter (debut comme duree)."},
+    {0}
+};
+static const OwlSignature sig_debug_agenda_aimante[] = {
+    {2, p_debug_agenda_aimante, "chaine", "Descripteur dep=N|dur=M aimante par le widget"},
+    {0}
+};
+/*  — __DebugAgendaClicNavigation(champ, sens) : simule un clic sur la
+ * fleche de navigation peinte (sens<0 precedente, sens>0 suivante), descripteur
+ * debut=AAAAMMJJ|jours=N de la plage resultante (test-only). */
+static const OwlParam p_debug_agenda_clic_navigation[] = {
+    {"champ", "tout",   "Champ Agenda dont on clique une fleche de navigation."},
+    {"sens",  "entier", "Sens de navigation : valeur negative = periode precedente, positive = suivante."},
+    {0}
+};
+static const OwlSignature sig_debug_agenda_clic_navigation[] = {
+    {2, p_debug_agenda_clic_navigation, "chaine", "Descripteur debut=AAAAMMJJ|jours=N de la plage apres le clic"},
     {0}
 };
 /*  — crochets de test : emettent les signaux reels du widget pour
@@ -2678,6 +2778,145 @@ static const OwlSignature sig_kanban_filtre[] = {
     {0}
 };
 
+/* Champ Agenda — vues + navigation (lot 2). */
+static const OwlParam p_agenda_change_mode[] = {
+    {"agenda", "tout",   "Le Champ Agenda cible (référence ou nom)"},
+    {"mode",   "entier", "Plage temporelle affichée : agzJour, agzSemaine, agzSemaineSur5, agzMois ou agzNbJourPersonnalisé"},
+    {"nombreDeJours", "entier", "Nombre de jours affichés (agzSemaine ou agzNbJourPersonnalisé) ; agzSemaine avec 5 équivaut à agzSemaineSur5"},
+    {0}
+};
+static const OwlSignature sig_agenda_change_mode[] = {
+    {2, p_agenda_change_mode, "rien", ""},
+    {3, p_agenda_change_mode, "rien", ""},
+    {0}
+};
+static const OwlParam p_agenda_mode[] = {
+    {"agenda", "tout", "Le Champ Agenda cible (référence ou nom)"},
+    {0}
+};
+static const OwlSignature sig_agenda_mode[] = {
+    {1, p_agenda_mode, "entier", "Mode de vue courant (constante agz*)"},
+    {0}
+};
+static const OwlParam p_agenda_position_set[] = {
+    {"agenda", "tout", "Le Champ Agenda cible (référence ou nom)"},
+    {"date",   "tout", "Date à afficher (objet Date ou chaîne « AAAAMMJJ »)"},
+    {0}
+};
+static const OwlParam p_agenda_position_lire[] = {
+    {"agenda",       "tout",   "Le Champ Agenda cible (référence ou nom)"},
+    {"dateRecherchée", "entier", "Date recherchée : agDateDébut (défaut), agDateFin, agDateHeure1erVisible ou agMoisEnCours"},
+    {0}
+};
+static const OwlSignature sig_agenda_position[] = {
+    {2, p_agenda_position_set,   "rien", ""},
+    {1, p_agenda_position_lire,  "date", "Date (ou date-heure) de la borne demandée de la plage affichée"},
+    {2, p_agenda_position_lire,  "date", "Date (ou date-heure) de la borne demandée de la plage affichée"},
+    {0}
+};
+static const OwlParam p_agenda_periode[] = {
+    {"agenda", "tout", "Le Champ Agenda cible (référence ou nom)"},
+    {0}
+};
+static const OwlSignature sig_agenda_periode[] = {
+    {1, p_agenda_periode, "rien", ""},
+    {0}
+};
+static const OwlParam p_agenda_heure_affichee[] = {
+    {"agenda",    "tout",   "Le Champ Agenda cible (référence ou nom)"},
+    {"heureDébut", "chaîne", "Heure de début de la plage visible, au format « HHMM » ou « HH »"},
+    {"heureFin",   "chaîne", "Heure de fin de la plage visible, au format « HHMM » ou « HH »"},
+    {0}
+};
+static const OwlSignature sig_agenda_heure_affichee[] = {
+    {3, p_agenda_heure_affichee, "rien", ""},
+    {0}
+};
+/* Champ Agenda — rendez-vous (CRUD + liste, lot 3). */
+static const OwlParam p_agenda_ajoute_rdv[] = {
+    {"agenda",     "tout", "Le Champ Agenda cible (référence ou nom)"},
+    {"rendezVous", "RendezVous", "Le rendez-vous à ajouter (ajouté par copie ; la fiche source n'est pas modifiée)"},
+    {0}
+};
+static const OwlSignature sig_agenda_ajoute_rdv[] = {
+    {2, p_agenda_ajoute_rdv, "chaîne", "Identité attribuée au rendez-vous dans le champ"},
+    {0}
+};
+static const OwlParam p_agenda_liste_rdv[] = {
+    {"agenda", "tout",   "Le Champ Agenda cible (référence ou nom)"},
+    {"début",  "chaîne", "Début de la période, au format « AAAAMMJJHHMMSS » (borne incluse)"},
+    {"fin",    "chaîne", "Fin de la période, au format « AAAAMMJJHHMMSS » (borne exclusive)"},
+    {0}
+};
+static const OwlParam p_agenda_liste_rdv_sel[] = {
+    {"agenda",        "tout",   "Le Champ Agenda cible (référence ou nom)"},
+    {"typeRendezVous", "entier", "Rendez-vous recherché : agRdvSélectionné (sélectionné) ou agRdvSurvolé (survolé par la souris)"},
+    {0}
+};
+static const OwlSignature sig_agenda_liste_rdv[] = {
+    {3, p_agenda_liste_rdv,     "tableau", "Rendez-vous de la période (ordre chronologique)"},
+    {2, p_agenda_liste_rdv_sel, "tableau", "Rendez-vous courant désigné par le type (0 ou 1 élément)"},
+    {0}
+};
+static const OwlParam p_agenda_select_plus[] = {
+    {"agenda", "tout",   "Le Champ Agenda cible (référence ou nom)"},
+    {"id",     "chaîne", "Identité du rendez-vous à sélectionner (identité inconnue = sans effet)"},
+    {0}
+};
+static const OwlSignature sig_agenda_select_plus[] = {
+    {2, p_agenda_select_plus, "rien", ""},
+    {0}
+};
+static const OwlParam p_agenda_select_moins[] = {
+    {"agenda", "tout",   "Le Champ Agenda cible (référence ou nom)"},
+    {"id",     "chaîne", "Identité à désélectionner ; omise, vide la sélection courante"},
+    {0}
+};
+static const OwlSignature sig_agenda_select_moins[] = {
+    {1, p_agenda_select_moins, "rien", ""},
+    {2, p_agenda_select_moins, "rien", ""},
+    {0}
+};
+static const OwlParam p_agenda_supprime_rdv[] = {
+    {"agenda", "tout",   "Le Champ Agenda cible (référence ou nom)"},
+    {"id",     "chaîne", "Identité du rendez-vous à retirer (identité inconnue = sans effet)"},
+    {0}
+};
+static const OwlSignature sig_agenda_supprime_rdv[] = {
+    {2, p_agenda_supprime_rdv, "rien", ""},
+    {0}
+};
+static const OwlParam p_agenda_supprime_tout[] = {
+    {"agenda", "tout", "Le Champ Agenda cible (référence ou nom)"},
+    {0}
+};
+static const OwlSignature sig_agenda_supprime_tout[] = {
+    {1, p_agenda_supprime_tout, "rien", ""},
+    {0}
+};
+/* Champ Agenda — interactions (lot 5) : hit-test + plage sélectionnée. */
+static const OwlParam p_agenda_info_xy[] = {
+    {"agenda",         "tout",   "Le Champ Agenda cible (référence ou nom)"},
+    {"typeInformation", "entier", "Information demandée : agiDateHeure (date-heure à la position) ou agiRendezVous (indice du rendez-vous à la position), combinable avec agiOrigineÉcran"},
+    {"x",              "entier", "Coordonnée X en pixels à analyser (relative au champ sauf agiOrigineÉcran)"},
+    {"y",              "entier", "Coordonnée Y en pixels à analyser (relative au champ sauf agiOrigineÉcran)"},
+    {0}
+};
+static const OwlSignature sig_agenda_info_xy[] = {
+    {4, p_agenda_info_xy, "tout", "Date-heure (agiDateHeure, chaîne vide si aucune) ou indice entier du rendez-vous (agiRendezVous, -1 si aucun)"},
+    {0}
+};
+static const OwlParam p_agenda_plage_sel[] = {
+    {"agenda",       "tout",   "Le Champ Agenda cible (référence ou nom)"},
+    {"borne",        "entier", "Borne lue : agDateDébut (défaut) ou agDateFin"},
+    {0}
+};
+static const OwlSignature sig_agenda_plage_sel[] = {
+    {1, p_agenda_plage_sel, "dateheure", "Date-heure de début de la plage sélectionnée (Null si aucune sélection)"},
+    {2, p_agenda_plage_sel, "dateheure", "Date-heure de la borne demandée de la plage sélectionnée (Null si aucune sélection)"},
+    {0}
+};
+
 static OwlNativeDef DEFS[] = {
     { .canonical="Info",          .nameEN="Info",
       .category="UI", .descFR="Boite d'information modale.",
@@ -2997,6 +3236,51 @@ static OwlNativeDef DEFS[] = {
       .descFR="Couleur de fond reellement peinte pour un jour precis du calendrier monte, echantillonnee sur un grab offscreen (entier couleur, -1 si hors page affichee) (API interne de test).",
       .descEN="Background color actually painted for a specific day of the mounted calendar, sampled on an offscreen grab (color integer, -1 if off the shown page) (internal test API).",
       .signatures=sig_debug_calendrier_pixel_jour },
+    { .canonical="__DebugAgendaEtat", .canonicalAscii="__DebugAgendaEtat",
+      .nameEN="__DebugOrganizerState", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Plage visible effective du widget agenda monte, descripteur debut=AAAAMMJJ|jours=N ou mois en vue mois (API interne de test).",
+      .descEN="Effective visible range of the mounted organizer widget, descriptor debut=AAAAMMJJ|jours=N or mois in month view (internal test API).",
+      .signatures=sig_debug_agenda_etat },
+    { .canonical="__DebugAgendaStyle", .canonicalAscii="__DebugAgendaStyle",
+      .nameEN="__DebugOrganizerStyle", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Style effectif du widget agenda monte, descripteur header_h|time_col_w|card_radius (API interne de test).",
+      .descEN="Effective style of the mounted organizer widget, header_h|time_col_w|card_radius descriptor (internal test API).",
+      .signatures=sig_debug_agenda_style },
+    { .canonical="__DebugAgendaMoisChrome", .canonicalAscii="__DebugAgendaMoisChrome",
+      .nameEN="__DebugOrganizerMonthChrome", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Dimensions reelles de l'en-tete compact de la vue mois du widget agenda monte, descripteur entete_h|semcol_w (hauteur de la rangee des jours, largeur de la colonne numero de semaine) (API interne de test).",
+      .descEN="Actual dimensions of the compact month-view header of the mounted organizer widget, entete_h|semcol_w descriptor (day-row height, week-number column width) (internal test API).",
+      .signatures=sig_debug_agenda_mois_chrome },
+    { .canonical="__DebugAgendaMoisPixelJour", .canonicalAscii="__DebugAgendaMoisPixelJour",
+      .nameEN="__DebugOrganizerMonthDayPixel", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Couleur de fond reellement peinte pour un jour de la vue mois du widget agenda monte, echantillonnee sur un grab offscreen (entier couleur, -1 si hors page affichee) (API interne de test).",
+      .descEN="Background color actually painted for a day of the mounted organizer month view, sampled on an offscreen grab (color integer, -1 if off the shown page) (internal test API).",
+      .signatures=sig_debug_agenda_mois_pixel_jour },
+    { .canonical="__DebugAgendaMoisSimuleThemeSombre", .canonicalAscii="__DebugAgendaMoisSimuleThemeSombre",
+      .nameEN="__DebugOrganizerMonthSimulateDarkTheme", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Force un theme systeme sombre sur le calendrier enfant de la vue mois du widget agenda monte, pour exposer le fond de cellule reellement peint sous une base de palette sombre (API interne de test).",
+      .descEN="Forces a dark system theme on the mounted organizer month-view child calendar, to expose the cell background actually painted under a dark palette base (internal test API).",
+      .signatures=sig_debug_agenda_mois_simule_sombre },
+    { .canonical="__DebugAgendaResultatDeplacement", .canonicalAscii="__DebugAgendaResultatDeplacement",
+      .nameEN="__DebugOrganizerMoveResult", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Resultat d'un deplacement simule (saisie->relachement en pour-mille de la hauteur de la carte) sur le premier rendez-vous du widget agenda monte, descripteur debutKey|finKey (API interne de test).",
+      .descEN="Result of a simulated move (press->release in per-mille of the card height) on the first appointment of the mounted organizer widget, debutKey|finKey descriptor (internal test API).",
+      .signatures=sig_debug_agenda_resultat_deplacement },
+    { .canonical="__DebugAgendaCurseur", .canonicalAscii="__DebugAgendaCurseur",
+      .nameEN="__DebugOrganizerCursor", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Forme d'interaction resolue au survol du premier rendez-vous du widget agenda monte, resize (bord = redimensionnement) / move (corps = deplacement) / defaut (hors carte ou vue mois), pour un point donne en pour-mille de la hauteur de la carte (API interne de test).",
+      .descEN="Interaction shape resolved when hovering the first appointment of the mounted organizer widget, resize (edge = resize) / move (body = drag) / defaut (outside a card or month view), for a point given in per-mille of the card height (internal test API).",
+      .signatures=sig_debug_agenda_curseur },
+    { .canonical="__DebugAgendaAimante", .canonicalAscii="__DebugAgendaAimante",
+      .nameEN="__DebugOrganizerSnap", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Aimantation effective du widget agenda monte appliquee a une valeur brute en minutes, descripteur dep=N|dur=M (debut au pas de deplacement, duree au pas de duree) (API interne de test).",
+      .descEN="Effective snapping of the mounted organizer widget applied to a raw minute value, dep=N|dur=M descriptor (start on the move step, duration on the duration step) (internal test API).",
+      .signatures=sig_debug_agenda_aimante },
+    { .canonical="__DebugAgendaClicNavigation", .canonicalAscii="__DebugAgendaClicNavigation",
+      .nameEN="__DebugOrganizerNavClick", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Simule un clic sur la fleche de navigation peinte du widget agenda monte (sens negatif = periode precedente, positif = suivante) et retourne la plage visible resultante debut=AAAAMMJJ|jours=N (API interne de test).",
+      .descEN="Simulates a click on the painted navigation arrow of the mounted organizer widget (negative = previous period, positive = next) and returns the resulting visible range debut=AAAAMMJJ|jours=N (internal test API).",
+      .signatures=sig_debug_agenda_clic_navigation },
     { .canonical="__DebugFenetreMinTaille", .canonicalAscii="__DebugFenetreMinTaille",
       .nameEN="__DebugWindowMinSize", .category="Test", .flags=OWL_NAT_INTERNAL,
       .descFR="Taille minimale effective de la fenetre courante, descripteur largeur|hauteur (API interne de test).",
@@ -3524,6 +3808,86 @@ static OwlNativeDef DEFS[] = {
       .descFR="Restreint la visibilité des cartes d'un Champ Kanban. Forme chaîne : les cartes dont le titre ou le contenu contient le texte restent visibles, les autres passent à ..Visible = Faux ; une chaîne vide annule le filtre. Une option de comparaison combinable (ccSansCasse, ccSansAccent, ...) affine le test. Forme procédure : un prédicat reçoit chaque carte et renvoie Vrai pour la garder visible. koCarteVisible reflète le filtre actif.",
       .descEN="Restricts the visibility of a Kanban field's cards. String form: cards whose title or content contains the text stay visible, the others switch to ..Visible = False; an empty string clears the filter. A combinable comparison option (ccIgnoreCase, ccIgnoreAccent, ...) refines the test. Procedure form: a predicate receives each card and returns True to keep it visible. kcCardVisible reflects the active filter.",
       .signatures=sig_kanban_filtre },
+
+    /* Champ Agenda — vues + navigation (lot 2 ; sans rendez-vous). */
+    { .canonical="AgendaChangeMode", .nameEN="OrganizerChangeMode",
+      .category="UI",
+      .descFR="Modifie la plage temporelle affichée par un Champ Agenda (jour, semaine, semaine sur 5 jours, mois, ou nombre de jours personnalisé). Un nombre de jours facultatif précise la largeur des vues agzSemaine et agzNbJourPersonnalisé ; agzSemaine avec 5 jours équivaut à agzSemaineSur5.",
+      .descEN="Changes the time range shown by an Organizer field (day, week, week on 5 days, month, or a custom number of days). An optional day count sets the width of the agzSemaine and agzNbJourPersonnalisé views; agzSemaine with 5 days is equivalent to agzSemaineSur5.",
+      .signatures=sig_agenda_change_mode },
+    { .canonical="AgendaMode", .nameEN="OrganizerMode",
+      .category="UI",
+      .descFR="Renvoie le mode de vue courant d'un Champ Agenda, sous forme d'une constante agz* (agzJour, agzSemaine, agzSemaineSur5, agzMois ou agzNbJourPersonnalisé).",
+      .descEN="Returns the current view mode of an Organizer field, as an agz* constant (agzJour, agzSemaine, agzSemaineSur5, agzMois or agzNbJourPersonnalisé).",
+      .signatures=sig_agenda_mode },
+    { .canonical="AgendaPosition", .nameEN="OrganizerPosition",
+      .category="UI",
+      .descFR="Positionne ou lit la date affichée par un Champ Agenda. Avec une date (objet Date ou chaîne « AAAAMMJJ »), positionne la plage affichée sur cette date. En lecture, renvoie une borne de la plage affichée : première date affichée (agDateDébut, par défaut), dernière date affichée (agDateFin), première date-heure visible (agDateHeure1erVisible) ou premier jour du mois affiché (agMoisEnCours).",
+      .descEN="Sets or reads the date displayed by an Organizer field. Given a date (Date object or « AAAAMMJJ » string), positions the displayed range on that date. When reading, returns a bound of the displayed range: first displayed date (agDateDébut, default), last displayed date (agDateFin), first visible date-time (agDateHeure1erVisible), or first day of the displayed month (agMoisEnCours).",
+      .signatures=sig_agenda_position },
+    { .canonical="AgendaAfficheP" "\xc3\xa9" "riodeSuivante",
+      .canonicalAscii="AgendaAffichePeriodeSuivante",
+      .nameEN="OrganizerDisplayNextPeriod",
+      .category="UI",
+      .descFR="Décale la plage affichée par un Champ Agenda vers la période suivante selon le mode courant : un jour en vue jour, une semaine en vue semaine, un mois en vue mois.",
+      .descEN="Shifts the range shown by an Organizer field to the next period according to the current mode: one day in day view, one week in week view, one month in month view.",
+      .signatures=sig_agenda_periode },
+    { .canonical="AgendaAfficheP" "\xc3\xa9" "riodePr" "\xc3\xa9" "c" "\xc3\xa9" "dente",
+      .canonicalAscii="AgendaAffichePeriodePrecedente",
+      .nameEN="OrganizerDisplayPreviousPeriod",
+      .category="UI",
+      .descFR="Décale la plage affichée par un Champ Agenda vers la période précédente selon le mode courant : un jour en vue jour, une semaine en vue semaine, un mois en vue mois.",
+      .descEN="Shifts the range shown by an Organizer field to the previous period according to the current mode: one day in day view, one week in week view, one month in month view.",
+      .signatures=sig_agenda_periode },
+    { .canonical="AgendaHeureAffich" "\xc3\xa9" "e",
+      .canonicalAscii="AgendaHeureAffichee",
+      .nameEN="OrganizerTimeDisplayed",
+      .category="UI",
+      .descFR="Fixe la plage horaire visible (heure de début, heure de fin) des vues jour et semaine d'un Champ Agenda. Les heures sont fournies au format « HHMM » ou « HH ».",
+      .descEN="Sets the visible time range (start hour, end hour) of the day and week views of an Organizer field. Hours are given in « HHMM » or « HH » format.",
+      .signatures=sig_agenda_heure_affichee },
+
+    /* Champ Agenda — rendez-vous (CRUD + liste, lot 3). */
+    { .canonical="AgendaAjouteRendezVous", .nameEN="OrganizerAddAppointment",
+      .category="UI",
+      .descFR="Ajoute un rendez-vous à un Champ Agenda. Le rendez-vous est ajouté par copie (la fiche source n'est pas modifiée) et reçoit une identité propre au champ, renvoyée sous forme de chaîne. Cette identité sert ensuite à retrouver ou retirer le rendez-vous.",
+      .descEN="Adds an appointment to an Organizer field. The appointment is added by copy (the source record is not modified) and receives a field-scoped identity, returned as a string. This identity is then used to find or remove the appointment.",
+      .signatures=sig_agenda_ajoute_rdv },
+    { .canonical="AgendaListeRendezVous", .nameEN="OrganizerListAppointment",
+      .category="UI",
+      .descFR="Renvoie les rendez-vous d'un Champ Agenda dans un tableau, selon deux formes. Avec une période (début, fin), renvoie les rendez-vous dont la période recoupe l'intervalle : les bornes de fin sont exclusives des deux côtés (un rendez-vous qui démarre à la date de fin de l'intervalle, ou qui se termine à sa date de début, n'est pas renvoyé), et le résultat est en ordre chronologique. Les rendez-vous récurrents sont développés en occurrences : chaque occurrence comprise dans l'intervalle est renvoyée séparément, dans les limites de la répétition (nombre d'occurrences, date de fin) et en excluant les dates d'exception. Avec un type de rendez-vous (agRdvSélectionné ou agRdvSurvolé), renvoie le rendez-vous courant désigné : un tableau de 0 ou 1 élément.",
+      .descEN="Returns the appointments of an Organizer field in an array, in two forms. With a period (start, end), returns the appointments whose period overlaps the interval: end bounds are exclusive on both sides (an appointment starting at the interval's end date, or ending at its start date, is not returned), and the result is in chronological order. Recurring appointments are expanded into occurrences: each occurrence falling within the interval is returned separately, within the repetition limits (occurrence count, end date) and excluding exception dates. With an appointment type (agRdvSélectionné or agRdvSurvolé), returns the designated current appointment: an array of 0 or 1 element.",
+      .signatures=sig_agenda_liste_rdv },
+    { .canonical="AgendaSelectPlus", .nameEN="OrganizerSelectPlus",
+      .category="UI",
+      .descFR="Sélectionne, dans un Champ Agenda, le rendez-vous désigné par son identité. La sélection est unique : elle remplace le rendez-vous précédemment sélectionné. Une identité inconnue laisse la sélection inchangée, sans erreur. Le rendez-vous sélectionné se relit via AgendaListeRendezVous(champ, agRdvSélectionné).",
+      .descEN="Selects, in an Organizer field, the appointment designated by its identity. The selection is single: it replaces the previously selected appointment. An unknown identity leaves the selection unchanged, without error. The selected appointment is read back via AgendaListeRendezVous(field, agRdvSélectionné).",
+      .signatures=sig_agenda_select_plus },
+    { .canonical="AgendaSelectMoins", .nameEN="OrganizerSelectMinus",
+      .category="UI",
+      .descFR="Désélectionne un rendez-vous d'un Champ Agenda. Sans identité, vide la sélection courante. Avec une identité, ne vide la sélection que si elle correspond au rendez-vous actuellement sélectionné ; sinon, la sélection reste inchangée. Désélectionner sans sélection préalable est sans effet et sans erreur.",
+      .descEN="Clears the selection of an appointment in an Organizer field. Without an identity, empties the current selection. With an identity, clears the selection only if it matches the currently selected appointment; otherwise the selection stays unchanged. Clearing with no prior selection is a no-op without error.",
+      .signatures=sig_agenda_select_moins },
+    { .canonical="AgendaSupprimeRendezVous", .nameEN="OrganizerDeleteAppointment",
+      .category="UI",
+      .descFR="Retire d'un Champ Agenda le rendez-vous désigné par son identité. Une identité inconnue laisse le champ inchangé, sans erreur.",
+      .descEN="Removes from an Organizer field the appointment designated by its identity. An unknown identity leaves the field unchanged, without error.",
+      .signatures=sig_agenda_supprime_rdv },
+    { .canonical="AgendaSupprimeTout", .nameEN="OrganizerDeleteAll",
+      .category="UI",
+      .descFR="Retire tous les rendez-vous d'un Champ Agenda en un seul appel. Vider un champ déjà vide est sans effet et sans erreur.",
+      .descEN="Removes all appointments of an Organizer field in a single call. Emptying an already empty field is a no-op without error.",
+      .signatures=sig_agenda_supprime_tout },
+    { .canonical="AgendaInfoXY", .nameEN="OrganizerInfoXY",
+      .category="UI",
+      .descFR="Renvoie une information pour une position (en pixels) d'un Champ Agenda. Avec agiRendezVous, renvoie l'indice du rendez-vous situé à cette position, ou -1 si aucun. Avec agiDateHeure, renvoie la date-heure correspondant à cette position, ou une chaîne vide si la position ne désigne aucune date. agiOrigineÉcran, combinée par addition, rend les coordonnées relatives à l'écran au lieu du champ ; elle ne s'emploie pas seule.",
+      .descEN="Returns information for a position (in pixels) of an Organizer field. With agiRendezVous, returns the index of the appointment at that position, or -1 if none. With agiDateHeure, returns the date-time matching that position, or an empty string if the position designates no date. agiOrigineÉcran, combined by addition, makes the coordinates relative to the screen instead of the field; it cannot be used on its own.",
+      .signatures=sig_agenda_info_xy },
+    { .canonical="AgendaPlageS\xc3\xa9lectionn\xc3\xa9""e", .canonicalAscii="AgendaPlageSelectionnee", .nameEN="OrganizerSelectedRange",
+      .category="UI",
+      .descFR="Renvoie une borne de la plage de période sélectionnée d'un Champ Agenda : date-heure de début (agDateDébut, par défaut) ou de fin (agDateFin). Renvoie Null si aucune plage n'est sélectionnée. La plage se pose par programme (propriétés ..DateDébut/..DateFin du champ) ou par glisser-sélection à la souris.",
+      .descEN="Returns a bound of the selected period range of an Organizer field: start date-time (agDateDébut, default) or end date-time (agDateFin). Returns Null when no range is selected. The range is set programmatically (the field's ..DateDébut/..DateFin properties) or by mouse range selection.",
+      .signatures=sig_agenda_plage_sel },
 
     /* Champ Combo V1 — natives Combo-specifiques (canon). */
     { .canonical="ComboOuvre", .nameEN="ComboOpen",

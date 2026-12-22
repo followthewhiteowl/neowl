@@ -22,7 +22,7 @@ FIN
 
 // Insertion en fin de chaîne (position = Taille + 1)
 PROCEDURE PUBLIQUE scenario_insertion_fin()
-	s_base est une chaîne = "ABC"
+	s_base   est une chaîne = "ABC"
 	resultat est une chaîne
 
 	// Position = Taille(s_base) + 1 doit insérer à la fin
@@ -37,7 +37,7 @@ FIN
 
 // Cas limites : chaîne à insérer vide ne modifie pas la source
 PROCEDURE PUBLIQUE scenario_insertion_vide()
-	s_texte est une chaîne = "Original"
+	s_texte  est une chaîne = "Original"
 	resultat est une chaîne
 
 	// Insérer chaîne vide ne modifie pas
@@ -48,7 +48,7 @@ FIN
 // Insertion avec accents et caractères UTF-8
 PROCEDURE PRIVÉE scenario_insertion_accents()
 	s_avec_accents est une chaîne = "Éléphant"
-	resultat est une chaîne
+	resultat       est une chaîne
 
 	// Insertion à la position 5 : insère AVANT le 5e caractère logique.
 	// Caractères 1-based de "Éléphant" : É(1) l(2) é(3) p(4) h(5) a(6) n(7) t(8).
@@ -64,7 +64,7 @@ FIN
 
 // Insertion répétée : construction par accumulation séquentielle
 PROCEDURE PRIVÉE scenario_insertions_multiples()
-	s_base est une chaîne = "A__C"
+	s_base   est une chaîne = "A__C"
 	resultat est une chaîne
 
 	// Première insertion
@@ -79,7 +79,7 @@ FIN
 // Cas de chaînes longues : vérification découpe et taille résultat
 PROCEDURE PRIVÉE scenario_chaine_longue()
 	s_longue est une chaîne = "AAAAAAAAAA"
-	s_motif est une chaîne = "***"
+	s_motif  est une chaîne = "***"
 	resultat est une chaîne
 
 	// Insertion au milieu d'une chaîne répétitive

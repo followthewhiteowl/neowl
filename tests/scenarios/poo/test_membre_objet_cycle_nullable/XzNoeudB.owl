@@ -1,0 +1,19 @@
+// Second maillon d'un cycle de membres-objets : son retour vers XzNoeudA
+// est declare <nullable> pour casser le cycle (cf. XzNoeudA).
+XzNoeudB est une Classe
+PUBLIC
+	sLabel  est une chaîne
+	oParent est un XzNoeudA <nullable>
+
+	PROCEDURE Constructeur()
+		:sLabel = "B"
+	FIN
+
+	PROCEDURE LitLabel() : chaîne
+		RENVOYER :sLabel
+	FIN
+
+	PROCEDURE ParentEstNull() : booléen
+		RENVOYER :oParent = Null
+	FIN
+FIN

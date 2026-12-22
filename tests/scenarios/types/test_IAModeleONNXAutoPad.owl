@@ -27,7 +27,7 @@ PROCEDURE PUBLIQUE scenario_charge_onnx_conv_autopad_valid_infere_egale_oracle()
 	FIN
 	entrée est un Tenseur = Tenseur(brut).Redimensionne([1, 1, 8, 8])
 
-	sortie est un Tenseur = mon.Infère(entrée)
+	sortie        est un Tenseur = mon.Infère(entrée)
 	bInfereEchoue est un booléen = ErreurDétectée
 	dbgVérifieVrai(PAS bInfereEchoue, "l'inférence d'un Conv auto_pad=VALID réussit (pas de sur-remplissage)")
 
@@ -58,7 +58,7 @@ PROCEDURE PUBLIQUE scenario_load_onnx_conv_autopad_valid_infer_equals_oracle()
 	FIN
 	input is a Tensor = Tensor(raw).Redimensionne([1, 1, 8, 8])
 
-	output is a Tensor = mon.Infer(input)
+	output       is a Tensor  = mon.Infer(input)
 	bInferFailed is a boolean = ErrorOccurred
 	dbgCheckTrue(PAS bInferFailed, "inference of a Conv with auto_pad=VALID succeeds (no over-padding)")
 

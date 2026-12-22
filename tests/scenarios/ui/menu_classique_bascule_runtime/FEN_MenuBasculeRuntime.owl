@@ -50,7 +50,7 @@ FEN_MenuBasculeRuntime est une Fenêtre
 		FIN
 	FIN
 
-	nInitialOuvrirCount est un entier = 0
+	nInitialOuvrirCount  est un entier = 0
 	nAlternéOptionsCount est un entier = 0
 
 	PROCEDURE BasculeVersMenuAlterné()

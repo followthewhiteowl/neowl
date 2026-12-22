@@ -10,8 +10,8 @@
 // Cas nominal : compter les occurrences d'un motif simple dans un texte.
 // Utilisation typique : analyser des logs, compter des balises, dénombrer des mots clés.
 PROCEDURE PUBLIQUE scenario_base_comptage_simple()
-	phrase est une chaîne = "le chat voit le chien et le lapin"
-	nbOccurrences est un entier = ChaîneOccurrence(phrase, "le")
+	phrase        est une chaîne = "le chat voit le chien et le lapin"
+	nbOccurrences est un entier  = ChaîneOccurrence(phrase, "le")
 
 	dbgVérifieEgalité(nbOccurrences, 3, "3 occurrences de 'le'")
 
@@ -103,7 +103,7 @@ PROCEDURE PRIVÉE scenario_edge_depuis_fin()
 	texte est une chaîne = "un deux trois"
 
 	// DepuisFin seul : le comptage total est identique (ordre inversé mais total inchangé)
-	nbNormal est un entier = ChaîneOccurrence(texte, "e")
+	nbNormal  est un entier = ChaîneOccurrence(texte, "e")
 	nbInverse est un entier = ChaîneOccurrence(texte, "e", DepuisFin)
 	dbgVérifieEgalité(nbNormal, nbInverse, "DepuisFin donne même total")
 FIN

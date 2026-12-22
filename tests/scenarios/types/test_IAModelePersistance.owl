@@ -93,7 +93,7 @@ PROCEDURE PUBLIQUE scenario_charge_round_trip_fidelite_exacte_apres_entrainement
 
 	// La vraie garantie utilisateur : .Infère(x) rend EXACTEMENT la même
 	// sortie sur le modèle rechargé que sur le modèle d'origine.
-	xTest         est un Tenseur = Tenseur([2.0,-1.0, 0.5])
+	xTest         est un Tenseur = Tenseur([2.0, -1.0, 0.5])
 	sortieOrigine est un Tenseur = mon.Infère(xTest)
 	sortieFrais   est un Tenseur = frais.Infère(xTest)
 	valOrigine    est un Vecteur = sortieOrigine..Valeur

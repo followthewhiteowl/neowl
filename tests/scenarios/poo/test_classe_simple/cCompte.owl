@@ -2,7 +2,7 @@
 cCompte est une Classe
 PUBLIC
 	sProprietaire est une chaîne
-	rSolde est un réel
+	rSolde        est un réel
 
 	PROCEDURE Constructeur(nom est une chaîne)
 		:sProprietaire = nom

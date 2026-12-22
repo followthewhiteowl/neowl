@@ -1,0 +1,102 @@
+// @sujet : AgendaAjouteRendezVous, OrganizerAddAppointment
+// @résumé : ajoute un rendez-vous par copie dans un champ Agenda et renvoie
+// son identité (chaîne non vide) ; la variable source n'est pas mutée par
+// l'ajout. L'identité renvoyée correspond au rendez-vous retrouvé ensuite
+// dans le champ.
+//
+// Ressources DSL : FEN_Agenda.owl (FR) et FEN_AgendaEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_agendaAjouteRendezVous_renvoie_id_non_vide()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre     = "Comité de pilotage"
+	rdv..DateDébut = "20260615090000"
+	rdv..DateFin   = "20260615103000"
+
+	id est une chaîne = AgendaAjouteRendezVous(AGD_Principal, rdv)
+	dbgVérifieVrai(id <> "", "AgendaAjouteRendezVous renvoie une identité non vide")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// La variable source passée par valeur n'est pas mutée par l'ajout : son
+// ..ID reste vide, seul le champ Agenda connaît l'identité attribuée.
+PROCEDURE PUBLIQUE scenario_agendaAjouteRendezVous_ne_mute_pas_la_source()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre     = "Revue budgétaire"
+	rdv..DateDébut = "20260616140000"
+	rdv..DateFin   = "20260616150000"
+
+	AgendaAjouteRendezVous(AGD_Principal, rdv)
+
+	dbgVérifieEgalité(rdv..ID, "", "le rendez-vous source n'est pas muté par l'ajout (copie)")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Deux ajouts distincts reçoivent des identités distinctes.
+PROCEDURE PUBLIQUE scenario_agendaAjouteRendezVous_deux_rdv_identites_distinctes()
+	Ouvre(FEN_Agenda)
+
+	rdv1 est un RendezVous
+	rdv1..Titre     = "Point équipe"
+	rdv1..DateDébut = "20260617090000"
+	rdv1..DateFin   = "20260617093000"
+
+	rdv2 est un RendezVous
+	rdv2..Titre     = "Entretien candidat"
+	rdv2..DateDébut = "20260617110000"
+	rdv2..DateFin   = "20260617120000"
+
+	id1 est une chaîne = AgendaAjouteRendezVous(AGD_Principal, rdv1)
+	id2 est une chaîne = AgendaAjouteRendezVous(AGD_Principal, rdv2)
+
+	dbgVérifieVrai(id1 <> id2, "deux rendez-vous ajoutés reçoivent des identités distinctes")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Forme anglaise : OrganizerAddAppointment mirrore le même comportement.
+PROCEDURE PUBLIQUE scenario_organizerAddAppointment_bilingue()
+	Ouvre(FEN_AgendaEN)
+
+	appt est an Appointment
+	appt..Title     = "Status update"
+	appt..StartDate = "20260618090000"
+	appt..EndDate   = "20260618093000"
+
+	id est une chaîne = OrganizerAddAppointment(AGD_EN, appt)
+	dbgCheckEqual(id <> "", Vrai, "OrganizerAddAppointment mirrors AgendaAjouteRendezVous's non-empty id")
+
+	Ferme(FEN_AgendaEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Un rendez-vous minimal (seulement Titre + DateDébut, pas de DateFin) est
+// accepté sans erreur de compile/runtime.
+PROCEDURE PRIVÉE scenario_edge_agendaAjouteRendezVous_sans_dateFin_ne_plante_pas()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre     = "Appel rapide"
+	rdv..DateDébut = "20260619090000"
+
+	AgendaAjouteRendezVous(AGD_Principal, rdv)
+	dbgVérifieVrai(ErreurDétectée = Faux, "ajouter un rendez-vous sans DateFin ne déclenche pas d'erreur")
+
+	Ferme(FEN_Agenda)
+FIN

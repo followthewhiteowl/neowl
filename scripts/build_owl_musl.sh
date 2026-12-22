@@ -30,6 +30,14 @@ set -e
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
+# --- CMake pinne (vendor/cmake via setup_cmake.sh) -------------------------
+# Supprime l'heterogeneite CMake hote : le clang 21 de zig exige un CMake qui
+# connait ses feature-tables (apt 3.28.3 ne les a pas -> "No known features
+# for CXX compiler Clang 21" a la configure a froid). OWL_CMAKE override.
+CMAKE="${OWL_CMAKE:-$(bash "$ROOT/scripts/setup_cmake.sh" --print-bin)}"
+[ -x "$CMAKE" ] || { echo "ERROR: cmake pinne introuvable ($CMAKE)" >&2; exit 2; }
+export OWL_CMAKE="$CMAKE"
+
 # --- Garde plateforme ------------------------------------------------------
 # musl-static est un binaire Linux ; le build lui-meme doit tourner sous Linux
 # (zig cross-compile depuis Linux vers musl). Refus explicite ailleurs.
@@ -210,8 +218,8 @@ CMAKE_ARGS=(
     -DOWL_BUILD_DAP=ON
     "${DEV_FLAGS[@]}"
 )
-cmake "${CMAKE_ARGS[@]}"
-cmake --build "$BUILD_DIR" --target "${BUILD_TARGETS[@]}"
+"$CMAKE" "${CMAKE_ARGS[@]}"
+"$CMAKE" --build "$BUILD_DIR" --target "${BUILD_TARGETS[@]}"
 
 # Mode DEV : on s'arrete apres le build. Pas de depot/strip/scrub
 # (ceux-ci sont pour le binaire de release). L'owl dev reste dans $BUILD_DIR,

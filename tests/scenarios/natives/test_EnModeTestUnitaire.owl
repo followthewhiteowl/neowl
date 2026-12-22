@@ -34,7 +34,7 @@ PROCEDURE PUBLIQUE scenario_stabilite_valeur_runtime()
 	// La valeur reste constante pendant toute l'exécution d'un test
 	// (le mode ne change pas en cours de route)
 
-	premier est un booléen = EnModeTestUnitaire()
+	premier  est un booléen = EnModeTestUnitaire()
 	deuxieme est un booléen = EnModeTestUnitaire()
 
 	// Deux appels consécutifs retournent la même valeur

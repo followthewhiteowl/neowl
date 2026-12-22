@@ -97,11 +97,11 @@ PROCEDURE PRIVÉE scenario_edge_positions_extremes()
 	dbgVérifieEgalité(dernier, "Z", "position = taille → dernier caractère")
 
 	// Position négative (comportement indéterminé selon impl, tester sans crash)
-	negatif est une chaîne = ChaîneRécupère(texte,-5, 3)
+	negatif est une chaîne = ChaîneRécupère(texte, -5, 3)
 	dbgVérifieVrai(Vrai, "position négative ne crash pas")
 
 	// Longueur très grande (32k)
-	grande est une chaîne = Répète("X", 10000)
+	grande  est une chaîne = Répète("X", 10000)
 	extrait est une chaîne = ChaîneRécupère(grande, 1, 5000)
 	dbgVérifieEgalité(Taille(extrait), 5000, "extraction large 5000 chars")
 FIN

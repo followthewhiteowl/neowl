@@ -38,6 +38,14 @@ typedef struct PostgresMockServer PostgresMockServer;
 PostgresMockServer* postgres_mock_server_start(PostgresMockAuthMode mode,
                                     const char* expected_password);
 
+/* Bascule le script de reponse canon : au lieu de la colonne « n int4 »
+ * valant 42, le serveur repond une colonne « x numeric » (OID 1700) dont
+ * la valeur text mode est `text` (ex. "0.3"). A appeler apres start() et
+ * AVANT que le client n'ouvre la connexion (le thread est bloque sur
+ * accept() d'ici la). Permet de tester la relecture numeric -> owlNumerique
+ * de bout en bout. */
+void postgres_mock_server_set_reply_numeric(PostgresMockServer* m, const char* text);
+
 /* Recupere le port (apres start, lorsque ready). */
 int  postgres_mock_server_port(const PostgresMockServer* m);
 int  postgres_mock_server_is_ready(const PostgresMockServer* m);

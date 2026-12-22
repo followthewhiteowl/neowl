@@ -75,9 +75,9 @@ PROCEDURE PUBLIQUE scenario_sgd_un_pas_poids_egale_poids_moins_taux_gradient()
 	tbavant est un Tenseur = mon.Biais(1)
 
 	matX est une Matrice = [[1.0,-1.0, 2.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[0.5,-0.5]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	opts est un OptionsEntraînement
 	opts..Époques           = 1
@@ -93,18 +93,18 @@ PROCEDURE PUBLIQUE scenario_sgd_un_pas_poids_egale_poids_moins_taux_gradient()
 
 	// Calcul indépendant "à la main", avec les poids EXTRAITS avant
 	// l'appel à .Entraîne (pas de valeur hardcodée : l'init est aléatoire).
-	th est un Tenseur = tX.ProduitMatriciel(tWavant)
-	thb est un Tenseur = th + tbavant
+	th     est un Tenseur = tX.ProduitMatriciel(tWavant)
+	thb    est un Tenseur = th + tbavant
 	tperte est un Tenseur = thb.ErreurQuadratique(tY)
 	tperte.Rétropropage()
 
 	tWattendu est un Tenseur = tWavant.DescenteGradient(0.1)
 	tbattendu est un Tenseur = tbavant.DescenteGradient(0.1)
 
-	valWapres est une Matrice = tWapres..Valeur
+	valWapres   est une Matrice = tWapres..Valeur
 	valWattendu est une Matrice = tWattendu..Valeur
-	valBapres est un Vecteur = tbapres..Valeur
-	valBattendu est un Vecteur = tbattendu..Valeur
+	valBapres   est un Vecteur  = tbapres..Valeur
+	valBattendu est un Vecteur  = tbattendu..Valeur
 
 	POUR iLigne = 1 À 3
 		POUR iCol = 1 À 2
@@ -127,13 +127,13 @@ PROCEDURE PUBLIQUE scenario_entraine_reduit_perte_entropie_croisee_et_classe_cor
 	wAvant est un réel = mon.Poids(1)..Valeur[1][1]
 
 	matX est une Matrice = [[3.0, 1.0], [2.0,-1.0], [-3.0, 1.0], [-2.0,-1.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
-	sortieAvant est un Tenseur = mon.Infère(tX)
-	tperteAvant est un Tenseur = sortieAvant.EntropieCroisée(tY)
-	valPerteAvant est un réel = tperteAvant..Valeur[1]
+	sortieAvant   est un Tenseur = mon.Infère(tX)
+	tperteAvant   est un Tenseur = sortieAvant.EntropieCroisée(tY)
+	valPerteAvant est un réel    = tperteAvant..Valeur[1]
 
 	opts est un OptionsEntraînement
 	opts..Époques           = 200
@@ -147,9 +147,9 @@ PROCEDURE PUBLIQUE scenario_entraine_reduit_perte_entropie_croisee_et_classe_cor
 	wApres est un réel = mon.Poids(1)..Valeur[1][1]
 	dbgVérifieDifférence(wApres, wAvant, "Le poids a changé après .Entraîne : le modèle a appris")
 
-	sortieApres est un Tenseur = mon.Infère(tX)
-	tperteApres est un Tenseur = sortieApres.EntropieCroisée(tY)
-	valPerteApres est un réel = tperteApres..Valeur[1]
+	sortieApres   est un Tenseur = mon.Infère(tX)
+	tperteApres   est un Tenseur = sortieApres.EntropieCroisée(tY)
+	valPerteApres est un réel    = tperteApres..Valeur[1]
 
 	dbgVérifieVrai(valPerteApres < valPerteAvant * 0.5, "La perte finale est nettement inférieure à la perte initiale")
 	dbgVérifieVrai(valPerteApres < 0.2, "Problème linéairement séparable : la perte finale est proche de 0")
@@ -171,13 +171,13 @@ PROCEDURE PUBLIQUE scenario_entraine_reduit_perte_erreur_quadratique_regression_
 	mon.AjouteCoucheDense(2, 1)
 
 	matX est une Matrice = [[1.0, 2.0], [2.0, 1.0], [3.0, 0.0], [0.0, 3.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[4.5], [5.5], [6.5], [3.5]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
-	sortieAvant est un Tenseur = mon.Infère(tX)
-	tperteAvant est un Tenseur = sortieAvant.ErreurQuadratique(tY)
-	valPerteAvant est un réel = tperteAvant..Valeur[1]
+	sortieAvant   est un Tenseur = mon.Infère(tX)
+	tperteAvant   est un Tenseur = sortieAvant.ErreurQuadratique(tY)
+	valPerteAvant est un réel    = tperteAvant..Valeur[1]
 
 	opts est un OptionsEntraînement
 	opts..Époques           = 300
@@ -188,9 +188,9 @@ PROCEDURE PUBLIQUE scenario_entraine_reduit_perte_erreur_quadratique_regression_
 
 	mon.Entraîne(tX, tY, opts)
 
-	sortieApres est un Tenseur = mon.Infère(tX)
-	tperteApres est un Tenseur = sortieApres.ErreurQuadratique(tY)
-	valPerteApres est un réel = tperteApres..Valeur[1]
+	sortieApres   est un Tenseur = mon.Infère(tX)
+	tperteApres   est un Tenseur = sortieApres.ErreurQuadratique(tY)
+	valPerteApres est un réel    = tperteApres..Valeur[1]
 
 	dbgVérifieVrai(valPerteApres < valPerteAvant * 0.3, "La perte finale est nettement inférieure à la perte initiale")
 	dbgVérifieVrai(valPerteApres < 0.5, "Cible exactement représentable par une couche dense : résidu final faible")
@@ -205,13 +205,13 @@ PROCEDURE PUBLIQUE scenario_formes_anglaises_options_et_entraine()
 	mon.AddDenseLayer(2, 2)
 
 	matX is a Matrix = [[3.0, 1.0], [2.0,-1.0], [-3.0, 1.0], [-2.0,-1.0]]
-	tX is a Tensor = Tensor(matX)
+	tX   is a Tensor = Tensor(matX)
 	matY is a Matrix = [[1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0]]
-	tY is a Tensor = Tensor(matY)
+	tY   is a Tensor = Tensor(matY)
 
-	outputBefore is a Tensor = mon.Infer(tX)
-	lossBefore is a Tensor = outputBefore.CrossEntropy(tY)
-	valLossBefore is a real = lossBefore..Value[1]
+	outputBefore  is a Tensor = mon.Infer(tX)
+	lossBefore    is a Tensor = outputBefore.CrossEntropy(tY)
+	valLossBefore is a real   = lossBefore..Value[1]
 
 	opts is a TrainingOptions
 	opts..Epochs       = 200
@@ -222,9 +222,9 @@ PROCEDURE PUBLIQUE scenario_formes_anglaises_options_et_entraine()
 
 	mon.Train(tX, tY, opts)
 
-	outputAfter is a Tensor = mon.Infer(tX)
-	lossAfter is a Tensor = outputAfter.CrossEntropy(tY)
-	valLossAfter is a real = lossAfter..Value[1]
+	outputAfter  is a Tensor = mon.Infer(tX)
+	lossAfter    is a Tensor = outputAfter.CrossEntropy(tY)
+	valLossAfter is a real   = lossAfter..Value[1]
 
 	dbgCheckTrue(valLossAfter < valLossBefore * 0.5, "AIModel.Train, English form: loss drops sharply after training")
 FIN
@@ -252,7 +252,7 @@ PROCEDURE PUBLIQUE scenario_perte_formes_bilingues_equivalentes()
 	optsFR..Perte = perteEntropieCroisée
 	dbgVérifieEgalité(optsEN..Perte, optsFR..Perte, "..Loss=lossCrossEntropy relu = ..Perte=perteEntropieCroisée relu")
 
-	optsEN..Loss = lossQuadraticError
+	optsEN..Loss  = lossQuadraticError
 	optsFR..Perte = perteErreurQuadratique
 	dbgVérifieEgalité(optsEN..Perte, optsFR..Perte, "..Loss=lossQuadraticError relu = ..Perte=perteErreurQuadratique relu")
 FIN
@@ -266,12 +266,12 @@ PROCEDURE PUBLIQUE scenario_entraine_forme_anglaise_perte_diminue()
 	mon.AjouteCoucheDense(2, 2)
 
 	matX est une Matrice = [[3.0, 1.0], [2.0,-1.0], [-3.0, 1.0], [-2.0,-1.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
-	sortieAvant est un Tenseur = mon.Infère(tX)
-	valPerteAvant est un réel = sortieAvant.EntropieCroisée(tY)..Valeur[1]
+	sortieAvant   est un Tenseur = mon.Infère(tX)
+	valPerteAvant est un réel    = sortieAvant.EntropieCroisée(tY)..Valeur[1]
 
 	opts est un OptionsEntraînement
 	opts..Époques           = 200
@@ -282,8 +282,8 @@ PROCEDURE PUBLIQUE scenario_entraine_forme_anglaise_perte_diminue()
 
 	mon.Entraîne(tX, tY, opts)
 
-	sortieApres est un Tenseur = mon.Infère(tX)
-	valPerteApres est un réel = sortieApres.EntropieCroisée(tY)..Valeur[1]
+	sortieApres   est un Tenseur = mon.Infère(tX)
+	valPerteApres est un réel    = sortieApres.EntropieCroisée(tY)..Valeur[1]
 
 	dbgVérifieVrai(valPerteApres < valPerteAvant * 0.5, "..Loss=lossCrossEntropy : la perte diminue nettement après entraînement")
 FIN
@@ -296,12 +296,12 @@ PROCEDURE PRIVÉE scenario_edge_zero_epoque_ne_modifie_pas_les_poids()
 	mon.AjouteCoucheDense(2, 2)
 
 	valWavant est une Matrice = mon.Poids(1)..Valeur
-	valBavant est un Vecteur = mon.Biais(1)..Valeur
+	valBavant est un Vecteur  = mon.Biais(1)..Valeur
 
 	matX est une Matrice = [[1.0, 2.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[0.0, 1.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	opts est un OptionsEntraînement
 	opts..Époques           = 0
@@ -313,7 +313,7 @@ PROCEDURE PRIVÉE scenario_edge_zero_epoque_ne_modifie_pas_les_poids()
 	mon.Entraîne(tX, tY, opts)
 
 	valWapres est une Matrice = mon.Poids(1)..Valeur
-	valBapres est un Vecteur = mon.Biais(1)..Valeur
+	valBapres est un Vecteur  = mon.Biais(1)..Valeur
 
 	dbgVérifieEgalité(valWapres[1][1], valWavant[1][1], "0 époque : le poids reste strictement inchangé")
 	dbgVérifieEgalité(valWapres[2][2], valWavant[2][2], "0 époque : le poids reste strictement inchangé")
@@ -329,13 +329,13 @@ PROCEDURE PRIVÉE scenario_edge_taille_lot_superieure_au_nombre_echantillons()
 	mon.AjouteCoucheDense(2, 2)
 
 	matX est une Matrice = [[3.0, 1.0], [-3.0, 1.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[1.0, 0.0], [0.0, 1.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
-	sortieAvant est un Tenseur = mon.Infère(tX)
-	tperteAvant est un Tenseur = sortieAvant.EntropieCroisée(tY)
-	valPerteAvant est un réel = tperteAvant..Valeur[1]
+	sortieAvant   est un Tenseur = mon.Infère(tX)
+	tperteAvant   est un Tenseur = sortieAvant.EntropieCroisée(tY)
+	valPerteAvant est un réel    = tperteAvant..Valeur[1]
 
 	opts est un OptionsEntraînement
 	opts..Époques           = 100
@@ -346,9 +346,9 @@ PROCEDURE PRIVÉE scenario_edge_taille_lot_superieure_au_nombre_echantillons()
 
 	mon.Entraîne(tX, tY, opts)
 
-	sortieApres est un Tenseur = mon.Infère(tX)
-	tperteApres est un Tenseur = sortieApres.EntropieCroisée(tY)
-	valPerteApres est un réel = tperteApres..Valeur[1]
+	sortieApres   est un Tenseur = mon.Infère(tX)
+	tperteApres   est un Tenseur = sortieApres.EntropieCroisée(tY)
+	valPerteApres est un réel    = tperteApres..Valeur[1]
 
 	dbgVérifieVrai(valPerteApres < valPerteAvant, "TailleLot > nombre d'échantillons : un seul mini-lot, la perte diminue quand même")
 FIN

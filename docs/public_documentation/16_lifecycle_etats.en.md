@@ -145,6 +145,13 @@ END
 > remains available and **takes precedence** over the `PROPERTIES` expression:
 > when both coexist on the same control, the value assigned by code wins.
 
+### Break bands
+
+Beyond the six canonical sub-blocks, a Report can declare **break bands** —
+`BreakHeader` and `BreakFooter` — to group consecutive records and wrap each
+group (title, subtotal). They are declared flat, like the other sub-blocks,
+and carry a break name. Mechanics detailed in §6bis.
+
 ---
 
 ## 3. Printing a Report
@@ -187,7 +194,7 @@ report with no `iSautePage`:
 12. PROCEDURE Closing
 ```
 
-Four points to note:
+Five points to note:
 
 - **`Read` is called before `Filter`**, in the order shown.
 - **The `Read` and `Filter` hooks are 1× slots**. No automatic loop
@@ -201,6 +208,11 @@ Four points to note:
   `iSautePage` (§7), the sequence becomes: `PageFooter` → page break →
   `PageHeader`. A final `PageFooter` is also printed after
   `DocumentFooter`.
+- **Breaks are evaluated before each `Body` render**. If the Report declares
+  break bands (§6bis), their `BreakValue` hook is evaluated just before
+  each render of the `Body`; a change inserts the `BreakFooter` of the
+  outgoing group then the `BreakHeader` of the incoming group, around the
+  `Body`.
 
 ---
 
@@ -226,10 +238,22 @@ the sequence above:
 
 To produce an N-line report, the developer manages their own loop in
 `Read` (or elsewhere), and calls `iImprimeBloc("block_name")` on each
-pass. The target can be:
+pass. The target is resolved by **user band name** or, failing that, by
+**canonical genre name**. It can therefore be:
 
-- A canonical sub-block (`Body`, `DocumentHeader`, ...) — re-printed
+- A canonical sub-block designated by its genre (`"Body"`/`"Corps"`,
+  `"DocumentHeader"`/`"EnTêteDocument"`, ...) — re-printed, regardless of
+  the band's user name (a band `line is a Body` answers to
+  `iImprimeBloc("Body")`)
+- Any band designated by its exact user name (`iImprimeBloc("line")`) —
+  takes priority over genre resolution
 - A named `Iteration` block — printed on demand
+
+The exact match by user name is always tried first. Resolution by canonical
+genre only applies to the "unique" bands of the Report (`Body`,
+`DocumentHeader`, `PageHeader`, `PageFooter`, `DocumentFooter`): break bands
+and `Iteration` blocks, which may coexist in several copies, remain
+reachable by their name only.
 
 ```owl
 nCurrentLine is an integer = 0
@@ -255,6 +279,112 @@ for intermediate recaps, separators, conditional insets.
 
 `iImprimeBloc` called outside a Report currently printing returns
 `False` and does nothing.
+
+---
+
+## 6bis. Break bands
+
+A **break** groups consecutive records sharing a common key — a city, a
+category, a month — and wraps each group with dedicated bands. Two extra
+bands, declared flat in the body like the other sub-blocks:
+
+| Band | Role |
+|---|---|
+| `BreakHeader` | Printed **before** the first `Body` of a group — group title |
+| `BreakFooter` | Printed **after** the last `Body` of a group — subtotal |
+
+Each band carries a **break name** (string literal) following its
+declaration:
+
+```owl
+cityTitle is a BreakHeader "City"
+citySubtotal is a BreakFooter "City"
+```
+
+The bands are **not lexically nested**: they are declared side by side,
+siblings of the `Body`. It is the runtime that places them around the `Body`
+at render time.
+
+### Triggering the break: the `BreakValue` hook
+
+A break is driven **by code**, through a reserved procedure carried by the
+`BreakHeader` band (or by the `BreakFooter` if no header is declared):
+
+```owl
+PROCEDURE BreakValue() : boolean
+```
+
+It returns `True` to trigger a break at the current record: the developer
+compares their current key to the previous one and returns `True` on a
+change. The engine evaluates this hook **before each render of the `Body`** —
+both every `iImprimeBloc("...")` targeting the `Body` and the final automatic
+render (cf. §4). On `True`, it prints the `BreakFooter` of the group that
+ends, then the `BreakHeader` of the group that begins. At `iFinImprime`, the
+`BreakFooter` bands still pending are flushed.
+
+### How many bands, and pairing
+
+- **At least one** of the two bands per break; the pair is not mandatory. A
+  `BreakHeader` alone gives a group title with no subtotal; a `BreakFooter`
+  alone gives a subtotal with no title.
+- The two bands of a single break **pair by their name**: `"City"` on one
+  side matches `"City"` on the other.
+
+### Nesting: declaration order
+
+A Report can carry several breaks. The **declaration order** sets the
+nesting: the **first declared is the outermost**. When an outer break
+changes, the runtime first **closes** the inner breaks (from innermost to
+outermost), then **reopens** them (from outermost to innermost).
+
+### Compile errors
+
+- A break with no `BreakValue()` hook is rejected: the engine would not
+  know when to trigger it.
+- A `BreakValue()` hook that does not return a boolean is rejected.
+
+### Example: a report grouped by city
+
+```owl
+ETAT_Sales is a Report
+    sCurrentCity is a string = ""
+    sPrevCity    is a string = ""
+    sItem        is a string = ""
+
+    cityTitle is a BreakHeader "City"
+        PROCEDURE BreakValue() : boolean
+            RETURN sCurrentCity <> sPrevCity
+        END
+        Trace("=== City: " + sCurrentCity + " ===")
+        sPrevCity = sCurrentCity
+    END
+
+    line is a Body
+        Trace("  " + sItem)
+    END
+
+    subtotal is a BreakFooter "City"
+        Trace("--- End of group " + sPrevCity + " ---")
+    END
+
+    PROCEDURE Read()
+        sCurrentCity = "Paris"
+        sItem = "Pen"
+        iImprimeBloc("line")
+        sItem = "Notebook"
+        iImprimeBloc("line")
+
+        sCurrentCity = "Lyon"
+        sItem = "Eraser"
+        iImprimeBloc("line")
+    END
+END
+```
+
+On each `iImprimeBloc("line")`, `BreakValue` compares the current city
+to the previous one. On a change, the `BreakFooter` of the outgoing group
+then the `BreakHeader` of the incoming group are inserted around the `Body`.
+The last group is closed by its `BreakFooter` at `iFinImprime`.
 
 ---
 
@@ -325,6 +455,9 @@ globals **at the start of the sequence** (step 1), before `Opening`.
 | `Splittable` | boolean | May be split across two pages |
 | `PageBreakAfterBlock` | boolean | Automatic page break after this block |
 
+Break bands (`BreakHeader`, `BreakFooter`, cf. §6bis) accept the same
+sub-block properties.
+
 ---
 
 ## 10. Main differences from Window
@@ -380,6 +513,9 @@ sub-control top-level sees the same `MySelf` as its caller.
   `iFinImprime()`.
 - **`Body` block missing** → compile error. It is the only mandatory
   sub-block.
+- **Break with no `BreakValue` hook** → compile error. Each break must
+  declare how it triggers (on the `BreakHeader`, or failing that on the
+  `BreakFooter`). A hook that does not return a boolean is rejected.
 - **Top-level body variables**. They are **scoped to the Report**
   (not program globals) and initialized on the **1st print** only;
   their value then **persists** from one print to the next. The

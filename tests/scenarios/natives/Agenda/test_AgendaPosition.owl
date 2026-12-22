@@ -1,0 +1,171 @@
+// @sujet : AgendaPosition, OrganizerPosition
+// @résumé : pose la date affichée par un champ Agenda (2 arguments), puis la
+// relit (1 ou 2 arguments). En mode jour, la date lue est exactement celle
+// posée (début et fin de plage coïncident). En mode mois, la date lue est le
+// 1er jour du mois contenant la date posée (même convention que
+// CalendrierPosition). La relecture accepte une constante optionnelle
+// précisant la date recherchée : première date affichée (par défaut),
+// dernière date affichée, ou première date-heure visible selon la position
+// de l'ascenseur.
+//
+// Ressources DSL : FEN_Agenda.owl (FR) et FEN_AgendaEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_agendaPosition_mode_jour_renvoie_la_date_posee()
+	Ouvre(FEN_Agenda)
+
+	AgendaChangeMode(AGD_Principal, agzJour)
+	AgendaPosition(AGD_Principal, ChaîneVersDate("20260615"))
+
+	dPosition est une date = AgendaPosition(AGD_Principal)
+	dbgVérifieEgalité(dPosition, ChaîneVersDate("20260615"), "en mode jour, AgendaPosition renvoie exactement la date posée")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_agendaPosition_mode_mois_renvoie_le_1er_du_mois()
+	Ouvre(FEN_Agenda)
+
+	AgendaChangeMode(AGD_Principal, agzMois)
+	AgendaPosition(AGD_Principal, ChaîneVersDate("20261203"))
+
+	dPosition est une date = AgendaPosition(AGD_Principal)
+	dbgVérifieEgalité(dPosition, ChaîneVersDate("20261201"), "en mode mois, AgendaPosition renvoie le 1er jour du mois affiché")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Reposer une nouvelle date change la position lue (pas de valeur figée).
+PROCEDURE PUBLIQUE scenario_agendaPosition_suit_le_dernier_positionnement()
+	Ouvre(FEN_Agenda)
+
+	AgendaChangeMode(AGD_Principal, agzJour)
+	AgendaPosition(AGD_Principal, ChaîneVersDate("20260101"))
+	AgendaPosition(AGD_Principal, ChaîneVersDate("20260704"))
+
+	dPosition est une date = AgendaPosition(AGD_Principal)
+	dbgVérifieEgalité(dPosition, ChaîneVersDate("20260704"), "AgendaPosition reflète le dernier positionnement posé")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Forme anglaise.
+PROCEDURE PUBLIQUE scenario_organizerPosition_bilingue()
+	Ouvre(FEN_AgendaEN)
+
+	OrganizerChangeMode(AGD_EN, orgzDay)
+	OrganizerPosition(AGD_EN, ChaîneVersDate("20260704"))
+
+	dPosition est une date = OrganizerPosition(AGD_EN)
+	dbgCheckEqual(dPosition, ChaîneVersDate("20260704"), "OrganizerPosition mirrors AgendaPosition")
+
+	Ferme(FEN_AgendaEN)
+FIN
+
+
+// Relecture explicite avec la constante par défaut (agDateDébut) : en mode
+// semaine, la date de début diffère de la date de fin (sauf cas de hasard
+// calendaire), contrairement au mode jour.
+PROCEDURE PUBLIQUE scenario_agendaPosition_mode_semaine_agDateDebut_explicite()
+	Ouvre(FEN_Agenda)
+
+	AgendaChangeMode(AGD_Principal, agzSemaine)
+	AgendaPosition(AGD_Principal, ChaîneVersDate("20260616"))
+
+	dDebut est une date = AgendaPosition(AGD_Principal, agDateDébut)
+	dbgVérifieEgalité(dDebut, ChaîneVersDate("20260615"), "en mode semaine, agDateDébut renvoie le 1er jour de la semaine affichée")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Relecture de la date de fin : en mode semaine, agDateFin renvoie le
+// dernier jour de la semaine affichée (différent de agDateDébut).
+PROCEDURE PUBLIQUE scenario_agendaPosition_mode_semaine_agDateFin()
+	Ouvre(FEN_Agenda)
+
+	AgendaChangeMode(AGD_Principal, agzSemaine)
+	AgendaPosition(AGD_Principal, ChaîneVersDate("20260616"))
+
+	dFin est une date = AgendaPosition(AGD_Principal, agDateFin)
+	dbgVérifieEgalité(dFin, ChaîneVersDate("20260621"), "en mode semaine, agDateFin renvoie le dernier jour de la semaine affichée")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Remarque canon : en mode jour, agDateDébut et agDateFin coïncident
+// exactement (posés explicitement, pas seulement via l'appel 1-argument).
+PROCEDURE PUBLIQUE scenario_agendaPosition_mode_jour_agDateDebut_egale_agDateFin()
+	Ouvre(FEN_Agenda)
+
+	AgendaChangeMode(AGD_Principal, agzJour)
+	AgendaPosition(AGD_Principal, ChaîneVersDate("20260615"))
+
+	dDebut est une date = AgendaPosition(AGD_Principal, agDateDébut)
+	dFin   est une date = AgendaPosition(AGD_Principal, agDateFin)
+	dbgVérifieEgalité(dDebut, dFin, "en mode jour, agDateDébut et agDateFin coïncident")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Première date-heure visible : sans défilement de l'ascenseur, elle
+// correspond au début de la plage affichée, à minuit.
+PROCEDURE PUBLIQUE scenario_agendaPosition_agDateHeure1erVisible()
+	Ouvre(FEN_Agenda)
+
+	AgendaChangeMode(AGD_Principal, agzJour)
+	AgendaPosition(AGD_Principal, ChaîneVersDate("20260615"))
+
+	dhVisible est une dateheure = AgendaPosition(AGD_Principal, agDateHeure1erVisible)
+	dbgVérifieEgalité(DateHeureVersChaîne(dhVisible, "AAAA-MM-JJ HH:mm:SS"), "2026-06-15 00:00:00", "sans défilement, la première date-heure visible est le début de plage à minuit")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Premier jour du mois affiché : en mode mois, agMoisEnCours renvoie le 1er du
+// mois contenant la date posée. Constante dédiée, distincte de agDateDébut
+// (première date *affichée*, qui peut tomber sur une cellule de fin du mois
+// précédent selon la grille).
+PROCEDURE PUBLIQUE scenario_agendaPosition_agMoisEnCours()
+	Ouvre(FEN_Agenda)
+
+	AgendaChangeMode(AGD_Principal, agzMois)
+	AgendaPosition(AGD_Principal, ChaîneVersDate("20261203"))
+
+	dMois est une date = AgendaPosition(AGD_Principal, agMoisEnCours)
+	dbgVérifieEgalité(dMois, ChaîneVersDate("20261201"), "agMoisEnCours renvoie le 1er jour du mois affiché")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Forme anglaise des constantes de relecture.
+PROCEDURE PUBLIQUE scenario_organizerPosition_constantes_bilingue()
+	Ouvre(FEN_AgendaEN)
+
+	OrganizerChangeMode(AGD_EN, orgzWeek)
+	OrganizerPosition(AGD_EN, ChaîneVersDate("20260616"))
+
+	dDebut est une date = OrganizerPosition(AGD_EN, orgStartDate)
+	dFin   est une date = OrganizerPosition(AGD_EN, orgEndDate)
+	dbgCheckEqual(dDebut, ChaîneVersDate("20260615"), "orgStartDate mirrors agDateDébut")
+	dbgCheckEqual(dFin, ChaîneVersDate("20260621"), "orgEndDate mirrors agDateFin")
+
+	dhVisible est une dateheure = OrganizerPosition(AGD_EN, orgDateTimeFirstVisible)
+	dbgCheckEqual(DateHeureVersChaîne(dhVisible, "AAAA-MM-JJ HH:mm:SS"), "2026-06-15 00:00:00", "orgDateTimeFirstVisible mirrors agDateHeure1erVisible")
+
+	OrganizerChangeMode(AGD_EN, orgzMonth)
+	OrganizerPosition(AGD_EN, ChaîneVersDate("20261203"))
+	dMois est une date = OrganizerPosition(AGD_EN, orgCurrentMonth)
+	dbgCheckEqual(dMois, ChaîneVersDate("20261201"), "orgCurrentMonth mirrors agMoisEnCours")
+
+	Ferme(FEN_AgendaEN)
+FIN

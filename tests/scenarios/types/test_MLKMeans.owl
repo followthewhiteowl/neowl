@@ -180,7 +180,7 @@ FIN
 // demander 8 clusters reste valide (8 <= 9 lignes), pas d'erreur.
 PROCEDURE PRIVÉE scenario_edge_nbclusters_defaut_huit()
 	ErreurRAZ()
-	km est un MLKMeans
+	km   est un MLKMeans
 	matX est une Matrice = [[1.0], [2.0], [3.0], [11.0], [12.0], [13.0], [21.0], [22.0], [23.0]]
 	km.Entraîne(matX)
 	dbgVérifieVrai(ErreurDétectée = Faux, "NbClusters par défaut (8) <= 9 lignes -> pas d'erreur")

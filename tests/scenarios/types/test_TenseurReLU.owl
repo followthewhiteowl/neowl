@@ -42,7 +42,7 @@ FIN
 // Une entrée entièrement négative produit une sortie entièrement nulle,
 // et un gradient entièrement bloqué.
 PROCEDURE PRIVÉE scenario_edge_tout_negatif()
-	ta est un Tenseur = Tenseur([-1.0,-5.0,-100.0])
+	ta est un Tenseur = Tenseur([-1.0, -5.0, -100.0])
 	tr est un Tenseur = ta.ReLU()
 	tr.Rétropropage()
 	dbgVérifieEgalité(tr..Valeur[1], 0.0, "ReLU(-1.0) = 0.0")

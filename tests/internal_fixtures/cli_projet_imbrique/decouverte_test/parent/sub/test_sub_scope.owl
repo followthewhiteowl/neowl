@@ -1,0 +1,7 @@
+// Garde de NON-RÉGRESSION : `owl test` lancé depuis parent/
+// doit encore TROUVER et EXÉCUTER ce test situé sous la frontière imbriquée
+// sub/, dans le contexte de SA PROPRE frontière (compagnon `outil.owl` de
+// sub/, pas celui de parent/).
+dbgVérifieEgalité(ProcSub(), "sub", "le compagnon de sub/ reste résoluble depuis son propre test")
+
+dbgBilanTest()

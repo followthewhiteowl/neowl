@@ -9,8 +9,8 @@
 // y[1] = 1*1+2*0+3*2 = 7 ; y[2] = 4*1+5*0+6*2 = 16.
 PROCEDURE PUBLIQUE scenario_forward_matrice_non_carree_2x3()
 	matW est une Matrice = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
-	tW est un Tenseur = Tenseur(matW)
-	tx est un Tenseur = Tenseur([1.0, 0.0, 2.0])
+	tW   est un Tenseur  = Tenseur(matW)
+	tx   est un Tenseur  = Tenseur([1.0, 0.0, 2.0])
 
 	ty est un Tenseur = tW.ProduitMatriciel(tx)
 	dbgVérifieEgalité(ty..Valeur[1], 7.0, "1*1 + 2*0 + 3*2 = 7")
@@ -22,8 +22,8 @@ FIN
 // que de colonnes). Valeurs : y[1]=1*2+2*1=4 ; y[2]=3*2+4*1=10 ; y[3]=5*2+6*1=16.
 PROCEDURE PUBLIQUE scenario_forward_matrice_non_carree_3x2()
 	matW est une Matrice = [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]]
-	tW est un Tenseur = Tenseur(matW)
-	tx est un Tenseur = Tenseur([2.0, 1.0])
+	tW   est un Tenseur  = Tenseur(matW)
+	tx   est un Tenseur  = Tenseur([2.0, 1.0])
 
 	ty est un Tenseur = tW.ProduitMatriciel(tx)
 	dbgVérifieEgalité(ty..Valeur[1], 4.0, "1*2 + 2*1 = 4")
@@ -42,10 +42,10 @@ FIN
 // de zéros dans gradW (2e colonne), signature du produit externe.
 PROCEDURE PUBLIQUE scenario_backward_matmul_cas_central()
 	matW est une Matrice = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
-	tW est un Tenseur = Tenseur(matW)
-	tx est un Tenseur = Tenseur([1.0, 0.0, 2.0])
+	tW   est un Tenseur  = Tenseur(matW)
+	tx   est un Tenseur  = Tenseur([1.0, 0.0, 2.0])
 
-	ty est un Tenseur = tW.ProduitMatriciel(tx)
+	ty     est un Tenseur = tW.ProduitMatriciel(tx)
 	tcible est un Tenseur = Tenseur([5.0, 10.0])
 	tperte est un Tenseur = ty.ErreurQuadratique(tcible)
 	tperte.Rétropropage()
@@ -74,8 +74,8 @@ FIN
 // exactement le même résultat que poids.ProduitMatriciel(entrée).
 PROCEDURE PUBLIQUE scenario_forme_prefixee()
 	matW est une Matrice = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
-	tW est un Tenseur = Tenseur(matW)
-	tx est un Tenseur = Tenseur([1.0, 0.0, 2.0])
+	tW   est un Tenseur  = Tenseur(matW)
+	tx   est un Tenseur  = Tenseur([1.0, 0.0, 2.0])
 
 	ty est un Tenseur = TenseurProduitMatriciel(tW, tx)
 	dbgVérifieEgalité(ty..Valeur[1], 7.0, "Forme préfixée : 1*1 + 2*0 + 3*2 = 7")
@@ -89,10 +89,10 @@ FIN
 // nulle car entrée[1]=0) ; gradX = Wᵀ @ [10] = [2*10, 3*10] = [20, 30].
 PROCEDURE PRIVÉE scenario_edge_backward_colonne_nulle_1x2()
 	matW est une Matrice = [[2.0, 3.0]]
-	tW est un Tenseur = Tenseur(matW)
-	tx est un Tenseur = Tenseur([0.0, 5.0])
+	tW   est un Tenseur  = Tenseur(matW)
+	tx   est un Tenseur  = Tenseur([0.0, 5.0])
 
-	ty est un Tenseur = tW.ProduitMatriciel(tx)
+	ty     est un Tenseur = tW.ProduitMatriciel(tx)
 	tcible est un Tenseur = Tenseur([10.0])
 	tperte est un Tenseur = ty.ErreurQuadratique(tcible)
 	tperte.Rétropropage()

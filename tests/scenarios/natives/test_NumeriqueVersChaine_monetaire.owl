@@ -70,7 +70,7 @@ FIN
 // Vérification robuste à la locale : on cherche les chiffres significatifs du montant 1500.50 sans dépendre du séparateur des milliers.
 PROCEDURE scenario_sentinelle_nombre_systeme()
 	montant est un monétaire = 1500.5
-	res est une chaîne = NumériqueVersChaîne(montant, maskNombreSystème)
+	res     est une chaîne   = NumériqueVersChaîne(montant, maskNombreSystème)
 	dbgVérifieVrai(Contient(res, "1"))
 	dbgVérifieVrai(Contient(res, "500"))
 	dbgVérifieVrai(Contient(res, "50"))
@@ -83,7 +83,7 @@ FIN
 // Le symbole devise dépend de la locale système et n'est pas vérifié ; seule l'échelle correcte du nombre est verrouillée.
 PROCEDURE scenario_sentinelle_monetaire_systeme()
 	montant est un monétaire = 1500.5
-	res est une chaîne = NumériqueVersChaîne(montant, maskMonétaireSystème)
+	res     est une chaîne   = NumériqueVersChaîne(montant, maskMonétaireSystème)
 	dbgVérifieVrai(Contient(res, "500"))
 	dbgVérifieVrai(Contient(res, "50"))
 	dbgVérifieEgalité(Contient(res, "500000"), Faux)
@@ -93,8 +93,8 @@ FIN
 // Struct `FormatNumérique` avec Notation = `fnnDécimal` et `ChiffresAprèsVirgule = 2` : équivalent typé du masque `.2f`.
 // Cas typique : configuration validée à la compil via le type composé.
 PROCEDURE scenario_struct_decimal_2()
-	prix est un monétaire = 100.5
-	fmt est un FormatNumérique
+	prix est un monétaire       = 100.5
+	fmt  est un FormatNumérique
 	fmt..Notation             = fnnDécimal
 	fmt..ChiffresAprèsVirgule = 2
 	dbgVérifieEgalité(NumériqueVersChaîne(prix, fmt), "100.50")
@@ -104,8 +104,8 @@ FIN
 // Struct `FormatNumérique` avec `ChiffresAprèsVirgule = 0` sur un montant à fraction nulle après troncature.
 // Verrouille que la branche struct partage l'échelle correcte (et non l'entier interne).
 PROCEDURE scenario_struct_decimal_0()
-	prix est un monétaire = 100.4
-	fmt est un FormatNumérique
+	prix est un monétaire       = 100.4
+	fmt  est un FormatNumérique
 	fmt..Notation             = fnnDécimal
 	fmt..ChiffresAprèsVirgule = 0
 	dbgVérifieEgalité(NumériqueVersChaîne(prix, fmt), "100")
@@ -115,8 +115,8 @@ FIN
 // Struct `FormatNumérique` avec Notation `fnnExponentiel` : la mantisse reflète l'échelle humaine du montant.
 // Le résultat "1.00e+02" pour 100.5 confirme que la valeur entrée dans la routine de format vaut bien 100.5 et non 100500000.
 PROCEDURE scenario_struct_exponentiel()
-	prix est un monétaire = 100.5
-	fmt est un FormatNumérique
+	prix est un monétaire       = 100.5
+	fmt  est un FormatNumérique
 	fmt..Notation             = fnnExponentiel
 	fmt..ChiffresAprèsVirgule = 2
 	dbgVérifieEgalité(NumériqueVersChaîne(prix, fmt), "1.00e+02")
@@ -126,8 +126,8 @@ FIN
 // Struct `FormatNumérique` avec séparateur de milliers explicite : sortie pleinement déterministe indépendamment de la locale.
 // Verrouille branche struct + grouping post-fix d'échelle.
 PROCEDURE scenario_struct_separateur_milliers()
-	montant est un monétaire = 1234.567
-	fmt est un FormatNumérique
+	montant est un monétaire       = 1234.567
+	fmt     est un FormatNumérique
 	fmt..ChiffresAprèsVirgule = 2
 	fmt..SéparateurMilliers   = "_"
 	dbgVérifieEgalité(NumériqueVersChaîne(montant, fmt), "1_234.57")
@@ -146,7 +146,7 @@ FIN
 // Important : ce test ne doit PAS basculer à "100.500000" ou autre forme.
 PROCEDURE scenario_concat_chaine_monetaire()
 	prix est un monétaire = 100.5
-	s est une chaîne = "x = " + prix
+	s    est une chaîne   = "x = " + prix
 	dbgVérifieEgalité(s, "x = 100.5")
 FIN
 
@@ -168,8 +168,8 @@ FIN
 // Arithmétique mixte préservée : la soustraction monétaire reste à l'échelle interne correcte ; le masque `.2f` la rend en clair.
 // Garantit que le fix n'introduit pas de double-division (ex : déjà divisée par la VM puis re-divisée ici).
 PROCEDURE scenario_arithmetique_mixte_masque()
-	mA est un monétaire = 150.00
-	mB est un monétaire = 49.50
+	mA  est un monétaire = 150.00
+	mB  est un monétaire = 49.50
 	res est un monétaire = mA - mB
 	dbgVérifieEgalité(NumériqueVersChaîne(res, ".2f"), "100.50")
 FIN
@@ -178,8 +178,8 @@ FIN
 // Arithmétique mixte préservée : même opération, branche par défaut.
 // Forme brute = "100.5", confirme que la VM stocke bien 100500000 internement et que la branche default sort 100.5 via currency_to_str.
 PROCEDURE scenario_arithmetique_mixte_default()
-	mA est un monétaire = 150.00
-	mB est un monétaire = 49.50
+	mA  est un monétaire = 150.00
+	mB  est un monétaire = 49.50
 	res est un monétaire = mA - mB
 	dbgVérifieEgalité(NumériqueVersChaîne(res), "100.5")
 FIN
@@ -189,7 +189,7 @@ FIN
 // Garde-fou — la chaîne de sérialisation passe par `value_to_json`, non impactée par le masque. Test défensif inter-surfaces.
 PROCEDURE scenario_json_serialisation_monetaire()
 	prix est un monétaire = 100.5
-	doc est un JSON = ChaîneVersJSON("{}")
+	doc  est un JSON      = ChaîneVersJSON("{}")
 	doc.prix = prix
 	res est une chaîne = JSONVersChaîne(doc, psdMinifie)
 	dbgVérifieVrai(Contient(res, `"prix":100.5`))

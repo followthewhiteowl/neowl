@@ -1,0 +1,44 @@
+// Fenêtre voisine — ressource pour test_champ_agenda_mois_habillage.owl.
+//
+// Un Champ Agenda basculé en vue mois (juin 2026), avec des rendez-vous
+// catégorisés sur quelques jours. En vue mois le calendrier enfant est monté :
+// ses cellules doivent recevoir l'habillage clair de l'agenda (surface claire),
+// pas le fond sombre brut du widget calendrier par défaut. Le montage se fait
+// hors écran (TestModeHeadless(Faux) côté test).
+
+FEN_AgendaMoisHabillage est une Fenêtre
+	PROPRIETES
+		Titre       = "Agenda vue mois habillée"
+		Disposition = dispLibre
+		Largeur     = 640
+		Hauteur     = 460
+	FIN
+
+	AGE_MoisHabillage est un Champ Agenda
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 600
+			Hauteur = 400
+		FIN
+	FIN
+
+	// Vue mois posée dans le top-level fenêtre, ancrée au 2026-06-17.
+	AgendaChangeMode(AGE_MoisHabillage, agzMois)
+	AgendaPosition(AGE_MoisHabillage, "20260617")
+
+	// Rendez-vous catégorisés sur des jours de la page affichée.
+	rdvReunion est un RendezVous
+	rdvReunion..Titre     = "Comité"
+	rdvReunion..Catégorie = "Réunion"
+	rdvReunion..DateDébut = "20260615090000"
+	rdvReunion..DateFin   = "20260615100000"
+	AgendaAjouteRendezVous(AGE_MoisHabillage, rdvReunion)
+
+	rdvConge est un RendezVous
+	rdvConge..Titre     = "Vacances"
+	rdvConge..Catégorie = "Congé"
+	rdvConge..DateDébut = "20260616140000"
+	rdvConge..DateFin   = "20260616150000"
+	AgendaAjouteRendezVous(AGE_MoisHabillage, rdvConge)
+FIN

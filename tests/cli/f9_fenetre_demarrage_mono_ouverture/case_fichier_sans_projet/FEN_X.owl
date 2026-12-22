@@ -1,0 +1,13 @@
+// Fichier-fenêtre pur sans projet.owl voisin : lancé en `owl FEN_X.owl`, seul
+// le GO-mode (auto-ouverture du fichier-fenêtre) tire. Une seule ouverture
+// attendue — garde de non-régression du GO-mode isolé.
+FEN_X est une Fenêtre
+	PROPRIETES
+		Titre = "demarrage"
+	FIN
+
+	PROCEDURE FinInitialisation()
+		Trace("OUVERTURE_MARQUEUR")
+		Ferme()
+	FIN
+FIN

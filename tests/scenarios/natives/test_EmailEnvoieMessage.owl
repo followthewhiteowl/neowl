@@ -16,7 +16,7 @@ PROCEDURE PUBLIQUE scenario_eem_session_non_ouverte()
 	e..Sujet        = "Ordre du jour"
 	e..Message      = "Bonjour Bob, voici l'ordre du jour."
 
-	ok est un booléen = EmailEnvoieMessage(session, e)
+	ok      est un booléen = EmailEnvoieMessage(session, e)
 	bErreur est un booléen = ErreurDétectée
 	dbgVérifieFaux(ok, "EmailEnvoieMessage renvoie Faux sur une session non ouverte")
 	dbgVérifieVrai(bErreur, "une erreur est détectée sur une session non ouverte")

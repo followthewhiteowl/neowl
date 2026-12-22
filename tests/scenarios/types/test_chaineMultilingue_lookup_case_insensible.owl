@@ -1,3 +1,4 @@
+// fmt-check: skip — ce test prouve l'insensibilité casse/accent au runtime ; ses identifiants sont volontairement non-canon, les canoniser effacerait l'intention du test (Règle 2).
 // @sujet : chaîneMultilingue (indexation case-insensible)
 // @résumé : BCP47 est case-insensible (RFC 5646). L'indexation d'une chaîneMultilingue par tag ("en-gb", "EN-GB") retrouve la même entrée qu'un tag canonique ("en-GB") ou qu'une constante langueXxx, quelle que soit la casse saisie.
 

@@ -196,7 +196,7 @@ PROCEDURE PUBLIQUE scenario_round_trip_persistance_preserve_structure_reduite()
 
 	dbgVérifieEgalité(mon..NbCouches, 3, "précondition : socle (dense+ReLU) + nouvelle tête à 2 sorties")
 
-	x                est un Tenseur = Tenseur([1.0,-0.5, 2.0])
+	x                est un Tenseur = Tenseur([1.0, -0.5, 2.0])
 	sortieAvantSauve est un Tenseur = mon.Infère(x)
 	valSortieAvant   est un Vecteur = sortieAvantSauve..Valeur
 

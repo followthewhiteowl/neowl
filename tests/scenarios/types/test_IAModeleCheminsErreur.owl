@@ -31,7 +31,7 @@ PROCEDURE PUBLIQUE scenario_ajoute_dense_dimensions_invalides()
 	dbgVérifieEgalité(mon..NbCouches, 0, "aucune couche n'est ajoutée après une dimension nulle")
 
 	ErreurRAZ()
-	mon.AjouteCoucheDense(3,-2)
+	mon.AjouteCoucheDense(3, -2)
 	dbgVérifieVrai(ErreurDétectée, "dimension négative en sortie signale une erreur")
 	dbgVérifieEgalité(mon..NbCouches, 0, "aucune couche n'est ajoutée après une dimension négative")
 

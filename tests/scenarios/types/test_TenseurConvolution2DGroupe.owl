@@ -73,7 +73,7 @@ PROCEDURE PUBLIQUE scenario_load_onnx_grouped_conv_infer_egale_oracle()
 		FIN
 		input is a Tensor = Tensor(raw).Redimensionne([1, 4, 6, 6])
 
-		output is a Tensor = mon.Infer(input)
+		output       is a Tensor  = mon.Infer(input)
 		bInferFailed is a boolean = ErrorOccurred
 		dbgCheckTrue(PAS bInferFailed, "inferring a network with grouped convolutions (depthwise group=4 then group=2) succeeds")
 
@@ -101,7 +101,7 @@ FIN
 // verrouiller la non-régression dans le même fichier que la convolution groupée.
 PROCEDURE PUBLIQUE scenario_convolution2d_group1_implicite_non_regression()
 	entrée est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0]).Redimensionne([1, 2, 3, 3])
-	poids est un Tenseur = Tenseur([1.0, 1.0, 1.0, 1.0, 2.0, 0.0, 0.0, 2.0]).Redimensionne([1, 2, 2, 2])
+	poids  est un Tenseur = Tenseur([1.0, 1.0, 1.0, 1.0, 2.0, 0.0, 0.0, 2.0]).Redimensionne([1, 2, 2, 2])
 	sortie est un Tenseur = TenseurConvolution2D(entrée, poids, 1, 0)
 
 	dbgVérifieEgalité(sortie..Forme[2], 1, "1 canal de sortie (le noyau n'a qu'1 canal de sortie), group=1 implicite inchangé")
@@ -157,7 +157,7 @@ FIN
 // pour rester indépendante du backward analytique qu'elle vérifie.
 PROCEDURE PRIVÉE perteEntréePerturbée(idxPerturbe est un entier, delta est un réel) : réel
 	entrée est un Tenseur = construitEntréeGradientCheck(idxPerturbe, delta)
-	poids est un Tenseur = construitPoidsGradientCheck(-1, 0.0)
+	poids  est un Tenseur = construitPoidsGradientCheck(-1, 0.0)
 	sortie est un Tenseur = TenseurConvolution2D(entrée, poids, 1, 0, 2)
 	tperte est un Tenseur = sortie.ErreurQuadratique(cibleNulleGradientCheck())
 	RENVOYER tperte..Valeur[1]
@@ -167,7 +167,7 @@ FIN
 // inchangée). Même remarque : forward seul.
 PROCEDURE PRIVÉE pertePoidsPerturbés(idxPerturbe est un entier, delta est un réel) : réel
 	entrée est un Tenseur = construitEntréeGradientCheck(-1, 0.0)
-	poids est un Tenseur = construitPoidsGradientCheck(idxPerturbe, delta)
+	poids  est un Tenseur = construitPoidsGradientCheck(idxPerturbe, delta)
 	sortie est un Tenseur = TenseurConvolution2D(entrée, poids, 1, 0, 2)
 	tperte est un Tenseur = sortie.ErreurQuadratique(cibleNulleGradientCheck())
 	RENVOYER tperte..Valeur[1]
@@ -185,33 +185,33 @@ FIN
 // Groupe 1 = canaux de sortie 3-4 / canaux d'entrée 3-4.
 PROCEDURE PUBLIQUE scenario_convolution2d_groupe_gradient_verifie_par_differences_finies()
 	entrée est un Tenseur = construitEntréeGradientCheck(-1, 0.0)
-	poids est un Tenseur = construitPoidsGradientCheck(-1, 0.0)
+	poids  est un Tenseur = construitPoidsGradientCheck(-1, 0.0)
 	sortie est un Tenseur = TenseurConvolution2D(entrée, poids, 1, 0, 2)
 	tperte est un Tenseur = sortie.ErreurQuadratique(cibleNulleGradientCheck())
 	tperte.Rétropropage()
 
-	eps est un réel = 0.0001
+	eps       est un réel = 0.0001
 	tolérance est un réel = 0.001
 
 	// dPoids, groupe 0 : co=1 (sortie 1, groupe 0), ci=1, kh=1, kw=1
 	// -> indice à plat (0-based, ordre co,ci,kh,kw) = 0.
-	dPoidsG0Findiff est un réel = (pertePoidsPerturbés(0, eps) - pertePoidsPerturbés(0,-eps)) / (2 * eps)
+	dPoidsG0Findiff    est un réel = (pertePoidsPerturbés(0, eps) - pertePoidsPerturbés(0, -eps)) / (2 * eps)
 	dPoidsG0Analytique est un réel = poids..Gradient[1][1][1][1]
 	dbgVérifieVrai(Abs(dPoidsG0Analytique - dPoidsG0Findiff) < tolérance, "dPoids[1][1][1][1] (groupe 0) : gradient analytique proche des différences finies")
 
 	// dPoids, groupe 1 : co=3 (sortie 3, groupe 1), ci=2, kh=2, kw=2
 	// -> indice à plat = 23.
-	dPoidsG1Findiff est un réel = (pertePoidsPerturbés(23, eps) - pertePoidsPerturbés(23,-eps)) / (2 * eps)
+	dPoidsG1Findiff    est un réel = (pertePoidsPerturbés(23, eps) - pertePoidsPerturbés(23, -eps)) / (2 * eps)
 	dPoidsG1Analytique est un réel = poids..Gradient[3][2][2][2]
 	dbgVérifieVrai(Abs(dPoidsG1Analytique - dPoidsG1Findiff) < tolérance, "dPoids[3][2][2][2] (groupe 1) : gradient analytique proche des différences finies")
 
 	// dEntrée, groupe 0 : canal d'entrée 1, h=1, w=1 -> indice à plat = 0.
-	dEntréeG0Findiff est un réel = (perteEntréePerturbée(0, eps) - perteEntréePerturbée(0,-eps)) / (2 * eps)
+	dEntréeG0Findiff    est un réel = (perteEntréePerturbée(0, eps) - perteEntréePerturbée(0, -eps)) / (2 * eps)
 	dEntréeG0Analytique est un réel = entrée..Gradient[1][1][1][1]
 	dbgVérifieVrai(Abs(dEntréeG0Analytique - dEntréeG0Findiff) < tolérance, "dEntrée[1][1][1][1] (canal groupe 0) : gradient analytique proche des différences finies")
 
 	// dEntrée, groupe 1 : canal d'entrée 3, h=2, w=2 -> indice à plat = 22.
-	dEntréeG1Findiff est un réel = (perteEntréePerturbée(22, eps) - perteEntréePerturbée(22,-eps)) / (2 * eps)
+	dEntréeG1Findiff    est un réel = (perteEntréePerturbée(22, eps) - perteEntréePerturbée(22, -eps)) / (2 * eps)
 	dEntréeG1Analytique est un réel = entrée..Gradient[1][3][2][2]
 	dbgVérifieVrai(Abs(dEntréeG1Analytique - dEntréeG1Findiff) < tolérance, "dEntrée[1][3][2][2] (canal groupe 1) : gradient analytique proche des différences finies")
 FIN

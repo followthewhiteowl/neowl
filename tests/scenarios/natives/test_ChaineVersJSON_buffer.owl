@@ -10,7 +10,7 @@
 // chaîne. L'incohérence historique (résultat vide en inline, correct via variable)
 // est ainsi verrouillée.
 PROCEDURE scenario_buffer_inline_direct()
-	buf est un Buffer = ChaîneVersBuffer(`{"nom":"Alice","age":32}`)
+	buf est un buffer = ChaîneVersBuffer(`{"nom":"Alice","age":32}`)
 
 	// INLINE : le Buffer est passé tel quel à la native.
 	jInline est un JSON = ChaîneVersJSON(buf)
@@ -18,10 +18,10 @@ PROCEDURE scenario_buffer_inline_direct()
 	dbgVérifieEgalité(jInline.age, 32, "membre entier extrait (buffer inline)")
 
 	// VIA VARIABLE : le Buffer est d'abord coercé en chaîne, puis parsé.
-	s est une chaîne = buf
-	jVar est un JSON = ChaîneVersJSON(s)
+	s    est une chaîne = buf
+	jVar est un JSON    = ChaîneVersJSON(s)
 	dbgVérifieEgalité(JSONVersChaîne(jInline, psdMinifie), JSONVersChaîne(jVar, psdMinifie),
-	                  "inline == via-variable")
+	"inline == via-variable")
 FIN
 
 
@@ -42,7 +42,7 @@ FIN
 // Un Buffer contenant une structure malformée signale l'erreur de parse, comme
 // pour une chaîne : pas d'avalement silencieux du Buffer non-parsable.
 PROCEDURE PRIVÉE scenario_buffer_inline_malforme()
-	buf est un Buffer = ChaîneVersBuffer(`{"cle": }`)
+	buf est un buffer = ChaîneVersBuffer(`{"cle": }`)
 	ErreurRAZ()
 	j est un JSON = ChaîneVersJSON(buf)
 	dbgVérifieVrai(ErreurDétectée, "buffer JSON malformé signalé")

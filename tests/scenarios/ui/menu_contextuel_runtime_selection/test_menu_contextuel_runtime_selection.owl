@@ -7,7 +7,7 @@
 
 TestModeHeadless(Vrai)
 
-nCopier_obs est un entier = -1
+nCopier_obs est un entier  = -1
 sStatut_obs est une chaîne = ""
 
 PROCEDURE callback_etat_runtime(nCopier est un entier, sStatut est une chaîne)

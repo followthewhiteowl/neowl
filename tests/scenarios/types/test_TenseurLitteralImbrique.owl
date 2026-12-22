@@ -30,8 +30,8 @@ FIN
 // deux chemins de construction convergent.
 PROCEDURE PUBLIQUE scenario_equivalence_avec_tenseur_matrice()
 	matRef est une Matrice = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
-	tMat est un Tenseur = Tenseur(matRef)
-	tImb est un Tenseur = Tenseur([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+	tMat   est un Tenseur  = Tenseur(matRef)
+	tImb   est un Tenseur  = Tenseur([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
 
 	dbgVérifieEgalité(tImb..Rang, tMat..Rang, "Même rang que Tenseur(Matrice)")
 	dbgVérifieEgalité(tImb..Forme[1], tMat..Forme[1], "Même nombre de lignes")
@@ -93,14 +93,14 @@ FIN
 // Non-régression : Tenseur(Vecteur) et Tenseur(Matrice) construisent toujours
 // respectivement un Tenseur 1D et 2D inchangés.
 PROCEDURE PUBLIQUE scenario_non_regression_vecteur_et_matrice()
-	vec est un Vecteur = [10.0, 20.0]
+	vec  est un Vecteur = [10.0, 20.0]
 	tVec est un Tenseur = Tenseur(vec)
 	dbgVérifieEgalité(tVec..Rang, 1, "Tenseur(Vecteur) -> rang 1")
 	valVec est un Vecteur = tVec..Valeur
 	dbgVérifieEgalité(valVec[2], 20.0, "Tenseur(Vecteur) préserve les valeurs")
 
-	mat est une Matrice = [[5.0, 6.0], [7.0, 8.0]]
-	tMat est un Tenseur = Tenseur(mat)
+	mat  est une Matrice = [[5.0, 6.0], [7.0, 8.0]]
+	tMat est un Tenseur  = Tenseur(mat)
 	dbgVérifieEgalité(tMat..Rang, 2, "Tenseur(Matrice) -> rang 2")
 	valMat est une Matrice = tMat..Valeur
 	dbgVérifieEgalité(valMat[2][1], 7.0, "Tenseur(Matrice) préserve les valeurs")

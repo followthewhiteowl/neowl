@@ -37,7 +37,7 @@ FIN
 PROCEDURE PRIVÉE corpsDeTest() : JSON
 	corps est un JSON
 	corps.anthropic_version = "bedrock-2023-05-31"
-	corps.max_tokens = 100
+	corps.max_tokens        = 100
 	RENVOYER corps
 FIN
 
@@ -101,6 +101,90 @@ PROCEDURE PUBLIQUE scenario_invoque_reponse_json_decodee()
 
 	dbgVérifieEgalité(reponse.completion, "bonjour", "corps de réponse décodé en JSON (champ completion)")
 	dbgVérifieEgalité(reponse.stop_reason, "end_turn", "corps de réponse décodé en JSON (champ stop_reason)")
+FIN
+
+
+// Défauts canon : un AwsBedrockClient fraîchement déclaré porte les champs
+// de timeout à 0 (non posé) — le défaut effectif de 20 s est porté par le
+// gabarit de requête, pas par le client (cf. scenario_defaut_effectif_sur_requete).
+PROCEDURE PUBLIQUE scenario_timeouts_defauts_client()
+	b est un AwsBedrockClient
+	dbgVérifieEgalité(b..TimeoutConnexion, 0, "non posé par défaut (0), pas 20000")
+	dbgVérifieEgalité(b..DuréeNonRéponse, 0, "non posé par défaut (0), pas 20000")
+FIN
+
+
+// Défaut effectif : un client nu (aucun timeout posé, ni sur lui ni sur la
+// session) invoque malgré tout une requête qui porte le plancher canon de
+// 20000 ms sur les deux champs — le gabarit httpRequête fait plancher.
+PROCEDURE PUBLIQUE scenario_defaut_effectif_sur_requete()
+	b est un AwsBedrockClient
+	b..Session = sessionDeTest()
+
+	b.Invoque("eu.anthropic.claude-sonnet-4-6", corpsDeTest())
+
+	req est un httpRequête = MockDernierArgument(mockHttp, 1)
+
+	dbgVérifieEgalité(req..TimeoutConnexion, 20000, "défaut effectif sur la requête : 20000 ms (plancher du gabarit)")
+	dbgVérifieEgalité(req..DuréeNonRéponse, 20000, "défaut effectif sur la requête : 20000 ms (plancher du gabarit)")
+FIN
+
+
+// Timeouts distincts : poser ..TimeoutConnexion et ..DuréeNonRéponse sur le
+// client les transmet, indépendamment l'un de l'autre, à la requête signée
+// réellement déléguée à HTTPEnvoie (pas de fusion des deux valeurs).
+PROCEDURE PUBLIQUE scenario_invoque_timeouts_distincts_proteges()
+	b est un AwsBedrockClient
+	b..Session          = sessionDeTest()
+	b..TimeoutConnexion = 5000
+	b..DuréeNonRéponse  = 120000
+
+	b.Invoque("eu.anthropic.claude-sonnet-4-6", corpsDeTest())
+
+	req est un httpRequête = MockDernierArgument(mockHttp, 1)
+
+	dbgVérifieEgalité(req..TimeoutConnexion, 5000, "TimeoutConnexion du client transmis tel quel à la requête signée")
+	dbgVérifieEgalité(req..DuréeNonRéponse, 120000, "DuréeNonRéponse du client transmise telle quelle, distincte de TimeoutConnexion")
+FIN
+
+
+// Héritage session : les timeouts posés SEULEMENT sur l'AWSSession (rien sur
+// le client) se retrouvent sur la requête invoquée.
+PROCEDURE PUBLIQUE scenario_heritage_timeouts_depuis_session()
+	sess est une AWSSession = sessionDeTest()
+	sess..TimeoutConnexion = 7000
+	sess..DuréeNonRéponse  = 90000
+
+	b est un AwsBedrockClient
+	b..Session = sess
+
+	b.Invoque("eu.anthropic.claude-sonnet-4-6", corpsDeTest())
+
+	req est un httpRequête = MockDernierArgument(mockHttp, 1)
+
+	dbgVérifieEgalité(req..TimeoutConnexion, 7000, "TimeoutConnexion hérité de la session, aucun timeout posé sur le client")
+	dbgVérifieEgalité(req..DuréeNonRéponse, 90000, "DuréeNonRéponse héritée de la session, aucun timeout posé sur le client")
+FIN
+
+
+// Précédence : un timeout posé à la fois sur le client et sur la session
+// (valeurs différentes) retient la valeur du CLIENT.
+PROCEDURE PUBLIQUE scenario_precedence_client_sur_session()
+	sess est une AWSSession = sessionDeTest()
+	sess..TimeoutConnexion = 7000
+	sess..DuréeNonRéponse  = 90000
+
+	b est un AwsBedrockClient
+	b..Session          = sess
+	b..TimeoutConnexion = 3000
+	b..DuréeNonRéponse  = 60000
+
+	b.Invoque("eu.anthropic.claude-sonnet-4-6", corpsDeTest())
+
+	req est un httpRequête = MockDernierArgument(mockHttp, 1)
+
+	dbgVérifieEgalité(req..TimeoutConnexion, 3000, "champ client prioritaire sur le champ session")
+	dbgVérifieEgalité(req..DuréeNonRéponse, 60000, "champ client prioritaire sur le champ session")
 FIN
 
 

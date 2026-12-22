@@ -115,9 +115,9 @@ FIN
 // ================================================================
 PROCEDURE PUBLIQUE scenario_garde_meilleur_modele_restaure_poids_meilleure_epoque_validation()
 	matX est une Matrice = [[1.0], [-1.0], [2.0], [-2.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[2.0], [-2.0], [4.0], [-4.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	nEpoques est un entier = 4
 
@@ -139,10 +139,10 @@ PROCEDURE PUBLIQUE scenario_garde_meilleur_modele_restaure_poids_meilleure_epoqu
 	monA.Entraîne(tX, tY, optsA)
 	wApresA est un réel = monA.Poids(1)..Valeur[1][1]
 
-	e0A est un réel = w0A - 2.0
+	e0A   est un réel = w0A - 2.0
 	ratio est un réel = -5.0
 	// Époque 1 : e_1 = e_0 * ratio^1
-	e1Predit est un réel = e0A * ratio
+	e1Predit  est un réel = e0A * ratio
 	w1PreditA est un réel = 2.0 + e1Predit
 
 	dbgVérifieVrai(Abs(wApresA - w1PreditA) < 0.0001, "GardeMeilleurModèle=Vrai : poids final = poids de l'époque 1 (pic de validation), pas de l'époque 4")
@@ -197,9 +197,9 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_patience_arret_stoppe_avant_le_nombre_total_epoques()
 	matX est une Matrice = [[1.0], [-1.0], [2.0], [-2.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[2.0], [-2.0], [4.0], [-4.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	mon est un IAModèle
 	mon.AjouteCoucheDense(1, 1)

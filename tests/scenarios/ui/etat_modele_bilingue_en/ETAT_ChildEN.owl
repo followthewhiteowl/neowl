@@ -17,10 +17,10 @@ ETAT_ChildEN is a Report
 
 		LBL_ChildEN is a Field Label
 			PROPERTIES
-				X      = 10
-				Y      = 25
-				Width  = 100
-				Height = 10
+				X       = 10
+				Y       = 25
+				Width   = 100
+				Height  = 10
 				Caption = "Report : child label"
 			END
 			callback_observe("report:" + LBL_ChildEN..Caption)

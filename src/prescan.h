@@ -80,6 +80,11 @@ typedef struct {
      * --project` d'hydrater g_class_field_vis depuis le prescan au lieu de
      * full-compiler chaque voisin (passe de contexte ). */
     int visibility;
+    /*  : membre-objet declare <nullable> (ou suffixe ?). Capture au
+     * prescan pour que la detection cross-fichier de cycles de membres-objets
+     * (compiler_hydrate_object_members_from_symbols) exclue les aretes qui
+     * restent Null (un maillon nullable casse legitimement le cycle). */
+    bool nullable;
 } ProjectMember;
 
 /* ================================================================
@@ -87,6 +92,11 @@ typedef struct {
  * ================================================================ */
 
 #define MAX_PROJECT_FILES 256
+
+/*  : plafond de ressources captures au prescan (miroir de
+ * PROJET_RESSOURCES_MAX cote compilateur). Un depassement tronque en silence —
+ * le projet plafonne deja au meme compte au parse de projet.owl. */
+#define PRESCAN_MAX_RESSOURCES 128
 
 /*  : limites des signatures pour le check de contrat interface.
  * KEEP IN SYNC avec MAX_METHOD_PARAMS dans owl_limits.def (cf. ). */
@@ -203,6 +213,17 @@ typedef struct {
     ProjectElement* elements;
     int elementCount;
     int elementCapacity;
+
+    /*  : basenames (cles d'acces canon) des ressources declarees dans
+     * le champ Ressources/Resources du bloc Projet, captures au prescan
+     * cross-fichier par prescan_file. Peuples AVANT tout compile dans TOUS les
+     * flux (run/test/--check mono+dossier) — c'est la source de verite du check
+     * compile-time du 1er arg litteral de fChargeRessource/fExtraitRessource,
+     * la ou g_projet_ressources_* (capture au PARSE de projet.owl) est encore
+     * vide quand un compagnon compile avant projet.owl. Reset implicite : table
+     * fraiche par campagne (symtable_create). */
+    char ressources[PRESCAN_MAX_RESSOURCES][128];
+    int  ressourceCount;
 
     /*  : pointeurs non-owning vers les sources des fichiers du
      * projet. Permet a compile_in_project de re-walker les voisins via

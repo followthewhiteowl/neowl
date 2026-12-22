@@ -1,0 +1,14 @@
+// Compile-error : membre-objet type par une classe dont le constructeur
+// exige un argument obligatoire, sans construction explicite. Meme regle
+// que les variables locales de type classe (cf.
+// ../instance_constructeur_requis.owl) : la forme courte doit etre
+// rejetee a la compilation plutot que de laisser le membre silencieusement
+// a Null.
+//  — .expected.json provisoire (feature pas encore implementee,
+// --check ne renvoie aucune erreur aujourd'hui) — a regenerer post-impl.
+
+XzConteneurArg est une Classe
+PUBLIC
+	// Doit echouer a la compile : constructeur de XzWidgetArg requiert 1 argument
+	oWidget est un XzWidgetArg
+FIN

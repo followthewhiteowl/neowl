@@ -13,9 +13,9 @@ FEN_TSimul est une Fenêtre
 	FIN
 
 	drapeauClic est un booléen = Faux
-	xRecu est un entier = -1
-	yRecu est un entier = -1
-	mvtRecu est un entier = 0
+	xRecu       est un entier  = -1
+	yRecu       est un entier  = -1
+	mvtRecu     est un entier  = 0
 
 	BTN_OK est un Champ Bouton
 		PROPRIETES

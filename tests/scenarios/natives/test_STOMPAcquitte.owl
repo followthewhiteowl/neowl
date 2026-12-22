@@ -7,12 +7,12 @@
 // fil.
 PROCEDURE PUBLIQUE scenario_acquitte_session_non_connectee()
 	sess est un stompSession
-	msg est un stompMessage
+	msg  est un stompMessage
 	msg..Identifiant = "msg-1"
 
 	ErreurRAZ()
 	bRetour est un booléen = STOMPAcquitte(sess, msg)
-	bErr est un booléen = ErreurDétectée
+	bErr    est un booléen = ErreurDétectée
 	dbgVérifieFaux(bRetour, "acquittement sans connexion renvoie Faux")
 	dbgVérifieVrai(bErr, "acquittement sans connexion pose une erreur")
 FIN
@@ -27,8 +27,8 @@ PROCEDURE PUBLIQUE scenario_acquitte_message_type_invalide()
 
 	ErreurRAZ()
 	bRetour est un booléen = STOMPAcquitte(sess, "pas-un-message")
-	bErr est un booléen = ErreurDétectée
-	sCode est une chaîne = ErreurInfo(errCode)
+	bErr    est un booléen = ErreurDétectée
+	sCode   est une chaîne = ErreurInfo(errCode)
 	dbgVérifieFaux(bRetour, "message d'un type invalide renvoie Faux")
 	dbgVérifieVrai(bErr, "message d'un type invalide pose une erreur")
 	dbgVérifieEgalité(sCode, "E_NATIVE_ARG_TYPE_MISMATCH", "l'erreur est bien un type d'argument invalide")

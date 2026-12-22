@@ -23,7 +23,7 @@ FIN
 // Cas C : négatifs — symétrie du demi-pair autour de zéro.
 // -25 / 10 = -2.5 → -2 (pair) → -20.
 PROCEDURE PUBLIQUE scenario_negatifs_demi_pair()
-	dbgVérifieEgalité(ArrondiAuMultiple(-25, 10),-20, "ArrondiAuMultiple(-25, 10) demi-pair = -20")
+	dbgVérifieEgalité(ArrondiAuMultiple(-25, 10), -20, "ArrondiAuMultiple(-25, 10) demi-pair = -20")
 FIN
 
 
@@ -31,7 +31,7 @@ FIN
 // 25 / 10 = 2.5 → 3 → 30.  -25 / 10 = -2.5 → -3 → -30.  2.5 / 1 = 2.5 → 3.
 PROCEDURE PUBLIQUE scenario_mode_demi_eloigne()
 	dbgVérifieEgalité(ArrondiAuMultiple(25, 10, arrondiDemiÉloigné), 30, "ArrondiAuMultiple(25, 10, demiÉloigné) = 30")
-	dbgVérifieEgalité(ArrondiAuMultiple(-25, 10, arrondiDemiÉloigné),-30, "ArrondiAuMultiple(-25, 10, demiÉloigné) = -30")
+	dbgVérifieEgalité(ArrondiAuMultiple(-25, 10, arrondiDemiÉloigné), -30, "ArrondiAuMultiple(-25, 10, demiÉloigné) = -30")
 	dbgVérifieEgalité(ArrondiAuMultiple(2.5, 1, arrondiDemiÉloigné), 3, "ArrondiAuMultiple(2.5, 1, demiÉloigné) = 3")
 FIN
 

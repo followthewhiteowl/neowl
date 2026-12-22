@@ -14,7 +14,7 @@ FIN
 // Forme méthode équivalente : la chaîne réceptrice fournit le premier argument.
 // Pratique pour le chaînage avec d'autres méthodes de chaîne.
 PROCEDURE scenario_forme_methode()
-	sCode est une chaîne = "X42"
+	sCode    est une chaîne = "X42"
 	sComplet est une chaîne = sCode.Complete(10)
 	dbgVérifieEgalité(sComplet, "X42       ")
 	dbgVérifieEgalité(Taille(sComplet), 10)

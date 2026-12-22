@@ -19,7 +19,7 @@ PROCEDURE PUBLIQUE scenario_classification_split_simple()
 	arbre..Objectif = objClassification
 
 	matX est une Matrice = [[1.0], [2.0], [3.0], [4.0]]
-	y est un Tenseur = Tenseur([0.0, 0.0, 1.0, 1.0])
+	y    est un Tenseur  = Tenseur([0.0, 0.0, 1.0, 1.0])
 	arbre.Entraîne(matX, y)
 
 	preds est un Tenseur = arbre.Prédit(matX)
@@ -38,7 +38,7 @@ PROCEDURE PUBLIQUE scenario_classification_deux_variables()
 	arbre..Objectif = objClassification
 
 	matX est une Matrice = [[5.0, 1.0], [5.0, 2.0], [5.0, 3.0], [5.0, 4.0]]
-	y est un Tenseur = Tenseur([0.0, 0.0, 1.0, 1.0])
+	y    est un Tenseur  = Tenseur([0.0, 0.0, 1.0, 1.0])
 	arbre.Entraîne(matX, y)
 
 	preds est un Tenseur = arbre.Prédit(matX)
@@ -56,7 +56,7 @@ PROCEDURE PUBLIQUE scenario_regression_split_simple()
 	arbre..Objectif = objRégression
 
 	matX est une Matrice = [[1.0], [2.0], [3.0], [4.0]]
-	y est un Tenseur = Tenseur([10.0, 10.0, 20.0, 20.0])
+	y    est un Tenseur  = Tenseur([10.0, 10.0, 20.0, 20.0])
 	arbre.Entraîne(matX, y)
 
 	preds est un Tenseur = arbre.Prédit(matX)
@@ -79,7 +79,7 @@ PROCEDURE PUBLIQUE scenario_regression_feuille_moyenne_plusieurs_valeurs()
 	arbre..ProfondeurMax = 1
 
 	matX est une Matrice = [[1.0], [2.0], [3.0], [4.0]]
-	y est un Tenseur = Tenseur([10.0, 12.0, 20.0, 20.0])
+	y    est un Tenseur  = Tenseur([10.0, 12.0, 20.0, 20.0])
 	arbre.Entraîne(matX, y)
 
 	preds est un Tenseur = arbre.Prédit(matX)
@@ -98,7 +98,7 @@ FIN
 // majoritaire (1) pour ses 3 lignes, y compris la ligne qui vaut 2.
 PROCEDURE PUBLIQUE scenario_profondeur_max_borne_purete()
 	matX est une Matrice = [[1.0], [2.0], [3.0], [4.0], [5.0], [6.0]]
-	y est un Tenseur = Tenseur([0.0, 0.0, 0.0, 1.0, 1.0, 2.0])
+	y    est un Tenseur  = Tenseur([0.0, 0.0, 0.0, 1.0, 1.0, 2.0])
 
 	arbreLibre est un MLArbreDécision
 	arbreLibre..Objectif = objClassification
@@ -124,7 +124,7 @@ FIN
 // une feuille unique qui prédit sa classe majoritaire (0).
 PROCEDURE PUBLIQUE scenario_min_echantillons_feuille_empeche_split()
 	matX est une Matrice = [[1.0], [2.0], [3.0]]
-	y est un Tenseur = Tenseur([0.0, 0.0, 1.0])
+	y    est un Tenseur  = Tenseur([0.0, 0.0, 1.0])
 
 	arbreLibre est un MLArbreDécision
 	arbreLibre..Objectif = objClassification
@@ -149,8 +149,8 @@ FIN
 PROCEDURE PUBLIQUE scenario_objectif_obligatoire_avant_entraine()
 	ErreurRAZ()
 	arbre est un MLArbreDécision
-	matX est une Matrice = [[1.0], [2.0]]
-	y est un Tenseur = Tenseur([0.0, 1.0])
+	matX  est une Matrice        = [[1.0], [2.0]]
+	y     est un Tenseur         = Tenseur([0.0, 1.0])
 	arbre.Entraîne(matX, y)
 	dbgVérifieVrai(ErreurDétectée, "Entraîne sans Objectif réglé -> ErreurDétectée")
 FIN
@@ -163,7 +163,7 @@ PROCEDURE PUBLIQUE scenario_tailles_incoherentes_x_y()
 	arbre est un MLArbreDécision
 	arbre..Objectif = objClassification
 	matX est une Matrice = [[1.0], [2.0], [3.0], [4.0]]
-	y est un Tenseur = Tenseur([0.0, 1.0, 1.0])
+	y    est un Tenseur  = Tenseur([0.0, 1.0, 1.0])
 	arbre.Entraîne(matX, y)
 	dbgVérifieVrai(ErreurDétectée, "4 lignes dans X mais 3 valeurs dans y -> ErreurDétectée")
 FIN
@@ -174,10 +174,10 @@ FIN
 // forme FR : split à 2.5, feuilles 10 et 20).
 PROCEDURE PUBLIQUE scenario_formes_anglaises_regression()
 	arbre est un MLDecisionTree
-	arbre..Objective = objRegression
+	arbre..Objective = objRégression
 
 	matX est une Matrice = [[1.0], [2.0], [3.0], [4.0]]
-	y est un Tenseur = Tenseur([10.0, 10.0, 20.0, 20.0])
+	y    est un Tenseur  = Tenseur([10.0, 10.0, 20.0, 20.0])
 	arbre.Train(matX, y)
 
 	preds est un Tenseur = arbre.Predict(matX)
@@ -194,7 +194,7 @@ PROCEDURE PUBLIQUE scenario_formes_anglaises_maxdepth()
 	arbre..MaxDepth  = 1
 
 	matX est une Matrice = [[1.0], [2.0], [3.0], [4.0], [5.0], [6.0]]
-	y est un Tenseur = Tenseur([0.0, 0.0, 0.0, 1.0, 1.0, 2.0])
+	y    est un Tenseur  = Tenseur([0.0, 0.0, 0.0, 1.0, 1.0, 2.0])
 	arbre.Train(matX, y)
 
 	preds est un Tenseur = arbre.Predict(matX)
@@ -213,7 +213,7 @@ PROCEDURE PRIVÉE scenario_edge_min_echantillons_separation_empeche_split()
 	arbre..MinÉchantillonsSéparation = 4
 
 	matX est une Matrice = [[1.0], [2.0], [3.0]]
-	y est un Tenseur = Tenseur([0.0, 0.0, 1.0])
+	y    est un Tenseur  = Tenseur([0.0, 0.0, 1.0])
 	arbre.Entraîne(matX, y)
 
 	preds est un Tenseur = arbre.Prédit(matX)
@@ -231,7 +231,7 @@ PROCEDURE PRIVÉE scenario_edge_profondeur_max_zero_egale_illimite()
 	arbre..ProfondeurMax = 0
 
 	matX est une Matrice = [[1.0], [2.0], [3.0], [4.0], [5.0], [6.0]]
-	y est un Tenseur = Tenseur([0.0, 0.0, 0.0, 1.0, 1.0, 2.0])
+	y    est un Tenseur  = Tenseur([0.0, 0.0, 0.0, 1.0, 1.0, 2.0])
 	arbre.Entraîne(matX, y)
 
 	preds est un Tenseur = arbre.Prédit(matX)

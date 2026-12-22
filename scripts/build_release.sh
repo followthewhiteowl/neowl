@@ -17,6 +17,14 @@
 set -e
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+# --- CMake pinne (vendor/cmake via setup_cmake.sh, cf ) ------------
+# Uniformise la toolchain host : clang 21 (zig) exige un CMake recent (apt
+# 3.28.3 ne connait pas ses feature-tables). OWL_CMAKE herite/override.
+CMAKE="${OWL_CMAKE:-$(bash "$ROOT/scripts/setup_cmake.sh" --print-bin)}"
+[ -x "$CMAKE" ] || { echo "ERROR: cmake pinne introuvable ($CMAKE)" >&2; exit 2; }
+export OWL_CMAKE="$CMAKE"
+
 case "$(uname -s)" in
     Linux*) HOST="x86_64-linux"; EXE_EXT="" ;;
     MSYS*|MINGW*|CYGWIN*) HOST="x86_64-windows"; EXE_EXT=".exe" ;;
@@ -57,8 +65,8 @@ CMAKE_ARGS=(
     -DOWL_RELEASE_DISTRIB=ON
 )
 [ -n "$QT_HOST_PATH" ] && CMAKE_ARGS+=(-DQT_HOST_PATH="$QT_HOST_PATH")
-cmake "${CMAKE_ARGS[@]}" > /dev/null
-cmake --build "$BUILD_DIR" --target owl owl-lsp owl-dap
+"$CMAKE" "${CMAKE_ARGS[@]}" > /dev/null
+"$CMAKE" --build "$BUILD_DIR" --target owl owl-lsp owl-dap
 
 echo ""
 echo "==> [2/3] Copie des binaires dans release/"

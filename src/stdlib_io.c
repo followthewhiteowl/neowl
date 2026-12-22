@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-OWL-Runtime-Exception
 #include "owl_stdlib.h"
 #include "owl_registry.h"
+#include "vm.h"
 
 #include <time.h>
 
@@ -27,6 +28,7 @@ static Value fn_trace(int argCount, Value* args) {
     }
     printf("\n");
     if (g_io_line_flush) fflush(stdout);
+    vm.console_output_count++;  /*  : sortie observable */
     return NIL_VAL;
 }
 

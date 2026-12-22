@@ -1,0 +1,1 @@
+Bonjour depuis une ressource embarquée.

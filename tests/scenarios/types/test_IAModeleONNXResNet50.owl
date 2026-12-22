@@ -24,7 +24,7 @@
 
 // Longueur en octets d'un varint LEB128 lu à la position `pos` (base 1).
 PROCEDURE PRIVÉE pbTailleVarint(bufV est un buffer, pos est un entier) : entier
-	i est un entier = pos
+	i    est un entier  = pos
 	fini est un booléen = Faux
 	TANTQUE PAS fini
 		b est un entier = BufferLitOctet(bufV, i)
@@ -38,10 +38,10 @@ FIN
 
 // Valeur d'un varint LEB128 lu à la position `pos` (base 1).
 PROCEDURE PRIVÉE pbValeurVarint(bufV est un buffer, pos est un entier) : entier
-	resultat est un entier = 0
-	mult est un entier = 1
-	i est un entier = pos
-	fini est un booléen = Faux
+	resultat est un entier  = 0
+	mult     est un entier  = 1
+	i        est un entier  = pos
+	fini     est un booléen = Faux
 	TANTQUE PAS fini
 		b est un entier = BufferLitOctet(bufV, i)
 		resultat = resultat + (b MODULO 128) * mult
@@ -59,11 +59,11 @@ FIN
 // petit-boutiste). Les autres champs (dont dims=1) sont sautés selon leur type
 // de fil. Tags mono-octet (numéros de champ < 16, cas de ces fichiers).
 PROCEDURE PRIVÉE litReelsPB(chemin est une chaîne) : tableau de réels
-	bufV est un buffer = fChargeBuffer(chemin)
-	n est un entier = Taille(bufV)
+	bufV   est un buffer = fChargeBuffer(chemin)
+	n      est un entier = Taille(bufV)
 	rawPos est un entier = 0
 	rawLen est un entier = 0
-	p est un entier = 1
+	p      est un entier = 1
 	TANTQUE p <= n
 		tag est un entier = BufferLitOctet(bufV, p)
 		p = p + 1
@@ -87,8 +87,8 @@ PROCEDURE PRIVÉE litReelsPB(chemin est une chaîne) : tableau de réels
 		FIN
 	FIN
 
-	nbFlottants est un entier = rawLen / 4
-	donnees est un tableau de réels
+	nbFlottants est un entier           = rawLen / 4
+	donnees     est un tableau de réels
 	POUR k = 0 À nbFlottants - 1
 		donnees.Ajoute(BufferVersRéel(bufV, rawPos + k * 4, 4))
 	FIN
@@ -127,7 +127,7 @@ PROCEDURE PUBLIQUE scenario_resnet50_complet_egale_reference()
 		ref est un tableau de réels = litReelsPB(cheminSortie)
 		dbgVérifieEgalité(Taille(ref), 1000, "logits de référence : 1000 classes ImageNet")
 
-		maxdiff est un réel = 0.0
+		maxdiff est un réel   = 0.0
 		imaxOwl est un entier = 1
 		imaxRef est un entier = 1
 		POUR i = 1 À 1000

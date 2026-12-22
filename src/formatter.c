@@ -331,6 +331,11 @@ static const FmtKeyword fmt_keywords[] = {
     {"pagefooter",     "PageFooter",     CAT_DECL, KW_EN, "BasDePage"},
     {"findedocument",  "FinDeDocument",  CAT_DECL, KW_FR, "DocumentFooter"},
     {"documentfooter", "DocumentFooter", CAT_DECL, KW_EN, "FinDeDocument"},
+    /*  — bandes de rupture programmée (EN : BreakHeader / BreakFooter). */
+    {"debutderupture", "D\xc3\xa9""butDeRupture", CAT_DECL, KW_FR, "BreakHeader"},   /* DébutDeRupture */
+    {"breakheader",    "BreakHeader",    CAT_DECL, KW_EN, "D\xc3\xa9""butDeRupture"},
+    {"finderupture",   "FinDeRupture",   CAT_DECL, KW_FR, "BreakFooter"},
+    {"breakfooter",    "BreakFooter",    CAT_DECL, KW_EN, "FinDeRupture"},
     /* Itération <-> Iteration : cle normalisee unique ("iteration" ASCII pour
      * les deux formes), meme montage qu'Énumération. Une seule entree KW_FR
      * dont le canon porte l'accent ; le partner sert la forme EN. */
@@ -1443,7 +1448,149 @@ static const char* find_property_norm(const char* word, int len,
     return NULL;
 }
 
+/* ================================================================
+ * MEMOISATION DES RESOLUTIONS NATIVES (, re-impl )
+ * ================================================================
+ * find_native_norm_impl est une fonction PURE de (mot casefold ASCII,
+ * lowerInitial) tant que g_fmt_target_lang == NONE : owl_fmt_canon est fige
+ * pour la vie du process (pose une fois par l'hote via owl_format_set_canon).
+ * Chaque appel scanne LINEAIREMENT tout le catalogue natives+aliases+consts+
+ * types ; un `owl fmt` sur un gros corpus re-resout les memes identifiants
+ * (Trace, Si, Taille... et surtout les identifiants USER qui ne matchent rien
+ * et paient le scan complet jusqu'au bout) des milliers de fois. Un cache
+ * process-global supprime le rescan SANS toucher a la logique : la valeur
+ * rendue est exactement celle du scan lineaire (meme pointeur canon), donc la
+ * sortie du formateur reste byte-identique. Les NULL sont memoises — ce sont
+ * eux, les non-natives, qui coutent le plus cher.
+ *
+ * Cle = casefold-ASCII(mot) + un octet 'L'/'U' (lowerInitial, seul usage de
+ * origFirstChar dans l'impl). Le casefold ne touche QUE A-Z : les accents sont
+ * preserves, donc la cle est au moins aussi discriminante que les comparaisons
+ * de l'impl (strcasecmp accent-sensible + owl_name_matches accent-insensible).
+ * Aucun faux hit possible. Cache contourne en mode translate (resultat
+ * dependant de la langue cible, hors chemin chaud) et invalide si le provider
+ * change. Mono-thread comme tout le formateur (cf. note g_fmt_st).
+ *
+ * DIGUE VERIFY : la leçon de  est qu'une preuve byte-
+ * identique sur UN backend (owl.exe registry) ne vaut rien pour l'autre
+ * (owl-lsp catalogue). Le mode VERIFY (owl_format_memo_set_verify, arme par
+ * le self-test fmt-stability sur les deux backends) recalcule l'impl directe
+ * a chaque resolution et abort() sur toute divergence cache/direct — rendant
+ * la correction du cache auto-verifiable pour toujours, sur tout corpus futur
+ * et toute plateforme CI. JAMAIS arme en prod (double scan = perf morte). */
+typedef struct { char* key; const char* val; } FmtMemoEntry;
+typedef struct {
+    FmtMemoEntry* tab; int cap; int count;
+    const void* canon;  /* provider pour lequel ce cache est valide */
+} FmtMemo;
+
+static bool g_fmt_memo_verify = false;
+void owl_format_memo_set_verify(bool on) { g_fmt_memo_verify = on; }
+
+static unsigned fmt_memo_hash(const char* s, int n) {
+    unsigned h = 2166136261u;
+    for (int i = 0; i < n; i++) { h ^= (unsigned char)s[i]; h *= 16777619u; }
+    return h;
+}
+
+static void fmt_memo_put(FmtMemo* m, const char* key, int klen, const char* val);
+
+static void fmt_memo_grow(FmtMemo* m) {
+    int oldCap = m->cap;
+    FmtMemoEntry* old = m->tab;
+    m->cap = oldCap ? oldCap * 2 : 1024;
+    m->tab = calloc((size_t)m->cap, sizeof(FmtMemoEntry));
+    m->count = 0;
+    for (int i = 0; i < oldCap; i++) {
+        if (old[i].key) {
+            fmt_memo_put(m, old[i].key, (int)strlen(old[i].key), old[i].val);
+            free(old[i].key);
+        }
+    }
+    free(old);
+}
+
+static void fmt_memo_put(FmtMemo* m, const char* key, int klen, const char* val) {
+    if ((m->count + 1) * 10 >= m->cap * 7) fmt_memo_grow(m);
+    unsigned mask = (unsigned)m->cap - 1;
+    unsigned i = fmt_memo_hash(key, klen) & mask;
+    while (m->tab[i].key) {
+        if (strcmp(m->tab[i].key, key) == 0) { m->tab[i].val = val; return; }
+        i = (i + 1) & mask;
+    }
+    m->tab[i].key = malloc((size_t)klen + 1);
+    memcpy(m->tab[i].key, key, (size_t)klen);
+    m->tab[i].key[klen] = '\0';
+    m->tab[i].val = val;
+    m->count++;
+}
+
+static bool fmt_memo_get(FmtMemo* m, const char* key, int klen, const char** val) {
+    if (m->cap == 0) return false;
+    unsigned mask = (unsigned)m->cap - 1;
+    unsigned i = fmt_memo_hash(key, klen) & mask;
+    while (m->tab[i].key) {
+        if (strcmp(m->tab[i].key, key) == 0) { *val = m->tab[i].val; return true; }
+        i = (i + 1) & mask;
+    }
+    return false;
+}
+
+/* Reset si le provider a change (cache lie a un owl_fmt_canon donne). */
+static void fmt_memo_check_provider(FmtMemo* m) {
+    if (m->canon == (const void*)owl_fmt_canon) return;
+    for (int i = 0; i < m->cap; i++) free(m->tab[i].key);
+    free(m->tab);
+    m->tab = NULL; m->cap = 0; m->count = 0;
+    m->canon = (const void*)owl_fmt_canon;
+}
+
+static const char* find_native_norm_impl(const char* word, int len, char origFirstChar);
+
 static const char* find_native_norm(const char* word, int len, char origFirstChar) {
+    /* Cache seulement en mode gatekeeper (NONE) : en translate le resultat
+     * depend de la langue cible. Garde-fou de taille identique a l'impl. */
+    if (g_fmt_target_lang != OWL_TRANSLATE_NONE || len <= 0 || len >= 200)
+        return find_native_norm_impl(word, len, origFirstChar);
+
+    static FmtMemo memo;
+    fmt_memo_check_provider(&memo);
+
+    bool lowerInitial = (origFirstChar >= 'a' && origFirstChar <= 'z');
+    char key[256];
+    for (int i = 0; i < len; i++) key[i] = (char)tolower((unsigned char)word[i]);
+    key[len] = lowerInitial ? 'L' : 'U';
+    int klen = len + 1;
+    key[klen] = '\0';
+
+    const char* cached;
+    const char* r;
+    if (fmt_memo_get(&memo, key, klen, &cached)) {
+        r = cached;
+    } else {
+        r = find_native_norm_impl(word, len, origFirstChar);
+        fmt_memo_put(&memo, key, klen, r);
+    }
+
+    /* Digue : recalcule l'impl directe et compare la sortie reelle (both-null
+     * ou strcmp egal). Une divergence = false-hit du cache -> abort immediat
+     * avec diagnostic. Jamais arme hors self-test. */
+    if (g_fmt_memo_verify) {
+        const char* direct = find_native_norm_impl(word, len, origFirstChar);
+        bool same = (r == direct) || (r && direct && strcmp(r, direct) == 0);
+        if (!same) {
+            fprintf(stderr,
+                    "[fmt-memo-verify] DIVERGENCE cache/direct — word='%.*s' "
+                    "origFirst='%c' cache='%s' direct='%s'\n",
+                    len, word, origFirstChar,
+                    r ? r : "(null)", direct ? direct : "(null)");
+            abort();
+        }
+    }
+    return r;
+}
+
+static const char* find_native_norm_impl(const char* word, int len, char origFirstChar) {
     /* Types vs functions disambiguation: when the user typed a lowercase-
      * initial word (e.g. "httprequete"), they most likely mean the type
      * (`httpRequête`), not the same-name function (`HTTPRequête`). Try
@@ -3416,6 +3563,34 @@ static const char* find_var_type_name(const char* var, int varLen, int* outLen) 
     return NULL;
 }
 
+/*  — un type builtin porteur de CLES DYNAMIQUES. Sur un tel receveur,
+ * un membre single-dot (`doc.valeur`) est une cle de donnee, pas un membre
+ * declare ni une methode/propriete du registre : sa casse est observable (elle
+ * ressort telle quelle a la serialisation) et ne doit jamais etre canonisee.
+ * JSON est aujourd'hui le seul porteur single-dot — OWL n'a pas de Variant et
+ * les tableaux associatifs indexent en `[clé]`. Isole ici pour qu'un porteur
+ * futur s'ajoute en un point. */
+static bool fmt_type_is_dynamic_key(const char* type, int typeLen) {
+    return typeLen == 4 && strncasecmp(type, "JSON", 4) == 0;
+}
+
+/* Receveur a cles dynamiques : soit le type declare de la variable receveuse
+ * (`doc est un JSON`), soit le type propage le long d'une cascade `doc.a.b`
+ * (chaque maillon d'un JSON reste un JSON). */
+static bool fmt_receiver_is_dynamic_key(const char* recv, int recvLen,
+                                        const char* chainType, int chainTypeLen) {
+    if (chainType && chainTypeLen > 0 &&
+        fmt_type_is_dynamic_key(chainType, chainTypeLen))
+        return true;
+    if (recv && recvLen > 0) {
+        int tlen = 0;
+        const char* tname = find_var_type_name(recv, recvLen, &tlen);
+        if (tname && tlen > 0 && fmt_type_is_dynamic_key(tname, tlen))
+            return true;
+    }
+    return false;
+}
+
 /* Modificateur de visibilite inline (« PROCÉDURE PRIVÉE / PROTÉGÉE foo() ») :
  * accord feminin avec « procédure ». Distinct du marqueur de bloc standalone
  * (« PRIVÉ » / « PROTÉGÉ » colonne 0). Prend le normBuf accent-strip lowercase.
@@ -4443,11 +4618,15 @@ static void emit_normalized_line(const char* line, int len, Buffer* out,
 
             if (unary) {
                 /* Espace de gauche SAUF si on suit immediatement un opener
-                 * (`(`, `[`, `{`, `,`). Apres un operateur binaire (`= -1`)
-                 * ou un mot-cle (`RETOUR -1`), on emet l'espace via pending. */
+                 * (`(`, `[`, `{`). Apres un operateur binaire (`= -1`) ou un
+                 * mot-cle (`RETOUR -1`), on emet l'espace via pending.
+                 *  : la virgule separatrice est volontairement HORS de
+                 * cette liste — elle impose toujours `, ` (cf. emission `,`),
+                 * donc un argument unaire qui la suit garde l'espace
+                 * (`f(a, -7)`, comme `f(a, 7)`). Dans un tableau, `, -2` reste
+                 * aligne sur ce meme contrat ; seul `[`/`(`/`{` collent. */
                 if (pendingSpace && prevEmitted != '\0' && prevEmitted != '(' &&
-                    prevEmitted != '[' && prevEmitted != ',' &&
-                    prevEmitted != '{') {
+                    prevEmitted != '[' && prevEmitted != '{') {
                     buf_putc(out, ' ');
                 }
                 pendingSpace = false;
@@ -5320,10 +5499,17 @@ static const char* format_line_content(const char* p, Buffer* out,
                 }
                 /*  — en multi-ligne la cle `Balise` arrive sur une ligne
                  * ou le type n'est plus visible : le contexte inter-lignes prend
-                 * le relais (litteral HtmlNœud ouvert, cle au niveau 0). */
+                 * le relais (litteral HtmlNœud ouvert).
+                 *  — sur une ligne de continuation `...`, un enfant
+                 * imbrique `{Balise = ...}` ouvre un niveau (inner_depth > 0)
+                 * AVANT la cle, et `seenHtmlNoeudTypeOnLine` est faux (ligne
+                 * physique distincte). Les enfants d'un HtmlNœud sont eux-memes
+                 * des HtmlNœud : la cle Balise/Tag est donc reconnue a TOUTE
+                 * profondeur du litteral ouvert, pas seulement au niveau 0. Les
+                 * sous-blocs `{...}` non-HtmlNœud (Attributs) n'ont pas de cle nue
+                 * `Balise`/`Tag` (leurs cles sont des chaines), d'ou l'innocuite. */
                 bool inHtmlNoeudCtx = g_fmt_st &&
-                    g_fmt_st->html_noeud_literal_open &&
-                    g_fmt_st->html_noeud_inner_depth == 0;
+                    g_fmt_st->html_noeud_literal_open;
                 if ((seenHtmlNoeudTypeOnLine || inHtmlNoeudCtx) &&
                     !htmlBaliseValuePending &&
                     ((normLen == 6 && strcmp(normBuf, "balise") == 0) ||
@@ -5817,6 +6003,42 @@ static const char* format_line_content(const char* p, Buffer* out,
                         }
                     }
                 }
+                /*  — cle dynamique d'un receveur a cles dynamiques (JSON).
+                 * Hors position d'appel, le membre single-dot designe une cle de
+                 * donnee dont la casse est observable (elle ressort telle quelle
+                 * a la serialisation), pas une methode/propriete du registre : on
+                 * l'emet verbatim. Etend l'esprit d' (user > builtin) aux
+                 * porteurs de cles dynamiques — aucune resolution builtin ne doit
+                 * ecraser une cle. On propage le contexte dynamique le long de la
+                 * cascade (`doc.a.b`, chaque maillon restant un JSON). Une methode
+                 * reelle (`doc.VersChaine()`, suivie de `(`) reste canonisee. */
+                if (!is_call_position(p) &&
+                    fmt_receiver_is_dynamic_key(lastWord, lastWordLen,
+                                                receiverType, receiverTypeLen)) {
+                    buf_write(out, wordStart, wordLen);
+                    receiverType = "JSON"; receiverTypeLen = 4;
+                    lastWord = wordStart; lastWordLen = wordLen;
+                    continue;
+                }
+                /*  — membre single-dot homonyme d'un mot-cle reserve
+                 * (AUTRE/SI/POUR...) declare par l'utilisateur. Le harvest
+                 * dedoublonne champ et methode homonymes a la casse pres
+                 * (`autre` champ vs `Autre` methode -> un seul survit, le
+                 * premier declare) : la canon class_member rendrait alors la
+                 * graphie du MAUVAIS membre (`o.Autre()` -> `o.autre()`),
+                 * cassant la resolution a l'appel. La graphie ecrite par
+                 * l'utilisateur prime ( etendu aux mots-cles reserves) :
+                 * on emet verbatim, en court-circuitant la canon class_member.
+                 * Gate strict : le nom est un membre declare quelque part ET il
+                 * est reserve — sinon le chemin membre standard (ci-dessous)
+                 * garde sa canon. */
+                if (find_keyword(normBuf, normLen) != NULL &&
+                    class_member_exists_any_class(wordStart, wordLen)) {
+                    buf_write(out, wordStart, wordLen);
+                    receiverType = NULL; receiverTypeLen = 0;
+                    lastWord = wordStart; lastWordLen = wordLen;
+                    continue;
+                }
                 /*  : court-circuit user-receiver. Si le receveur est une
                  * variable typee user (Structure/Classe) ou une classe declaree
                  * avec un membre du nom de wordStart, on resout en priorite via
@@ -6132,6 +6354,32 @@ static const char* format_line_content(const char* p, Buffer* out,
                 int ncl = fmt_peek_next_word(p, nextCop, sizeof nextCop);
                 if (ncl > 0 && fmt_is_copule(nextCop, ncl)) {
                     buf_write(out, wordStart, wordLen);
+                    lastWord = wordStart; lastWordLen = wordLen;
+                    continue;
+                }
+            }
+            /*  — meme principe que , pour les deux positions de
+             * membre qu'il ne couvre pas : le NOM D'UNE METHODE a sa declaration
+             * (`PROCEDURE Autre()`, qui n'est pas 1er mot de ligne ni suivi d'une
+             * copule) et l'AUTO-ACCES `:autre` (le `:` colle devant le nom, hors
+             * chemin afterDot). Un membre user declare homonyme d'un mot-cle
+             * reserve y garde sa graphie : la canoniser vers le mot-cle casse la
+             * resolution runtime (methode introuvable, champ corrompu). Gate
+             * strict : mot reserve (CONTROL/TYPE/OOP) ET membre declare
+             * (user_fields / class_members), en position de nom de methode
+             * (expectProcName) ou d'auto-acces (`:` immediat, hors `::`). */
+            if (kw != NULL &&
+                (kw->category == CAT_CONTROL || kw->category == CAT_TYPE ||
+                 kw->category == CAT_OOP) &&
+                (user_name_known(g_fmt_st->user_fields,
+                                 g_fmt_st->user_fields_count,
+                                 wordStart, wordLen) ||
+                 class_member_exists_any_class(wordStart, wordLen))) {
+                bool colonMember = wordStart > srcBase && wordStart[-1] == ':' &&
+                                   !(wordStart - 1 > srcBase && wordStart[-2] == ':');
+                if (expectProcName || colonMember) {
+                    buf_write(out, wordStart, wordLen);
+                    expectProcName = false;
                     lastWord = wordStart; lastWordLen = wordLen;
                     continue;
                 }

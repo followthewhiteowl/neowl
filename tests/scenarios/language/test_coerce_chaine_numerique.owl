@@ -17,16 +17,16 @@ PROCEDURE scenario_chaine_vers_entier_init()
 	dbgVérifieEgalité(res4, 3, "troncature, pas d'arrondi")
 
 	res5 est un entier = "-5"
-	dbgVérifieEgalité(res5,-5, "négatif")
+	dbgVérifieEgalité(res5, -5, "négatif")
 
 	res6 est un entier = "-5abc"
-	dbgVérifieEgalité(res6,-5, "négatif avec suffixe")
+	dbgVérifieEgalité(res6, -5, "négatif avec suffixe")
 
 	res7 est un entier = "+7"
 	dbgVérifieEgalité(res7, 7, "signe plus explicite")
 
 	res8 est un entier = "  -3.9x"
-	dbgVérifieEgalité(res8,-3, "espaces de tête + signe + troncature")
+	dbgVérifieEgalité(res8, -3, "espaces de tête + signe + troncature")
 
 	res9 est un entier = "1e3"
 	dbgVérifieEgalité(res9, 1, "pas de scientifique en entier")
@@ -53,7 +53,7 @@ PROCEDURE scenario_chaine_vers_entier_reaffectation()
 	dbgVérifieEgalité(compteur, 42, "réaffectation préfixe + lettres")
 
 	compteur = "  -3.9x"
-	dbgVérifieEgalité(compteur,-3, "réaffectation espaces + signe + troncature")
+	dbgVérifieEgalité(compteur, -3, "réaffectation espaces + signe + troncature")
 
 	compteur = "test42"
 	dbgVérifieEgalité(compteur, 0, "réaffectation préfixe non numérique -> 0")
@@ -69,7 +69,7 @@ PROCEDURE scenario_chaine_vers_reel_init()
 	dbgVérifieEgalité(rel2, 3.14, "décimale suivie de lettres")
 
 	rel3 est un réel = "-2.5e2"
-	dbgVérifieEgalité(rel3,-250, "notation scientifique")
+	dbgVérifieEgalité(rel3, -250, "notation scientifique")
 
 	rel4 est un réel = "3.14"
 	dbgVérifieEgalité(rel4, 3.14, "décimale pure")
@@ -87,7 +87,7 @@ PROCEDURE scenario_chaine_vers_reel_reaffectation()
 	dbgVérifieEgalité(valeur, 3.14, "réaffectation décimale + lettres")
 
 	valeur = "-2.5e2"
-	dbgVérifieEgalité(valeur,-250, "réaffectation scientifique")
+	dbgVérifieEgalité(valeur, -250, "réaffectation scientifique")
 
 	valeur = "bonjour"
 	dbgVérifieEgalité(valeur, 0, "réaffectation non numérique -> 0")

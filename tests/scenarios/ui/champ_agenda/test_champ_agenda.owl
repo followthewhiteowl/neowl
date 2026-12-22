@@ -1,0 +1,28 @@
+// @sujet : Champ Agenda, Organizer
+// @résumé : déclaration du socle du champ Agenda (bilingue Organizer) —
+// reconnu et matérialisable en placeholder vide, sans aucun rendez-vous ni
+// rendu de grille (lot séparé). Couvre uniquement l'ouverture/fermeture sans
+// erreur, en FR puis en EN.
+//
+// Ressources DSL : FEN_Agenda.owl (FR) et FEN_AgendaEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_agenda_declaration_et_ouverture_sans_erreur()
+	Ouvre(FEN_Agenda)
+
+	dbgVérifieVrai(ErreurDétectée = Faux, "ouverture de la fenêtre avec un champ Agenda vide sans erreur")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Forme anglaise de la déclaration du champ : même comportement, symbole EN.
+PROCEDURE PUBLIQUE scenario_organizer_bilingue()
+	OuvreSoeur(FEN_AgendaEN)
+
+	dbgVérifieVrai(ErreurDétectée = Faux, "ouverture de la fenêtre avec un champ Organizer vide sans erreur")
+
+	Ferme(FEN_AgendaEN)
+FIN

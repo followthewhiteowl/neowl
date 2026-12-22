@@ -404,6 +404,70 @@ static void test_param_injection_quote(void) {
     mysql_mock_server_free(m);
 }
 
+static void test_param_numeric_monetary(void) {
+    /*  — numerique/monetaire en parametre : representation decimale
+     * EXACTE envoyee (VAR_STRING), le serveur caste en DECIMAL/NUMERIC. On
+     * passe par le VRAI chemin OWL (SQLEnvoie -> mysql_value_to_bind ->
+     * COM_STMT_EXECUTE) et on asserte la valeur recue cote serveur via
+     * last_bind_param0. Preuve que IS_NUMERIC / IS_CURRENCY partent sans
+     * double intermediaire (pas de derive binaire type 10.29 -> 10.2899...). */
+    static const struct { const char* literal; const char* attendu; const char* label; } CAS[] = {
+        { "0n10.29", "10.29",
+          "bind numerique 0n10.29 -> EXECUTE param0 = '10.29'" },
+        { "0n12345678901234.123456", "12345678901234.123456",
+          "bind grand numerique -> EXECUTE param0 recu exact (aucun chiffre perdu)" },
+        { "0m10.29", "10.29",
+          "bind monetaire 0m10.29 -> EXECUTE param0 = '10.29'" },
+    };
+
+    for (int i = 0; i < 3; i++) {
+        MysqlMockServer* m = param_mock_start();
+        if (!m || !mysql_mock_server_is_ready(m)) {
+            CHECK(false, "mock setup (numerique/monetaire)");
+            if (m) mysql_mock_server_free(m);
+            continue;
+        }
+
+        static const char* FMT =
+            "paramOk est un booléen = Faux\n"
+            "\n"
+            "PROCEDURE paramExecute()\n"
+            "    cnx est une sqlConnexion\n"
+            "    cnx..Provider      = sqlMySQL\n"
+            "    cnx..Serveur       = \"127.0.0.1:%d\"\n"
+            "    cnx..Utilisateur   = \"alice\"\n"
+            "    cnx..MotDePasse    = \"s3cret\"\n"
+            "    cnx..BaseDeDonnées = \"testdb\"\n"
+            "    cnx..ModeTLS       = tlsDesactive\n"
+            "    cnx.Ouvre()\n"
+            "    req est une sqlRequête\n"
+            "    req..Code              = \"insert into dummy (amount) values ({v})\"\n"
+            "    req..Paramètres[\"v\"] = %s\n"
+            "    rsp est une sqlRéponse = SQLEnvoie(cnx, req)\n"
+            "    paramOk = rsp..Succès\n"
+            "    cnx.Ferme()\n"
+            "FIN\n";
+        char src[2048];
+        snprintf(src, sizeof(src), FMT, mysql_mock_server_port(m), CAS[i].literal);
+
+        vm_init();
+        InterpretResult r = vm_interpret(src);
+        if (r == INTERPRET_OK) {
+            vm_call_global("paramExecute");
+            CHECK(lit_globale_bool("paramOk") == 1,
+                  "bind numerique/monetaire -> Succès = Vrai");
+        } else {
+            CHECK(false, "paramExecute compile (numerique/monetaire)");
+        }
+        vm_free();
+
+        mysql_mock_server_join(m);
+        CHECK(strcmp(mysql_mock_server_last_bind_param0(m), CAS[i].attendu) == 0,
+              CAS[i].label);
+        mysql_mock_server_free(m);
+    }
+}
+
 static void test_simple_select_42(void) {
     MysqlMockServer* m = mysql_mock_server_start(MYSQL_MOCK_AUTH_OK,
                                                   MYSQL_MOCK_PLUGIN_NATIVE,
@@ -456,6 +520,7 @@ int sql_mysql_query_self_test_run(void) {
     test_param_select_basic();
     test_param_type_unsupported_message();
     test_param_injection_quote();
+    test_param_numeric_monetary();
     printf("sql_mysql_query self-test: %d pass, %d fail\n", g_pass, g_fail);
     return g_fail;
 }

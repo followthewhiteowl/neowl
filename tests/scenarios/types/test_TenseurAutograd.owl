@@ -35,9 +35,9 @@ PROCEDURE PUBLIQUE scenario_gradient_graphe_chaine()
 	tb est un Tenseur = Tenseur([2.0])
 	td est un Tenseur = ta * tb + tb
 	td.Rétropropage()
-	dbgVérifieEgalité(td..Valeur[1],-6.0, "td = (-4.0 * 2.0) + 2.0 = -6.0")
+	dbgVérifieEgalité(td..Valeur[1], -6.0, "td = (-4.0 * 2.0) + 2.0 = -6.0")
 	dbgVérifieEgalité(ta..Gradient[1], 2.0, "Dérivée de td par rapport à ta = tb = 2.0")
-	dbgVérifieEgalité(tb..Gradient[1],-3.0, "Dérivée de td par rapport à tb = ta + 1 = -4.0 + 1 = -3.0")
+	dbgVérifieEgalité(tb..Gradient[1], -3.0, "Dérivée de td par rapport à tb = ta + 1 = -4.0 + 1 = -3.0")
 FIN
 
 

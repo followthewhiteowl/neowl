@@ -1,0 +1,8 @@
+// Classe dont une méthode renvoie directement un littéral composé d'une
+// Structure maison (non HTML).
+ConstructeurCadre est une Classe
+PUBLIC
+	PROCEDURE RenvoieCadreDirect() : Repere
+		RENVOYER {X = 3, Y = 7}
+	FIN
+FIN

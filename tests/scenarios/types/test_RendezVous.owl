@@ -1,0 +1,153 @@
+// fmt-check: skip — ce test prouve l'insensibilité casse/accent au runtime ; ses identifiants sont volontairement non-canon, les canoniser effacerait l'intention du test (Règle 2).
+// @sujet : RendezVous / Appointment (type composé)
+// @résumé : fiche de donnée pure d'un rendez-vous (titre, période, catégorie,
+// présentation...). Pas de rendu ni de récurrence ici — ce type ne porte que
+// les données ; l'affichage et la planification sont l'affaire du champ
+// Agenda (lot séparé).
+
+
+// Déclaration FR : les propriétés inscriptibles se lisent et s'écrivent via
+// le double point, comme n'importe quel type composé.
+PROCEDURE PUBLIQUE scenario_declaration_fr_proprietes_inscriptibles()
+	rdv est un RendezVous
+	rdv..Titre          = "Comité de pilotage"
+	rdv..Contenu        = "Revue d'avancement trimestrielle."
+	rdv..Catégorie      = "Réunion"
+	rdv..Lieu           = "Salle Atlas"
+	rdv..Bulle          = "Pilotage T4"
+	rdv..LectureSeule   = Vrai
+	rdv..Priorité       = 2
+	rdv..Statut         = 1
+	rdv..JournéeEntière = Faux
+
+	dbgVérifieEgalité(rdv..Titre, "Comité de pilotage", "Titre lu tel qu'écrit")
+	dbgVérifieEgalité(rdv..Contenu, "Revue d'avancement trimestrielle.", "Contenu lu tel qu'écrit")
+	dbgVérifieEgalité(rdv..Catégorie, "Réunion", "Catégorie lue telle qu'écrite")
+	dbgVérifieEgalité(rdv..Lieu, "Salle Atlas", "Lieu lu tel qu'écrit")
+	dbgVérifieEgalité(rdv..Bulle, "Pilotage T4", "Bulle lue telle qu'écrite")
+	dbgVérifieEgalité(rdv..LectureSeule, Vrai, "LectureSeule lue telle qu'écrite")
+	dbgVérifieEgalité(rdv..Priorité, 2, "Priorité lue telle qu'écrite")
+	dbgVérifieEgalité(rdv..Statut, 1, "Statut lu tel qu'écrit")
+	dbgVérifieEgalité(rdv..JournéeEntière, Faux, "JournéeEntière lue telle qu'écrite")
+FIN
+
+
+// Déclaration EN : mêmes propriétés inscriptibles, formes anglaises.
+PROCEDURE PUBLIQUE scenario_declaration_en_proprietes_inscriptibles()
+	appt est an Appointment
+	appt..Title    = "Steering committee"
+	appt..Content  = "Quarterly progress review."
+	appt..Category = "Meeting"
+	appt..Location = "Atlas room"
+	appt..Tooltip  = "Q4 steering"
+	appt..ReadOnly = True
+	appt..Priority = 2
+	appt..Status   = 1
+	appt..AllDay   = False
+
+	dbgCheckEqual(appt..Title, "Steering committee", "Title read back as written")
+	dbgCheckEqual(appt..Content, "Quarterly progress review.", "Content read back as written")
+	dbgCheckEqual(appt..Category, "Meeting", "Category read back as written")
+	dbgCheckEqual(appt..Location, "Atlas room", "Location read back as written")
+	dbgCheckEqual(appt..Tooltip, "Q4 steering", "Tooltip read back as written")
+	dbgCheckEqual(appt..ReadOnly, True, "ReadOnly read back as written")
+	dbgCheckEqual(appt..Priority, 2, "Priority read back as written")
+	dbgCheckEqual(appt..Status, 1, "Status read back as written")
+	dbgCheckEqual(appt..AllDay, False, "AllDay read back as written")
+FIN
+
+
+// Fin de rendez-vous exclusive : écrire DateDébut/DateFin restitue les deux
+// bornes telles quelles, sans glissement ni inclusion implicite de la borne
+// de fin (confirmé au lot du rendu, mais le round-trip de stockage se teste
+// dès maintenant).
+PROCEDURE PUBLIQUE scenario_dateDebut_dateFin_round_trip()
+	rdv    est un RendezVous
+	début  est une dateheure       = "20260615090000"
+	finRdv est une dateheure       = "20260615103000"
+
+	rdv..DateDébut = début
+	rdv..DateFin   = finRdv
+
+	dbgVérifieEgalité(rdv..DateDébut, début, "DateDébut relue telle qu'écrite")
+	dbgVérifieEgalité(rdv..DateFin, finRdv, "DateFin relue telle qu'écrite (borne exclusive, non modifiée au stockage)")
+FIN
+
+
+// Un rendez-vous fraîchement déclaré porte des valeurs par défaut
+// déterministes : chaînes vides, drapeaux à Faux, priorité et statut à 0.
+PROCEDURE PUBLIQUE scenario_defauts_deterministes_a_la_declaration()
+	rdv est un RendezVous
+
+	dbgVérifieEgalité(rdv..Titre, "", "Titre vide par défaut")
+	dbgVérifieEgalité(rdv..Contenu, "", "Contenu vide par défaut")
+	dbgVérifieEgalité(rdv..Catégorie, "", "Catégorie vide par défaut")
+	dbgVérifieEgalité(rdv..Lieu, "", "Lieu vide par défaut")
+	dbgVérifieEgalité(rdv..Bulle, "", "Bulle vide par défaut")
+	dbgVérifieEgalité(rdv..LectureSeule, Faux, "LectureSeule à Faux par défaut")
+	dbgVérifieEgalité(rdv..JournéeEntière, Faux, "JournéeEntière à Faux par défaut")
+	dbgVérifieEgalité(rdv..Priorité, 0, "Priorité à 0 par défaut")
+	dbgVérifieEgalité(rdv..Statut, 0, "Statut à 0 par défaut")
+FIN
+
+
+// ..Répétition est bien du sous-type dédié à la récurrence : la propriété se
+// chaîne directement en double point (voir test_Repetition.owl pour la
+// couverture complète de ses membres).
+PROCEDURE PUBLIQUE scenario_repetition_est_chainable()
+	rdv est un RendezVous
+	rdv..Répétition..Intervalle = 2
+
+	dbgVérifieEgalité(rdv..Répétition..Intervalle, 2, "..Répétition..Intervalle chaîné en écriture/lecture")
+FIN
+
+
+// ..ID est en lecture seule, fixé par le champ Agenda qui porte le
+// rendez-vous : un rendez-vous fraîchement déclaré, hors de tout Agenda,
+// n'a encore aucune identité attribuée (chaîne vide).
+PROCEDURE PUBLIQUE scenario_id_lecture_seule_vide_hors_agenda()
+	rdv est un RendezVous
+
+	dbgVérifieEgalité(rdv..ID, "", "..ID vide par défaut hors de tout champ Agenda")
+FIN
+
+
+// Coercition standard aux affectations : un entier affecté à une propriété
+// booléenne est coercé, pas rejeté (0 -> Faux, tout le reste -> Vrai).
+PROCEDURE PUBLIQUE scenario_coercion_entier_vers_journeeEntiere()
+	rdv est un RendezVous
+	rdv..JournéeEntière = 0
+	dbgVérifieEgalité(rdv..JournéeEntière, Faux, "0 coercé en Faux")
+
+	rdv..JournéeEntière = 1
+	dbgVérifieEgalité(rdv..JournéeEntière, Vrai, "1 coercé en Vrai")
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — invariants casse/accents (bilingue) + absence du sac
+// d'extension libre (divergence canon assumée, cf. )
+// ===========================================================================
+
+
+// Casse et accents n'ont aucune incidence au runtime : une déclaration en
+// casse libre résout vers le même type que la forme canonique.
+PROCEDURE PRIVÉE scenario_edge_casse_insensible()
+	rdv2 est un RENDEZVOUS
+	rdv2..Titre = "Casse libre sur le nom du type"
+
+	dbgVérifieEgalité(rdv2..Titre, "Casse libre sur le nom du type", "déclaration en casse libre résout le même type")
+FIN
+
+
+// Un accès sans accent (ni casse canonique) résout vers la même propriété
+// que sa forme canonique accentuée, y compris à travers un chaînage en
+// double point sur ..Répétition.
+PROCEDURE PRIVÉE scenario_edge_accent_insensible()
+	rdv3 est un RendezVous
+	rdv3..Catégorie              = "Sans accent"
+	rdv3..repetition..Intervalle = 3
+
+	dbgVérifieEgalité(rdv3..Catégorie, "Sans accent", "accès sans accent résout ..Catégorie")
+	dbgVérifieEgalité(rdv3..Répétition..Intervalle, 3, "chaînage sans accent résout ..Répétition..Intervalle")
+FIN

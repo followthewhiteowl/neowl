@@ -16,7 +16,7 @@ FIN
 // JetonsEnsemble détecte inter = {Paris,France} → combA = inter → 1.0.
 // Démontre que Ensemble > Triés sur ce cas précis.
 PROCEDURE scenario_texte_similarite_jetons_ensemble_vs_tries()
-	simTriés est un réel = TexteSimilaritéJetonsTriés("Paris France", "France Paris Londres")
+	simTriés    est un réel = TexteSimilaritéJetonsTriés("Paris France", "France Paris Londres")
 	simEnsemble est un réel = TexteSimilaritéJetonsEnsemble("Paris France", "France Paris Londres")
 
 	dbgVérifieVrai(simEnsemble > simTriés, "ensemble robuste > triés sur mots en trop")
@@ -87,7 +87,7 @@ FIN
 // max(ratio("","chat!"), ratio("","chat"), ratio("chat!","chat")) =
 // max(0.0, 0.0, 8/9) = 8/9.
 PROCEDURE PRIVÉE scenario_texte_similarite_jetons_ensemble_ponctuation_non_strippee()
-	sim est un réel = TexteSimilaritéJetonsEnsemble("chat!", "chat")
+	sim     est un réel = TexteSimilaritéJetonsEnsemble("chat!", "chat")
 	attendu est un réel = 8.0 / 9.0
 
 	dbgVérifieÉgalitéRéel(sim, attendu, "ponctuation non strippée, max ratio 8/9", 0.0001)

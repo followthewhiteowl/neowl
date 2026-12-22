@@ -138,7 +138,7 @@ PROCEDURE PRIVÉE scenario_edge_ignore_certificat_valeurs_distinctes_puissances_
 	dbgVérifieVrai(ftpIgnoreCertificatExpiré <> ftpIgnoreRévocation, "deux motifs distincts portent des valeurs distinctes")
 	dbgVérifieVrai(ftpIgnoreNomCertificatInvalide <> ftpIgnoreRévocation, "deux motifs distincts portent des valeurs distinctes")
 
-	nSeul est un entier = OUBinaire(ftpIgnoreCertificatInvalide, ftpIgnoreCertificatExpiré)
+	nSeul        est un entier = OUBinaire(ftpIgnoreCertificatInvalide, ftpIgnoreCertificatExpiré)
 	nAvecDoublon est un entier = OUBinaire(OUBinaire(ftpIgnoreCertificatInvalide, ftpIgnoreCertificatExpiré), ftpIgnoreCertificatInvalide)
 	dbgVérifieEgalité(nSeul, nAvecDoublon, "combiner deux fois le même motif ne change pas le résultat (bits indépendants)")
 FIN

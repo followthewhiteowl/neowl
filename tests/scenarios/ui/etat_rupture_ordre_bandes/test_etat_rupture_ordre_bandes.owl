@@ -1,0 +1,38 @@
+// @sujet : Rupture programmée à un niveau — ordre d'émission des bandes
+// @résumé : Une bande DébutDeRupture porte un hook ValeurDeRupture() qui
+// compare la valeur courante à la précédente. Dès qu'il renvoie Vrai entre
+// deux rendus du Corps, la Fin du groupe sortant s'imprime avant le Début
+// du groupe entrant. Au tout premier enregistrement, seul le Début
+// s'imprime (aucun groupe sortant à fermer). À la fin de l'impression, la
+// Fin du dernier groupe ouvert est vidée.
+//
+// Ressource voisine : ETAT_RuptureOrdreBandes.owl.
+
+TestModeHeadless(Vrai)
+
+sSequence est une chaîne = ""
+
+PROCEDURE callback_bande(sEvenement est une chaîne)
+	SI sSequence <> "" ALORS
+		sSequence += "|"
+	FIN
+	sSequence += sEvenement
+FIN
+
+PROCEDURE PUBLIQUE scenario_rupture_programmee_ordonne_fin_puis_debut()
+	sChemin est une chaîne = fRépertoireTemp() + "\owl_test_etat_rupture_ordre_bandes.pdf"
+
+	iDestination(iPDFGénérique, sChemin)
+	iImprimeEtat(ETAT_RuptureOrdreBandes)
+	iFinImprime()
+
+	// Le Corps est rendu 1 fois de plus que les 4 appels explicites
+	// (rendu automatique de fin de séquence, cf. 16_lifecycle_etats.md §4) ;
+	// cette dernière valeur ("Règle") étant inchangée, aucune rupture
+	// supplémentaire ne se déclenche à cette occasion.
+	dbgVérifieEgalité(sSequence,
+	"debut_ville:Paris|corps:Stylo|corps:Cahier|fin_ville:Paris|debut_ville:Lyon|corps:Gomme|corps:Règle|corps:Règle|fin_ville:Lyon",
+	"La rupture programmée ferme le groupe sortant puis ouvre le groupe entrant, et vide la dernière Fin en attente")
+FIN
+
+dbgBilanTest()

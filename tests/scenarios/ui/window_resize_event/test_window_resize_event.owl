@@ -10,10 +10,10 @@
 
 TestModeHeadless(Faux)
 
-bResizeEventPrete est un booléen = Faux
-nResizeCount_obs est un entier = -1
-nDernierWidth_obs est un entier = -1
-nDernierHeight_obs est un entier = -1
+bResizeEventPrete  est un booléen = Faux
+nResizeCount_obs   est un entier  = -1
+nDernierWidth_obs  est un entier  = -1
+nDernierHeight_obs est un entier  = -1
 
 PROCEDURE cb_fen_resize_event_prete()
 	bResizeEventPrete = Vrai

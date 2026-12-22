@@ -64,7 +64,7 @@ PROCEDURE PUBLIQUE scenario_blob_sqlite_bout_en_bout()
 	rep est une sqlRéponse = SQLEnvoie(cnx, reqSel)
 
 	ligne est un tableau associatif = rep..Lignes[1]
-	sRes est une chaîne = JSONSérialise(ligne, psdMinifie)
+	sRes  est une chaîne            = JSONSérialise(ligne, psdMinifie)
 	dbgVérifieEgalité(sRes, `{"data":"AP8KQg=="}`, "colonne BLOB sérialisée → Base64")
 
 	cnx.Ferme()
@@ -81,7 +81,7 @@ PROCEDURE PUBLIQUE scenario_round_trip_octets()
 	sSerialise est une chaîne = JSONVersChaîne(j, psdMinifie)
 
 	// Relire la chaîne Base64 depuis le document, puis décoder.
-	j2 est un JSON = ChaîneVersJSON(sSerialise)
+	j2   est un JSON    = ChaîneVersJSON(sSerialise)
 	sB64 est une chaîne = j2.d
 	dbgVérifieEgalité(sB64, "AP8KQg==", "Base64 relu depuis le document")
 

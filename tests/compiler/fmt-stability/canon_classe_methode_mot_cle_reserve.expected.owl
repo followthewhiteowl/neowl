@@ -1,0 +1,20 @@
+//  : methode et champ de Classe user homonymes d'un mot-cle reserve
+// (AUTRE, branche defaut de SELON). Le formatter ne doit pas re-canoniser
+// l'identifiant user `Autre`/`autre` vers la forme mot-cle `AUTRE`, sous
+// peine de casser la resolution de methode au runtime (methode inconnue).
+
+cPerso est une Classe
+PUBLIC
+	autre est un entier
+
+	PROCEDURE Constructeur()
+		:autre = 7
+	FIN
+
+	PROCEDURE Autre()
+		:autre = :autre + 1
+	FIN
+FIN
+
+o est un cPerso
+o.Autre()

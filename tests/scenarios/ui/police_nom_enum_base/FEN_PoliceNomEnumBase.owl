@@ -24,7 +24,7 @@ FEN_PoliceNomEnumBase est une Fenêtre
 	LIB_Casse est un Champ Libellé
 		PROPRIETES
 			Libellé   = "Casse"
-			PoliceNom = IPOLICEARIAL
+			PoliceNom = iPoliceArial
 		FIN
 	FIN
 FIN

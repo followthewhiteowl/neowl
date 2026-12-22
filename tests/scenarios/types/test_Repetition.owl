@@ -1,0 +1,92 @@
+// fmt-check: skip — ce test prouve l'insensibilité casse/accent au runtime ; ses identifiants sont volontairement non-canon, les canoniser effacerait l'intention du test (Règle 2).
+// @sujet : Répétition / Repetition (type composé)
+// @résumé : fiche de donnée pure décrivant la récurrence d'un rendez-vous
+// (fréquence, intervalle, bornes, exceptions). Le type est seulement déclaré
+// ici : aucun moteur d'expansion en occurrences (lot séparé).
+
+
+// Déclaration FR : les propriétés inscriptibles se lisent et s'écrivent via
+// le double point.
+PROCEDURE PUBLIQUE scenario_declaration_fr_proprietes_inscriptibles()
+	rep est une Répétition
+	rep..Type              = 2
+	rep..Intervalle        = 3
+	rep..JoursSemaine      = 9
+	rep..ModeMensuel       = 1
+	rep..RangSemaine       = 2
+	rep..JourSemaine       = 4
+	rep..NombreOccurrences = 10
+
+	dbgVérifieEgalité(rep..Type, 2, "Type lu tel qu'écrit")
+	dbgVérifieEgalité(rep..Intervalle, 3, "Intervalle lu tel qu'écrit")
+	dbgVérifieEgalité(rep..JoursSemaine, 9, "JoursSemaine lu tel qu'écrit")
+	dbgVérifieEgalité(rep..ModeMensuel, 1, "ModeMensuel lu tel qu'écrit")
+	dbgVérifieEgalité(rep..RangSemaine, 2, "RangSemaine lu tel qu'écrit")
+	dbgVérifieEgalité(rep..JourSemaine, 4, "JourSemaine lu tel qu'écrit")
+	dbgVérifieEgalité(rep..NombreOccurrences, 10, "NombreOccurrences lu tel qu'écrit")
+FIN
+
+
+// Déclaration EN : mêmes propriétés inscriptibles, formes anglaises.
+PROCEDURE PUBLIQUE scenario_declaration_en_proprietes_inscriptibles()
+	rec est a Repetition
+	rec..Type            = 2
+	rec..Interval        = 3
+	rec..WeekDays        = 9
+	rec..MonthlyMode     = 1
+	rec..WeekRank        = 2
+	rec..WeekDay         = 4
+	rec..OccurrenceCount = 10
+
+	dbgCheckEqual(rec..Type, 2, "Type read back as written")
+	dbgCheckEqual(rec..Interval, 3, "Interval read back as written")
+	dbgCheckEqual(rec..WeekDays, 9, "WeekDays read back as written")
+	dbgCheckEqual(rec..MonthlyMode, 1, "MonthlyMode read back as written")
+	dbgCheckEqual(rec..WeekRank, 2, "WeekRank read back as written")
+	dbgCheckEqual(rec..WeekDay, 4, "WeekDay read back as written")
+	dbgCheckEqual(rec..OccurrenceCount, 10, "OccurrenceCount read back as written")
+FIN
+
+
+// DateFin (de la récurrence, distincte de la DateFin d'un rendez-vous) se
+// pose et se relit comme n'importe quelle propriété dateheure du type.
+PROCEDURE PUBLIQUE scenario_dateFin_round_trip()
+	rep   est une Répétition
+	borne est une dateheure        = "20261231235959"
+
+	rep..DateFin = borne
+	dbgVérifieEgalité(rep..DateFin, borne, "DateFin de la récurrence relue telle qu'écrite")
+FIN
+
+
+// Une récurrence fraîchement déclarée ne porte aucune exception : la liste
+// est vide tant qu'aucune date d'exception n'a été ajoutée.
+PROCEDURE PUBLIQUE scenario_exceptions_vide_par_defaut()
+	rep est une Répétition
+
+	dbgVérifieEgalité(Taille(rep..Exceptions), 0, "Exceptions vide à la déclaration")
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — invariants casse/accents (bilingue)
+// ===========================================================================
+
+
+// Casse et accents n'ont aucune incidence au runtime.
+PROCEDURE PRIVÉE scenario_edge_casse_insensible()
+	rep2 est une REPETITION
+	rep2..Intervalle = 5
+
+	dbgVérifieEgalité(rep2..Intervalle, 5, "déclaration en casse libre résout le même type")
+FIN
+
+
+// Un accès sans accent résout vers la même propriété que sa forme
+// canonique accentuée.
+PROCEDURE PRIVÉE scenario_edge_accent_insensible()
+	rep3 est une Répétition
+	rep3..rangsemaine = 1
+
+	dbgVérifieEgalité(rep3..RangSemaine, 1, "accès sans accent résout ..RangSemaine")
+FIN

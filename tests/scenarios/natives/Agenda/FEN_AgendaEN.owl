@@ -1,0 +1,20 @@
+// Window neighbor — resource for the bilingual scenarios of the Agenda
+// navigation/view suite. English-only declaration form.
+
+FEN_AgendaEN is a Window
+	PROPERTIES
+		Title  = "Organizer"
+		Layout = dispFree
+		Width  = 500
+		Height = 400
+	END
+
+	AGD_EN is a Field Organizer
+		PROPERTIES
+			X      = 10
+			Y      = 10
+			Width  = 460
+			Height = 340
+		END
+	END
+END

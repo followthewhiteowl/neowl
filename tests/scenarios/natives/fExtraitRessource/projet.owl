@@ -1,0 +1,8 @@
+// Frontière projet qui porte la déclaration `Ressources`
+// consommée par le scénario voisin.
+AppExtraitRessource est un Projet
+	PROPRIETES
+		Langues    = [langueFrançais]
+		Ressources = ["data/doc.txt"]
+	FIN
+FIN

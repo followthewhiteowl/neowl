@@ -7,7 +7,7 @@
 // avec Levenshtein : Damerau reconnaît l'inversion adjacente comme
 // opération atomique.
 PROCEDURE scenario_texte_distance_damerau_transposition()
-	distDamerau est un entier = TexteDistanceDamerau("ca", "ac")
+	distDamerau     est un entier = TexteDistanceDamerau("ca", "ac")
 	distLevenshtein est un entier = TexteDistance("ca", "ac")
 
 	dbgVérifieEgalité(distDamerau, 1, "Damerau reconnaît transposition adjacente = 1")
@@ -72,7 +72,7 @@ FIN
 // Pas de calcul manuel ici, juste vérifier que Damerau <= Levenshtein
 // (preuve empirique que la transposition peut économiser des opérations).
 PROCEDURE PRIVÉE scenario_texte_distance_damerau_multi_operations()
-	distDamerau est un entier = TexteDistanceDamerau("CA", "ABC")
+	distDamerau     est un entier = TexteDistanceDamerau("CA", "ABC")
 	distLevenshtein est un entier = TexteDistance("CA", "ABC")
 
 	dbgVérifieVrai(distDamerau <= distLevenshtein,

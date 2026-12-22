@@ -10,7 +10,7 @@
 // qui n'exige pas d'échapper les guillemets. C'est la forme la plus lisible
 // pour ce genre de contenu.
 PROCEDURE scenario_objet_simple_minifie()
-	j est un JSON = ChaîneVersJSON(`{"nom":"Alice","age":32}`)
+	j    est un JSON    = ChaîneVersJSON(`{"nom":"Alice","age":32}`)
 	sRes est une chaîne = JSONVersChaîne(j, psdMinifie)
 	dbgVérifieEgalité(sRes, `{"nom":"Alice","age":32}`)
 FIN
@@ -18,7 +18,7 @@ FIN
 
 // Forme méthode équivalente : le receveur fournit le JSON à sérialiser.
 PROCEDURE scenario_forme_methode()
-	j est un JSON = ChaîneVersJSON(`{"x":1}`)
+	j    est un JSON    = ChaîneVersJSON(`{"x":1}`)
 	sRes est une chaîne = j.VersChaîne(psdMinifie)
 	dbgVérifieEgalité(sRes, `{"x":1}`)
 FIN
@@ -27,8 +27,8 @@ FIN
 // Sans deuxième argument, le mode est psdMiseEnForme : le résultat contient
 // des retours à la ligne et des tabulations pour la lisibilité humaine.
 PROCEDURE scenario_mode_pretty_par_defaut()
-	j est un JSON = ChaîneVersJSON(`{"nom":"Alice"}`)
-	sPretty est une chaîne = JSONVersChaîne(j)
+	j        est un JSON    = ChaîneVersJSON(`{"nom":"Alice"}`)
+	sPretty  est une chaîne = JSONVersChaîne(j)
 	sMinifie est une chaîne = JSONVersChaîne(j, psdMinifie)
 	dbgVérifieVrai(Taille(sPretty) > Taille(sMinifie))
 FIN
@@ -36,7 +36,7 @@ FIN
 
 // Un tableau JSON est sérialisé entre crochets, valeurs séparées par des virgules.
 PROCEDURE scenario_tableau()
-	j est un JSON = ChaîneVersJSON(`[1,2,3]`)
+	j    est un JSON    = ChaîneVersJSON(`[1,2,3]`)
 	sRes est une chaîne = JSONVersChaîne(j, psdMinifie)
 	dbgVérifieEgalité(sRes, `[1,2,3]`)
 FIN
@@ -45,7 +45,7 @@ FIN
 // Les types primitifs JSON sont préservés : entier, réel, booléen, null,
 // chaîne. La représentation textuelle suit la convention JSON canonique.
 PROCEDURE scenario_types_primitifs()
-	j est un JSON = ChaîneVersJSON(`{"n":42,"r":3.14,"b":true,"z":null,"s":"ok"}`)
+	j    est un JSON    = ChaîneVersJSON(`{"n":42,"r":3.14,"b":true,"z":null,"s":"ok"}`)
 	sRes est une chaîne = JSONVersChaîne(j, psdMinifie)
 	dbgVérifieEgalité(sRes, `{"n":42,"r":3.14,"b":true,"z":null,"s":"ok"}`)
 FIN
@@ -54,7 +54,7 @@ FIN
 // Les objets et tableaux peuvent être imbriqués sans limite de profondeur ;
 // la sérialisation reflète la structure exacte de l'arbre.
 PROCEDURE scenario_objet_imbrique()
-	j est un JSON = ChaîneVersJSON(`{"user":{"nom":"Alice","tags":["admin","dev"]}}`)
+	j    est un JSON    = ChaîneVersJSON(`{"user":{"nom":"Alice","tags":["admin","dev"]}}`)
 	sRes est une chaîne = JSONVersChaîne(j, psdMinifie)
 	dbgVérifieEgalité(sRes, `{"user":{"nom":"Alice","tags":["admin","dev"]}}`)
 FIN
@@ -75,7 +75,7 @@ PROCEDURE scenario_input_multiligne_lisible()
             ]
         }
     `
-	j est un JSON = ChaîneVersJSON(sInput)
+	j    est un JSON    = ChaîneVersJSON(sInput)
 	sRes est une chaîne = JSONVersChaîne(j, psdMinifie)
 	dbgVérifieEgalité(sRes, `{"client":"Alice","panier":[{"ref":"A100","qte":2},{"ref":"B200","qte":1}]}`)
 FIN
@@ -86,7 +86,7 @@ FIN
 // backtick mais utile dans les cas où un seul "..." sert à la fois de modèle
 // et de chaîne calculée.
 PROCEDURE scenario_input_avec_guillemets_owl()
-	j est un JSON = ChaîneVersJSON("{""produit"":""café""}")
+	j    est un JSON    = ChaîneVersJSON("{""produit"":""café""}")
 	sRes est une chaîne = JSONVersChaîne(j, psdMinifie)
 	dbgVérifieEgalité(sRes, `{"produit":"café"}`)
 FIN
@@ -96,8 +96,8 @@ FIN
 // produire exactement la chaîne d'origine.
 PROCEDURE scenario_round_trip()
 	sOriginal est une chaîne = `{"a":1,"b":[2,3],"c":null}`
-	j est un JSON = ChaîneVersJSON(sOriginal)
-	sFinal est une chaîne = JSONVersChaîne(j, psdMinifie)
+	j         est un JSON    = ChaîneVersJSON(sOriginal)
+	sFinal    est une chaîne = JSONVersChaîne(j, psdMinifie)
 	dbgVérifieEgalité(sFinal, sOriginal)
 FIN
 
@@ -105,7 +105,7 @@ FIN
 // Cas limite défensif : un objet JSON vide se sérialise en "{}" et un tableau
 // vide en "[]" ; aucune simplification n'est appliquée.
 PROCEDURE PRIVÉE scenario_structures_vides()
-	jObjet est un JSON = ChaîneVersJSON(`{}`)
+	jObjet   est un JSON = ChaîneVersJSON(`{}`)
 	jTableau est un JSON = ChaîneVersJSON(`[]`)
 	dbgVérifieEgalité(JSONVersChaîne(jObjet, psdMinifie), `{}`)
 	dbgVérifieEgalité(JSONVersChaîne(jTableau, psdMinifie), `[]`)

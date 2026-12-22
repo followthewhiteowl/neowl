@@ -20,7 +20,7 @@ FIN
 PROCEDURE PUBLIQUE scenario_negatif()
 	// Parse une chaîne contenant un nombre entier négatif avec signe explicite.
 	n est un entier = ChaîneVersEntier("-123")
-	dbgVérifieEgalité(n,-123, "parse entier négatif avec signe")
+	dbgVérifieEgalité(n, -123, "parse entier négatif avec signe")
 FIN
 
 PROCEDURE PUBLIQUE scenario_zero()

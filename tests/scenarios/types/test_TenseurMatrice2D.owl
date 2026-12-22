@@ -9,7 +9,7 @@
 // à la construction.
 PROCEDURE PUBLIQUE scenario_construction_depuis_matrice()
 	matW est une Matrice = [[1.0, 2.0], [3.0, 4.0]]
-	tW est un Tenseur = Tenseur(matW)
+	tW   est un Tenseur  = Tenseur(matW)
 
 	valW est une Matrice = tW..Valeur
 	dbgVérifieEgalité(valW..Lignes, 2, "Tenseur(Matrice 2x2) -> ..Valeur a 2 lignes")
@@ -25,7 +25,7 @@ FIN
 // même forme, entièrement à zéro — comme pour un Tenseur 1D.
 PROCEDURE PUBLIQUE scenario_gradient_initial_zero_matrice()
 	matW est une Matrice = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
-	tW est un Tenseur = Tenseur(matW)
+	tW   est un Tenseur  = Tenseur(matW)
 
 	gradW est une Matrice = tW..Gradient
 	dbgVérifieEgalité(gradW..Lignes, 2, "Gradient initial a 2 lignes, comme la Matrice source")
@@ -56,7 +56,7 @@ FIN
 // Tenseur(Matrice), avec ..Value/..Rows/..Columns équivalents.
 PROCEDURE PRIVÉE scenario_edge_forme_anglaise_construction()
 	matWEN is a Matrix = [[1.0, 2.0], [3.0, 4.0]]
-	tWEN is a Tensor = Tensor(matWEN)
+	tWEN   is a Tensor = Tensor(matWEN)
 
 	valWEN is a Matrix = tWEN..Value
 	dbgVérifieEgalité(valWEN..Rows, 2, "Tensor(Matrix) -> ..Value a 2 lignes (..Rows)")
@@ -70,7 +70,7 @@ FIN
 // automatique en Vecteur.
 PROCEDURE PRIVÉE scenario_edge_matrice_une_seule_ligne()
 	matLigne est une Matrice = [[1.0, 2.0, 3.0]]
-	tLigne est un Tenseur = Tenseur(matLigne)
+	tLigne   est un Tenseur  = Tenseur(matLigne)
 
 	valLigne est une Matrice = tLigne..Valeur
 	dbgVérifieEgalité(valLigne..Lignes, 1, "Matrice 1xN reste 2D : 1 ligne")

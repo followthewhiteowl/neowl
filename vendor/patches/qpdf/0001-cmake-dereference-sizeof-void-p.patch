@@ -1,0 +1,13 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 0666db1a..cf45967d 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -290,7 +290,7 @@ endif()
+ # tools.
+ set(JPEG_INCLUDE)
+ 
+-if(${CMAKE_SIZEOF_VOID_P} EQUAL 8)
++if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+   set(WORDSIZE 64)
+ else()
+   set(WORDSIZE 32)

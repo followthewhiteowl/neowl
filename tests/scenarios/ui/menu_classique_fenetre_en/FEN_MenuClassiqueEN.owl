@@ -44,7 +44,7 @@ FEN_MenuClassiqueEN est une Fenêtre
 		FIN
 	FIN
 
-	nNewCount est un entier = 0
+	nNewCount  est un entier = 0
 	nQuitCount est un entier = 0
 
 	PROCEDURE LireCompteursMenuEN()

@@ -8,7 +8,7 @@ PROCEDURE PUBLIQUE scenario_detection_mode_stress_gc()
 
 	// 2. Stabilité : deux appels successifs retournent la même valeur
 	premier_appel est un booléen = EnModeStressGC()
-	second_appel est un booléen = EnModeStressGC()
+	second_appel  est un booléen = EnModeStressGC()
 	dbgVérifieEgalité(premier_appel, second_appel, "EnModeStressGC stable sur plusieurs appels")
 
 	// 3. Pattern usage typique : ajuster un seuil selon le mode

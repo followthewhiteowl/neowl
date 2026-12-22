@@ -2,7 +2,7 @@
 cProduit est une Classe
 	implemente iAffichable
 PUBLIC
-	sNom est une chaîne
+	sNom  est une chaîne
 	rPrix est un réel
 
 	PROCEDURE Constructeur(nom est une chaîne, prix est un réel)

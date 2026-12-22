@@ -1,0 +1,6 @@
+// Compagnon du projet PARENT : fournit `Ping` pour `host.owl`.
+COL_Builder est une CollectionDeProcédures
+	PROCEDURE Ping()
+		RENVOYER "parent"
+	FIN
+FIN

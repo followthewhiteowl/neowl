@@ -16,26 +16,26 @@
 // b2 = [0,1] -> logits = h2+b2 = [[1,1],[1,5]]
 PROCEDURE PUBLIQUE scenario_forward_reseau_batch_deux_couches()
 	matX est une Matrice = [[1.0,-1.0, 2.0], [0.0, 2.0,-1.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 
 	matW1 est une Matrice = [[1.0, 0.0, 1.0,-1.0], [0.0, 1.0, 1.0, 0.0], [1.0,-1.0, 0.0, 1.0]]
-	tW1 est un Tenseur = Tenseur(matW1)
-	tb1 est un Tenseur = Tenseur([1.0,-1.0, 0.0, 2.0])
+	tW1   est un Tenseur  = Tenseur(matW1)
+	tb1   est un Tenseur  = Tenseur([1.0, -1.0, 0.0, 2.0])
 
-	th1 est un Tenseur = tX.ProduitMatriciel(tW1)
+	th1  est un Tenseur = tX.ProduitMatriciel(tW1)
 	th1b est un Tenseur = th1 + tb1
-	ta1 est un Tenseur = th1b.ReLU()
+	ta1  est un Tenseur = th1b.ReLU()
 
 	matW2 est une Matrice = [[1.0, 0.0], [0.0, 1.0], [1.0, 1.0], [-1.0, 0.0]]
-	tW2 est un Tenseur = Tenseur(matW2)
-	tb2 est un Tenseur = Tenseur([0.0, 1.0])
+	tW2   est un Tenseur  = Tenseur(matW2)
+	tb2   est un Tenseur  = Tenseur([0.0, 1.0])
 
-	th2 est un Tenseur = ta1.ProduitMatriciel(tW2)
+	th2     est un Tenseur = ta1.ProduitMatriciel(tW2)
 	tlogits est un Tenseur = th2 + tb2
 
 	valH1B est une Matrice = th1b..Valeur
 	dbgVérifieEgalité(valH1B[1][1], 4.0, "h1[1][1]+b1[1] = 3+1 = 4")
-	dbgVérifieEgalité(valH1B[1][2],-4.0, "h1[1][2]+b1[2] = -3-1 = -4")
+	dbgVérifieEgalité(valH1B[1][2], -4.0, "h1[1][2]+b1[2] = -3-1 = -4")
 	dbgVérifieEgalité(valH1B[2][1], 0.0, "h1[2][1]+b1[1] = -1+1 = 0")
 
 	valA1 est une Matrice = ta1..Valeur
@@ -65,25 +65,25 @@ FIN
 // graphe : exercice du ramasse-miettes sur des structures Matrice.
 PROCEDURE PUBLIQUE scenario_pas_entrainement_batch_perte_diminue()
 	matX est une Matrice = [[1.0,-1.0, 2.0], [0.0, 2.0,-1.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 
 	matW1 est une Matrice = [[1.0, 0.0, 1.0,-1.0], [0.0, 1.0, 1.0, 0.0], [1.0,-1.0, 0.0, 1.0]]
-	tW1 est un Tenseur = Tenseur(matW1)
-	tb1 est un Tenseur = Tenseur([1.0,-1.0, 0.0, 2.0])
+	tW1   est un Tenseur  = Tenseur(matW1)
+	tb1   est un Tenseur  = Tenseur([1.0, -1.0, 0.0, 2.0])
 
-	th1 est un Tenseur = tX.ProduitMatriciel(tW1)
+	th1  est un Tenseur = tX.ProduitMatriciel(tW1)
 	th1b est un Tenseur = th1 + tb1
-	ta1 est un Tenseur = th1b.ReLU()
+	ta1  est un Tenseur = th1b.ReLU()
 
 	matW2 est une Matrice = [[1.0, 0.0], [0.0, 1.0], [1.0, 1.0], [-1.0, 0.0]]
-	tW2 est un Tenseur = Tenseur(matW2)
-	tb2 est un Tenseur = Tenseur([0.0, 1.0])
+	tW2   est un Tenseur  = Tenseur(matW2)
+	tb2   est un Tenseur  = Tenseur([0.0, 1.0])
 
-	th2 est un Tenseur = ta1.ProduitMatriciel(tW2)
+	th2     est un Tenseur = ta1.ProduitMatriciel(tW2)
 	tlogits est un Tenseur = th2 + tb2
 
 	matCibles est une Matrice = [[1.0, 0.0], [0.0, 1.0]]
-	tcibles est un Tenseur = Tenseur(matCibles)
+	tcibles   est un Tenseur  = Tenseur(matCibles)
 
 	tperteAvant est un Tenseur = tlogits.EntropieCroisée(tcibles)
 	tperteAvant.Rétropropage()
@@ -102,18 +102,18 @@ PROCEDURE PUBLIQUE scenario_pas_entrainement_batch_perte_diminue()
 	gradB2 est un Vecteur = tb2..Gradient
 	dbgVérifieEgalité(gradB2..Taille, 2, "gradB2 garde la taille de b2 : 2 (biais sommé sur le lot, pas dupliqué)")
 
-	taux est un réel = 0.01
+	taux   est un réel    = 0.01
 	tW1maj est un Tenseur = tW1.DescenteGradient(taux)
 	tW2maj est un Tenseur = tW2.DescenteGradient(taux)
 	tb1maj est un Tenseur = tb1.DescenteGradient(taux)
 	tb2maj est un Tenseur = tb2.DescenteGradient(taux)
 
-	th1Apres est un Tenseur = tX.ProduitMatriciel(tW1maj)
-	th1bApres est un Tenseur = th1Apres + tb1maj
-	ta1Apres est un Tenseur = th1bApres.ReLU()
-	th2Apres est un Tenseur = ta1Apres.ProduitMatriciel(tW2maj)
+	th1Apres     est un Tenseur = tX.ProduitMatriciel(tW1maj)
+	th1bApres    est un Tenseur = th1Apres + tb1maj
+	ta1Apres     est un Tenseur = th1bApres.ReLU()
+	th2Apres     est un Tenseur = ta1Apres.ProduitMatriciel(tW2maj)
 	tlogitsApres est un Tenseur = th2Apres + tb2maj
-	tperteApres est un Tenseur = tlogitsApres.EntropieCroisée(tcibles)
+	tperteApres  est un Tenseur = tlogitsApres.EntropieCroisée(tcibles)
 
 	dbgVérifieVrai(tperteApres..Valeur[1] < tperteAvant..Valeur[1], "Un pas de descente de gradient sur tout le réseau batché fait diminuer la perte")
 FIN

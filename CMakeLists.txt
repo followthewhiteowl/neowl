@@ -1,3 +1,11 @@
+# NB plancher CMake (cf ) : le minimum ci-dessous est le plancher
+# syntaxique, PAS le plancher fonctionnel. Le clang 21.1.0 fourni par zig
+# 0.16.0 exige un CMake qui connait ses feature-tables C++ (CMAKE_CXX_STANDARD
+# + STANDARD_REQUIRED plus bas) : un CMake trop vieux (apt Ubuntu/WSL2 3.28.3)
+# echoue a la configure a froid sur "No known features for CXX compiler
+# Clang 21". OWL provisionne donc un CMake officiel pinne (vendor/cmake/ via
+# scripts/setup_cmake.sh, cf vendor/VERSIONS.md) que tous les scripts de build
+# zig utilisent via OWL_CMAKE. Build dev gcc (MSYS2 UCRT64) : cmake host OK.
 cmake_minimum_required(VERSION 3.21)
 project(owl LANGUAGES C CXX VERSION 1.0.2)
 
@@ -1375,6 +1383,10 @@ set(OWL_CORE_SRCS
     # dependance nouvelle, aucun Obj* ne franchit la frontiere (glue dans
     # stdlib_runtime.c). Inclut <windows.h> sans collision scanner (header isole).
     src/owl_process.c
+    # Lancement detache fire-and-forget : contrat timing (rendre la
+    # main avant la fin du child) + echec propre si introuvable. C pur, pas de
+    # VM. Self-test joue par --self-test-process.
+    src/internal_tests/owl_process_test.c
     src/stdlib_iamodele.c
     # Arbre de decision CART : premier modele ML classique, socle du
     # patron d'estimateur tabulaire (types distincts + verbes .Entraîne/.Prédit).
@@ -1410,6 +1422,7 @@ set(OWL_CORE_SRCS
     src/serve_llm.c
     src/owl_os.c
     src/stdlib_file.c
+    src/mime_types.c
     src/project.c
     src/project_run.c
     src/startup_window.c
@@ -1544,6 +1557,10 @@ set(OWL_CORE_SRCS
     # multi-tours, aucune native mockee. Le jar et resolve_redirect sont
     # static : la native est le seul point d'entree reel.
     src/internal_tests/http_jar_redirect_test.c
+    # Split des deux timeouts du client : connexion vs reponse
+    # bornees distinctement. connect_tcp et le chemin recv sont static,
+    # exposes via des hooks ; sockets loopback + blackhole, 100 % C-heap.
+    src/internal_tests/http_timeout_split_test.c
     # Serveur HTTP, phase A0.1 : socket serveur a echeances
     # (poll/WSAPoll) + transport HTTP/1.1 sur llhttp. Aucune native, aucune
     # surface de langage — ce module ne connait pas la VM.
@@ -1596,6 +1613,11 @@ set(OWL_CORE_SRCS
     # runtime (survit au reset de compilation) + bout-en-bout minimal
     # (compile surRequete -> route -> handler -> reponse, MoiMême = reponse).
     src/http_service_runtime.c
+    #  — registre runtime des ressources projet EMBARQUEES
+    # (store clE par nom de fichier). Chemin parallele aux assets HTTP embarques :
+    # peuple au demarrage de l'exe owl-build, relu par les natives *Ressource
+    # avant toute lecture disque. Vide en owl run/test -> fallback disque.
+    src/resource_runtime.c
     #  — cache de cles JWKS (rotation) + fetch cache-first borne sur le
     # chemin d'auth JWT. Touche uniquement par le thread VM (aucun verrou).
     src/jwks_cache.c

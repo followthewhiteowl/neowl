@@ -1,0 +1,60 @@
+// @sujet : fEstUneImage
+// @résumé : Indique si un fichier sur disque ou un buffer en mémoire correspond à une image, par analyse des octets d'en-tête (signature). Reconnaît les formats courants (PNG, JPEG, GIF, BMP, WebP, TIFF, icônes). Le test porte sur le contenu réel, pas sur l'extension : un fichier mal nommé est correctement détecté, et un fichier texte renommé en .png reste non-image.
+
+
+// Cas A : buffers aux signatures d'image reconnues — détection positive.
+PROCEDURE PUBLIQUE scenario_festuneimage_signatures_reconnues()
+	// PNG : octets 137 80 78 71 13 10 26 10
+	sPNG   est une chaîne = Caract(137) + "PNG" + Caract(13) + Caract(10) + Caract(26) + Caract(10)
+	bufPNG est un buffer  = ChaîneVersBuffer(sPNG, encLatin1)
+	dbgVérifieVrai(fEstUneImage(bufPNG), "signature PNG reconnue")
+
+	// JPEG : octets 255 216 255
+	sJPEG   est une chaîne = Caract(255) + Caract(216) + Caract(255) + Caract(224)
+	bufJPEG est un buffer  = ChaîneVersBuffer(sJPEG, encLatin1)
+	dbgVérifieVrai(fEstUneImage(bufJPEG), "signature JPEG reconnue")
+
+	// GIF : "GIF89a" (ASCII pur)
+	bufGIF est un buffer = ChaîneVersBuffer("GIF89a", encLatin1)
+	dbgVérifieVrai(fEstUneImage(bufGIF), "signature GIF reconnue")
+
+	// BMP : "BM"
+	bufBMP est un buffer = ChaîneVersBuffer("BMxxxx", encLatin1)
+	dbgVérifieVrai(fEstUneImage(bufBMP), "signature BMP reconnue")
+FIN
+
+
+// Cas B : contenu non-image — détection négative.
+PROCEDURE PUBLIQUE scenario_festuneimage_non_image()
+	bufTexte est un buffer = ChaîneVersBuffer("Ceci est du texte brut, pas une image.", encLatin1)
+	dbgVérifieFaux(fEstUneImage(bufTexte), "du texte n'est pas une image")
+FIN
+
+
+// Cas C : fichier sur disque — l'analyse porte sur le contenu, pas sur l'extension.
+PROCEDURE PUBLIQUE scenario_festuneimage_fichier_disque()
+	sPNG        est une chaîne = Caract(137) + "PNG" + Caract(13) + Caract(10) + Caract(26) + Caract(10)
+	bufPNG      est un buffer  = ChaîneVersBuffer(sPNG, encLatin1)
+	cheminImage est une chaîne = fRépertoireTemp() + "owl_2720_image.dat"
+	fSauveBuffer(cheminImage, bufPNG)
+	dbgVérifieVrai(fEstUneImage(cheminImage), "fichier au contenu PNG reconnu malgré l'extension .dat")
+	fSupprime(cheminImage)
+
+	cheminTexte est une chaîne = fRépertoireTemp() + "owl_2720_texte.png"
+	fSauveTexte(cheminTexte, "du texte déguisé en .png")
+	dbgVérifieFaux(fEstUneImage(cheminTexte), "fichier texte renommé .png reste non-image")
+	fSupprime(cheminTexte)
+FIN
+
+
+// Cas limite : fichier inexistant — non-image (aucune signature lisible).
+PROCEDURE PRIVÉE scenario_festuneimage_edge_inexistant()
+	dbgVérifieFaux(fEstUneImage("ce_fichier_nexiste_pas_2720.png"), "fichier absent : non-image")
+FIN
+
+
+// Cas limite : buffer vide — non-image.
+PROCEDURE PRIVÉE scenario_festuneimage_edge_vide()
+	bufVide est un buffer = ChaîneVersBuffer("", encLatin1)
+	dbgVérifieFaux(fEstUneImage(bufVide), "buffer vide : non-image")
+FIN

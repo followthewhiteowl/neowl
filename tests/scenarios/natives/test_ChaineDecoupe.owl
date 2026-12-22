@@ -16,8 +16,8 @@ FIN
 // Forme méthode équivalente : la chaîne réceptrice fournit le premier argument.
 // Pratique pour le chaînage avec d'autres méthodes de chaîne.
 PROCEDURE scenario_forme_methode()
-	sLigne est une chaîne = "a,b,c"
-	parts est un tableau de chaînes = sLigne.Decoupe(",")
+	sLigne est une chaîne            = "a,b,c"
+	parts  est un tableau de chaînes = sLigne.Decoupe(",")
 	dbgVérifieEgalité(parts..Occurrence, 3)
 	dbgVérifieEgalité(parts[2], "b")
 FIN
@@ -97,8 +97,8 @@ FIN
 // Le retour chariot peut servir de séparateur, par exemple pour traiter ligne
 // par ligne le contenu d'un fichier texte.
 PROCEDURE scenario_separateur_retour_chariot()
-	contenu est une chaîne = "ligne1" + LF + "ligne2" + LF + "ligne3"
-	parts est un tableau de chaînes = ChaîneDécoupe(contenu, LF)
+	contenu est une chaîne            = "ligne1" + LF + "ligne2" + LF + "ligne3"
+	parts   est un tableau de chaînes = ChaîneDécoupe(contenu, LF)
 	dbgVérifieEgalité(parts..Occurrence, 3)
 	dbgVérifieEgalité(parts[2], "ligne2")
 FIN

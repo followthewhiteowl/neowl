@@ -17,12 +17,12 @@ FIN
 PROCEDURE scenario_declaration_inline_avec_props()
 	ICN_Custom est une Icône = {
 		icones.save,
-		Couleur  = rouge,
+		Couleur  = Rouge,
 		Rotation = 90,
 		Forme    = formeCercle
 	}
 	dbgVérifieVrai(ICN_Custom..Valide, "Icone inline initialisée valide")
-	dbgVérifieEgalité(ICN_Custom..Couleur, rouge, "Couleur appliquée dès init")
+	dbgVérifieEgalité(ICN_Custom..Couleur, Rouge, "Couleur appliquée dès init")
 	dbgVérifieEgalité(ICN_Custom..Rotation, 90, "Rotation appliquée dès init")
 	dbgVérifieEgalité(ICN_Custom..Forme, formeCercle, "Forme appliquée dès init")
 FIN
@@ -34,9 +34,9 @@ PROCEDURE scenario_svg_depuis_chemin_disque()
 	ICN_Custom est une Icône = "./tests/runtime/fixtures/sample_icone.svg"
 	dbgVérifieVrai(ICN_Custom..Valide, "Icone chargée depuis path disque est valide")
 	dbgVérifieVrai(Contient(ICN_Custom..Icone, "<svg") OU Contient(ICN_Custom..Icone, "<path"), "SVG chargé contient markup attendu")
-	ICN_Custom..Couleur  = rouge
+	ICN_Custom..Couleur  = Rouge
 	ICN_Custom..Rotation = 90
-	dbgVérifieEgalité(ICN_Custom..Couleur, rouge, "Couleur appliquée après chargement path")
+	dbgVérifieEgalité(ICN_Custom..Couleur, Rouge, "Couleur appliquée après chargement path")
 	dbgVérifieEgalité(ICN_Custom..Rotation, 90, "Rotation appliquée après chargement path")
 FIN
 
@@ -44,13 +44,13 @@ FIN
 // Cas D : SVG inline via chaîne contenant directement le markup SVG. La coerce
 // chaîne → Icone détecte le markup SVG et initialise l'icône directement.
 PROCEDURE scenario_svg_inline_via_chaine()
-	sSVG est une chaîne = `<svg viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'><circle cx='12' cy='12' r='10' fill='currentColor'/></svg>`
-	ICN_Inline est une Icône = sSVG
+	sSVG       est une chaîne = `<svg viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'><circle cx='12' cy='12' r='10' fill='currentColor'/></svg>`
+	ICN_Inline est une Icône  = sSVG
 	dbgVérifieVrai(ICN_Inline..Valide, "Icone chargée depuis SVG inline est valide")
 	dbgVérifieVrai(Contient(ICN_Inline..Icone, "<svg") ET Contient(ICN_Inline..Icone, "<circle"), "SVG inline préservé")
-	ICN_Inline..Couleur = bleu
+	ICN_Inline..Couleur = Bleu
 	ICN_Inline..Forme   = formeCercle
-	dbgVérifieEgalité(ICN_Inline..Couleur, bleu, "Couleur appliquée après init inline")
+	dbgVérifieEgalité(ICN_Inline..Couleur, Bleu, "Couleur appliquée après init inline")
 	dbgVérifieEgalité(ICN_Inline..Forme, formeCercle, "Forme appliquée après init inline")
 FIN
 
@@ -59,10 +59,10 @@ FIN
 // préserve l'état et les customisations de l'icône source.
 PROCEDURE scenario_copie_icone()
 	ICN_Source est une Icône = icones.save
-	ICN_Source..Couleur = bleu
+	ICN_Source..Couleur = Bleu
 	ICN_Backup est une Icône = ICN_Source
 	dbgVérifieVrai(ICN_Backup..Valide, "Copie valide")
-	dbgVérifieEgalité(ICN_Backup..Couleur, bleu, "Couleur préservée lors de la copie")
+	dbgVérifieEgalité(ICN_Backup..Couleur, Bleu, "Couleur préservée lors de la copie")
 FIN
 
 
@@ -70,10 +70,10 @@ FIN
 // vers '..Icone', et préserve les customisations (Couleur, Rotation, Forme).
 PROCEDURE scenario_reassignation_preserve_customisations()
 	ICN_Save est une Icône = icones.save
-	ICN_Save..Couleur  = rouge
+	ICN_Save..Couleur  = Rouge
 	ICN_Save..Rotation = 45
 	ICN_Save           = icones.delete
-	dbgVérifieEgalité(ICN_Save..Couleur, rouge, "Couleur préservée après réassignation")
+	dbgVérifieEgalité(ICN_Save..Couleur, Rouge, "Couleur préservée après réassignation")
 	dbgVérifieEgalité(ICN_Save..Rotation, 45, "Rotation préservée après réassignation")
 FIN
 
@@ -81,8 +81,8 @@ FIN
 // Cas G : récupération du SVG brut via ..Icone (équivalent de Image..Image
 // pour buffer). Retourne le markup SVG complet sous forme de chaîne.
 PROCEDURE scenario_get_svg_raw_via_prop_icone()
-	ICN_Save est une Icône = icones.save
-	sSVG est une chaîne = ICN_Save..Icone
+	ICN_Save est une Icône  = icones.save
+	sSVG     est une chaîne = ICN_Save..Icone
 	dbgVérifieVrai(Contient(sSVG, "<svg") OU Contient(sSVG, "<path") OU Contient(sSVG, "currentColor"), "SVG raw contient markup attendu")
 FIN
 
@@ -91,10 +91,10 @@ FIN
 // Les props Couleur, Rotation, Forme sont en lecture-écriture.
 PROCEDURE scenario_mutation_props_apres_creation()
 	ICN_Test est une Icône = icones.save
-	ICN_Test..Couleur  = bleu
+	ICN_Test..Couleur  = Bleu
 	ICN_Test..Rotation = 45
 	ICN_Test..Forme    = formeAucune
-	dbgVérifieEgalité(ICN_Test..Couleur, bleu, "Couleur muable")
+	dbgVérifieEgalité(ICN_Test..Couleur, Bleu, "Couleur muable")
 	dbgVérifieEgalité(ICN_Test..Rotation, 45, "Rotation muable")
 	dbgVérifieEgalité(ICN_Test..Forme, formeAucune, "Forme muable")
 FIN
@@ -122,7 +122,7 @@ FIN
 // Cas L : conversion Icone vers Image via IconeVersImage.
 // Permet de rasteriser une icône pour ensuite la sauvegarder en PNG/JPEG.
 PROCEDURE scenario_icone_vers_image()
-	ICN_Save est une Icône = icones.save
+	ICN_Save   est une Icône = icones.save
 	IMG_Render est une Image = IconeVersImage(ICN_Save)
 	dbgVérifieVrai(IMG_Render..Valide, "IconeVersImage retourne Image valide")
 FIN
@@ -167,12 +167,12 @@ FIN
 // Edge case privé : couleur avec plusieurs valeurs prédéfinies.
 PROCEDURE PRIVÉE scenario_edge_couleur_variantes()
 	ICN_Test est une Icône = icones.save
-	ICN_Test..Couleur = rouge
-	dbgVérifieEgalité(ICN_Test..Couleur, rouge, "Couleur rouge")
-	ICN_Test..Couleur = bleu
-	dbgVérifieEgalité(ICN_Test..Couleur, bleu, "Couleur bleu")
-	ICN_Test..Couleur = vert
-	dbgVérifieEgalité(ICN_Test..Couleur, vert, "Couleur vert")
+	ICN_Test..Couleur = Rouge
+	dbgVérifieEgalité(ICN_Test..Couleur, Rouge, "Couleur rouge")
+	ICN_Test..Couleur = Bleu
+	dbgVérifieEgalité(ICN_Test..Couleur, Bleu, "Couleur bleu")
+	ICN_Test..Couleur = Vert
+	dbgVérifieEgalité(ICN_Test..Couleur, Vert, "Couleur vert")
 	ICN_Test..Couleur = Noir
 	dbgVérifieEgalité(ICN_Test..Couleur, Noir, "Couleur noir")
 FIN
@@ -180,9 +180,9 @@ FIN
 
 // Edge case privé : ..CouleurModifiable en lecture seule (dérivé du SVG).
 PROCEDURE PRIVÉE scenario_edge_couleur_modifiable_readonly()
-	ICN_Test est une Icône = icones.save
+	ICN_Test    est une Icône  = icones.save
 	bModifiable est un booléen = ICN_Test..CouleurModifiable
-	bResultat est un booléen = bModifiable OU PAS bModifiable
+	bResultat   est un booléen = bModifiable OU PAS bModifiable
 	dbgVérifieVrai(bResultat, "CouleurModifiable est booléen")
 FIN
 
@@ -190,8 +190,8 @@ FIN
 // Edge case privé : copie multiple en chaîne (A -> B -> C).
 PROCEDURE PRIVÉE scenario_edge_copie_chaine()
 	ICN_A est une Icône = icones.save
-	ICN_A..Couleur = rouge
+	ICN_A..Couleur = Rouge
 	ICN_B est une Icône = ICN_A
 	ICN_C est une Icône = ICN_B
-	dbgVérifieEgalité(ICN_C..Couleur, rouge, "Couleur propagée via copie chaînée")
+	dbgVérifieEgalité(ICN_C..Couleur, Rouge, "Couleur propagée via copie chaînée")
 FIN

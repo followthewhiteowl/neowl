@@ -1,0 +1,10 @@
+// Classe dont le constructeur exige un argument obligatoire, utilisee
+// comme type d'un membre-objet dans XzConteneurArg (cf. main.owl).
+XzWidgetArg est une Classe
+PUBLIC
+	nId est un entier
+
+	PROCEDURE Constructeur(id est un entier)
+		:nId = id
+	FIN
+FIN

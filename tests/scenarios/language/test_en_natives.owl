@@ -56,7 +56,7 @@ PROCEDURE PUBLIQUE scenario_string_to_integer()
 	dbgCheckEqual(n, 42, "StringToInteger converts '42' to integer 42")
 	sNeg is a string   = "-7"
 	nNeg is an integer = StringToInteger(sNeg)
-	dbgCheckEqual(nNeg,-7, "StringToInteger converts '-7' to integer -7")
+	dbgCheckEqual(nNeg, -7, "StringToInteger converts '-7' to integer -7")
 FIN
 
 PROCEDURE PUBLIQUE scenario_valr()

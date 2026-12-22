@@ -1,7 +1,7 @@
 // EN class declared with the English copula `is a class` (not `est une Class`).
 cWidget is a Class
 PUBLIC
-	nWidth is an integer
+	nWidth  is an integer
 	nHeight is an integer
 
 	PROCEDURE Constructeur(w is an integer, h is an integer)

@@ -37,7 +37,7 @@ FIN
 // le gradient s'effondre vers 0 ; symétriquement vers -1 pour une grande
 // valeur négative. Tolérance nécessaire (saturation asymptotique).
 PROCEDURE PRIVÉE scenario_edge_saturation_valeurs_extremes()
-	ta est un Tenseur = Tenseur([50.0,-50.0])
+	ta est un Tenseur = Tenseur([50.0, -50.0])
 	tr est un Tenseur = ta.Tanh()
 	tr.Rétropropage()
 	dbgVérifieVrai(Abs(tr..Valeur[1] - 1.0) < 0.0001, "Tanh(50.0) proche de 1.0")

@@ -1,0 +1,9 @@
+// Teste l'ISOLATION : `ProcSub` n'est déclarée que dans le
+// voisin de la frontière imbriquée `sub/`, jamais dans celle du parent.
+// Si elle se résout depuis ici, la frontière a fui -- la compilation de
+// ce fichier (via `owl test` depuis parent/) doit échouer sur un symbole
+// introuvable, jamais réussir.
+dbgVérifieEgalité(ProcParent(), "parent", "le compagnon du parent reste résoluble")
+dbgVérifieEgalité(ProcSub(), "sub", "ProcSub ne devrait jamais être résoluble depuis le parent")
+
+dbgBilanTest()

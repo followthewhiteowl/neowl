@@ -1,0 +1,40 @@
+// @sujet : styleAgenda, Agenda..Style, Organizer
+// @résumé : au montage d'une fenêtre, la surcharge styleAgenda posée AVANT
+// que le widget n'existe (top-level fenêtre) est poussée vers le widget réel
+// — le style EFFECTIF du widget monté reflète la surcharge, pas seulement le
+// modèle. Sans styleAgenda posé, le rendu reste celui par défaut.
+//
+// Ressources DSL : FEN_AgendaStyleMontage.owl (styleAgenda posé) et
+// FEN_AgendaDefautMontage.owl (témoin sans surcharge), voisines.
+//
+// Note : TestModeHeadless(Faux) est requis pour monter le widget réel (hors
+// écran). En headless pur le widget est NULL et toute divergence
+// style/modèle serait invisible.
+
+TestModeHeadless(Faux)
+
+
+PROCEDURE PUBLIQUE scenario_style_agenda_effectif_reflete_la_surcharge_au_montage()
+	OuvreSoeur(FEN_AgendaStyleMontage)
+	Temporise(50)
+
+	// Descripteur du style EFFECTIF lu SUR LE WIDGET monté : hauteur d'entête,
+	// largeur de gouttière, arrondi de carte — dans cet ordre.
+	sEtat est une chaîne = __DebugAgendaStyle(AGE_StyleMontage)
+	dbgVérifieEgalité(sEtat, "80|70|2",
+	"le style effectif du widget monté reflète la surcharge posée avant montage")
+
+	Ferme(FEN_AgendaStyleMontage)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_style_agenda_defaut_inchange_sans_surcharge()
+	OuvreSoeur(FEN_AgendaDefautMontage)
+	Temporise(50)
+
+	sEtat est une chaîne = __DebugAgendaStyle(AGE_DefautMontage)
+	dbgVérifieEgalité(sEtat, "56|59|7",
+	"sans styleAgenda posé, le style effectif du widget reste celui par défaut")
+
+	Ferme(FEN_AgendaDefautMontage)
+FIN

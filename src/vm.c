@@ -2079,6 +2079,9 @@ void vm_init(void) {
     vm.window_stack_capacity = 0;
     vm.next_instance_id      = 0;
 
+    /*  : sortie console observable produite par le programme. */
+    vm.console_output_count  = 0;
+
     /*  lot D : stack runtime des Etats vivants. */
     vm.etat_stack            = NULL;
     vm.etat_stack_count      = 0;
@@ -2905,6 +2908,7 @@ static bool exc_top_handler_in_scope(int exitFrame) {
 static bool call_value(Value callee, int argCount);
 static Value value_deep_clone(Value v);
 static void instance_copy_defaults(Table* from, ObjInstance* instance);
+static bool auto_instantiate_members(ObjClass* klass, ObjInstance* instance);
 
 /*  — produit une copie FRAICHE d'un tableau par defaut (template
  * baken a la compilation pour `tableau DE <Type> = []`). Indispensable pour que
@@ -3176,6 +3180,11 @@ static bool call_value(Value callee, int argCount) {
                     k = k->superclass;
                 }
                 instance_copy_defaults(&klass->defaults, instance);
+
+                /*  — auto-instancie les membres-objets non-nullable a
+                 * constructeur par defaut (chaine d'heritage incluse), avant le
+                 * constructeur pour qu'il puisse les utiliser. */
+                if (!auto_instantiate_members(klass, instance)) return false;
 
                 /* Look for constructor (method with same name as class) */
                 Value constructor;
@@ -3766,6 +3775,47 @@ static void instance_copy_defaults(Table* from, ObjInstance* instance) {
         table_set(&instance->fields, e->key, cloned);
         if (IS_OBJ(cloned)) vm_pop();
     }
+}
+
+/*  — auto-instancie les membres-objets non-nullable (constructeur par
+ * defaut) declares sur `klass` et ses ancetres. Appele a la construction du
+ * porteur, APRES instance_copy_defaults et AVANT le constructeur (parite avec
+ * l'auto-init des champs Structure et des variables locales de type classe).
+ *
+ * `instance` est deja racine sur la pile de l'appelant (OBJ_CLASS l'y pose
+ * avant la copie des defaults). La resolution de la classe cible est faite par
+ * NOM a cet instant (lazy) : son global peut n'etre defini qu'apres celui du
+ * porteur selon l'ordre inter-fichiers (le tri topologique de project_run ne
+ * couvre que l'heritage, pas les types de membre). Au moment ou une instance
+ * est reellement construite, tous les globals classe du projet existent.
+ *
+ * Un cycle de membres-objets tous non-nullable est refuse a la COMPILATION
+ * (compiler_validate_object_member_acyclicity), cablee sur TOUS les chemins
+ * (--check, owl run, owl test) : aucun cycle genuinement infini n'atteint le
+ * runtime. Le garde FRAMES_MAX de run() reste le filet ultime. */
+static bool auto_instantiate_members(ObjClass* klass, ObjInstance* instance) {
+    for (ObjClass* k = klass; k != NULL; k = k->superclass) {
+        for (int i = 0; i < k->autoMembers.capacity; i++) {
+            Entry* e = &k->autoMembers.entries[i];
+            if (e->key == NULL) continue;
+            if (!IS_STRING(e->value)) continue;
+            ObjString* fieldName = e->key;
+            ObjString* className = AS_STRING(e->value);
+            Value classVal;
+            if (!vm_globals_canon_get(className, &classVal, NULL)) continue;
+            if (!IS_CLASS(classVal)) continue;
+            /* Construit le membre : push callee + 0 arg, run reentrant,
+             * resultat au sommet (consomme le callee). */
+            vm_push(classVal);
+            if (vm_call_reentrant(classVal, 0) != INTERPRET_OK) {
+                return false;
+            }
+            Value memberInstance = vm_peek(0);  /* reste racine pendant table_set */
+            table_set(&instance->fields, fieldName, memberInstance);
+            vm_pop();  /* memberInstance */
+        }
+    }
+    return true;
 }
 
 /* Flexible string matching used by OP_STRING_MATCH (operators ~=, ~~, [=, =],
@@ -4599,6 +4649,7 @@ static InterpretResult run(void) {
         [OP_SET_GLOBAL] = &&L_OP_SET_GLOBAL,
         [OP_SET_LOCAL] = &&L_OP_SET_LOCAL,
         [OP_STATIC_FIELD] = &&L_OP_STATIC_FIELD,
+        [OP_AUTO_MEMBER] = &&L_OP_AUTO_MEMBER,
         [OP_STRING_CHAR_AT] = &&L_OP_STRING_CHAR_AT,
         [OP_BUFFER_BYTE_SET] = &&L_OP_BUFFER_BYTE_SET,
         [OP_STRING_MATCH] = &&L_OP_STRING_MATCH,
@@ -11506,6 +11557,31 @@ static InterpretResult run(void) {
                 ObjClass* klass = AS_CLASS(klassVal);
                 table_set(&klass->staticFields, fieldName, val);
                 vm_pop(); /* val (apres table_set) */
+                DISPATCH();
+            }
+
+            VM_CASE(OP_AUTO_MEMBER): {
+                /*  — enregistre un membre-objet auto-instancie sur la
+                 * classe au sommet de pile (inchangee). Operandes : nom du
+                 * membre + nom de la classe a instancier (deux constantes
+                 * ObjString). A la construction du porteur, OBJ_CLASS construit
+                 * ces membres (constructeur par defaut) avant d'appeler le
+                 * constructeur. La classe cible est resolue par NOM a la
+                 * construction (lazy) : son global peut ne pas exister encore au
+                 * moment de la declaration du porteur (ordre inter-fichiers). */
+                uint16_t fieldIdx = READ_CONST_IDX();
+                uint16_t classIdx = READ_CONST_IDX();
+                ObjString* fieldName = AS_STRING(
+                    frame->function->chunk->constants.values[fieldIdx]);
+                Value className =
+                    frame->function->chunk->constants.values[classIdx];
+                Value klassVal = vm_peek(0);
+                if (!IS_CLASS(klassVal)) {
+                    owl_emit_runtime_error(E_RT_STATIC_FIELD_NEEDS_CLASS, NULL);
+                    return INTERPRET_RUNTIME_ERROR;
+                }
+                ObjClass* klass = AS_CLASS(klassVal);
+                table_set(&klass->autoMembers, fieldName, className);
                 DISPATCH();
             }
 

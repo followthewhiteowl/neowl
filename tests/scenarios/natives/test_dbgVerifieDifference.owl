@@ -69,7 +69,7 @@ PROCEDURE PRIVÉE scenario_edge_zero_vs_entier()
 	// Vérifier qu'il est bien traité comme distinct d'autres entiers
 
 	dbgVérifieDifférence(0, 1, "Zero vs un")
-	dbgVérifieDifférence(0,-1, "Zero vs moins un")
+	dbgVérifieDifférence(0, -1, "Zero vs moins un")
 	dbgVérifieDifférence(0, 1000, "Zero vs grand entier")
 FIN
 

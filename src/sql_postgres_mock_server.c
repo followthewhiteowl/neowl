@@ -36,6 +36,8 @@ struct PostgresMockServer {
     char           last_password[256];
     char           last_parse_sql[1024];
     char           last_bind_param0[1024];
+    int            reply_numeric;        /* 1 => repond colonne numeric au lieu de « n int4 » */
+    char           reply_numeric_text[64];
 };
 
 /* ================================================================
@@ -160,6 +162,44 @@ static void mock_send_data_row_int(mock_socket_t s, int value) {
     send_buffer_free(s, &out);
 }
 
+/* RowDescription pour 1 colonne "x" numeric (OID 1700). */
+static void mock_send_row_description_numeric(mock_socket_t s) {
+    OwlBeBuffer out; owl_be_buffer_init(&out, 64);
+    size_t off = postgres_msg_begin(&out, 'T');
+    owl_be_buffer_write_u16(&out, 1);  /* nFields = 1 */
+    owl_be_buffer_write_cstring(&out, "x");
+    owl_be_buffer_write_i32(&out, 0);          /* tableOid */
+    owl_be_buffer_write_i16(&out, 0);          /* columnAttrNum */
+    owl_be_buffer_write_i32(&out, 1700);       /* dataTypeOid = NUMERIC */
+    owl_be_buffer_write_i16(&out, -1);         /* typeLen = variable */
+    owl_be_buffer_write_i32(&out, -1);         /* typeModifier */
+    owl_be_buffer_write_i16(&out, 0);          /* formatCode = 0 (text) */
+    postgres_msg_end(&out, off);
+    send_buffer_free(s, &out);
+}
+
+static void mock_send_data_row_text(mock_socket_t s, const char* text) {
+    OwlBeBuffer out; owl_be_buffer_init(&out, 32);
+    size_t off = postgres_msg_begin(&out, 'D');
+    owl_be_buffer_write_u16(&out, 1);  /* nValues = 1 */
+    size_t n = strlen(text);
+    owl_be_buffer_write_i32(&out, (int32_t)n);  /* length du value bytes */
+    owl_be_buffer_write_bytes(&out, text, n);
+    postgres_msg_end(&out, off);
+    send_buffer_free(s, &out);
+}
+
+/* Emet le jeu RowDescription + DataRow canon selon le mode configure. */
+static void mock_send_result_rows(mock_socket_t s, const PostgresMockServer* m) {
+    if (m->reply_numeric) {
+        mock_send_row_description_numeric(s);
+        mock_send_data_row_text(s, m->reply_numeric_text);
+    } else {
+        mock_send_row_description_int4(s);
+        mock_send_data_row_int(s, 42);
+    }
+}
+
 static void mock_send_command_complete(mock_socket_t s, const char* tag) {
     OwlBeBuffer out; owl_be_buffer_init(&out, 32);
     size_t off = postgres_msg_begin(&out, 'C');
@@ -270,9 +310,8 @@ static void mock_serve_client(PostgresMockServer* m, mock_socket_t cli) {
                 m->last_query[cp] = '\0';
             }
             free(payload);
-            /* Script canon : 1 ligne avec valeur "42". */
-            mock_send_row_description_int4(cli);
-            mock_send_data_row_int(cli, 42);
+            /* Script canon : 1 ligne (int4 "42" ou numeric configure). */
+            mock_send_result_rows(cli, m);
             mock_send_command_complete(cli, "SELECT 1");
             mock_send_ready_for_query(cli);
             continue;
@@ -339,8 +378,7 @@ static void mock_serve_client(PostgresMockServer* m, mock_socket_t cli) {
               size_t off = postgres_msg_begin(&out, '2');
               postgres_msg_end(&out, off);
               send_buffer_free(cli, &out); }
-            mock_send_row_description_int4(cli);
-            mock_send_data_row_int(cli, 42);
+            mock_send_result_rows(cli, m);
             mock_send_command_complete(cli, "SELECT 1");
             mock_send_ready_for_query(cli);
             continue;
@@ -448,6 +486,12 @@ PostgresMockServer* postgres_mock_server_start(PostgresMockAuthMode mode,
         waited += 10;
     }
     return m;
+}
+
+void postgres_mock_server_set_reply_numeric(PostgresMockServer* m, const char* text) {
+    m->reply_numeric = 1;
+    snprintf(m->reply_numeric_text, sizeof(m->reply_numeric_text), "%s",
+             text ? text : "0");
 }
 
 int  postgres_mock_server_port(const PostgresMockServer* m) { return m->port; }

@@ -53,8 +53,8 @@ FIN
 // et sans perdre les boîtes associées à chaque image (vérifié via le nombre
 // total de boîtes, invariant par permutation).
 PROCEDURE PUBLIQUE scenario_melange_preserve_taille_et_nombre_total_de_boites()
-	ds est un Dataset de ImageAnnotée = ChargeImagesAnnotéesDepuisYOLO("tests/scenarios/natives/fixtures/yolo_mini")
-	tailleAvant est un entier = ds..Taille
+	ds          est un Dataset de ImageAnnotée = ChargeImagesAnnotéesDepuisYOLO("tests/scenarios/natives/fixtures/yolo_mini")
+	tailleAvant est un entier                  = ds..Taille
 
 	totalBoitesAvant est un entier = 0
 	POUR i = 1 À ds..Taille

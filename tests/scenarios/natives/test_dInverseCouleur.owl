@@ -6,10 +6,10 @@
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PUBLIQUE scenario_inversion_image_coloree()
-	img est un Image
-	couleurRouge est un entier = RVB(255, 0, 0)
+	img              est un Image
+	couleurRouge     est un entier  = RVB(255, 0, 0)
 	couleurDominante est un entier
-	ok est un booléen
+	ok               est un booléen
 
 	// Inversion d'une image rouge → cyan attendu (255-R=0, 255-G=255, 255-B=255)
 	img = dCréeImage(100, 100, couleurRouge)
@@ -22,11 +22,11 @@ PROCEDURE PUBLIQUE scenario_inversion_image_coloree()
 FIN
 
 PROCEDURE PUBLIQUE scenario_inversion_blanc_vers_noir()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurNoir est un entier = RVB(0, 0, 0)
+	img              est un Image
+	couleurBlanc     est un entier  = RVB(255, 255, 255)
+	couleurNoir      est un entier  = RVB(0, 0, 0)
 	couleurDominante est un entier
-	ok est un booléen
+	ok               est un booléen
 
 	// Blanc (255, 255, 255) inversé → noir (0, 0, 0)
 	img = dCréeImage(80, 80, couleurBlanc)
@@ -38,11 +38,11 @@ PROCEDURE PUBLIQUE scenario_inversion_blanc_vers_noir()
 FIN
 
 PROCEDURE PUBLIQUE scenario_inversion_gris_neutre()
-	img est un Image
-	couleurGris128 est un entier = RVB(128, 128, 128)
-	couleurGris127 est un entier = RVB(127, 127, 127)
+	img              est un Image
+	couleurGris128   est un entier  = RVB(128, 128, 128)
+	couleurGris127   est un entier  = RVB(127, 127, 127)
 	couleurDominante est un entier
-	ok est un booléen
+	ok               est un booléen
 
 	// Gris 128 (milieu de 0-255) inversé → gris 127 (255-128=127)
 	img = dCréeImage(60, 60, couleurGris128)
@@ -54,11 +54,11 @@ PROCEDURE PUBLIQUE scenario_inversion_gris_neutre()
 FIN
 
 PROCEDURE PUBLIQUE scenario_double_inversion_idempotence()
-	img est un Image
-	couleurVert est un entier = RVB(0, 255, 0)
+	img                         est un Image
+	couleurVert                 est un entier  = RVB(0, 255, 0)
 	couleurDominanteApresDouble est un entier
-	ok1 est un booléen
-	ok2 est un booléen
+	ok1                         est un booléen
+	ok2                         est un booléen
 
 	// Inverser deux fois → retour à la couleur initiale (idempotence)
 	img = dCréeImage(70, 70, couleurVert)
@@ -76,7 +76,7 @@ FIN
 
 PROCEDURE PRIVÉE scenario_edge_image_non_initialisee()
 	img est un Image
-	ok est un booléen
+	ok  est un booléen
 
 	// Inversion échoue si image non initialisée (Hauteur/Largeur = 0)
 	ok = dInverseCouleur(img)
@@ -85,11 +85,11 @@ PROCEDURE PRIVÉE scenario_edge_image_non_initialisee()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_inversion_noir_vers_blanc()
-	img est un Image
-	couleurNoir est un entier = RVB(0, 0, 0)
-	couleurBlanc est un entier = RVB(255, 255, 255)
+	img              est un Image
+	couleurNoir      est un entier  = RVB(0, 0, 0)
+	couleurBlanc     est un entier  = RVB(255, 255, 255)
 	couleurDominante est un entier
-	ok est un booléen
+	ok               est un booléen
 
 	// Noir (0, 0, 0) inversé → blanc (255, 255, 255) (symétrie avec scenario blanc)
 	img = dCréeImage(50, 50, couleurNoir)
@@ -101,9 +101,9 @@ PROCEDURE PRIVÉE scenario_edge_inversion_noir_vers_blanc()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_inversion_pixel_unique()
-	img est un Image
-	couleurBleu est un entier = RVB(0, 0, 255)
-	ok est un booléen
+	img         est un Image
+	couleurBleu est un entier  = RVB(0, 0, 255)
+	ok          est un booléen
 
 	// Inversion sur image 1x1 (cas limite minimal)
 	img = dCréeImage(1, 1, couleurBleu)

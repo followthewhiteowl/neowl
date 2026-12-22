@@ -6,7 +6,7 @@
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PUBLIQUE scenario_stylo_couleur_simple()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
 	couleurRouge est un entier = RVB(255, 0, 0)
 	pixelCentral est un entier
@@ -24,9 +24,9 @@ PROCEDURE PUBLIQUE scenario_stylo_couleur_simple()
 FIN
 
 PROCEDURE PUBLIQUE scenario_stylo_trait_epais()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurBleu est un entier = RVB(0, 0, 255)
+	couleurBleu  est un entier = RVB(0, 0, 255)
 	pixelCentral est un entier
 
 	// Stylo bleu, trait plein, largeur 5 pixels
@@ -42,12 +42,12 @@ PROCEDURE PUBLIQUE scenario_stylo_trait_epais()
 FIN
 
 PROCEDURE PUBLIQUE scenario_stylo_tiret()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurVert est un entier = RVB(0, 255, 0)
-	pixelA est un entier
-	pixelB est un entier
-	pixelC est un entier
+	couleurVert  est un entier = RVB(0, 255, 0)
+	pixelA       est un entier
+	pixelB       est un entier
+	pixelC       est un entier
 
 	// Stylo vert, style tiret (1), largeur 2
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -65,13 +65,13 @@ PROCEDURE PUBLIQUE scenario_stylo_tiret()
 FIN
 
 PROCEDURE PUBLIQUE scenario_stylo_pointille()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
 	couleurJaune est un entier = RVB(255, 255, 0)
-	pixelA est un entier
-	pixelB est un entier
-	pixelC est un entier
-	pixelD est un entier
+	pixelA       est un entier
+	pixelB       est un entier
+	pixelC       est un entier
+	pixelD       est un entier
 
 	// Stylo jaune, style pointillé (2), largeur 1
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -90,11 +90,11 @@ PROCEDURE PUBLIQUE scenario_stylo_pointille()
 FIN
 
 PROCEDURE PUBLIQUE scenario_stylo_persiste_entre_operations()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
+	img            est un Image
+	couleurBlanc   est un entier = RVB(255, 255, 255)
 	couleurMagenta est un entier = RVB(255, 0, 255)
-	pixelLigne1 est un entier
-	pixelLigne2 est un entier
+	pixelLigne1    est un entier
+	pixelLigne2    est un entier
 
 	// Stylo défini une fois, réutilisé pour plusieurs opérations de dessin
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -118,9 +118,9 @@ FIN
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PRIVÉE scenario_edge_largeur_zero()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurOrange est un entier = RVB(255, 165, 0)
+	img              est un Image
+	couleurBlanc     est un entier = RVB(255, 255, 255)
+	couleurOrange    est un entier = RVB(255, 165, 0)
 	couleurDominante est un entier
 
 	// Stylo largeur 0 (edge case : ligne invisible ou largeur minimale 1)
@@ -138,9 +138,9 @@ PROCEDURE PRIVÉE scenario_edge_largeur_zero()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_style_invisible()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurCyan est un entier = RVB(0, 255, 255)
+	img              est un Image
+	couleurBlanc     est un entier = RVB(255, 255, 255)
+	couleurCyan      est un entier = RVB(0, 255, 255)
 	couleurDominante est un entier
 
 	// Stylo style 5 (invisible) : ligne ne doit PAS apparaître
@@ -157,9 +157,9 @@ PROCEDURE PRIVÉE scenario_edge_style_invisible()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_opacite_nulle()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurNoir est un entier = RVB(0, 0, 0)
+	img              est un Image
+	couleurBlanc     est un entier = RVB(255, 255, 255)
+	couleurNoir      est un entier = RVB(0, 0, 0)
 	couleurDominante est un entier
 
 	// Stylo opacité 0 (totalement transparent) : ligne ne doit PAS apparaître
@@ -176,9 +176,9 @@ PROCEDURE PRIVÉE scenario_edge_opacite_nulle()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_style_invisible_rectangle()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurCyan est un entier = RVB(0, 255, 255)
+	img              est un Image
+	couleurBlanc     est un entier = RVB(255, 255, 255)
+	couleurCyan      est un entier = RVB(0, 255, 255)
 	couleurDominante est un entier
 
 	// Stylo style 5 invisible + fond transparent : dRectangle ne doit rien tracer
@@ -195,9 +195,9 @@ PROCEDURE PRIVÉE scenario_edge_style_invisible_rectangle()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_style_invisible_cercle()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurCyan est un entier = RVB(0, 255, 255)
+	img              est un Image
+	couleurBlanc     est un entier = RVB(255, 255, 255)
+	couleurCyan      est un entier = RVB(0, 255, 255)
 	couleurDominante est un entier
 
 	// Stylo style 5 invisible + fond transparent : dCercle ne doit rien tracer
@@ -214,9 +214,9 @@ PROCEDURE PRIVÉE scenario_edge_style_invisible_cercle()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_style_invisible_arc()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurCyan est un entier = RVB(0, 255, 255)
+	img              est un Image
+	couleurBlanc     est un entier = RVB(255, 255, 255)
+	couleurCyan      est un entier = RVB(0, 255, 255)
 	couleurDominante est un entier
 
 	// Stylo style 5 invisible : dArc hérite du pen et ne doit rien tracer
@@ -233,9 +233,9 @@ PROCEDURE PRIVÉE scenario_edge_style_invisible_arc()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_style_invisible_polygone()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurCyan est un entier = RVB(0, 255, 255)
+	img              est un Image
+	couleurBlanc     est un entier = RVB(255, 255, 255)
+	couleurCyan      est un entier = RVB(0, 255, 255)
 	couleurDominante est un entier
 
 	// Stylo style 5 invisible + fond transparent : dPolygone ne doit rien tracer
@@ -252,9 +252,9 @@ PROCEDURE PRIVÉE scenario_edge_style_invisible_polygone()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_style_invisible_polyligne()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurCyan est un entier = RVB(0, 255, 255)
+	img              est un Image
+	couleurBlanc     est un entier = RVB(255, 255, 255)
+	couleurCyan      est un entier = RVB(0, 255, 255)
 	couleurDominante est un entier
 
 	// Stylo style 5 invisible : dPolyligne hérite du pen et ne doit rien tracer
@@ -271,9 +271,9 @@ PROCEDURE PRIVÉE scenario_edge_style_invisible_polyligne()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_style_invisible_corde()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurCyan est un entier = RVB(0, 255, 255)
+	img              est un Image
+	couleurBlanc     est un entier = RVB(255, 255, 255)
+	couleurCyan      est un entier = RVB(0, 255, 255)
 	couleurDominante est un entier
 
 	// Stylo style 5 invisible + fond transparent : dCorde ne doit rien tracer
@@ -290,9 +290,9 @@ PROCEDURE PRIVÉE scenario_edge_style_invisible_corde()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_style_invisible_portion()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurCyan est un entier = RVB(0, 255, 255)
+	img              est un Image
+	couleurBlanc     est un entier = RVB(255, 255, 255)
+	couleurCyan      est un entier = RVB(0, 255, 255)
 	couleurDominante est un entier
 
 	// Stylo style 5 invisible + fond transparent : dPortion ne doit rien tracer

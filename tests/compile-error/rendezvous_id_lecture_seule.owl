@@ -1,0 +1,6 @@
+// ..ID d'un RendezVous est calculé (lecture seule) : il reflète
+// l'identité attribuée par le champ Agenda qui porte le rendez-vous. Un
+// rendez-vous déclaré hors de tout Agenda n'a aucune identité à écrire.
+
+rdv est un RendezVous
+rdv..ID = "RDV-001"

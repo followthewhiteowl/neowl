@@ -3,23 +3,27 @@
 // avec la même API narrow buguée) reste trompeusement symétrique — il faut un
 // témoin externe pour révéler la corruption réelle stockée dans le registre.
 
-chemin est une chaîne = "HKEY_CURRENT_USER\SOFTWARE\OwlTestRegistre\Feat2692Utf8"
-RegistreCréeClé(chemin)
+// Le registre est un concept Windows (natives Registre* + commande `reg`).
+// Hors Windows, skip propre : rien à vérifier sur une plateforme sans registre.
+SI EnModeWindows() ALORS
+	chemin est une chaîne = "HKEY_CURRENT_USER\SOFTWARE\OwlTestRegistre\Feat2692Utf8"
+	RegistreCréeClé(chemin)
 
-// --- Sens écriture : OWL écrit, un outil externe lit la donnée brute stockée ---
-RegistreEcrit(chemin, "AccentEcrit", "café")
+	// --- Sens écriture : OWL écrit, un outil externe lit la donnée brute stockée ---
+	RegistreEcrit(chemin, "AccentEcrit", "café")
 
-resLecture est un CommandeRésultat = ExécuteCommande("reg", ["query", "HKCU\SOFTWARE\OwlTestRegistre\Feat2692Utf8", "/v", "AccentEcrit"])
-dbgVérifieVrai(resLecture..Succès, "la lecture externe de la clé réussit")
-dbgVérifieVrai(Contient(resLecture..Sortie, "café"), "la valeur stockée reste « café », pas un mojibake")
+	resLecture est un CommandeRésultat = ExécuteCommande("reg", ["query", "HKCU\SOFTWARE\OwlTestRegistre\Feat2692Utf8", "/v", "AccentEcrit"])
+	dbgVérifieVrai(resLecture..Succès, "la lecture externe de la clé réussit")
+	dbgVérifieVrai(Contient(resLecture..Sortie, "café"), "la valeur stockée reste « café », pas un mojibake")
 
-// --- Sens lecture : un outil externe écrit une donnée propre, OWL la relit ---
-resEcriture est un CommandeRésultat = ExécuteCommande("reg", ["add", "HKCU\SOFTWARE\OwlTestRegistre\Feat2692Utf8", "/v", "AccentLu", "/t", "REG_SZ", "/d", "café", "/f"])
-dbgVérifieVrai(resEcriture..Succès, "l'écriture externe de la clé réussit")
+	// --- Sens lecture : un outil externe écrit une donnée propre, OWL la relit ---
+	resEcriture est un CommandeRésultat = ExécuteCommande("reg", ["add", "HKCU\SOFTWARE\OwlTestRegistre\Feat2692Utf8", "/v", "AccentLu", "/t", "REG_SZ", "/d", "café", "/f"])
+	dbgVérifieVrai(resEcriture..Succès, "l'écriture externe de la clé réussit")
 
-sLu est une chaîne = RegistreLit(chemin, "AccentLu")
-dbgVérifieEgalité(sLu, "café", "la valeur écrite par un outil externe est relue intègre")
+	sLu est une chaîne = RegistreLit(chemin, "AccentLu")
+	dbgVérifieEgalité(sLu, "café", "la valeur écrite par un outil externe est relue intègre")
 
-RegistreSupprimeClé(chemin)
+	RegistreSupprimeClé(chemin)
+FIN
 
 dbgBilanTest()

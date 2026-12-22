@@ -1,0 +1,32 @@
+// @sujet : Champ Agenda, vue mois, Organizer
+// @résumé : en vue mois, le Champ Agenda monte un calendrier enfant dont
+// l'en-tête des jours (lun.→dim.) est à hauteur compacte et la colonne du
+// numéro de semaine est étroite, au lieu des rangées pleines par défaut du
+// widget calendrier (en-têtes « énormes »). Le test lit les dimensions RÉELLES
+// appliquées à la vue interne du calendrier enfant (pas une valeur de modèle),
+// ce qui vérifie que l'habillage a bien pris effet sur le widget monté.
+//
+// Ressource DSL : FEN_AgendaMoisChrome.owl (voisine), qui bascule le champ en
+// vue mois dans son top-level fenêtre.
+//
+// Note : TestModeHeadless(Faux) est requis pour monter le widget réel (hors
+// écran). En headless pur le widget est NULL et les dimensions mesurées
+// seraient invisibles.
+
+TestModeHeadless(Faux)
+
+
+PROCEDURE PUBLIQUE scenario_vue_mois_entete_compact_colonne_semaine_etroite()
+	OuvreSoeur(FEN_AgendaMoisChrome)
+	Temporise(50)
+
+	// Dimensions RÉELLES lues sur la vue interne du calendrier enfant monté :
+	// hauteur de la rangée d'en-tête (jours) | largeur de la colonne n° semaine.
+	// Compact = en-tête à la hauteur d'un libellé (pas 1/7 de la vue) et colonne
+	// de semaine étroite (plus de gros bloc).
+	sChrome est une chaîne = __DebugAgendaMoisChrome(AGE_MoisChrome)
+	dbgVérifieEgalité(sChrome, "24|28",
+	"la vue mois monte un en-tête de jours compact et une colonne n° de semaine étroite")
+
+	Ferme(FEN_AgendaMoisChrome)
+FIN

@@ -75,8 +75,8 @@ FEN_MenuContextuelPartage est une Fenêtre
 		FIN
 	FIN
 
-	nCopierCount est un entier = 0
-	nCollerCount est un entier = 0
+	nCopierCount    est un entier = 0
+	nCollerCount    est un entier = 0
 	nSupprimerCount est un entier = 0
 
 	PROCEDURE LireCompteursPartage()

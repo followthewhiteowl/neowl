@@ -11,7 +11,7 @@
 // Utilisation typique : valider une extension de fichier, un domaine TLD, un suffixe linguistique.
 PROCEDURE PUBLIQUE scenario_base_suffixe_present()
 	fichier est une chaîne = "document.pdf"
-	taille est un entier = ChaîneFinitPar(fichier, ".pdf")
+	taille  est un entier  = ChaîneFinitPar(fichier, ".pdf")
 
 	dbgVérifieEgalité(taille, 4, "suffixe '.pdf' matche (4 caractères)")
 	dbgVérifieVrai(taille <> 0, "idiome SI <> 0 pour détection de match")
@@ -83,7 +83,7 @@ PROCEDURE PRIVÉE scenario_edge_utf8_et_extremes()
 
 	// Très long suffixe (performance)
 	longSuffixe est une chaîne = Répète("z", 1000)
-	longChaine est une chaîne = Répète("z", 10000)
+	longChaine  est une chaîne = Répète("z", 10000)
 	dbgVérifieEgalité(ChaîneFinitPar(longChaine, longSuffixe), 1000, "suffixe 1000 chars")
 
 	// Caractères spéciaux (emoji, symboles)

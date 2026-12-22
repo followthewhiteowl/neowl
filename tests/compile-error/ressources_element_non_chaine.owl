@@ -1,0 +1,12 @@
+//  — chaque élément de `Ressources` doit être un chemin de fichier
+// (une chaîne). Un élément non-chaîne est rejeté à la compilation.
+//
+// NOTE implémentation : le snapshot capture l'état ACTUEL (champ pas encore
+// reconnu). À régénérer une fois la validation compile-time des éléments
+// posée (le message visera alors spécifiquement l'élément non-chaîne).
+AppRessourcesElementNonChaine est un Projet
+	PROPRIETES
+		Langues    = [langueFrançais]
+		Ressources = ["data/notes.txt", 42]
+	FIN
+FIN

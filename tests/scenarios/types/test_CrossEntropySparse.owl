@@ -11,9 +11,9 @@
 //                     0.09003057317038046]
 // perte = -log(0.6652409557748219) ~= 0.4076059644443803
 PROCEDURE PUBLIQUE scenario_valeur_calculee_main()
-	tLogits est un Tenseur = Tenseur([2.0, 1.0, 0.0])
+	tLogits  est un Tenseur = Tenseur([2.0, 1.0, 0.0])
 	tIndices est un Tenseur = Tenseur([0.0])
-	tPerte est un Tenseur = tLogits.EntropieCroiséeIndices(tIndices)
+	tPerte   est un Tenseur = tLogits.EntropieCroiséeIndices(tIndices)
 	dbgVérifieVrai(Abs(tPerte..Valeur[1] - 0.4076059644443803) < 0.0000001, "-log(softmax(logits)[classe 0]) ~= 0.4076059644443803")
 
 	tPerte.Rétropropage()
@@ -26,12 +26,12 @@ FIN
 // Parité forward 1D : la voie indices rend EXACTEMENT la même perte que la voie
 // one-hot construite à la main avec TenseurUnParmiN, pour les mêmes logits.
 PROCEDURE PUBLIQUE scenario_parite_1d_forward()
-	tLogitsA est un Tenseur = Tenseur([2.0, 1.0, 0.0])
-	tIndices est un Tenseur = Tenseur([0.0])
+	tLogitsA    est un Tenseur = Tenseur([2.0, 1.0, 0.0])
+	tIndices    est un Tenseur = Tenseur([0.0])
 	perteSparse est un Tenseur = tLogitsA.EntropieCroiséeIndices(tIndices)
 
-	tLogitsB est un Tenseur = Tenseur([2.0, 1.0, 0.0])
-	tCibleOH est un Tenseur = TenseurUnParmiN(tIndices, 3)
+	tLogitsB    est un Tenseur = Tenseur([2.0, 1.0, 0.0])
+	tCibleOH    est un Tenseur = TenseurUnParmiN(tIndices, 3)
 	perteOneHot est un Tenseur = tLogitsB.EntropieCroisée(tCibleOH)
 
 	dbgVérifieEgalité(perteSparse..Valeur[1], perteOneHot..Valeur[1], "perte indices == perte one-hot (forward 1D, égalité exacte)")
@@ -43,12 +43,12 @@ FIN
 PROCEDURE PUBLIQUE scenario_parite_1d_backward()
 	tIndices est un Tenseur = Tenseur([0.0])
 
-	tLogitsA est un Tenseur = Tenseur([2.0, 1.0, 0.0])
+	tLogitsA    est un Tenseur = Tenseur([2.0, 1.0, 0.0])
 	perteSparse est un Tenseur = tLogitsA.EntropieCroiséeIndices(tIndices)
 	perteSparse.Rétropropage()
 
-	tLogitsB est un Tenseur = Tenseur([2.0, 1.0, 0.0])
-	tCibleOH est un Tenseur = TenseurUnParmiN(tIndices, 3)
+	tLogitsB    est un Tenseur = Tenseur([2.0, 1.0, 0.0])
+	tCibleOH    est un Tenseur = TenseurUnParmiN(tIndices, 3)
 	perteOneHot est un Tenseur = tLogitsB.EntropieCroisée(tCibleOH)
 	perteOneHot.Rétropropage()
 
@@ -62,13 +62,13 @@ FIN
 // indices [0, 2]. Même perte moyenne entre voie indices et voie one-hot.
 PROCEDURE PUBLIQUE scenario_parite_2d_forward()
 	matLogits est une Matrice = [[2.0, 1.0, 0.0], [0.0, 1.0, 2.0]]
-	tIndices est un Tenseur = Tenseur([0.0, 2.0])
+	tIndices  est un Tenseur  = Tenseur([0.0, 2.0])
 
-	tLogitsA est un Tenseur = Tenseur(matLogits)
+	tLogitsA    est un Tenseur = Tenseur(matLogits)
 	perteSparse est un Tenseur = tLogitsA.EntropieCroiséeIndices(tIndices)
 
-	tLogitsB est un Tenseur = Tenseur(matLogits)
-	tCibleOH est un Tenseur = TenseurUnParmiN(tIndices, 3)
+	tLogitsB    est un Tenseur = Tenseur(matLogits)
+	tCibleOH    est un Tenseur = TenseurUnParmiN(tIndices, 3)
 	perteOneHot est un Tenseur = tLogitsB.EntropieCroisée(tCibleOH)
 
 	dbgVérifieEgalité(perteSparse..Valeur[1], perteOneHot..Valeur[1], "perte indices == perte one-hot (forward 2D lot, égalité exacte)")
@@ -81,15 +81,15 @@ FIN
 // Parité backward 2D : gradient identique cellule par cellule (2×3).
 PROCEDURE PUBLIQUE scenario_parite_2d_backward()
 	matLogits est une Matrice = [[2.0, 1.0, 0.0], [0.0, 1.0, 2.0]]
-	tIndices est un Tenseur = Tenseur([0.0, 2.0])
+	tIndices  est un Tenseur  = Tenseur([0.0, 2.0])
 
-	tLogitsA est un Tenseur = Tenseur(matLogits)
+	tLogitsA    est un Tenseur = Tenseur(matLogits)
 	perteSparse est un Tenseur = tLogitsA.EntropieCroiséeIndices(tIndices)
 	perteSparse.Rétropropage()
 	gradA est une Matrice = tLogitsA..Gradient
 
-	tLogitsB est un Tenseur = Tenseur(matLogits)
-	tCibleOH est un Tenseur = TenseurUnParmiN(tIndices, 3)
+	tLogitsB    est un Tenseur = Tenseur(matLogits)
+	tCibleOH    est un Tenseur = TenseurUnParmiN(tIndices, 3)
 	perteOneHot est un Tenseur = tLogitsB.EntropieCroisée(tCibleOH)
 	perteOneHot.Rétropropage()
 	gradB est une Matrice = tLogitsB..Gradient
@@ -112,9 +112,9 @@ FIN
 
 // La forme anglaise .CrossEntropyIndices désigne la même perte sparse.
 PROCEDURE PUBLIQUE scenario_forme_anglaise()
-	tLogits est un Tenseur = Tenseur([2.0, 1.0, 0.0])
+	tLogits  est un Tenseur = Tenseur([2.0, 1.0, 0.0])
 	tIndices est un Tenseur = Tenseur([0.0])
-	tPerte est un Tenseur = tLogits.CrossEntropyIndices(tIndices)
+	tPerte   est un Tenseur = tLogits.CrossEntropyIndices(tIndices)
 	dbgVérifieVrai(Abs(tPerte..Valeur[1] - 0.4076059644443803) < 0.0000001, "CrossEntropyIndices : même calcul que EntropieCroiséeIndices")
 
 	tPerte2 est un Tenseur = TensorCrossEntropyIndices(tLogits, tIndices)
@@ -125,7 +125,7 @@ FIN
 // Un indice de classe hors de [0, nbClasses[ (nbClasses = largeur des logits)
 // pose ErreurDétectée sans crasher.
 PROCEDURE PRIVÉE scenario_edge_indice_hors_bornes()
-	tLogits est un Tenseur = Tenseur([2.0, 1.0, 0.0])
+	tLogits            est un Tenseur = Tenseur([2.0, 1.0, 0.0])
 	tIndicesHorsBornes est un Tenseur = Tenseur([5.0])
 	ErreurRAZ()
 	sentinelle est un Tenseur = tLogits.EntropieCroiséeIndices(tIndicesHorsBornes)

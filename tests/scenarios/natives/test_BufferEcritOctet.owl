@@ -26,7 +26,7 @@ FIN
 // Cas C : écriture valeur hors plage, mode défaut (débordementErreur) — exception runtime levée.
 PROCEDURE PUBLIQUE scenario_hors_plage_erreur()
 	bExceptionLevee est un booléen = Faux
-	buf est un buffer = "A"
+	buf             est un buffer  = "A"
 	QUAND EXCEPTION DANS
 		BufferÉcritOctet(buf, 1, 300)
 	FAIRE
@@ -66,7 +66,7 @@ FIN
 // Cas G : mode octetFaible, valeur négative — -1 → 255 écrit.
 PROCEDURE PUBLIQUE scenario_octet_faible_negatif()
 	buf est un buffer = "A"
-	BufferÉcritOctet(buf, 1,-1, débordementOctetFaible)
+	BufferÉcritOctet(buf, 1, -1, débordementOctetFaible)
 	n est un entier = BufferLitOctet(buf, 1)
 	dbgVérifieEgalité(n, 255, "-1 octetFaible → 255 écrit (0xFF en 8 bits)")
 FIN
@@ -140,7 +140,7 @@ FIN
 // Edge case : valeur -1 en mode clamp → 0.
 PROCEDURE PRIVÉE scenario_edge_negatif_borne()
 	buf est un buffer = "X"
-	BufferÉcritOctet(buf, 1,-1, débordementBorne)
+	BufferÉcritOctet(buf, 1, -1, débordementBorne)
 	n est un entier = BufferLitOctet(buf, 1)
 	dbgVérifieEgalité(n, 0, "-1 clamp dans [0,255] → 0 écrit")
 FIN

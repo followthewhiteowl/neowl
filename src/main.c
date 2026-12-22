@@ -196,6 +196,162 @@ static bool projet_source_designates_webservice(const char* source) {
     return false;
 }
 
+/*  — le source de projet.owl designe-t-il un champ FenetreDemarrage /
+ * StartupWindow ? Miroir textuel de projet_source_designates_webservice : le
+ * champ suivi de son `=` evite le faux positif d'une introspection
+ * (`MonApp..FenetreDemarrage`). Sert UNIQUEMENT a decider l'emission du hint de
+ * guidage (point de demarrage manquant) : la capture compile-time
+ * (compiler_projet_designated_startup_window) reste la source de verite du
+ * lancement reel. */
+static bool projet_source_designates_startup_window(const char* source) {
+    if (source == NULL) return false;
+    Scanner sc;
+    scanner_init(&sc, source);
+    bool prevWasField = false;
+    for (;;) {
+        Token t = scanner_scan_token(&sc);
+        if (t.type == TOKEN_EOF) break;
+        if (prevWasField && t.type == TOKEN_EQUAL) return true;
+        prevWasField = false;
+        if (t.type == TOKEN_IDENTIFIER) {
+            char probe[32];
+            int n = scanner_strip_accents(t.start, t.length, probe, sizeof(probe));
+            if ((n == 16 && strncasecmp(probe, "FenetreDemarrage", 16) == 0) ||
+                (n == 13 && strncasecmp(probe, "StartupWindow", 13) == 0)) {
+                prevWasField = true;
+            }
+        }
+    }
+    return false;
+}
+
+/*  — cherche dans un source une instance DEMARRABLE non cablee : une
+ * declaration top-level `<Nom> est un ServiceREST` ou `<Nom> est une Fenetre`.
+ * Au premier candidat trouve, copie son nom dans `nameBuf` et pose `*isWindow`
+ * (true = Fenetre, false = ServiceREST), puis retourne true. L'article (un/une)
+ * apres EST est emis par le scanner comme filler (start==NULL) : on le saute
+ * sans perdre l'etat d'attente du type. Scan purement token-based, aucune VM. */
+static bool source_find_startable_instance(const char* source, char* nameBuf,
+                                           size_t nameBufSz, bool* isWindow) {
+    if (source == NULL) return false;
+    Scanner sc;
+    scanner_init(&sc, source);
+    const char* pendingName = NULL;   /* identifiant vu juste avant EST */
+    int         pendingLen  = 0;
+    const char* nameStart   = NULL;   /* nom retenu a la copule EST */
+    int         nameLen     = 0;
+    bool        awaitingType = false;
+    for (;;) {
+        Token t = scanner_scan_token(&sc);
+        if (t.type == TOKEN_EOF) break;
+        if (awaitingType) {
+            /* Saute l'article filler (un/une/des) emis par le scanner. */
+            if (t.start == NULL) continue;
+            bool hit = false;
+            if (t.type == TOKEN_FENETRE) {
+                *isWindow = true;
+                hit = true;
+            } else if (t.type == TOKEN_IDENTIFIER) {
+                char probe[16];
+                int n = scanner_strip_accents(t.start, t.length, probe, sizeof(probe));
+                if (n == 11 && strncasecmp(probe, "ServiceREST", 11) == 0) {
+                    *isWindow = false;
+                    hit = true;
+                }
+            }
+            awaitingType = false;
+            if (hit && nameStart != NULL) {
+                int len = nameLen;
+                if (len >= (int)nameBufSz) len = (int)nameBufSz - 1;
+                memcpy(nameBuf, nameStart, (size_t)len);
+                nameBuf[len] = '\0';
+                return true;
+            }
+            /* Pas un type demarrable : ce token peut lui-meme etre un
+             * identifiant (nom de la prochaine declaration). */
+        }
+        if (t.type == TOKEN_EST) {
+            nameStart = pendingName;
+            nameLen   = pendingLen;
+            awaitingType = true;
+            pendingName = NULL;
+        } else if (t.type == TOKEN_IDENTIFIER) {
+            pendingName = t.start;
+            pendingLen  = t.length;
+        } else {
+            pendingName = NULL;
+        }
+    }
+    return false;
+}
+
+/*  — un fichier du projet (hors test, hors projet.owl) declare-t-il
+ * une instance demarrable non cablee ? Premier candidat trouve => true + nom +
+ * nature. */
+static bool projet_find_startable_instance(Project* project, char* nameBuf,
+                                           size_t nameBufSz, bool* isWindow) {
+    for (int i = 0; i < project->fileCount; i++) {
+        if (project->files[i].isTest) continue;
+        if (is_projet_marker_name(project->files[i].name)) continue;
+        if (source_find_startable_instance(project->files[i].source, nameBuf,
+                                           nameBufSz, isWindow)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/*  — emet un hint de guidage quand un lancement projet se termine sans
+ * avoir rien lance (ni FenetreDemarrage ni WebserviceDemarrage) ALORS QU'une
+ * instance demarrable (Fenetre / ServiceREST) existe dans le projet. Repond au
+ * cas support : projet web ouvert, F9 (`owl <projet>`) sort en 0 muet faute de
+ * point de demarrage declare. Pointe la propriete exacte a ajouter dans
+ * projet.owl. Message stderr, n'altere pas le code de sortie. */
+static void projet_hint_point_demarrage(Project* project) {
+    /*  — ne guider que si le lancement n'a RIEN produit d'observable.
+     * Un top-level qui imprime (ConsoleEcrit / Trace / ConsoleErreur) ou qui
+     * ouvre une fenetre (next_instance_id > 0) a fait un vrai travail : ce
+     * n'est pas la sortie 0 muette que  veut debloquer, donc pas de
+     * hint. Mesure retenue : compteur d'appels aux natives de sortie + compteur
+     * d'instances fenetre ouvertes pendant le run. */
+    if (vm.console_output_count > 0 || vm.next_instance_id > 0) {
+        return;
+    }
+
+    /* WebserviceDemarrage est deja exclu ici (le branchement serve aurait pris
+     * le relais en amont) ; il reste a ecarter FenetreDemarrage. */
+    for (int i = 0; i < project->fileCount; i++) {
+        if (!is_projet_marker_name(project->files[i].name)) continue;
+        if (projet_source_designates_startup_window(project->files[i].source)) {
+            return;  /* fenetre de demarrage declaree : lancement normal */
+        }
+        break;
+    }
+
+    char name[128];
+    bool isWindow = false;
+    if (!projet_find_startable_instance(project, name, sizeof(name), &isWindow)) {
+        return;  /* rien de demarrable : script legitime, pas de hint */
+    }
+
+    if (isWindow) {
+        fprintf(stderr,
+                "owl : le projet déclare la fenêtre '%s' mais aucun point de "
+                "démarrage.\n"
+                "      Ajouter \"FenêtreDémarrage = %s\" dans le bloc "
+                "PROPRIETES de projet.owl pour l'ouvrir au lancement.\n",
+                name, name);
+    } else {
+        fprintf(stderr,
+                "owl : le projet déclare le service web '%s' mais aucun point "
+                "de démarrage.\n"
+                "      Ajouter \"WebserviceDémarrage = %s\" dans le bloc "
+                "PROPRIETES de projet.owl pour le démarrer au lancement.\n",
+                name, name);
+    }
+    fflush(stderr);
+}
+
 /*  — sert un projet DEJA DECOUVERT (meme montage qu'`owl serve`, calque
  * de handle_serve_command : tableaux paralleles -> OwlServeMontage -> boucle
  * jusqu'a Ctrl-C). Appele par run_project_scoped quand WebserviceDemarrage route
@@ -271,7 +427,7 @@ static int run_project_scoped(const char* dir, const char* entryFile,
     Project project;
     project_init(&project);
 
-    if (!project_discover_scoped(&project, dir, true, recursive)) {
+    if (!project_discover_scoped(&project, dir, true, recursive, true)) {
         project_free(&project);
         return 65;
     }
@@ -350,6 +506,15 @@ static int run_project_scoped(const char* dir, const char* entryFile,
      * Capture AVANT project_free. Une erreur reelle (compile/runtime) prime :
      * exit_code n'est consulte que sur INTERPRET_OK. */
     int renvoyerExit = (result == INTERPRET_OK) ? vm.exit_code : 0;
+
+    /*  — lancement projet termine sans rien avoir lance : si aucun
+     * point de demarrage (FenetreDemarrage / WebserviceDemarrage) n'est cable
+     * alors qu'une instance demarrable existe, guider vers la propriete a
+     * ajouter (au lieu de la sortie 0 muette du cas support). Uniquement sur un
+     * run propre (INTERPRET_OK) pour ne pas noyer une vraie erreur. */
+    if (projectMode && result == INTERPRET_OK) {
+        projet_hint_point_demarrage(&project);
+    }
 
     project_free(&project);
 
@@ -4820,7 +4985,7 @@ int handle_check_project_command(const char* dir, const char* activeFile,
     Project project;
     project_init(&project);
     if (overlayStdin) load_overlays_from_stdin(&project);
-    if (!project_discover_scoped(&project, scanRoot, !targetIsTest, recursive)) {
+    if (!project_discover_scoped(&project, scanRoot, !targetIsTest, recursive, true)) {
         project_free(&project);
         printf("{\"errors\":[{\"line\":1,\"column\":1,\"message\":\"Cannot discover project\"}]}\n");
         return 65;
@@ -4927,6 +5092,7 @@ int handle_check_project_command(const char* dir, const char* activeFile,
     /*  — hydratation POO cross-fichier depuis le prescan (remplace le
      * full-compile des voisins de la passe de contexte ). */
     compiler_hydrate_constructor_arity_from_symbols(symbols);  /* super + arite cstr */
+    compiler_hydrate_object_members_from_symbols(symbols);     /*  : cycle */
     compiler_hydrate_field_vis_from_symbols(symbols);          /* visibilite champs */
     compiler_hydrate_method_vis_from_symbols(symbols);         /* visibilite methodes */
 
@@ -5708,7 +5874,7 @@ int handle_check_command_no_vm_lifecycle_ex(const char* filepath,
         ProjectMode mode = resolve_project_root(filepath, root, sizeof(scopeRoot));
         bool recursive = (mode == PROJECT_MODE_PROJECT);
 
-        if (project_discover_scoped(&project, root, false, recursive)) {
+        if (project_discover_scoped(&project, root, false, recursive, true)) {
             /*  — parite stricte avec run/serve : une frontiere projet
              * (projet.owl ancetre, mode == PROJECT_MODE_PROJECT) active le mode
              * projet pour que project_companion_in_compile_scope applique le
@@ -5766,6 +5932,7 @@ int handle_check_command_no_vm_lifecycle_ex(const char* filepath,
              * a une classe avec cstr a args requis remontent l'erreur
              * E_SEM_INSTANCE_NEEDS_ARGS au lieu de l'auto-instancier a tort. */
             compiler_hydrate_constructor_arity_from_symbols(symbols);
+            compiler_hydrate_object_members_from_symbols(symbols);  /*  */
             hasProject = true;
         }
     }
@@ -5950,6 +6117,21 @@ int handle_check_command_no_vm_lifecycle_ex(const char* filepath,
         compile_set_error_capture(NULL, 0, NULL);
         for (int k = 0; k < etatErrCount && errorCount < 128; k++) {
             errors[errorCount++] = etatErrs[k];
+        }
+    }
+
+    /*  — cycle de membres-objets tous non-nullable (construction
+     * infinie), apres compile de la cible ET des compagnons (graphe complet).
+     * Meme patron que l'heritage d'Etat : capture locale puis fusion, pour ne
+     * pas remettre a zero les erreurs deja collectees. */
+    if (errorCount < 128) {
+        CompileDiagnostic cycErrs[4];
+        int cycErrCount = 0;
+        compile_set_error_capture(cycErrs, 4, &cycErrCount);
+        compiler_validate_object_member_acyclicity(currentFileIndex);
+        compile_set_error_capture(NULL, 0, NULL);
+        for (int k = 0; k < cycErrCount && errorCount < 128; k++) {
+            errors[errorCount++] = cycErrs[k];
         }
     }
 
@@ -8068,7 +8250,7 @@ static int serve_resout_frontiere(const char* cmd, const char* cible,
         entryBase = extract_filename(cible);
     }
 
-    if (!project_discover_scoped(outProject, dirbuf, true, recursive)) {
+    if (!project_discover_scoped(outProject, dirbuf, true, recursive, true)) {
         fprintf(stderr, "owl %s : decouverte du projet impossible ('%s')\n", cmd, dirbuf);
         free(entryBase);
         return 65;
@@ -8885,6 +9067,13 @@ int main(int argc, char* argv[]) {
              * vm_init : le scanner est stateless. */
             extern int go_local_self_test_run(void);
             exitCode = (go_local_self_test_run() > 0) ? 1 : 0;
+        } else if (strcmp(argv[1], "--self-test-process") == 0) {
+            /*  — lancement detache (fire-and-forget) d'ExecuteCommande :
+             * contrat timing (rendre la main avant la fin du child) + echec
+             * propre si programme introuvable. C pur, pas de vm_init :
+             * owl_process_run ne touche pas la VM. */
+            extern int owl_process_self_test_run(void);
+            exitCode = (owl_process_self_test_run() > 0) ? 1 : 0;
         } else if (strcmp(argv[1], "--self-test-repl-completion") == 0) {
             /*  — complétion Tab du REPL branchée sur le registre
              * vivant (natives/types/consts/enums) au lieu de listes figées.
@@ -9139,6 +9328,13 @@ int main(int argc, char* argv[]) {
                 vm_init();
                 failures += http_jar_redirect_self_test_run(); net_familles++;
                 vm_free();
+            }
+            /*  — split des deux timeouts du client (connexion vs
+             * reponse). connect_tcp + recv sont static, exposes via des hooks
+             * socket purs : pas de vm_init, le test ne touche pas la VM. */
+            {
+                extern int http_timeout_split_self_test_run(void);
+                failures += http_timeout_split_self_test_run(); net_familles++;
             }
             /*  — corpus d'attaque du serveur HTTP (phase A0.1).
              * Pas de vm_init : le transport ne connait pas la VM, c'est

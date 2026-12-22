@@ -6,7 +6,7 @@
 // avec les mêmes valeurs aux mêmes positions.
 PROCEDURE PUBLIQUE scenario_conversion_nominale()
 	arrTab est un tableau de réels = [1.5, 2.5, 3.5]
-	v est un Vecteur = TableauVersVecteur(arrTab)
+	v      est un Vecteur          = TableauVersVecteur(arrTab)
 	dbgVérifieEgalité(v..Taille, 3, "Vecteur converti a la même taille que le tableau source")
 	dbgVérifieEgalité(v[1], 1.5, "v[1] = arrTab[1]")
 	dbgVérifieEgalité(v[2], 2.5, "v[2] = arrTab[2]")
@@ -18,7 +18,7 @@ FIN
 // la coercion réel déjà appliquée au tableau.
 PROCEDURE PUBLIQUE scenario_conversion_depuis_tableau_entiers_coerces()
 	arrTab est un tableau de réels = [10, 20, 30]
-	v est un Vecteur = TableauVersVecteur(arrTab)
+	v      est un Vecteur          = TableauVersVecteur(arrTab)
 	dbgVérifieEgalité(v[2], 20.0, "Élément coercé en réel avant conversion, préservé")
 FIN
 
@@ -26,6 +26,6 @@ FIN
 // Un tableau vide se convertit en Vecteur de taille 0, pas d'erreur.
 PROCEDURE PRIVÉE scenario_edge_tableau_vide()
 	arrTab est un tableau de réels = []
-	v est un Vecteur = TableauVersVecteur(arrTab)
+	v      est un Vecteur          = TableauVersVecteur(arrTab)
 	dbgVérifieEgalité(v..Taille, 0, "Tableau vide -> Vecteur de taille 0")
 FIN

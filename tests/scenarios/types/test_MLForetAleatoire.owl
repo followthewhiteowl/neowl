@@ -19,7 +19,7 @@ PROCEDURE PUBLIQUE scenario_classification_deux_clusters_separes()
 	foret..Objectif = objClassification
 
 	matX est une Matrice = [[1.0], [2.0], [3.0], [4.0], [11.0], [12.0], [13.0], [14.0]]
-	y est un Tenseur = Tenseur([0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0])
+	y    est un Tenseur  = Tenseur([0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0])
 	foret.Entraîne(matX, y)
 
 	preds est un Tenseur = foret.Prédit(matX)
@@ -43,7 +43,7 @@ PROCEDURE PUBLIQUE scenario_regression_marche_escalier()
 	foret..Objectif = objRégression
 
 	matX est une Matrice = [[1.0], [2.0], [3.0], [4.0], [5.0], [6.0], [7.0], [8.0]]
-	y est un Tenseur = Tenseur([10.0, 10.0, 10.0, 10.0, 30.0, 30.0, 30.0, 30.0])
+	y    est un Tenseur  = Tenseur([10.0, 10.0, 10.0, 10.0, 30.0, 30.0, 30.0, 30.0])
 	foret.Entraîne(matX, y)
 
 	preds est un Tenseur = foret.Prédit(matX)
@@ -58,7 +58,7 @@ FIN
 // déterminisme (pilier 2 : rien n'est aléatoire sans contrôle explicite).
 PROCEDURE PUBLIQUE scenario_graine_reproductibilite()
 	matX est une Matrice = [[1.0], [2.0], [3.0], [4.0], [11.0], [12.0], [13.0], [14.0]]
-	y est un Tenseur = Tenseur([0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0])
+	y    est un Tenseur  = Tenseur([0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0])
 
 	foretA est une MLForêtAléatoire
 	foretA..Objectif = objClassification
@@ -85,7 +85,7 @@ FIN
 // soit son tirage). Angle déterministe, pas de comparaison de performance.
 PROCEDURE PUBLIQUE scenario_nbarbres_petit_et_grand_ensemble()
 	matX est une Matrice = [[1.0], [2.0], [3.0], [4.0], [11.0], [12.0], [13.0], [14.0]]
-	y est un Tenseur = Tenseur([0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0])
+	y    est un Tenseur  = Tenseur([0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0])
 
 	foretPetite est une MLForêtAléatoire
 	foretPetite..Objectif = objClassification
@@ -117,7 +117,7 @@ PROCEDURE PUBLIQUE scenario_variablesparseparation_borne_candidats()
 	foret..VariablesParSéparation = 1
 
 	matX est une Matrice = [[1.0, 1.0, 1.0], [2.0, 2.0, 2.0], [3.0, 3.0, 3.0], [4.0, 4.0, 4.0], [11.0, 11.0, 11.0], [12.0, 12.0, 12.0], [13.0, 13.0, 13.0], [14.0, 14.0, 14.0]]
-	y est un Tenseur = Tenseur([0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0])
+	y    est un Tenseur  = Tenseur([0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0])
 	foret.Entraîne(matX, y)
 
 	preds est un Tenseur = foret.Prédit(matX)
@@ -132,8 +132,8 @@ FIN
 PROCEDURE PUBLIQUE scenario_objectif_obligatoire_avant_entraine()
 	ErreurRAZ()
 	foret est une MLForêtAléatoire
-	matX est une Matrice = [[1.0], [2.0]]
-	y est un Tenseur = Tenseur([0.0, 1.0])
+	matX  est une Matrice          = [[1.0], [2.0]]
+	y     est un Tenseur           = Tenseur([0.0, 1.0])
 	foret.Entraîne(matX, y)
 	dbgVérifieVrai(ErreurDétectée, "Entraîne sans Objectif réglé -> ErreurDétectée")
 FIN
@@ -146,7 +146,7 @@ PROCEDURE PUBLIQUE scenario_tailles_incoherentes_x_y()
 	foret est une MLForêtAléatoire
 	foret..Objectif = objClassification
 	matX est une Matrice = [[1.0], [2.0], [3.0], [4.0]]
-	y est un Tenseur = Tenseur([0.0, 1.0, 1.0])
+	y    est un Tenseur  = Tenseur([0.0, 1.0, 1.0])
 	foret.Entraîne(matX, y)
 	dbgVérifieVrai(ErreurDétectée, "4 lignes dans X mais 3 valeurs dans y -> ErreurDétectée")
 FIN
@@ -156,7 +156,7 @@ FIN
 // .Train / .Predict. Reprend le scénario de reproductibilité en formes EN.
 PROCEDURE PUBLIQUE scenario_formes_anglaises_mlrandomforest()
 	matX est une Matrice = [[1.0], [2.0], [3.0], [4.0], [11.0], [12.0], [13.0], [14.0]]
-	y est un Tenseur = Tenseur([0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0])
+	y    est un Tenseur  = Tenseur([0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0])
 
 	foretA est une MLRandomForest
 	foretA..Objective = objClassification
@@ -185,14 +185,14 @@ FIN
 // les deux forêts entre elles, on vérifie juste que chacune reste correcte).
 PROCEDURE PRIVÉE scenario_edge_graines_differentes_restent_correctes()
 	matX est une Matrice = [[1.0], [2.0], [3.0], [4.0], [11.0], [12.0], [13.0], [14.0]]
-	y est un Tenseur = Tenseur([0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0])
+	y    est un Tenseur  = Tenseur([0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0])
 
 	foret1 est une MLForêtAléatoire
 	foret1..Objectif = objClassification
 	foret1..Graine   = 1
 	foret1.Entraîne(matX, y)
 	preds1 est un Tenseur = foret1.Prédit(matX)
-	taux1 est un réel = Exactitude(preds1, y)
+	taux1  est un réel    = Exactitude(preds1, y)
 	dbgVérifieEgalité(taux1, 1.0, "graine=1 : jeu séparable -> exactitude 1.0")
 
 	foret2 est une MLForêtAléatoire
@@ -200,7 +200,7 @@ PROCEDURE PRIVÉE scenario_edge_graines_differentes_restent_correctes()
 	foret2..Graine   = 999
 	foret2.Entraîne(matX, y)
 	preds2 est un Tenseur = foret2.Prédit(matX)
-	taux2 est un réel = Exactitude(preds2, y)
+	taux2  est un réel    = Exactitude(preds2, y)
 	dbgVérifieEgalité(taux2, 1.0, "graine=999 : jeu séparable -> exactitude 1.0")
 FIN
 
@@ -211,7 +211,7 @@ FIN
 // ..Graine=0 réglée explicitement, doivent produire les mêmes prédictions.
 PROCEDURE PRIVÉE scenario_edge_graine_zero_egale_defaut()
 	matX est une Matrice = [[1.0], [2.0], [3.0], [4.0], [11.0], [12.0], [13.0], [14.0]]
-	y est un Tenseur = Tenseur([0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0])
+	y    est un Tenseur  = Tenseur([0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0])
 
 	foretDefaut est une MLForêtAléatoire
 	foretDefaut..Objectif = objClassification

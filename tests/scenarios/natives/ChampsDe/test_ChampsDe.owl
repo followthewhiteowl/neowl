@@ -30,8 +30,8 @@ FIN
 PROCEDURE PUBLIQUE scenario_champsDe_noms_exploitables_par_indirection()
 	Ouvre(FEN_ChampsDe)
 
-	tNoms est un tableau de chaînes = ChampsDe(FEN_ChampsDe)
-	sLibellés est une chaîne = ""
+	tNoms     est un tableau de chaînes = ChampsDe(FEN_ChampsDe)
+	sLibellés est une chaîne            = ""
 
 	POUR TOUT sNom DE tNoms
 		SI sNom <> "ZR_Conteneur" ALORS

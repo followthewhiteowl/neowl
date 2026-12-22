@@ -158,12 +158,7 @@ producteur_c "translate_test.c (dossier de travail)" \
   "$(sed -n 's|.*fixture_unique(dir, sizeof dir, "\([^"]*\)", "");.*|\1|p' \
        src/internal_tests/translate_test.c)${FAKEPID}" dir
 
-# 3. fmt_stability_test.c : fichiers nus deposes dans le repertoire courant.
-producteur_c "fmt_stability_test.c (accord --check)" \
-  "$(sed -n 's|.*snprintf(path, sizeof path, "\([^"]*\)", caseName);.*|\1|p' \
-       src/internal_tests/fmt_stability_test.c | sed "s|%s|sonde|")" fichier
-
-# 4. Balayage : TOUT temporaire `.owl` cree par un self-test C via
+# 3. Balayage : TOUT temporaire `.owl` cree par un self-test C via
 #    fixture_unique. Enumerer plutot que lister a la main, pour qu'un
 #    producteur ajoute demain soit couvert sans toucher a cette sonde.
 n_owl_fixtures=0

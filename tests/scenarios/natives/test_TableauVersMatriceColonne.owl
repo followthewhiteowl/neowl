@@ -5,7 +5,7 @@
 // Cas nominal : un tableau de N réels devient une Matrice colonne N×1,
 // avec les mêmes valeurs dans le même ordre.
 PROCEDURE PUBLIQUE scenario_conversion_nominale()
-	valeurs est un tableau = [7.0, 8.0, 9.0]
+	valeurs est un tableau  = [7.0, 8.0, 9.0]
 	colonne est une Matrice = TableauVersMatriceColonne(valeurs)
 	dbgVérifieEgalité(colonne..Lignes, 3, "Matrice colonne a autant de lignes que d'éléments dans le tableau")
 	dbgVérifieEgalité(colonne..Colonnes, 1, "Matrice colonne a une seule colonne")
@@ -17,7 +17,7 @@ FIN
 
 // Cas d'un tableau à un seul élément : Matrice colonne 1×1.
 PROCEDURE PUBLIQUE scenario_un_seul_element()
-	valeurs est un tableau = [42.0]
+	valeurs est un tableau  = [42.0]
 	colonne est une Matrice = TableauVersMatriceColonne(valeurs)
 	dbgVérifieEgalité(colonne..Lignes, 1, "Matrice colonne à un élément a 1 ligne")
 	dbgVérifieEgalité(colonne..Colonnes, 1, "Matrice colonne à un élément a 1 colonne")
@@ -27,7 +27,7 @@ FIN
 
 // La forme anglaise ArrayToColumnMatrix désigne la même opération.
 PROCEDURE PUBLIQUE scenario_forme_anglaise()
-	valeurs est un tableau = [1.0, 2.0, 3.0]
+	valeurs est un tableau  = [1.0, 2.0, 3.0]
 	colonne est une Matrice = ArrayToColumnMatrix(valeurs)
 	dbgVérifieEgalité(colonne..Lignes, 3, "ArrayToColumnMatrix(valeurs) a autant de lignes que d'éléments")
 	dbgVérifieEgalité(colonne[1][1], 1.0, "colonne[1][1] = valeurs[1]")

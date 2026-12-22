@@ -1,0 +1,22 @@
+// @sujet : Classe — cycle de membres-objets legitime via <nullable>
+// @resume : Deux classes se referencent mutuellement par membre-objet ;
+// le cote qui fermerait le cycle est declare <nullable>. L'instanciation
+// du porteur ne boucle pas a l'infini : le membre non-nullable (A -> B)
+// s'auto-instancie normalement, le membre nullable (B -> A) reste Null.
+
+// Cas 1 : construction de A sans recursion infinie, l'enfant B est bien
+// auto-instancie.
+PROCEDURE PUBLIQUE scenario_cycle_membre_nullable_construit_sans_boucle()
+	o est un XzNoeudA()
+
+	dbgVérifieEgalité(o.LitLabel(), "A", "noeud A construit normalement")
+	dbgVérifieEgalité(o.LitLabelEnfant(), "B", "membre-objet non-nullable A->B auto-instancie malgre le cycle")
+FIN
+
+// Cas 2 : le cote nullable du cycle (B -> A) reste Null, c'est lui qui
+// coupe la recursion.
+PROCEDURE PUBLIQUE scenario_cycle_membre_nullable_cote_cassant_reste_null()
+	o est un XzNoeudA()
+
+	dbgVérifieVrai(o.EnfantParentEstNull(), "membre-objet <nullable> B->A reste Null, ferme le cycle")
+FIN

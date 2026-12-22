@@ -1,0 +1,9 @@
+//  — projet web SANS point de démarrage : un ServiceREST est déclaré
+// dans un compagnon mais ni WebserviceDémarrage ni FenêtreDémarrage ne le
+// câblent. `owl <projet>` (= F9) sortait en 0 muet ; il doit désormais guider
+// vers la propriété WebserviceDémarrage à ajouter.
+AppWebSansDemarrage est un Projet
+	PROPRIETES
+		Langues = [langueFrançais]
+	FIN
+FIN

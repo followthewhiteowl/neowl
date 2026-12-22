@@ -70,7 +70,7 @@ FEN_MenuClassique est une Fenêtre
 
 	nNouveauCount est un entier = 0
 	nQuitterCount est un entier = 0
-	nCopierCount est un entier = 0
+	nCopierCount  est un entier = 0
 
 	PROCEDURE LireCompteursMenu()
 		cb_menu_compteurs(nNouveauCount, nQuitterCount, nCopierCount)

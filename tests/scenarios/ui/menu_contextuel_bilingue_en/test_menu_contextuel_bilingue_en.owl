@@ -9,7 +9,7 @@
 
 TestModeHeadless(Vrai)
 
-nCopy_obs est un entier = -1
+nCopy_obs  est un entier = -1
 nPaste_obs est un entier = -1
 
 PROCEDURE cb_menu_en_counters(nCopy est un entier, nPaste est un entier)

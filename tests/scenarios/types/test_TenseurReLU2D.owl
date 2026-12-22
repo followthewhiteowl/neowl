@@ -9,9 +9,9 @@
 // [[-1,2],[3,-4]] -> [[0,2],[3,0]]
 PROCEDURE PUBLIQUE scenario_relu2d_forward()
 	matX est une Matrice = [[-1.0, 2.0], [3.0, -4.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 
-	tR est un Tenseur = tX.ReLU()
+	tR   est un Tenseur  = tX.ReLU()
 	valR est une Matrice = tR..Valeur
 	dbgVérifieEgalité(valR..Lignes, 2, "ReLU préserve la forme : 2 lignes")
 	dbgVérifieEgalité(valR..Colonnes, 2, "ReLU préserve la forme : 2 colonnes")
@@ -27,7 +27,7 @@ FIN
 // laissent passer.
 PROCEDURE PUBLIQUE scenario_relu2d_backward()
 	matX est une Matrice = [[-1.0, 2.0], [3.0, -4.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 
 	tR est un Tenseur = tX.ReLU()
 	tR.Rétropropage()
@@ -45,7 +45,7 @@ FIN
 // est bloqué comme un négatif, comme en 1D.
 PROCEDURE PRIVÉE scenario_edge_relu2d_matrice_une_seule_ligne()
 	matY est une Matrice = [[-2.0, 0.0, 5.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	tR est un Tenseur = tY.ReLU()
 	tR.Rétropropage()

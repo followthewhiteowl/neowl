@@ -1,0 +1,22 @@
+// Service exposé par le projet imbriqué SUB. Déclare le même
+// chemin GET / que le parent : si la frontière sub/ fuit vers le parent,
+// `owl serve host.owl` lancé depuis parent/ détecte une collision de route
+// avec ce fichier qui ne devrait jamais être monté.
+ServiceSite est un ServiceREST
+	PROPRIETES
+		UrlBase = []
+	FIN
+
+	Accueil est une OpérationHTTP
+		PROPRIETES
+			Méthode  = httpGet
+			Chemin   = []
+			Réponses = [httpOK]
+			CodeÉtat = httpOK
+		FIN
+		PROCEDURE surRequête()
+			MoiMême..Réponse..CodeÉtat = httpOK
+			MoiMême..Réponse..Corps    = "sub"
+		FIN
+	FIN
+FIN

@@ -8,7 +8,7 @@
 PROCEDURE PUBLIQUE scenario_tableau_1d_lignes_simples()
 	// Parsing CSV sans séparateur de colonne produit un tableau 1D.
 	// Chaque ligne devient un élément de tableau.
-	csv1d est une chaîne = "A" + CRLF + "B" + CRLF + "C"
+	csv1d est une chaîne            = "A" + CRLF + "B" + CRLF + "C"
 	tab1d est un tableau de chaînes = CSVVersTableau(csv1d)
 
 	dbgVérifieEgalité(tab1d..Occurrence, 3, "1D : 3 lignes → 3 éléments")
@@ -34,7 +34,7 @@ FIN
 PROCEDURE PUBLIQUE scenario_guillemets_rfc4180_preserves()
 	// RFC-4180 : champ encadré de guillemets, guillemets internes doublés.
 	// Parsing restitue les guillemets simples.
-	csv_quote est une chaîne = "Il dit ""oui"""
+	csv_quote est une chaîne            = "Il dit ""oui"""
 	tab_quote est un tableau de chaînes = CSVVersTableau(csv_quote)
 
 	dbgVérifieEgalité(tab_quote..Occurrence, 1, "Guillemets : 1 élément restitué")

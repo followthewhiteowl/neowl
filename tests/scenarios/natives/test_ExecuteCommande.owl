@@ -292,6 +292,42 @@ PROCEDURE PUBLIQUE scenario_programme_introuvable()
 	dbgVérifieFaux(res..Succès, "programme introuvable : pas de succès, pas de crash")
 FIN
 
+// CommandeOptions..Détaché a Faux pour valeur par défaut : sans le
+// positionner, ExécuteCommande garde son comportement bloquant habituel.
+PROCEDURE PUBLIQUE scenario_detache_valeur_par_defaut()
+	opt est une CommandeOptions
+
+	dbgVérifieFaux(opt..Détaché, "..Détaché vaut Faux par défaut")
+FIN
+
+// Détaché = Vrai : le process est lancé sans attente, le résultat rapporte
+// un succès et un PID réel, sans sortie capturée (fire-and-forget).
+PROCEDURE PUBLIQUE scenario_detache_nominal()
+	opt est une CommandeOptions
+	opt..Détaché = Vrai
+
+	args est un tableau de chaînes = [cheminCompagnon(), "flux", "0"]
+	res  est une CommandeRésultat  = ExécuteCommande(cheminInterprète(), args, opt)
+
+	dbgVérifieVrai(res..Succès, "le lancement détaché rapporte un succès")
+	dbgVérifieVrai(res..PID > 0, "le lancement détaché rapporte un PID réel")
+	dbgVérifieEgalité(res..Sortie, "", "aucune sortie standard capturée en mode détaché")
+	dbgVérifieEgalité(res..SortieErreur, "", "aucune sortie d'erreur capturée en mode détaché")
+	dbgVérifieEgalité(res..CodeRetour, 0, "aucun code retour réel en mode détaché")
+	dbgVérifieFaux(res..Expiré, "le mode détaché ne passe jamais par un Timeout")
+FIN
+
+// Détaché = Vrai avec un programme introuvable : échec propre rapporté, pas
+// de crash, et aucun PID valide.
+PROCEDURE PUBLIQUE scenario_detache_programme_introuvable()
+	opt est une CommandeOptions
+	opt..Détaché = Vrai
+
+	res est une CommandeRésultat = ExécuteCommande("chemin/vers/binaire_owl_test_zzz_inexistant_detache", opt)
+
+	dbgVérifieFaux(res..Succès, "programme introuvable en détaché : pas de succès, pas de crash")
+FIN
+
 // ============================================================================
 // Cas pedagogiques internes (edge cases hors matrice, non exercés par
 // `owl examples`)

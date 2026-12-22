@@ -10,7 +10,7 @@ PROCEDURE scenario_publication_sans_connexion()
 	sess..IDClient = "capteur-salon-01"
 
 	nRetour est un entier = MQTTPublie(sess, "capteurs/temperature", "21.5")
-	dbgVérifieEgalité(nRetour,-1)
+	dbgVérifieEgalité(nRetour, -1)
 FIN
 
 
@@ -22,7 +22,7 @@ PROCEDURE scenario_publication_sans_connexion_qualite_de_service()
 	sess..IDClient = "capteur-salon-02"
 
 	nRetour est un entier = MQTTPublie(sess, "etat/porte", "verrouillee", Vrai, mqttQualitéAuMoinsUneFois)
-	dbgVérifieEgalité(nRetour,-1)
+	dbgVérifieEgalité(nRetour, -1)
 FIN
 
 
@@ -34,7 +34,7 @@ PROCEDURE scenario_publication_sans_connexion_qualite_exactement_une_fois()
 	sess..IDClient = "capteur-salon-05"
 
 	nRetour est un entier = MQTTPublie(sess, "etat/vanne", "fermee", Vrai, mqttQualitéExactementUneFois)
-	dbgVérifieEgalité(nRetour,-1)
+	dbgVérifieEgalité(nRetour, -1)
 FIN
 
 
@@ -56,5 +56,5 @@ PROCEDURE scenario_publication_sans_connexion_avec_procedure_accuse()
 	sess..IDClient = "capteur-salon-06"
 
 	nRetour est un entier = MQTTPublie(sess, "etat/vanne", "ouverte", Faux, mqttQualitéAuMoinsUneFois, accuse_publication)
-	dbgVérifieEgalité(nRetour,-1)
+	dbgVérifieEgalité(nRetour, -1)
 FIN

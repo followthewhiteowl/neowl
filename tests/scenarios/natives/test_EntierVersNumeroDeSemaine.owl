@@ -58,7 +58,7 @@ PROCEDURE PUBLIQUE scenario_coherence_dateversNumeroDeSemaine()
 	// Cohérence : EntierVersNuméroDeSemaine et DateVersNuméroDeSemaine
 	// renvoient la même valeur pour la même date (canon et ISO).
 
-	d est une date = ChaîneVersDate("20260416")
+	d     est une date  = ChaîneVersDate("20260416")
 	jours est un entier = DateVersEntier(d)
 
 	n1 est un entier = EntierVersNuméroDeSemaine(jours)

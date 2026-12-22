@@ -283,6 +283,8 @@ static const PublicDocAlias PUBLIC_DOC_ALIASES[] = {
     { "inheritance",  "07_poo_avance" },
     { "exceptions",   "08_exceptions" },
     { "errors",       "08_exceptions" },
+    { "generiques",   "09_generiques" },
+    { "generics",     "09_generiques" },
     { "conventions",  "10_conventions_de_code" },
     { "code",         "10_conventions_de_code" },
     { "test",         "11_charte_de_test" },
@@ -406,6 +408,10 @@ static const PublicDocAlias PUBLIC_DOC_ALIASES[] = {
     { "reperes",      "48_reperes_dev_front" },
     { "web",          "48_reperes_dev_front" },
     { "ssr",          "48_reperes_dev_front" },
+    { "styles",       "49_styles_de_champ" },
+    { "style",        "49_styles_de_champ" },
+    { "fieldstyles",  "49_styles_de_champ" },
+    { "fieldstyle",   "49_styles_de_champ" },
     { NULL, NULL }
 };
 
@@ -1220,11 +1226,119 @@ static void render_code_line_owl(const char* line, long line_len,
     }
 }
 
+/* Defini plus bas (L~5261) : vrai si `stem` est le name d'une fiche embarquee. */
+static int crossref_stem_embedded(const char* stem);
+
+/* Reverse-lookup : stem de fiche (`24_projet`) -> premier alias `owl learn`
+ * court (`projet`). NULL si aucun alias ne pointe sur ce stem. */
+static const char* learn_alias_for_stem(const char* stem) {
+    for (const PublicDocAlias* a = PUBLIC_DOC_ALIASES; a->alias; a++) {
+        if (strcmp(a->file_stem, stem) == 0) return a->alias;
+    }
+    return NULL;
+}
+
+/* Si [target,len] designe une cross-ref vers une fiche embarquee
+ * (`NN_slug.md` ou `NN_slug.en.md`), renvoie l'alias `owl learn` associe,
+ * sinon NULL. Gate dur : crossref_stem_embedded -> un `projet.owl`, `CERT.pfx`,
+ * `.sha256` n'est jamais touche (pas `.md`, ou stem non embarque). */
+static const char* crossref_target_alias(const char* target, long len) {
+    if (len < 4) return NULL;                    /* au moins "x.md" */
+    if (!(target[len - 3] == '.' && target[len - 2] == 'm' &&
+          target[len - 1] == 'd'))
+        return NULL;
+    long stem_len = len - 3;                      /* retire ".md" */
+    if (stem_len > 3 && target[stem_len - 3] == '.' &&
+        target[stem_len - 2] == 'e' && target[stem_len - 1] == 'n')
+        stem_len -= 3;                            /* variante EN `.en.md` */
+    if (stem_len <= 0 || stem_len >= 128) return NULL;
+    char stem[128];
+    memcpy(stem, target, (size_t)stem_len);
+    stem[stem_len] = '\0';
+    if (!crossref_stem_embedded(stem)) return NULL;
+    return learn_alias_for_stem(stem);
+}
+
+/* Rend une region de prose contigue (hors blocs de code) en reecrivant les
+ * cross-refs fiche->fiche vers la commande CLI `owl learn <alias>`. Transform
+ * CLI-ONLY (le viewer HTML a son propre chemin et garde ses liens cliquables) :
+ * les sources .md sont inchangees. Travaille sur une region, pas une seule
+ * ligne, car un lien markdown peut s'enrouler sur deux lignes
+ * (`[Le fichier\nprojet.owl](24_projet.md)`). Les `\r` internes sont retires,
+ * comme le faisait le rendu ligne a ligne. Trois formes couvertes :
+ *   - lien markdown      `[label](NN_slug.md)`       -> `label (owl learn x)`
+ *   - span inline        `` `NN_slug.md` ``          -> `` `owl learn x` ``
+ *   - lien a label span  `` [`NN_slug.md`](NN_slug.md) `` -> `` `owl learn x` `` */
+static void render_prose_region(const char* s, long n) {
+    long i = 0;
+    while (i < n) {
+        char c = s[i];
+        if (c == '\r') { i++; continue; }
+        if (c == '[') {
+            /* Tente un lien markdown [label](target). Le label peut contenir
+             * des sauts de ligne (lien enroule) mais pas de crochet imbrique. */
+            long close = -1;
+            for (long k = i + 1; k < n; k++) {
+                if (s[k] == ']') { close = k; break; }
+                if (s[k] == '[') break;
+            }
+            if (close > 0 && close + 1 < n && s[close + 1] == '(') {
+                long topen = close + 1, tclose = -1;
+                for (long k = topen + 1; k < n; k++) {
+                    if (s[k] == ')') { tclose = k; break; }
+                }
+                if (tclose > 0) {
+                    const char* alias =
+                        crossref_target_alias(s + topen + 1, tclose - topen - 1);
+                    if (alias) {
+                        const char* label = s + i + 1;
+                        long llen = close - i - 1;
+                        /* Variante label-span `` `NN_slug.md` `` : on remplace
+                         * tout le lien par un simple span CLI. */
+                        if (llen >= 2 && label[0] == '`' &&
+                            label[llen - 1] == '`' &&
+                            crossref_target_alias(label + 1, llen - 2)) {
+                            printf("`owl learn %s`", alias);
+                        } else {
+                            for (long m = 0; m < llen; m++)
+                                if (label[m] != '\r') putchar(label[m]);
+                            printf(" (owl learn %s)", alias);
+                        }
+                        i = tclose + 1;
+                        continue;
+                    }
+                }
+            }
+            putchar('['); i++;
+            continue;
+        }
+        if (c == '`') {
+            long close = -1;
+            for (long k = i + 1; k < n; k++) {
+                if (s[k] == '`') { close = k; break; }
+            }
+            if (close > 0) {
+                const char* alias =
+                    crossref_target_alias(s + i + 1, close - i - 1);
+                if (alias) {
+                    printf("`owl learn %s`", alias);
+                    i = close + 1;
+                    continue;
+                }
+            }
+            putchar('`'); i++;
+            continue;
+        }
+        putchar(c); i++;
+    }
+}
+
 static void render_markdown_to_terminal(const unsigned char* data, long len) {
     int in_code_block = 0;
     int code_is_owl   = 0;
     int brace_depth   = 0;   /* profondeur littéral {} dans le bloc courant */
     long i = 0;
+    long region_start = -1;  /* debut d'une region de prose contigue, -1 si aucune */
     while (i < len) {
         long start = i;
         while (i < len && data[i] != '\n') i++;
@@ -1235,8 +1349,35 @@ static void render_markdown_to_terminal(const unsigned char* data, long len) {
 
         const char* line = (const char*)(data + start);
 
+        int is_fence = (line_len >= 3 && line[0] == '`' &&
+                        line[1] == '`' && line[2] == '`');
+        int is_header = 0;
+        if (!in_code_block && !is_fence && line_len > 0 && line[0] == '#') {
+            int depth = 0;
+            while (depth < (int)line_len && line[depth] == '#') depth++;
+            if (depth >= 1 && depth <= 6 &&
+                depth < (int)line_len && line[depth] == ' ')
+                is_header = 1;
+        }
+
+        /* Ligne de prose (hors code, hors fence, hors titre) : accumulee dans
+         * la region courante, rendu differe pour permettre aux liens enroules
+         * sur deux lignes d'etre reecrits (cf. render_prose_region). */
+        if (!is_fence && !is_header && !in_code_block) {
+            if (region_start < 0) region_start = start;
+            continue;
+        }
+
+        /* Ligne speciale : on vide d'abord la region de prose en attente
+         * (elle s'arrete exactement au debut de cette ligne). */
+        if (region_start >= 0) {
+            render_prose_region((const char*)(data + region_start),
+                                start - region_start);
+            region_start = -1;
+        }
+
         /* Fence ```[lang] */
-        if (line_len >= 3 && line[0] == '`' && line[1] == '`' && line[2] == '`') {
+        if (is_fence) {
             if (!in_code_block) {
                 /* Détecte le lang après les ``` */
                 const char* lang = line + 3;
@@ -1259,34 +1400,28 @@ static void render_markdown_to_terminal(const unsigned char* data, long len) {
         }
 
         /* Entête markdown */
-        if (!in_code_block && line_len > 0 && line[0] == '#') {
+        if (is_header) {
             int depth = 0;
             while (depth < (int)line_len && line[depth] == '#') depth++;
-            if (depth >= 1 && depth <= 6 &&
-                depth < (int)line_len && line[depth] == ' ') {
-                /* Uniformément en couleur d'accent dédiée, distinct du
-                 * code OWL — un titre n'est pas une fonction native. */
-                if (depth == 1) printf("\n");
-                printf("%s%.*s%s\n",
-                       C_MD_HEADING, (int)line_len, line, C_RESET);
-                continue;
-            }
-        }
-
-        /* Bloc code OWL : tokenize ; bloc non-OWL ou inconnu : grisé. */
-        if (in_code_block) {
-            if (code_is_owl) {
-                render_code_line_owl(line, line_len, &brace_depth);
-                putchar('\n');
-            } else {
-                printf("%s%.*s%s\n", C_DIM, (int)line_len, line, C_RESET);
-            }
+            /* Uniformément en couleur d'accent dédiée, distinct du code OWL —
+             * un titre n'est pas une fonction native. */
+            if (depth == 1) printf("\n");
+            printf("%s%.*s%s\n", C_MD_HEADING, (int)line_len, line, C_RESET);
             continue;
         }
 
-        /* Ligne ordinaire. */
-        printf("%.*s\n", (int)line_len, line);
+        /* Bloc code OWL : tokenize ; bloc non-OWL ou inconnu : grisé. */
+        if (code_is_owl) {
+            render_code_line_owl(line, line_len, &brace_depth);
+            putchar('\n');
+        } else {
+            printf("%s%.*s%s\n", C_DIM, (int)line_len, line, C_RESET);
+        }
     }
+    /* Region de prose terminale (document qui ne finit pas par un bloc/titre). */
+    if (region_start >= 0)
+        render_prose_region((const char*)(data + region_start),
+                            len - region_start);
 }
 
 /* ------------------------------------------------------------------

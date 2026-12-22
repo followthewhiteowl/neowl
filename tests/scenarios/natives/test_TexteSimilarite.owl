@@ -7,7 +7,7 @@
 // Même corpus que Levenshtein mais normalisé en ratio 0..1. Permet de
 // comparer visuellement la similitude indépendamment de la longueur.
 PROCEDURE scenario_texte_similarite_vecteur_canon_kitten_sitting()
-	sim est un réel = TexteSimilarité("kitten", "sitting")
+	sim     est un réel = TexteSimilarité("kitten", "sitting")
 	attendu est un réel = 8.0 / 13.0
 
 	dbgVérifieÉgalitéRéel(sim, attendu, "ratio kitten→sitting = 8/13", 0.0001)
@@ -72,8 +72,8 @@ FIN
 // Alias EN : TextSimilarity() (sans accent) équivalent à TexteSimilarité().
 // Vérifie la cohérence bilingue du langage.
 PROCEDURE scenario_text_similarity_alias_en()
-	simFR est un réel = TexteSimilarité("kitten", "sitting")
-	simEN est un réel = TextSimilarity("kitten", "sitting")
+	simFR   est un réel = TexteSimilarité("kitten", "sitting")
+	simEN   est un réel = TextSimilarity("kitten", "sitting")
 	attendu est un réel = 8.0 / 13.0
 
 	dbgVérifieÉgalitéRéel(simFR, simEN, "alias EN équivalent à FR", 0.0001)
@@ -108,7 +108,7 @@ FIN
 // LCS("saturday","sunday" après folding) = "suday" = 5,
 // indel = 8+6-2*5 = 4, total = 14, ratio = 1-4/14 = 10/14 = 5/7.
 PROCEDURE PRIVÉE scenario_texte_similarite_saturday_sunday()
-	sim est un réel = TexteSimilarité("Saturday", "Sunday")
+	sim     est un réel = TexteSimilarité("Saturday", "Sunday")
 	attendu est un réel = 5.0 / 7.0
 
 	dbgVérifieÉgalitéRéel(sim, attendu, "Saturday→Sunday = 5/7", 0.0001)
@@ -118,7 +118,7 @@ FIN
 // Chaînes proches mais pas identiques : "test" vs "tests" (ajout 1 char).
 // LCS=4 "test", indel=4+5-8=1, total=9, ratio=1-1/9=8/9.
 PROCEDURE PRIVÉE scenario_texte_similarite_ajout_un_char()
-	sim est un réel = TexteSimilarité("test", "tests")
+	sim     est un réel = TexteSimilarité("test", "tests")
 	attendu est un réel = 8.0 / 9.0
 
 	dbgVérifieÉgalitéRéel(sim, attendu, "ajout 1 char → 8/9", 0.0001)

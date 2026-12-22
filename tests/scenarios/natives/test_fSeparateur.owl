@@ -1,0 +1,45 @@
+// @sujet : fSéparateur
+// @résumé : Uniformise les séparateurs d'un chemin (\ et /) sans toucher au disque. Sans argument de séparateur, la normalisation cible le séparateur de la plateforme en cours ; les constantes fSéparateurUnix et fSéparateurWindows forcent une cible précise, et une chaîne quelconque remplace chaque séparateur par cette chaîne. Utile pour transporter un même code entre systèmes aux conventions de chemin différentes.
+
+
+// Cas A : forçage vers la convention Unix — tous les séparateurs deviennent "/".
+PROCEDURE PUBLIQUE scenario_fsep_force_unix()
+	normalisé est une chaîne = fSéparateur("a/b\c", fSéparateurUnix)
+	dbgVérifieEgalité(normalisé, "a/b/c", "les deux styles de séparateur deviennent /")
+FIN
+
+
+// Cas B : forçage vers la convention Windows — tous les séparateurs deviennent "\".
+PROCEDURE PUBLIQUE scenario_fsep_force_windows()
+	normalisé est une chaîne = fSéparateur("a/b\c", fSéparateurWindows)
+	dbgVérifieEgalité(normalisé, "a\b\c", "les deux styles de séparateur deviennent backslash")
+FIN
+
+
+// Cas C : séparateur fourni sous forme de chaîne arbitraire — chaque séparateur est remplacé par cette chaîne.
+PROCEDURE PUBLIQUE scenario_fsep_chaine_arbitraire()
+	normalisé est une chaîne = fSéparateur("a/b\c", "::")
+	dbgVérifieEgalité(normalisé, "a::b::c", "chaque séparateur est remplacé par la chaîne fournie")
+FIN
+
+
+// Cas D : sans argument, la cible est le séparateur de la plateforme — identique au forçage explicite fSéparateurPlateforme.
+PROCEDURE PUBLIQUE scenario_fsep_defaut_est_plateforme()
+	parDefaut est une chaîne = fSéparateur("a/b\c")
+	explicite est une chaîne = fSéparateur("a/b\c", fSéparateurPlateforme)
+	dbgVérifieEgalité(parDefaut, explicite, "l'absence d'argument équivaut à fSéparateurPlateforme")
+FIN
+
+
+// Cas limite : chemin sans séparateur — la chaîne est renvoyée inchangée.
+PROCEDURE PRIVÉE scenario_fsep_edge_sans_separateur()
+	normalisé est une chaîne = fSéparateur("abc", fSéparateurUnix)
+	dbgVérifieEgalité(normalisé, "abc", "aucun séparateur à normaliser : chaîne inchangée")
+FIN
+
+
+// Cas limite : chaîne vide — résultat vide.
+PROCEDURE PRIVÉE scenario_fsep_edge_vide()
+	normalisé est une chaîne = fSéparateur("", fSéparateurWindows)
+	dbgVérifieEgalité(normalisé, "", "une chaîne vide reste vide")
+FIN

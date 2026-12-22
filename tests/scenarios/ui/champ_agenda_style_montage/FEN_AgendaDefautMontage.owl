@@ -1,0 +1,22 @@
+// Fenêtre voisine — ressource pour test_champ_agenda_style_montage.owl.
+//
+// Aucun styleAgenda posé : sert de témoin pour vérifier que le rendu par
+// défaut du Champ Agenda reste inchangé en l'absence de surcharge.
+
+FEN_AgendaDefautMontage est une Fenêtre
+	PROPRIETES
+		Titre       = "Agenda défaut monté"
+		Disposition = dispLibre
+		Largeur     = 640
+		Hauteur     = 460
+	FIN
+
+	AGE_DefautMontage est un Champ Agenda
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 600
+			Hauteur = 400
+		FIN
+	FIN
+FIN

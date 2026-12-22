@@ -122,6 +122,42 @@ class-typed variable silently stayed `Null`. To declare an instance
 intentionally nullable, use the `<nullable>` marker:
 `o is a cFoo <nullable>`.
 
+**Object members: auto-instantiation at construction.** An instance member
+typed by another class follows the same rules as a local variable. A
+**non-nullable** member whose class has a no-argument constructor is
+**instantiated automatically** as soon as the owner object is constructed —
+no explicit assignment is needed in the constructor:
+
+```owl
+cOwner is a Class
+PUBLIC
+    oHelper is a cHelper        // auto-instantiated
+    PROCEDURE Does() : string
+        RETURN :oHelper.Hello()  // :oHelper is already a valid instance
+    FIN
+FIN
+```
+
+A member whose class requires constructor arguments is rejected at
+compilation (same message as for a local variable). A member marked
+`<nullable>` stays `Null` and is constructed explicitly when needed.
+
+**Object-member cycles.** Two classes referencing each other through
+**all-non-nullable** members (or a class with a member of its own type)
+would form an infinite construction. This case is rejected at compilation,
+with a message stating that cyclic object members were detected between `A`
+and `B` and that one of the two members must be declared `<nullable>` to
+break the cycle. Declaring one link `<nullable>` breaks the cycle (that
+member stays `Null`, the graph is then built explicitly) — the usual
+parent/child tree pattern:
+
+```owl
+cNode is a Class
+PUBLIC
+    oParent is a cNode <nullable>   // breaks the cycle
+FIN
+```
+
 **Destructor**: `PROCEDURE Destructor()` declared inline, with no
 parameter. The destructor remains optional. It is triggered explicitly
 by the `Free` keyword:

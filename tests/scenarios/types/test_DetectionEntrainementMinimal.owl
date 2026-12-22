@@ -17,14 +17,14 @@
 // la somme des trois pertes ; 400 pas de descente de gradient suffisent à la
 // faire fondre.
 PROCEDURE PUBLIQUE scenario_tete_une_cellule_surapprend()
-	x est un Tenseur = Tenseur([1.0, 0.5,-0.5])
+	x est un Tenseur = Tenseur([1.0, 0.5, -0.5])
 
-	poidsBoite est un Tenseur = Tenseur([[0.1, 0.0, 0.0], [0.0, 0.1, 0.0], [0.1, 0.1, 0.0], [0.0, 0.0, 0.1]])
-	poidsObjet est un Tenseur = Tenseur([[0.0, 0.0, 0.0]])
+	poidsBoite  est un Tenseur = Tenseur([[0.1, 0.0, 0.0], [0.0, 0.1, 0.0], [0.1, 0.1, 0.0], [0.0, 0.0, 0.1]])
+	poidsObjet  est un Tenseur = Tenseur([[0.0, 0.0, 0.0]])
 	poidsClasse est un Tenseur = Tenseur([[0.1, 0.0, 0.0], [0.0, 0.1, 0.0]])
 
-	cibleBoite est un Tenseur = Tenseur([0.5, 0.4, 0.3, 0.2])
-	cibleObjet est un Tenseur = Tenseur([1.0])
+	cibleBoite  est un Tenseur = Tenseur([0.5, 0.4, 0.3, 0.2])
+	cibleObjet  est un Tenseur = Tenseur([1.0])
 	cibleClasse est un Tenseur = Tenseur([0.0, 1.0])
 
 	// Prédiction initiale de la boîte, déterministe : poidsBoite @ x.
@@ -34,13 +34,13 @@ PROCEDURE PUBLIQUE scenario_tete_une_cellule_surapprend()
 	dbgVérifieEgalité(boiteDepart..Valeur[1], 0.1, "Boîte de départ, composante 1 = 0.1*1")
 	dbgVérifieEgalité(boiteDepart..Valeur[2], 0.05, "Boîte de départ, composante 2 = 0.1*0.5")
 	dbgVérifieVrai(Abs(boiteDepart..Valeur[3] - 0.15) < 0.000001, "Boîte de départ, composante 3 = 0.1*1 + 0.1*0.5")
-	dbgVérifieEgalité(boiteDepart..Valeur[4],-0.05, "Boîte de départ, composante 4 = 0.1*(-0.5)")
+	dbgVérifieEgalité(boiteDepart..Valeur[4], -0.05, "Boîte de départ, composante 4 = 0.1*(-0.5)")
 
-	taux est un réel = 0.3
-	perteInitiale est un réel = 0.0
-	perteFinale est un réel = 0.0
-	boitePredite est un Tenseur = boiteDepart
-	objetPredit est un Tenseur = Tenseur([0.0])
+	taux          est un réel    = 0.3
+	perteInitiale est un réel    = 0.0
+	perteFinale   est un réel    = 0.0
+	boitePredite  est un Tenseur = boiteDepart
+	objetPredit   est un Tenseur = Tenseur([0.0])
 	classePredite est un Tenseur = Tenseur([0.0, 0.0])
 
 	POUR i = 1 À 400
@@ -48,8 +48,8 @@ PROCEDURE PUBLIQUE scenario_tete_une_cellule_surapprend()
 		objetPredit   = poidsObjet.ProduitMatriciel(x).Sigmoïde()
 		classePredite = poidsClasse.ProduitMatriciel(x)
 
-		perteBoite est un Tenseur = boitePredite.ErreurQuadratique(cibleBoite)
-		perteObjet est un Tenseur = objetPredit.ErreurQuadratique(cibleObjet)
+		perteBoite  est un Tenseur = boitePredite.ErreurQuadratique(cibleBoite)
+		perteObjet  est un Tenseur = objetPredit.ErreurQuadratique(cibleObjet)
 		perteClasse est un Tenseur = classePredite.EntropieCroisée(cibleClasse)
 		perteTotale est un Tenseur = perteBoite + perteObjet + perteClasse
 		perteTotale.Rétropropage()
@@ -92,23 +92,23 @@ FIN
 // différentiable, donc le gradient de chaque partie remonte jusqu'aux bons
 // canaux de la tête. La tête sur-apprend la même cible.
 PROCEDURE PUBLIQUE scenario_tete_unique_decoupage_par_selection()
-	x est un Tenseur = Tenseur([1.0, 0.5,-0.5])
+	x est un Tenseur = Tenseur([1.0, 0.5, -0.5])
 
 	tete est un Tenseur = Tenseur([[0.1, 0.0, 0.0], [0.0, 0.1, 0.0], [0.1, 0.1, 0.0], [0.0, 0.0, 0.1], [0.0, 0.0, 0.0], [0.1, 0.0, 0.0], [0.0, 0.1, 0.0]])
 
-	selBoite est un Tenseur = Tenseur([[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]])
-	selObjet est un Tenseur = Tenseur([[0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
+	selBoite  est un Tenseur = Tenseur([[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]])
+	selObjet  est un Tenseur = Tenseur([[0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
 	selClasse est un Tenseur = Tenseur([[0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]])
 
-	cibleBoite est un Tenseur = Tenseur([0.5, 0.4, 0.3, 0.2])
-	cibleObjet est un Tenseur = Tenseur([1.0])
+	cibleBoite  est un Tenseur = Tenseur([0.5, 0.4, 0.3, 0.2])
+	cibleObjet  est un Tenseur = Tenseur([1.0])
 	cibleClasse est un Tenseur = Tenseur([0.0, 1.0])
 
-	taux est un réel = 0.3
-	perteInitiale est un réel = 0.0
-	perteFinale est un réel = 0.0
-	boitePredite est un Tenseur = Tenseur([0.0, 0.0, 0.0, 0.0])
-	objetPredit est un Tenseur = Tenseur([0.0])
+	taux          est un réel    = 0.3
+	perteInitiale est un réel    = 0.0
+	perteFinale   est un réel    = 0.0
+	boitePredite  est un Tenseur = Tenseur([0.0, 0.0, 0.0, 0.0])
+	objetPredit   est un Tenseur = Tenseur([0.0])
 
 	POUR i = 1 À 400
 		sortie est un Tenseur = tete.ProduitMatriciel(x)
@@ -116,8 +116,8 @@ PROCEDURE PUBLIQUE scenario_tete_unique_decoupage_par_selection()
 		objetPredit  = selObjet.ProduitMatriciel(sortie).Sigmoïde()
 		classePredite est un Tenseur = selClasse.ProduitMatriciel(sortie)
 
-		perteBoite est un Tenseur = boitePredite.ErreurQuadratique(cibleBoite)
-		perteObjet est un Tenseur = objetPredit.ErreurQuadratique(cibleObjet)
+		perteBoite  est un Tenseur = boitePredite.ErreurQuadratique(cibleBoite)
+		perteObjet  est un Tenseur = objetPredit.ErreurQuadratique(cibleObjet)
 		perteClasse est un Tenseur = classePredite.EntropieCroisée(cibleClasse)
 		perteTotale est un Tenseur = perteBoite + perteObjet + perteClasse
 		perteTotale.Rétropropage()
@@ -155,24 +155,24 @@ PROCEDURE PUBLIQUE scenario_grille_2x2_assignation()
 	cellule3 est un Tenseur = Tenseur([0.0, 0.0, 1.0])
 	cellule4 est un Tenseur = Tenseur([0.7, 0.7, 0.0])
 
-	poidsBoite est un Tenseur = Tenseur([[0.1, 0.0, 0.0], [0.0, 0.1, 0.0], [0.1, 0.1, 0.0], [0.0, 0.0, 0.1]])
-	poidsObjet est un Tenseur = Tenseur([[0.0, 0.0, 0.0]])
+	poidsBoite  est un Tenseur = Tenseur([[0.1, 0.0, 0.0], [0.0, 0.1, 0.0], [0.1, 0.1, 0.0], [0.0, 0.0, 0.1]])
+	poidsObjet  est un Tenseur = Tenseur([[0.0, 0.0, 0.0]])
 	poidsClasse est un Tenseur = Tenseur([[0.1, 0.0, 0.0], [0.0, 0.1, 0.0]])
 
-	cibleBoite est un Tenseur = Tenseur([0.5, 0.4, 0.3, 0.2])
+	cibleBoite  est un Tenseur = Tenseur([0.5, 0.4, 0.3, 0.2])
 	cibleClasse est un Tenseur = Tenseur([0.0, 1.0])
-	positif est un Tenseur = Tenseur([1.0])
-	fond est un Tenseur = Tenseur([0.0])
+	positif     est un Tenseur = Tenseur([1.0])
+	fond        est un Tenseur = Tenseur([0.0])
 
-	taux est un réel = 0.3
-	perteInitiale est un réel = 0.0
-	perteFinale est un réel = 0.0
-	boitePredite est un Tenseur = Tenseur([0.0, 0.0, 0.0, 0.0])
+	taux             est un réel    = 0.3
+	perteInitiale    est un réel    = 0.0
+	perteFinale      est un réel    = 0.0
+	boitePredite     est un Tenseur = Tenseur([0.0, 0.0, 0.0, 0.0])
 	objetResponsable est un Tenseur = Tenseur([0.0])
-	objetFond1 est un Tenseur = Tenseur([0.0])
-	objetFond2 est un Tenseur = Tenseur([0.0])
-	objetFond3 est un Tenseur = Tenseur([0.0])
-	classePredite est un Tenseur = Tenseur([0.0, 0.0])
+	objetFond1       est un Tenseur = Tenseur([0.0])
+	objetFond2       est un Tenseur = Tenseur([0.0])
+	objetFond3       est un Tenseur = Tenseur([0.0])
+	classePredite    est un Tenseur = Tenseur([0.0, 0.0])
 
 	POUR i = 1 À 500
 		objetFond1       = poidsObjet.ProduitMatriciel(cellule1).Sigmoïde()

@@ -19,10 +19,10 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_structure_imbriquee_structure()
 	c est un CT_Boite
-	c.nom = "boite"
+	c.nom       = "boite"
 	c.origine.x = 3
 	c.origine.y = 4
-	c.taille = 10
+	c.taille    = 10
 
 	dbgVérifieEgalité(c.nom, "boite", "champ avant le type imbrique reste accessible")
 	dbgVérifieEgalité(c.origine.x, 3, "champ x de la structure imbriquee, ecrit et lu depuis l'exterieur")

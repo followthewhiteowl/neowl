@@ -20,6 +20,13 @@ set -e
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
+# --- CMake pinne (vendor/cmake via setup_cmake.sh, cf ) ------------
+# Uniformise la toolchain host : clang 21 (zig) exige un CMake recent (apt
+# 3.28.3 ne connait pas ses feature-tables). OWL_CMAKE herite/override.
+CMAKE="${OWL_CMAKE:-$(bash "$ROOT/scripts/setup_cmake.sh" --print-bin)}"
+[ -x "$CMAKE" ] || { echo "ERROR: cmake pinne introuvable ($CMAKE)" >&2; exit 2; }
+export OWL_CMAKE="$CMAKE"
+
 case "$(uname -s)" in
     Linux*) HOST="x86_64-linux"; EXE_EXT="" ;;
     MSYS*|MINGW*|CYGWIN*) HOST="x86_64-windows"; EXE_EXT=".exe" ;;
@@ -118,7 +125,7 @@ fi
 echo "==> [1/2] Configure Leptonica (codecs OFF) sous zig cc ($HOST)..."
 export CFLAGS="$HARDEN_L"
 export CXXFLAGS="$HARDEN_L"
-cmake -G Ninja -S "$LEPT_SRC" -B "$INSTALL_DIR/lept-build" \
+"$CMAKE" -G Ninja -S "$LEPT_SRC" -B "$INSTALL_DIR/lept-build" \
     -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN_FILE" \
     -DCMAKE_INSTALL_PREFIX="$INST" \
     -DCMAKE_BUILD_TYPE=Release \
@@ -134,8 +141,8 @@ cmake -G Ninja -S "$LEPT_SRC" -B "$INSTALL_DIR/lept-build" \
     -DENABLE_WEBP=OFF \
     -DENABLE_OPENJPEG=OFF
 echo "==> Build + install Leptonica..."
-cmake --build "$INSTALL_DIR/lept-build" --parallel --target leptonica
-cmake --install "$INSTALL_DIR/lept-build"
+"$CMAKE" --build "$INSTALL_DIR/lept-build" --parallel --target leptonica
+"$CMAKE" --install "$INSTALL_DIR/lept-build"
 
 # ----------------------------------------------------------------------------
 # 2) Tesseract 5.5.2 — legacy + LSTM presents, exec --oem 1 (LSTM)
@@ -146,7 +153,7 @@ cmake --install "$INSTALL_DIR/lept-build"
 echo "==> [2/2] Configure Tesseract (legacy+LSTM, deps OFF) sous zig cc ($HOST)..."
 export CFLAGS="$HARDEN_T $MATH_DEF"
 export CXXFLAGS="$HARDEN_T $MATH_DEF"
-cmake -G Ninja -S "$TESS_SRC" -B "$INSTALL_DIR/tess-build" \
+"$CMAKE" -G Ninja -S "$TESS_SRC" -B "$INSTALL_DIR/tess-build" \
     -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN_FILE" \
     "${TESS_TRYRUN_ARGS[@]}" \
     -DCMAKE_INSTALL_PREFIX="$INST" \
@@ -164,7 +171,7 @@ cmake -G Ninja -S "$TESS_SRC" -B "$INSTALL_DIR/tess-build" \
     -DSW_BUILD=OFF \
     -DENABLE_LTO=OFF
 echo "==> Build Tesseract (lib seule, cible libtesseract)..."
-cmake --build "$INSTALL_DIR/tess-build" --parallel --target libtesseract
+"$CMAKE" --build "$INSTALL_DIR/tess-build" --parallel --target libtesseract
 # Install MANUEL (pas `cmake --install`) : les regles install() amont tirent la
 # CLI tesseract.exe qu'on ne construit jamais (lib seule) -> l'install echouerait.
 # On copie a la main le .a + les headers publics (dont version.h, genere dans le

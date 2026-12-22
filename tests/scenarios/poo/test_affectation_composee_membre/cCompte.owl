@@ -1,7 +1,7 @@
 // Classe cCompte pour tester affectation composee sur membre
 cCompte est une Classe
 PUBLIC
-	mSolde est un monétaire
+	mSolde      est un monétaire
 	nOperations est un entier
 
 	PROCEDURE Constructeur()

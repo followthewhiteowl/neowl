@@ -65,7 +65,7 @@ FIN
 // Tenseur 2D (Matrice) sans rien changer à son comportement existant.
 PROCEDURE PUBLIQUE scenario_rang_et_forme_2d_non_regression()
 	matW est une Matrice = [[1.0, 2.0], [3.0, 4.0]]
-	tW est un Tenseur = Tenseur(matW)
+	tW   est un Tenseur  = Tenseur(matW)
 
 	dbgVérifieEgalité(tW..Rang, 2, "Tenseur 2D -> Rang 2")
 	dbgVérifieEgalité(tW..Forme[1], 2, "Tenseur 2D -> Forme[1] = nombre de lignes")

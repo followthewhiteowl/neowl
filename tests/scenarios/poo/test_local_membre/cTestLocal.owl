@@ -3,8 +3,8 @@
 cTestLocal est une Classe
 	PROCEDURE Constructeur() FIN
 	PROCEDURE Destructeur() FIN
-	LOCAL
-	GLOBAL
+		LOCAL
+		GLOBAL
 	PRIVÉ
 	PROTÉGÉ
-FIN
+	FIN

@@ -65,7 +65,7 @@ FIN
 // élément à élément (pas d'ajustement automatique de forme ici) : une
 // exception est levée plutôt qu'un résultat silencieusement erroné.
 PROCEDURE PRIVÉE scenario_edge_formes_incompatibles_addition_refusee()
-	ta est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]).Redimensionne([2, 2, 2])
+	ta           est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]).Redimensionne([2, 2, 2])
 	tbAutreForme est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0]).Redimensionne([2, 2, 3])
 
 	capturé est une chaîne = ""

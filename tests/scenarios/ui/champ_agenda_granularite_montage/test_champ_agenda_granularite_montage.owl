@@ -1,0 +1,47 @@
+// @sujet : Champ Agenda, Organizer
+// @résumé : la granularité d'aimantation des rendez-vous d'un Champ Agenda est
+// configurable et SCINDÉE en deux pas indépendants : GranularitéDéplacement
+// (aimante le DÉBUT lors de la création / du déplacement) et GranularitéDurée
+// (aimante la DURÉE lors du redimensionnement). Le crochet __DebugAgendaAimante
+// applique les deux fonctions d'aimantation RÉELLES du widget monté à une valeur
+// brute en minutes et renvoie "dep=X|dur=Y". Granularité réglée (dép=30, durée=20)
+// => une valeur brute de 40 min s'aimante à 30 (début) et 40 (durée) ; sans
+// réglage => défaut 15 min des deux côtés (40 -> 45), comportement historique
+// conservé (non-régression).
+//
+// Ressources DSL voisines : FEN_AgendaGranularite.owl (dép=30, durée=20) et
+// FEN_AgendaGranulariteDefaut.owl (aucun réglage, défaut 15).
+//
+// Note : TestModeHeadless(Faux) est requis pour monter le widget réel (hors
+// écran). En headless pur le widget est NULL et l'aimantation effective serait
+// invisible.
+
+TestModeHeadless(Faux)
+
+
+PROCEDURE PUBLIQUE scenario_agenda_granularite_reglee()
+	OuvreSoeur(FEN_AgendaGranularite)
+	Temporise(50)
+
+	// Début aimanté au pas 30 : 40 -> 30. Durée aimantée au pas 20 : 40 -> 40.
+	// Les deux pas sont indépendants (une seule granularité partagée donnerait
+	// dur=30, pas 40).
+	sAim est une chaîne = __DebugAgendaAimante(AGE_Gran, 40)
+	dbgVérifieEgalité(sAim, "dep=30|dur=40",
+	"granularité réglée : début aimanté au pas 30, durée au pas 20 (pas indépendants)")
+
+	Ferme(FEN_AgendaGranularite)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_agenda_granularite_defaut()
+	OuvreSoeur(FEN_AgendaGranulariteDefaut)
+	Temporise(50)
+
+	// Aucun réglage : défaut 15 min des deux côtés. 40 -> 45 (début et durée).
+	sAim est une chaîne = __DebugAgendaAimante(AGE_GranDefaut, 40)
+	dbgVérifieEgalité(sAim, "dep=45|dur=45",
+	"sans réglage : granularité par défaut 15 min conservée (début et durée)")
+
+	Ferme(FEN_AgendaGranulariteDefaut)
+FIN

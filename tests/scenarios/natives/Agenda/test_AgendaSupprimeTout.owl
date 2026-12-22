@@ -1,0 +1,66 @@
+// @sujet : AgendaSupprimeTout, OrganizerDeleteAll
+// @résumé : vide tous les rendez-vous d'un champ Agenda en un appel ; vérifié
+// en relisant le champ via AgendaListeRendezVous (tableau vide après l'appel).
+//
+// Ressources DSL : FEN_Agenda.owl (FR) et FEN_AgendaEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_agendaSupprimeTout_vide_le_champ()
+	Ouvre(FEN_Agenda)
+
+	rdv1 est un RendezVous
+	rdv1..Titre     = "Premier"
+	rdv1..DateDébut = "20260615090000"
+	rdv1..DateFin   = "20260615093000"
+	AgendaAjouteRendezVous(AGD_Principal, rdv1)
+
+	rdv2 est un RendezVous
+	rdv2..Titre     = "Second"
+	rdv2..DateDébut = "20260616090000"
+	rdv2..DateFin   = "20260616093000"
+	AgendaAjouteRendezVous(AGD_Principal, rdv2)
+
+	AgendaSupprimeTout(AGD_Principal)
+
+	tabRdv est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, "20260101000000", "20270101000000")
+	dbgVérifieEgalité(tabRdv..Occurrence, 0, "AgendaSupprimeTout vide tous les rendez-vous du champ")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Forme anglaise : OrganizerDeleteAll mirrore le même comportement.
+PROCEDURE PUBLIQUE scenario_organizerDeleteAll_bilingue()
+	Ouvre(FEN_AgendaEN)
+
+	appt est an Appointment
+	appt..Title     = "Status update"
+	appt..StartDate = "20260618090000"
+	appt..EndDate   = "20260618093000"
+	OrganizerAddAppointment(AGD_EN, appt)
+
+	OrganizerDeleteAll(AGD_EN)
+
+	tabRdv est un tableau de Appointment = OrganizerListAppointment(AGD_EN, "20260101000000", "20270101000000")
+	dbgCheckEqual(tabRdv..Count, 0, "OrganizerDeleteAll mirrors AgendaSupprimeTout")
+
+	Ferme(FEN_AgendaEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Champ déjà vide : no-op, aucune erreur, le tableau relu reste vide.
+PROCEDURE PRIVÉE scenario_edge_agendaSupprimeTout_champ_deja_vide()
+	Ouvre(FEN_Agenda)
+
+	AgendaSupprimeTout(AGD_Principal)
+	dbgVérifieVrai(ErreurDétectée = Faux, "vider un champ Agenda déjà vide ne déclenche pas d'erreur")
+
+	Ferme(FEN_Agenda)
+FIN

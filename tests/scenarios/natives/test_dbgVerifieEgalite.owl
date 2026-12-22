@@ -18,7 +18,7 @@ PROCEDURE PUBLIQUE scenario_egalite_entiers_simples()
 
 	// Le compteur d'échecs ne doit pas avoir bougé
 	nbEchecsApres est un entier = dbgBilanTest()
-	deltaEchecs est un entier = nbEchecsApres - nbEchecsAvant
+	deltaEchecs   est un entier = nbEchecsApres - nbEchecsAvant
 
 	dbgVérifieEgalité(deltaEchecs, 0, "Aucun echec pour egalite reussie")
 FIN
@@ -53,8 +53,8 @@ PROCEDURE PRIVÉE scenario_edge_zero_et_valeurs_negatives()
 	// Valeurs sentinel : 0, négatifs, limites arithmétiques
 
 	dbgVérifieEgalité(0, 0, "Zero egal zero")
-	dbgVérifieEgalité(-1,-1, "Negatifs egaux")
-	dbgVérifieEgalité(-999,-999, "Negatifs egaux grands")
+	dbgVérifieEgalité(-1, -1, "Negatifs egaux")
+	dbgVérifieEgalité(-999, -999, "Negatifs egaux grands")
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_chaines_vides_et_espaces()
@@ -78,7 +78,7 @@ PROCEDURE PRIVÉE scenario_edge_types_mixtes_entier_reel()
 	// Comportement attendu : égalité numérique (3 == 3.0)
 
 	entierVal est un entier = 3
-	reelVal est un réel = 3.0
+	reelVal   est un réel   = 3.0
 
 	dbgVérifieEgalité(entierVal, reelVal, "Entier et reel meme valeur")
 FIN

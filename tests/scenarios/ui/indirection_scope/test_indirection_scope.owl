@@ -10,7 +10,7 @@
 TestModeHeadless(Vrai)
 
 nomFenetreIndirectionScope est une chaîne = "FEN_IndirectionScope"
-nomChampIndirectionScope est une chaîne = "LIB_IndirectionScope"
+nomChampIndirectionScope   est une chaîne = "LIB_IndirectionScope"
 
 
 PROCEDURE PUBLIQUE scenario_indirection_scope_indwindow_resout_fenetre_par_nom()

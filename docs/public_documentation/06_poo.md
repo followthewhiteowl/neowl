@@ -126,6 +126,44 @@ classe restait silencieusement à `Null`. Pour déclarer une instance
 volontairement nullable, utiliser le marqueur `<nullable>` :
 `o est un cFoo <nullable>`.
 
+**Membres-objets : auto-instanciation à la construction.** Un membre
+d'instance typé par une autre classe suit les mêmes règles qu'une
+variable locale. Un membre **non nullable** dont la classe a un
+constructeur sans argument est **instancié automatiquement** dès la
+construction de l'objet porteur — aucune affectation explicite n'est
+nécessaire dans le constructeur :
+
+```owl
+cPorteur est une Classe
+PUBLIC
+    oAide est un cAide          // instancié automatiquement
+    PROCEDURE Fait() : chaîne
+        RENVOYER :oAide.Salut() // :oAide est déjà une instance valide
+    FIN
+FIN
+```
+
+Un membre dont la classe exige des arguments de constructeur est rejeté
+à la compilation (même message que pour une variable locale). Un membre
+marqué `<nullable>` reste à `Null` et se construit explicitement au
+besoin.
+
+**Cycles de membres-objets.** Deux classes qui se référencent mutuellement
+par des membres **tous non nullables** (ou une classe dont un membre est
+de son propre type) formeraient une construction infinie. Ce cas est
+rejeté à la compilation : *"Membres-objets cycliques détectés entre `A` et
+`B` : déclarer l'un des deux membres `<nullable>` pour casser le cycle."*.
+Déclarer un maillon `<nullable>` casse le cycle (ce membre reste à `Null`,
+le graphe se bâtit ensuite explicitement) — le motif habituel d'un arbre
+parent/enfant :
+
+```owl
+cNoeud est une Classe
+PUBLIC
+    oParent est un cNoeud <nullable>   // casse le cycle
+FIN
+```
+
 **Destructeur** : `PROCEDURE Destructeur()` déclarée inline, sans
 paramètre. Le destructeur reste optionnel. Il est déclenché
 explicitement par le mot-clé `Libérer` :

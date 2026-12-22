@@ -13,9 +13,9 @@
 // La fenêtre voisine FEN_Decl.owl porte les champs et leurs handlers ;
 // les callbacks utilitaires ci-dessous remontent l'exécution au script.
 
-dernierClicObs est une chaîne = ""
-dernierModifObs est une chaîne = ""
-dernierToucheObs est un entier = 0
+dernierClicObs   est une chaîne = ""
+dernierModifObs  est une chaîne = ""
+dernierToucheObs est un entier  = 0
 
 PROCEDURE callback_clic(msg est une chaîne)
 	dernierClicObs = msg

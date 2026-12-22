@@ -1,0 +1,26 @@
+// Fenêtre voisine — ressource de non-régression pour
+// test_champ_agenda_granularite_montage.owl.
+//
+// Aucune granularité n'est posée : le défaut (15 min, début ET durée) doit être
+// conservé. C'est le comportement historique de l'aimantation des rendez-vous.
+
+FEN_AgendaGranulariteDefaut est une Fenêtre
+	PROPRIETES
+		Titre       = "Agenda granularité défaut"
+		Disposition = dispLibre
+		Largeur     = 640
+		Hauteur     = 460
+	FIN
+
+	AGE_GranDefaut est un Champ Agenda
+		PROPRIETES
+			X             = 10
+			Y             = 10
+			Largeur       = 600
+			Hauteur       = 400
+			ModeAffichage = agzSemaine
+		FIN
+	FIN
+
+	AgendaPosition(AGE_GranDefaut, "20260617")
+FIN

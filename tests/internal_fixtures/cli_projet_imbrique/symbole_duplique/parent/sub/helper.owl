@@ -1,0 +1,9 @@
+// Compagnon du projet imbriqué SUB. Déclare un `Ping` homonyme
+// de celui du parent, dans sa propre collection : légitime tant que sub/
+// reste une frontière isolée (deux projets distincts peuvent réutiliser le
+// même nom sans collision).
+COL_Sub est une CollectionDeProcédures
+	PROCEDURE Ping()
+		RENVOYER "sub"
+	FIN
+FIN

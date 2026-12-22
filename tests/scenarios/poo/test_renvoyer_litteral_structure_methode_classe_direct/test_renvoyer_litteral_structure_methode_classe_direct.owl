@@ -1,0 +1,11 @@
+// @sujet : Classe — RENVOYER littéral composé direct, type Structure maison
+// @résumé : le bug touche tout littéral composé en RENVOYER méthode de classe, pas seulement les types HTML.
+
+// Cas nominal attendu : une méthode de classe renvoie directement un
+// littéral composé d'une Structure maison (pas uniquement HtmlNœud).
+PROCEDURE PUBLIQUE scenario_renvoyer_litteral_structure_direct_methode_classe()
+	oCadre   est un ConstructeurCadre()
+	stRepere est un Repere              = oCadre.RenvoieCadreDirect()
+	dbgVérifieEgalité(stRepere.X, 3, "méthode de classe : RENVOYER littéral Structure direct, champ X")
+	dbgVérifieEgalité(stRepere.Y, 7, "méthode de classe : RENVOYER littéral Structure direct, champ Y")
+FIN

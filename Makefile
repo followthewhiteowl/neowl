@@ -122,8 +122,11 @@ qt6-linux:
 setup:
 	@echo "==== [1/5] git submodules (Qt6, qpdf, zlib, libjpeg-turbo, DuckDB) ===="
 	git submodule update --init --recursive
-	@echo "==== [2/5] zig vendor + wrappers + winapi_stubs ===="
+	@echo "---- patches vendor (re-pose apres submodule update, cf fix_2747) ----"
+	bash scripts/apply_vendor_patches.sh
+	@echo "==== [2/5] zig vendor + wrappers + winapi_stubs + cmake pinne ===="
 	bash scripts/setup_zig.sh
+	bash scripts/setup_cmake.sh
 	@echo "==== [3/5] Qt6 gcc statique (_local/host_tools/qt6/, ~30 min) ===="
 	@$(MAKE) qt6
 	@echo "==== [4/5] Qt6 zig native (_local/qt6/<host>/install/, ~30 min) ===="
@@ -349,8 +352,19 @@ audit-strict: all
 # anti-regression du registre. A relancer des qu'un ticket change le registre
 # (natives/types/constantes). Ne touche PLUS la baseline des fiches Nouveautes
 # (cf. doc-baseline) : cadences opposees, elles se marchaient dessus.
+# Le golden est versionne en LF deterministe : le stdout d'owl sort en CRLF sur
+# Windows (mode texte) et en LF sur musl/Linux, donc on neutralise le CR a la
+# generation. Meme normalisation que le harnais catalog.
+# On neutralise AUSSI quatre metriques de rendu font-dependantes (minWidth,
+# minHeight, floorFontPt, optionSpacing) : leurs valeurs divergent entre Windows
+# (polices systeme presentes) et musl (aucune police) — ex. minWidth 50 vs 49.
+# Le golden capture la STRUCTURE deterministe du registre, pas des mesures de
+# layout non reproductibles cross-platform. Meme philosophie que le CR : on fige
+# les 4 valeurs a une sentinelle (0) a la generation ET a la comparaison, des
+# deux cotes. Detection de derive volontairement abandonnee sur ces 4 champs.
+METRIC_NORM := sed -e 's/"minWidth":[^,}]*/"minWidth":0/g' -e 's/"minHeight":[^,}]*/"minHeight":0/g' -e 's/"floorFontPt":[^,}]*/"floorFontPt":0/g' -e 's/"optionSpacing":[^,}]*/"optionSpacing":0/g'
 snapshot: all
-	./$(BUILDDIR)/owl.exe --vscode-data > tools/registry_snapshot.json
+	./$(BUILDDIR)/owl.exe --vscode-data | tr -d '\r' | $(METRIC_NORM) > tools/registry_snapshot.json
 	@echo "Snapshot registre regenere : tools/registry_snapshot.json"
 
 # doc-baseline (RELEASE UNIQUEMENT, moment choisi a la main) : fige les fiches de
@@ -362,15 +376,18 @@ doc-baseline: all
 	@echo "Baseline fiches Nouveautes refigee : tools/doc_fiches_baseline.tsv"
 	@echo "  (reference pour la PROCHAINE version — ne pas relancer avant la prochaine release)"
 
+# Comparaison insensible aux fins de ligne ET aux 4 metriques de rendu font-
+# dependantes : CR + metriques neutralises des deux cotes avant cmp,
+# sinon le verdict depend de l'OS (CRLF Windows vs LF Linux ; minWidth 50 vs 49).
 snapshot-check: all
-	@./$(BUILDDIR)/owl.exe --vscode-data > tools/registry_snapshot.tmp.json
-	@if diff -q tools/registry_snapshot.json tools/registry_snapshot.tmp.json > /dev/null 2>&1; then \
-	    rm tools/registry_snapshot.tmp.json; \
+	@./$(BUILDDIR)/owl.exe --vscode-data | tr -d '\r' | $(METRIC_NORM) > $(BUILDDIR)/registry_snapshot.tmp.json
+	@if tr -d '\r' < tools/registry_snapshot.json | $(METRIC_NORM) | cmp -s - $(BUILDDIR)/registry_snapshot.tmp.json; then \
+	    rm -f $(BUILDDIR)/registry_snapshot.tmp.json; \
 	    echo "snapshot-check: OK (a jour)"; \
 	else \
 	    echo "snapshot-check: snapshot OBSOLETE. Lancer 'make snapshot' et committer le diff."; \
-	    diff tools/registry_snapshot.json tools/registry_snapshot.tmp.json | head -40; \
-	    rm tools/registry_snapshot.tmp.json; \
+	    tr -d '\r' < tools/registry_snapshot.json | $(METRIC_NORM) | diff - $(BUILDDIR)/registry_snapshot.tmp.json | head -40; \
+	    rm -f $(BUILDDIR)/registry_snapshot.tmp.json; \
 	    exit 1; \
 	fi
 

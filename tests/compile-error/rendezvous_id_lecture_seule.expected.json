@@ -1,0 +1,1 @@
+{"errors":[{"line":6,"column":6,"message":"Propriété 'ID' en lecture seule sur RendezVous : cette propriété est calculée ou fixée en interne et ne peut pas être affectée."}],"warnings":[]}

@@ -15,9 +15,9 @@ PROCEDURE PUBLIQUE scenario_verrou_non_regression_entraine_un_pas_sgd()
 	tbavant est un Tenseur = mon.Biais(1)
 
 	matX est une Matrice = [[1.0,-1.0, 2.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[0.5,-0.5]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	opts est un OptionsEntraînement
 	opts..Époques           = 1
@@ -33,18 +33,18 @@ PROCEDURE PUBLIQUE scenario_verrou_non_regression_entraine_un_pas_sgd()
 
 	// Calcul indépendant "à la main", avec les poids EXTRAITS avant
 	// l'appel à .Entraîne (init aléatoire, jamais de valeur hardcodée).
-	th est un Tenseur = tX.ProduitMatriciel(tWavant)
-	thb est un Tenseur = th + tbavant
+	th     est un Tenseur = tX.ProduitMatriciel(tWavant)
+	thb    est un Tenseur = th + tbavant
 	tperte est un Tenseur = thb.ErreurQuadratique(tY)
 	tperte.Rétropropage()
 
 	tWattendu est un Tenseur = tWavant.DescenteGradient(0.1)
 	tbattendu est un Tenseur = tbavant.DescenteGradient(0.1)
 
-	valWapres est une Matrice = tWapres..Valeur
+	valWapres   est une Matrice = tWapres..Valeur
 	valWattendu est une Matrice = tWattendu..Valeur
-	valBapres est un Vecteur = tbapres..Valeur
-	valBattendu est un Vecteur = tbattendu..Valeur
+	valBapres   est un Vecteur  = tbapres..Valeur
+	valBattendu est un Vecteur  = tbattendu..Valeur
 
 	POUR iLigne = 1 À 3
 		POUR iCol = 1 À 2

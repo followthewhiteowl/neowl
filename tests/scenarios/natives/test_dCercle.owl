@@ -6,10 +6,10 @@
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PUBLIQUE scenario_cercle_fond_jaune_trait_bleu()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurJaune est un entier = RVB(255, 255, 0)
-	couleurBleu est un entier = RVB(0, 0, 255)
+	img            est un Image
+	couleurBlanc   est un entier = RVB(255, 255, 255)
+	couleurJaune   est un entier = RVB(255, 255, 0)
+	couleurBleu    est un entier = RVB(0, 0, 255)
 	pixelInterieur est un entier
 
 	// Cercle simple (bbox carrée 100x100) : fond jaune, contour bleu
@@ -24,10 +24,10 @@ PROCEDURE PUBLIQUE scenario_cercle_fond_jaune_trait_bleu()
 FIN
 
 PROCEDURE PUBLIQUE scenario_ellipse_large()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurRouge est un entier = RVB(255, 0, 0)
-	couleurVert est un entier = RVB(0, 255, 0)
+	img            est un Image
+	couleurBlanc   est un entier = RVB(255, 255, 255)
+	couleurRouge   est un entier = RVB(255, 0, 0)
+	couleurVert    est un entier = RVB(0, 255, 0)
 	pixelInterieur est un entier
 
 	// Ellipse (bbox rectangulaire 150x80) : fond rouge, contour vert
@@ -42,9 +42,9 @@ PROCEDURE PUBLIQUE scenario_ellipse_large()
 FIN
 
 PROCEDURE PUBLIQUE scenario_cercle_sans_contour()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurCyan est un entier = RVB(0, 255, 255)
+	img            est un Image
+	couleurBlanc   est un entier = RVB(255, 255, 255)
+	couleurCyan    est un entier = RVB(0, 255, 255)
 	pixelInterieur est un entier
 
 	// Cercle sans couleur de trait spécifiée → utilise dStylo ou couleur du fond
@@ -59,10 +59,10 @@ PROCEDURE PUBLIQUE scenario_cercle_sans_contour()
 FIN
 
 PROCEDURE PUBLIQUE scenario_cercle_avec_dStylo()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
+	img            est un Image
+	couleurBlanc   est un entier = RVB(255, 255, 255)
 	couleurMagenta est un entier = RVB(255, 0, 255)
-	couleurOrange est un entier = RVB(255, 165, 0)
+	couleurOrange  est un entier = RVB(255, 165, 0)
 	pixelInterieur est un entier
 
 	// Cercle utilisant dStylo pour définir le contour, fond défini en arg
@@ -82,10 +82,10 @@ FIN
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PRIVÉE scenario_cercle_bbox_degeneree_largeur_nulle()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
 	couleurJaune est un entier = RVB(255, 255, 0)
-	pixelCentre est un entier
+	pixelCentre  est un entier
 
 	// Bbox dégénérée : largeur 0 (x1=x2) → cercle non dessinable, image reste blanche
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -99,10 +99,10 @@ PROCEDURE PRIVÉE scenario_cercle_bbox_degeneree_largeur_nulle()
 FIN
 
 PROCEDURE PRIVÉE scenario_cercle_bbox_degeneree_hauteur_nulle()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
+	img           est un Image
+	couleurBlanc  est un entier = RVB(255, 255, 255)
 	couleurOrange est un entier = RVB(255, 165, 0)
-	pixelCentre est un entier
+	pixelCentre   est un entier
 
 	// Bbox dégénérée : hauteur 0 (y1=y2) → cercle non dessinable
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -116,9 +116,9 @@ PROCEDURE PRIVÉE scenario_cercle_bbox_degeneree_hauteur_nulle()
 FIN
 
 PROCEDURE PRIVÉE scenario_cercle_bbox_inversee()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurVert est un entier = RVB(0, 255, 0)
+	couleurVert  est un entier = RVB(0, 255, 0)
 
 	// Bbox inversée : x2 < x1 ou y2 < y1 → doit corriger automatiquement ou ne rien tracer
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -132,10 +132,10 @@ PROCEDURE PRIVÉE scenario_cercle_bbox_inversee()
 FIN
 
 PROCEDURE PRIVÉE scenario_cercle_tres_petit()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
 	couleurRouge est un entier = RVB(255, 0, 0)
-	pixelCentre est un entier
+	pixelCentre  est un entier
 
 	// Cercle très petit (bbox 2x2 pixels) : vérifier qu'il est quand même tracé
 	img = dCréeImage(100, 100, couleurBlanc)

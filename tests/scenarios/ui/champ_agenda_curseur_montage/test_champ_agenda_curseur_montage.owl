@@ -1,0 +1,71 @@
+// @sujet : Champ Agenda, Organizer
+// @résumé : au survol d'une carte de rendez-vous, la zone sous le pointeur est
+// résolue en une forme d'interaction — bord d'une carte = redimensionnement du
+// créneau (resize vertical), corps de la carte = déplacement, hors carte =
+// aucune interaction (défaut). C'est ce qui pilote l'icône affichée au survol.
+//
+// Ressource DSL : FEN_AgendaCurseur.owl (voisine) — un rendez-vous 09:00-11:00
+// en vue semaine ancrée au 2026-06-17.
+//
+// Note : TestModeHeadless(Faux) monte le widget réel (hors écran). Le crochet
+// __DebugAgendaCurseur résout la zone sous un point de survol (en pour-mille de
+// la hauteur de la carte) et renvoie sa forme ("resize"/"move"/"defaut"), sans
+// rien muter — c'est la même partition de zones que celle des gestes.
+
+TestModeHeadless(Faux)
+
+
+PROCEDURE PUBLIQUE scenario_survol_bord_carte_redimensionne()
+	OuvreSoeur(FEN_AgendaCurseur)
+	Temporise(50)
+
+	// Survol tout en haut de la carte : bord de redimensionnement du créneau.
+	sZone est une chaîne = __DebugAgendaCurseur(AGE_Curseur, 10)
+	dbgVérifieEgalité(sZone, "resize",
+	"survol du bord haut d'une carte : zone de redimensionnement")
+
+	Ferme(FEN_AgendaCurseur)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_survol_corps_carte_deplace()
+	OuvreSoeur(FEN_AgendaCurseur)
+	Temporise(50)
+
+	// Survol au centre de la carte : corps = déplacement du rendez-vous.
+	sZone est une chaîne = __DebugAgendaCurseur(AGE_Curseur, 500)
+	dbgVérifieEgalité(sZone, "move",
+	"survol du corps d'une carte : zone de déplacement")
+
+	Ferme(FEN_AgendaCurseur)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_survol_hors_carte_defaut()
+	OuvreSoeur(FEN_AgendaCurseur)
+	Temporise(50)
+
+	// Survol bien en dessous de la carte (hors de sa surface) : aucune
+	// interaction proposée.
+	sZone est une chaîne = __DebugAgendaCurseur(AGE_Curseur, 2000)
+	dbgVérifieEgalité(sZone, "defaut",
+	"survol hors d'une carte : aucune interaction")
+
+	Ferme(FEN_AgendaCurseur)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_vue_mois_aucune_interaction()
+	OuvreSoeur(FEN_AgendaCurseur)
+	Temporise(50)
+
+	// En vue mois la grille horaire n'existe pas : aucun survol ne propose de
+	// redimensionnement ni de déplacement de créneau.
+	AgendaChangeMode(AGE_Curseur, agzMois)
+	Temporise(50)
+	sZone est une chaîne = __DebugAgendaCurseur(AGE_Curseur, 500)
+	dbgVérifieEgalité(sZone, "defaut",
+	"vue mois : aucune interaction de créneau au survol")
+
+	Ferme(FEN_AgendaCurseur)
+FIN

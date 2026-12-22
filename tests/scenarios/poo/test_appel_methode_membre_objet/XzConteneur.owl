@@ -1,0 +1,20 @@
+// Classe avec un membre-objet construit explicitement, type par une autre classe
+XzConteneur est une Classe
+PUBLIC
+	oAide est un XzHelper
+
+	PROCEDURE Constructeur()
+		:oAide = XzHelper()
+	FIN
+
+	// Appel direct sur le membre via le sigil ':' (c'est ce qui est casse)
+	PROCEDURE ViaSigil() : chaîne
+		RENVOYER :oAide.Salut()
+	FIN
+
+	// Copie du membre dans un local puis appel (temoin : marche deja)
+	PROCEDURE ViaCopieLocale() : chaîne
+		loc est un XzHelper = :oAide
+		RENVOYER loc.Salut()
+	FIN
+FIN

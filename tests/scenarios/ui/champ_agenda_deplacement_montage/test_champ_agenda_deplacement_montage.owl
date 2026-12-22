@@ -1,0 +1,60 @@
+// @sujet : Champ Agenda, Organizer
+// @résumé : déplacer un rendez-vous (DragMove) suit le MOUVEMENT RÉEL de la
+// souris (point de saisie -> point de relâchement), pas l'heure absolue sous le
+// curseur. Conséquence verrouillée : une saisie suivie d'un relâchement AU MÊME
+// point ne déplace PAS le rendez-vous, quelle que soit la zone cliquée dans la
+// carte (y compris sa moitié basse). Un déplacement réel d'une hauteur de carte
+// décale d'exactement un créneau, l'offset de saisie étant préservé.
+//
+// Ressource DSL : FEN_AgendaDeplacement.owl (voisine) — un rendez-vous
+// 09:30-10:30 en vue semaine ancrée au 2026-06-17.
+//
+// Note : TestModeHeadless(Faux) monte le widget réel (hors écran). Le crochet
+// __DebugAgendaResultatDeplacement simule un DragMove (saisie/relâchement en
+// pour-mille de la hauteur de la carte) et renvoie la position candidate sans
+// muter le modèle — le calcul du delta est celui de la production (apercu/commit).
+
+TestModeHeadless(Faux)
+
+
+PROCEDURE PUBLIQUE scenario_deplacement_sans_mouvement_centre()
+	OuvreSoeur(FEN_AgendaDeplacement)
+	Temporise(50)
+
+	// Saisie puis relâchement au MÊME point (centre de la carte) => aucun
+	// déplacement : le rendez-vous reste 09:30-10:30.
+	sRes est une chaîne = __DebugAgendaResultatDeplacement(AGE_Deplacement, 500, 500)
+	dbgVérifieEgalité(sRes, "20260617093000|20260617103000",
+	"saisie=relâchement au centre de la carte : aucun déplacement")
+
+	Ferme(FEN_AgendaDeplacement)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_deplacement_sans_mouvement_moitie_basse()
+	OuvreSoeur(FEN_AgendaDeplacement)
+	Temporise(50)
+
+	// Le cas reporté : saisie dans la MOITIÉ BASSE de la carte, relâchement au
+	// même point, sans bouger la souris => aucun déplacement.
+	sRes est une chaîne = __DebugAgendaResultatDeplacement(AGE_Deplacement, 900, 900)
+	dbgVérifieEgalité(sRes, "20260617093000|20260617103000",
+	"saisie=relâchement en moitié basse : aucun déplacement")
+
+	Ferme(FEN_AgendaDeplacement)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_deplacement_reel_une_carte_vers_le_bas()
+	OuvreSoeur(FEN_AgendaDeplacement)
+	Temporise(50)
+
+	// Saisie en haut de la carte, relâchement une hauteur de carte plus bas :
+	// déplacement d'un créneau d'une heure => 10:30-11:30. L'offset de saisie
+	// est préservé (le décalage vaut la distance parcourue, pas l'heure absolue).
+	sRes est une chaîne = __DebugAgendaResultatDeplacement(AGE_Deplacement, 0, 1000)
+	dbgVérifieEgalité(sRes, "20260617103000|20260617113000",
+	"déplacement réel d'une hauteur de carte vers le bas : +1 h, offset préservé")
+
+	Ferme(FEN_AgendaDeplacement)
+FIN

@@ -34,7 +34,7 @@ PROCEDURE PUBLIQUE scenario_introuvable_avec_defaut()
 FIN
 
 PROCEDURE PUBLIQUE scenario_introuvable_sans_defaut_leve_exception()
-	bLevée est un booléen = Faux
+	bLevée   est un booléen = Faux
 	sMessage est une chaîne = ""
 
 	QUAND EXCEPTION DANS

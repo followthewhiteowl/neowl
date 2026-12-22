@@ -1,0 +1,8 @@
+// Fenêtre déclarée dans le projet mais jamais câblée comme point de démarrage.
+// Elle n'est pas ouverte par le lancement (aucun FenêtreDémarrage), le projet
+// sort donc en 0 — d'où le hint de guidage attendu.
+FEN_Accueil est une Fenêtre
+	PROPRIETES
+		Titre = "Accueil"
+	FIN
+FIN

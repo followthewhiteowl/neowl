@@ -139,9 +139,9 @@ FIN
 // déclenche le onFieldSet qui recalcule RGB et la valeur packée .Couleur.
 // Exemple : `MaCouleur.Luminosité += 10` après déclaration.
 PROCEDURE scenario_mutation_luminosite()
-	MaCouleur est une Couleur = JauneClair
-	luminositeInitiale est un entier = MaCouleur..Luminosité
-	couleurInitiale est un entier = MaCouleur..Couleur
+	MaCouleur          est une Couleur = JauneClair
+	luminositeInitiale est un entier   = MaCouleur..Luminosité
+	couleurInitiale    est un entier   = MaCouleur..Couleur
 
 	// Mutation Luminosité (exemple canon)
 	MaCouleur..Luminosité += 10
@@ -156,8 +156,8 @@ FIN
 
 // Mutation Teinte/Saturation : même mécanique que Luminosité.
 PROCEDURE scenario_mutation_teinte_saturation()
-	MaCouleur est une Couleur = RVB(200, 150, 100)
-	couleurInitiale est un entier = MaCouleur..Couleur
+	MaCouleur       est une Couleur = RVB(200, 150, 100)
+	couleurInitiale est un entier   = MaCouleur..Couleur
 
 	// Mutation Teinte
 	MaCouleur..Teinte = 120
@@ -175,8 +175,8 @@ FIN
 // Mutation Opacité : indépendante du rebalancing RGB/HSL (alpha channel
 // séparé). Pas de recalcul des autres composantes.
 PROCEDURE scenario_mutation_opacite()
-	MaCouleur est une Couleur = RougeClair
-	couleurInitiale est un entier = MaCouleur..Couleur
+	MaCouleur       est une Couleur = RougeClair
+	couleurInitiale est un entier   = MaCouleur..Couleur
 
 	// Mutation Opacité
 	MaCouleur..Opacité = 128
@@ -199,7 +199,7 @@ PROCEDURE scenario_scalar_unwrap_variable()
 	MaCouleur est une Couleur = RVB(255, 128, 64)
 
 	// Assignation à un entier libre : déballe sur .Couleur
-	entierLibre est un entier = MaCouleur
+	entierLibre    est un entier = MaCouleur
 	valeurAttendue est un entier = 255 + 128 * 256 + 64 * 65536
 	dbgVérifieEgalité(entierLibre, valeurAttendue, "déballe Couleur vers entier libre")
 FIN
@@ -211,12 +211,12 @@ PROCEDURE scenario_scalar_unwrap_arithmetique()
 	MaCouleur est une Couleur = RVB(100, 50, 25)
 
 	// Arithmétique : MaCouleur + <entier> déballe sur .Couleur
-	somme est un entier = MaCouleur + 1
+	somme          est un entier = MaCouleur + 1
 	valeurAttendue est un entier = (100 + 50 * 256 + 25 * 65536) + 1
 	dbgVérifieEgalité(somme, valeurAttendue, "déballe Couleur en arithmétique")
 
 	// Arithmétique inverse : <entier> + MaCouleur
-	somme2 est un entier = 0 + MaCouleur
+	somme2          est un entier = 0 + MaCouleur
 	valeurAttendue2 est un entier = 100 + 50 * 256 + 25 * 65536
 	dbgVérifieEgalité(somme2, valeurAttendue2, "déballe Couleur en arithmétique (ordre inverse)")
 FIN

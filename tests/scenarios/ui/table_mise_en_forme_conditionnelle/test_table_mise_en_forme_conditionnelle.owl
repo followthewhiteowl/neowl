@@ -16,10 +16,10 @@
 
 TestModeHeadless(Faux)
 
-CST_BLANC est un entier = RVB(255, 255, 255)
-CST_ROUGE est un entier = RVB(200, 30, 30)
+CST_BLANC  est un entier = RVB(255, 255, 255)
+CST_ROUGE  est un entier = RVB(200, 30, 30)
 CST_ORANGE est un entier = RVB(210, 105, 0)
-CST_VERT est un entier = RVB(0, 110, 60)
+CST_VERT   est un entier = RVB(0, 110, 60)
 
 PROCEDURE PUBLIQUE scenario_mise_en_forme_conditionnelle()
 	OuvreSoeur(FEN_SyntheseTresorerie)
@@ -28,7 +28,7 @@ PROCEDURE PUBLIQUE scenario_mise_en_forme_conditionnelle()
 	nStock est un entier
 
 	nMeilleureLigne est un entier = 1
-	nMeilleurSolde est un entier = TABLE_Synthese[1].COL_Tresorerie
+	nMeilleurSolde  est un entier = TABLE_Synthese[1].COL_Tresorerie
 
 	POUR nLigne = 1 À TableOccurrence(TABLE_Synthese)
 		nSolde = TABLE_Synthese[nLigne].COL_Tresorerie
@@ -42,7 +42,7 @@ PROCEDURE PUBLIQUE scenario_mise_en_forme_conditionnelle()
 
 		// Cellule, la colonne d'abord : la colonne est désignée par son nom.
 		SI nStock < 10 ALORS
-			TABLE_Synthese.COL_Stock[nLigne]..Couleur = CST_BLANC
+			TABLE_Synthese.COL_Stock[nLigne]..Couleur     = CST_BLANC
 			TABLE_Synthese.COL_Stock[nLigne]..CouleurFond = CST_ORANGE
 		FIN
 
@@ -83,7 +83,7 @@ PROCEDURE PUBLIQUE scenario_mise_en_forme_conditionnelle()
 	"cellule non visée par une règle : aucune couleur posée")
 
 	// La mise en forme ne modifie pas la valeur affichée.
-	dbgVérifieEgalité(TABLE_Synthese[2].COL_Tresorerie,-3250,
+	dbgVérifieEgalité(TABLE_Synthese[2].COL_Tresorerie, -3250,
 	"la valeur de la cellule est inchangée après sa mise en forme")
 
 	Ferme(FEN_SyntheseTresorerie)

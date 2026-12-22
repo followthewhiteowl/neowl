@@ -34,7 +34,7 @@ FIN
 // délai d'animation…) et de le réutiliser à plusieurs endroits.
 PROCEDURE scenario_variable_duree()
 	delaiAnimation est une durée = "200ms"
-	debut est un Chrono
+	debut          est un Chrono
 	debut.Début()
 	Temporise(delaiAnimation)
 	dur est un entier = debut.Fin()

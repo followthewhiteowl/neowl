@@ -17,9 +17,9 @@ FIN
 // La méthode fluente .ReLU() produit exactement le même résultat que la
 // native préfixée.
 PROCEDURE PUBLIQUE scenario_fluent_equivalent_natif()
-	m est une Matrice = [[-3.0, 5.0], [1.0, -2.0]]
+	m          est une Matrice = [[-3.0, 5.0], [1.0, -2.0]]
 	rViaFluent est une Matrice = m.ReLU()
-	rViaNatif est une Matrice = MatriceReLU(m)
+	rViaNatif  est une Matrice = MatriceReLU(m)
 	dbgVérifieEgalité(rViaFluent[1][1], rViaNatif[1][1], "m.ReLU()[1][1] == MatriceReLU(m)[1][1]")
 	dbgVérifieEgalité(rViaFluent[2][2], rViaNatif[2][2], "m.ReLU()[2][2] == MatriceReLU(m)[2][2]")
 FIN
@@ -28,8 +28,8 @@ FIN
 // ReLU est identique en français et en anglais : même nom de native et
 // même méthode fluente des deux côtés.
 PROCEDURE PUBLIQUE scenario_forme_identique_fr_en()
-	m est une Matrice = [[-2.0, 4.0]]
-	rNatif est une Matrice = MatriceReLU(m)
+	m       est une Matrice = [[-2.0, 4.0]]
+	rNatif  est une Matrice = MatriceReLU(m)
 	rFluent est une Matrice = m.ReLU()
 	dbgVérifieEgalité(rNatif[1][1], 0.0, "MatriceReLU(m)[1][1] = 0.0")
 	dbgVérifieEgalité(rFluent[1][2], 4.0, "m.ReLU()[1][2] = 4.0")

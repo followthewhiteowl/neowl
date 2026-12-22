@@ -53,7 +53,7 @@ PROCEDURE PUBLIQUE scenario_dessin_et_relecture_pixel_temoin()
 
 	__DebugRendCanevas(CNV_Fond, 1)
 
-	dbgVérifieDifférence(sig_obs,-1, "une signature pixel a été relue après le premier rendu")
+	dbgVérifieDifférence(sig_obs, -1, "une signature pixel a été relue après le premier rendu")
 	dbgVérifieEgalité(sig_obs, RVB(40, 0, 235), "couleur témoin de la frame 1 conforme au calcul attendu")
 
 	Ferme(FEN_CanevasRendu)
@@ -159,7 +159,7 @@ PROCEDURE PRIVÉE scenario_edge_zero_frame()
 	nRendues est un entier = __DebugRendCanevas(CNV_Fond, 0)
 
 	dbgVérifieEgalité(nRendues, 0, "zéro frame demandée, zéro frame rendue")
-	dbgVérifieEgalité(nFrame_obs,-1, "surRendu n'a pas été appelé")
+	dbgVérifieEgalité(nFrame_obs, -1, "surRendu n'a pas été appelé")
 
 	Ferme(FEN_CanevasRendu)
 FIN

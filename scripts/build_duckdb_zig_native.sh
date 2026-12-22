@@ -19,6 +19,13 @@ set -e
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
+# --- CMake pinne (vendor/cmake via setup_cmake.sh, cf ) ------------
+# Uniformise la toolchain host : clang 21 (zig) exige un CMake recent (apt
+# 3.28.3 ne connait pas ses feature-tables). OWL_CMAKE herite/override.
+CMAKE="${OWL_CMAKE:-$(bash "$ROOT/scripts/setup_cmake.sh" --print-bin)}"
+[ -x "$CMAKE" ] || { echo "ERROR: cmake pinne introuvable ($CMAKE)" >&2; exit 2; }
+export OWL_CMAKE="$CMAKE"
+
 case "$(uname -s)" in
     Linux*) HOST="x86_64-linux"; EXE_EXT="" ;;
     MSYS*|MINGW*|CYGWIN*) HOST="x86_64-windows"; EXE_EXT=".exe" ;;
@@ -114,14 +121,14 @@ CMAKE_ARGS=(
     -DBUILD_COMPLETE_EXTENSION_SET=OFF
     -DCMAKE_DISABLE_FIND_PACKAGE_Python3=TRUE
 )
-cmake "${CMAKE_ARGS[@]}"
+"$CMAKE" "${CMAKE_ARGS[@]}"
 
 # Build seulement les cibles statiques. On EXCLUT les cibles
 # *_loadable_extension (.duckdb_extension shared lib) car leur link utilise
 # -Wl,--exclude-libs,ALL non supporte par lld-link sous Windows+Clang.
 # Comme on link nos .a directement dans owl.exe, les shared sont inutiles.
 echo "==> Build (cibles statiques uniquement)..."
-cmake --build build --parallel --target \
+"$CMAKE" --build build --parallel --target \
     duckdb_static \
     core_functions_extension \
     parquet_extension \

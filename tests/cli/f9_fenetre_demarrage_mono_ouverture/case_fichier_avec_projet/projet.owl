@@ -1,0 +1,12 @@
+// Projet voisin qui désigne FEN_X comme fenêtre de démarrage. En mode PROJET
+// (`owl <dossier>`) cette métadonnée ouvre la fenêtre. En mode FICHIER
+// (`owl FEN_X.owl`, F9) c'est le GO-mode qui ouvre la fenêtre : la fenêtre de
+// démarrage projet ne doit PAS tirer en plus, sinon double ouverture.
+MonApp est un Projet
+	PROPRIETES
+		Langues          = [langueFrançais]
+		FenetreDemarrage = FEN_X
+	FIN
+
+	TestModeHeadless(Faux)
+FIN

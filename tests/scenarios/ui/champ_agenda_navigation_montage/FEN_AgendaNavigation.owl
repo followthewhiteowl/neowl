@@ -1,0 +1,28 @@
+// Fenêtre voisine — ressource pour test_champ_agenda_navigation_montage.owl.
+//
+// Le Champ Agenda est configuré en vue semaine, ancré au 2026-06-17 (mercredi ;
+// le lundi de sa semaine est le 2026-06-15). Les flèches de navigation peintes
+// dans le widget doivent décaler la période affichée d'une semaine à chaque clic,
+// en réutilisant la même logique que les natives de navigation.
+
+FEN_AgendaNavigation est une Fenêtre
+	PROPRIETES
+		Titre       = "Agenda navigation"
+		Disposition = dispLibre
+		Largeur     = 640
+		Hauteur     = 460
+	FIN
+
+	AGE_Nav est un Champ Agenda
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 600
+			Hauteur = 400
+		FIN
+	FIN
+
+	// Configuration posée avant le montage du widget : vue semaine + ancre.
+	AgendaChangeMode(AGE_Nav, agzSemaine)
+	AgendaPosition(AGE_Nav, "20260617")
+FIN

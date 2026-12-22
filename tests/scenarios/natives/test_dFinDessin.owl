@@ -6,11 +6,11 @@
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PUBLIQUE scenario_nominal_fermeture_session()
-	img est un Image
-	couleurRouge est un entier = RVB(255, 0, 0)
-	couleurBleu est un entier = RVB(0, 0, 255)
-	pixelCentre est un entier
-	res est un booléen
+	img          est un Image
+	couleurRouge est un entier  = RVB(255, 0, 0)
+	couleurBleu  est un entier  = RVB(0, 0, 255)
+	pixelCentre  est un entier
+	res          est un booléen
 
 	// Créer une image rouge et démarrer une session de dessin
 	img = dCréeImage(50, 50, couleurRouge)
@@ -29,11 +29,11 @@ PROCEDURE PUBLIQUE scenario_nominal_fermeture_session()
 FIN
 
 PROCEDURE PUBLIQUE scenario_sans_argument_efface_tout()
-	img est un Image
-	couleurVert est un entier = RVB(0, 255, 0)
-	couleurJaune est un entier = RVB(255, 255, 0)
-	pixelCentre est un entier
-	res est un booléen
+	img          est un Image
+	couleurVert  est un entier  = RVB(0, 255, 0)
+	couleurJaune est un entier  = RVB(255, 255, 0)
+	pixelCentre  est un entier
+	res          est un booléen
 
 	// Créer une image verte et ouvrir une session
 	img = dCréeImage(30, 30, couleurVert)
@@ -53,14 +53,14 @@ PROCEDURE PUBLIQUE scenario_sans_argument_efface_tout()
 FIN
 
 PROCEDURE PUBLIQUE scenario_multi_images_fermeture_selective()
-	img1 est un Image
-	img2 est un Image
-	couleurRouge est un entier = RVB(255, 0, 0)
-	couleurBleu est un entier = RVB(0, 0, 255)
-	couleurVert est un entier = RVB(0, 255, 0)
-	pixel1 est un entier
-	pixel2 est un entier
-	res1 est un booléen
+	img1         est un Image
+	img2         est un Image
+	couleurRouge est un entier  = RVB(255, 0, 0)
+	couleurBleu  est un entier  = RVB(0, 0, 255)
+	couleurVert  est un entier  = RVB(0, 255, 0)
+	pixel1       est un entier
+	pixel2       est un entier
+	res1         est un booléen
 
 	// Créer deux images distinctes
 	img1 = dCréeImage(40, 40, couleurRouge)
@@ -86,9 +86,9 @@ PROCEDURE PUBLIQUE scenario_multi_images_fermeture_selective()
 FIN
 
 PROCEDURE PUBLIQUE scenario_liberation_ressources_optionnel()
-	img est un Image
-	couleurNoir est un entier = RVB(0, 0, 0)
-	res est un booléen
+	img         est un Image
+	couleurNoir est un entier  = RVB(0, 0, 0)
+	res         est un booléen
 
 	// Créer une image noire
 	img = dCréeImage(25, 25, couleurNoir)
@@ -110,9 +110,9 @@ FIN
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PRIVÉE scenario_edge_appel_sans_session_ouverte()
-	img est un Image
+	img          est un Image
 	couleurRouge est un entier = RVB(255, 0, 0)
-	pixelCentre est un entier
+	pixelCentre  est un entier
 
 	// Créer une image rouge SANS ouvrir de session
 	img = dCréeImage(20, 20, couleurRouge)
@@ -126,11 +126,11 @@ PROCEDURE PRIVÉE scenario_edge_appel_sans_session_ouverte()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_double_appel()
-	img est un Image
-	couleurVert est un entier = RVB(0, 255, 0)
-	couleurBleu est un entier = RVB(0, 0, 255)
-	pixelPoint est un entier
-	res est un booléen
+	img         est un Image
+	couleurVert est un entier  = RVB(0, 255, 0)
+	couleurBleu est un entier  = RVB(0, 0, 255)
+	pixelPoint  est un entier
+	res         est un booléen
 
 	// Créer une image verte
 	img = dCréeImage(30, 30, couleurVert)
@@ -155,16 +155,16 @@ PROCEDURE PRIVÉE scenario_edge_double_appel()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_sessions_imbriquees()
-	img1 est un Image
-	img2 est un Image
-	couleurRouge est un entier = RVB(255, 0, 0)
-	couleurBleu est un entier = RVB(0, 0, 255)
-	couleurVert est un entier = RVB(0, 255, 0)
-	couleurJaune est un entier = RVB(255, 255, 0)
-	pixel1 est un entier
-	pixel2 est un entier
-	res1 est un booléen
-	res2 est un booléen
+	img1         est un Image
+	img2         est un Image
+	couleurRouge est un entier  = RVB(255, 0, 0)
+	couleurBleu  est un entier  = RVB(0, 0, 255)
+	couleurVert  est un entier  = RVB(0, 255, 0)
+	couleurJaune est un entier  = RVB(255, 255, 0)
+	pixel1       est un entier
+	pixel2       est un entier
+	res1         est un booléen
+	res2         est un booléen
 
 	// Créer deux images distinctes
 	img1 = dCréeImage(25, 25, couleurRouge)

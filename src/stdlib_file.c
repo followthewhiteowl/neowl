@@ -5,6 +5,9 @@
 #include "vm.h"
 #include "memory.h"
 #include "owl_errors.h"
+#include "mime_types.h"
+#include "compiler.h"  /*  — ressources projet declarees (compiler_projet_ressources_*) */
+#include "resource_runtime.h"  /*  LOT 2 — ressources embarquees dans l'exe owl-build */
 
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -1203,6 +1206,197 @@ static Value fn_file_copy(int argCount, Value* args) {
     return BOOL_VAL(true);
 }
 
+/* Type de lien pour fCréeLien. Valeurs internes (le canon WL ne fixe pas
+ * de valeur numérique nommée). */
+#define FLINK_PHYSICAL 1   /* hardlink : même inode, même disque requis */
+#define FLINK_SYMBOLIC 2   /* vrai symlink cross-platform (pas un .lnk) */
+
+/* Primitives OS de création de lien, gardées par plateforme et placées ici
+ * plutôt que dans owl_os (hotspot de contention parallèle) :
+ *   - POSIX : link() (hardlink), symlink() (symlink).
+ *   - Windows : CreateHardLinkW / CreateSymbolicLinkW (NTFS only ; le symlink
+ *     réclame SE_CREATE_SYMBOLIC_LINK_NAME — admin ou Developer Mode). */
+#ifdef _WIN32
+__declspec(dllimport) int __stdcall CreateHardLinkW(
+    const wchar_t* lpFileName, const wchar_t* lpExistingFileName,
+    void* lpSecurityAttributes);
+__declspec(dllimport) unsigned char __stdcall CreateSymbolicLinkW(
+    const wchar_t* lpSymlinkFileName, const wchar_t* lpTargetFileName,
+    unsigned long dwFlags);
+#endif
+
+/* fCréeLien(cible, lien, type) -> booléen (doc 1000018876).
+ * Crée un lien physique (fLienPhysique) ou symbolique (fLienSymbolique) vers
+ * <cible> au chemin <lien>. Divergence assumée du canon : OWL crée un vrai
+ * symlink cross-platform, pas un raccourci .lnk Windows ; les paramètres
+ * <ligne de commande>/<répertoire de travail> spécifiques au .lnk sont écartés.
+ * Échec (cible absente, privilège manquant pour un symlink…) = erreur propre :
+ * ErreurDétectée à Vrai, retour Faux, aucun lien fantôme, aucune exception. */
+static Value fn_fcree_lien(int argCount, Value* args) {
+    if (!IS_STRING(args[0]) || !IS_STRING(args[1])) {
+        file_error("fCr\xc3\xa9" "eLien", "?");
+        return BOOL_VAL(false);
+    }
+    const char* cible = AS_CSTRING(args[0]);
+    const char* lien  = AS_CSTRING(args[1]);
+    int type = FLINK_SYMBOLIC;
+    if (argCount >= 3) {
+        if (IS_INTEGER(args[2])) type = (int)AS_INTEGER(args[2]);
+        else if (IS_REAL(args[2])) type = (int)AS_REAL(args[2]);
+    }
+
+#ifdef _WIN32
+    wchar_t* wTarget = owl_utf8_to_wide(cible);
+    wchar_t* wLink   = owl_utf8_to_wide(lien);
+    bool ok = false;
+    if (wTarget != NULL && wLink != NULL) {
+        if (type == FLINK_PHYSICAL) {
+            ok = CreateHardLinkW(wLink, wTarget, NULL) != 0;
+        } else {
+            /* 0x2 = SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE : autorise la
+             * création sans admin si Developer Mode est actif. Sinon l'appel
+             * échoue proprement (privilège manquant) — contrat erreur propre. */
+            ok = CreateSymbolicLinkW(wLink, wTarget, 0x2) != 0;
+        }
+    }
+    free(wTarget);
+    free(wLink);
+#else
+    int rc = (type == FLINK_PHYSICAL) ? link(cible, lien) : symlink(cible, lien);
+    bool ok = (rc == 0);
+#endif
+
+    if (!ok) { file_error("fCr\xc3\xa9" "eLien", lien); return BOOL_VAL(false); }
+    owl_clear_error();
+    return BOOL_VAL(true);
+}
+
+/* Options de fDécoupe / fRegroupe (combinables bit-à-bit). */
+#define FDR_SUPPRIME_SOURCE      0x0001
+#define FDR_SUPPRIME_DESTINATION 0x0002
+/* Garde-fou : nombre maximal de morceaux produits par un découpage. */
+#define FDR_MAX_PARTS            100000
+
+/* fDécoupe(fichier, tailleMax [, fichierSortie [, option]]) -> entier.
+ * Découpe <fichier> en morceaux de <tailleMax> octets au plus, nommés
+ * <sortie>.001, <sortie>.002, … (indice sur 3 chiffres minimum). Le dernier
+ * morceau peut être partiel. Retourne le nombre de morceaux créés, 0 sur
+ * erreur. Lecture/écriture par blocs : jamais le fichier entier en mémoire. */
+static Value fn_fsplit(int argCount, Value* args) {
+    if (!IS_STRING(args[0])) { file_error("fDécoupe", "?"); return INTEGER_VAL(0); }
+    const char* srcPath = AS_CSTRING(args[0]);
+    if (argCount < 2 || !IS_INTEGER(args[1])) {
+        file_error("fDécoupe (taille maximale)", srcPath); return INTEGER_VAL(0);
+    }
+    long long chunkSize = (long long)AS_INTEGER(args[1]);
+    if (chunkSize <= 0) { file_error("fDécoupe (taille maximale)", srcPath); return INTEGER_VAL(0); }
+    const char* outBase = srcPath;
+    if (argCount >= 3 && IS_STRING(args[2]) && AS_STRING(args[2])->length > 0)
+        outBase = AS_CSTRING(args[2]);
+    int option = 0;
+    if (argCount >= 4 && IS_INTEGER(args[3])) option = (int)AS_INTEGER(args[3]);
+
+    FILE* in = owl_fopen(srcPath, "rb");
+    if (in == NULL) { file_error("fDécoupe (source)", srcPath); return INTEGER_VAL(0); }
+
+    char partPath[1200];
+    char buf[65536];
+    int partIndex = 0;
+    bool failed = false;
+    for (;;) {
+        /* Reste-t-il des octets pour un nouveau morceau ? */
+        int c = fgetc(in);
+        if (c == EOF) break;
+        ungetc(c, in);
+
+        if (partIndex >= FDR_MAX_PARTS) {
+            file_error("fDécoupe (trop de morceaux)", srcPath); failed = true; break;
+        }
+        partIndex++;
+        snprintf(partPath, sizeof(partPath), "%s.%03d", outBase, partIndex);
+        FILE* out = owl_fopen(partPath, "wb");
+        if (out == NULL) { file_error("fDécoupe (sortie)", partPath); failed = true; break; }
+        long long remaining = chunkSize;
+        while (remaining > 0) {
+            size_t want = (remaining < (long long)sizeof(buf)) ? (size_t)remaining : sizeof(buf);
+            size_t n = fread(buf, 1, want, in);
+            if (n == 0) break; /* fin de fichier atteinte au milieu d'un morceau */
+            if (fwrite(buf, 1, n, out) != n) {
+                file_error("fDécoupe (écriture)", partPath); failed = true; break;
+            }
+            remaining -= (long long)n;
+        }
+        fclose(out);
+        if (failed) break;
+    }
+    fclose(in);
+    if (failed) return INTEGER_VAL(0);
+    if (option & FDR_SUPPRIME_SOURCE) owl_remove(srcPath);
+    owl_clear_error();
+    return INTEGER_VAL(partIndex);
+}
+
+/* fRegroupe(fichier [, fichierSortie [, option]]) -> entier.
+ * Reconstruit un fichier à partir des morceaux <fichier>.001, .002, …
+ * (<fichier> est la base, sans l'extension .001). Par défaut les morceaux
+ * source sont conservés et une destination déjà présente provoque une
+ * erreur ; fSupprimeDestination l'écrase, fSupprimeSource retire les
+ * morceaux. Retourne le nombre de morceaux regroupés, 0 sur erreur. */
+static Value fn_fmerge(int argCount, Value* args) {
+    if (!IS_STRING(args[0])) { file_error("fRegroupe", "?"); return INTEGER_VAL(0); }
+    const char* base = AS_CSTRING(args[0]);
+    const char* outPath = base;
+    if (argCount >= 2 && IS_STRING(args[1]) && AS_STRING(args[1])->length > 0)
+        outPath = AS_CSTRING(args[1]);
+    int option = 0;
+    if (argCount >= 3 && IS_INTEGER(args[2])) option = (int)AS_INTEGER(args[2]);
+
+    /* Destination déjà présente : erreur, sauf fSupprimeDestination. */
+    FILE* existing = owl_fopen(outPath, "rb");
+    if (existing != NULL) {
+        fclose(existing);
+        if (option & FDR_SUPPRIME_DESTINATION) {
+            owl_remove(outPath);
+        } else {
+            file_error("fRegroupe (destination existante)", outPath);
+            return INTEGER_VAL(0);
+        }
+    }
+
+    FILE* out = owl_fopen(outPath, "wb");
+    if (out == NULL) { file_error("fRegroupe (sortie)", outPath); return INTEGER_VAL(0); }
+
+    char partPath[1200];
+    char buf[65536];
+    int partIndex = 0;
+    bool failed = false;
+    for (;;) {
+        snprintf(partPath, sizeof(partPath), "%s.%03d", base, partIndex + 1);
+        FILE* in = owl_fopen(partPath, "rb");
+        if (in == NULL) break; /* plus de morceaux à regrouper */
+        partIndex++;
+        size_t n;
+        while ((n = fread(buf, 1, sizeof(buf), in)) > 0) {
+            if (fwrite(buf, 1, n, out) != n) {
+                file_error("fRegroupe (écriture)", outPath); failed = true; break;
+            }
+        }
+        fclose(in);
+        if (failed) break;
+    }
+    fclose(out);
+    if (failed) return INTEGER_VAL(0);
+    if (partIndex == 0) { file_error("fRegroupe (aucun morceau)", base); return INTEGER_VAL(0); }
+    if (option & FDR_SUPPRIME_SOURCE) {
+        for (int i = 1; i <= partIndex; i++) {
+            snprintf(partPath, sizeof(partPath), "%s.%03d", base, i);
+            owl_remove(partPath);
+        }
+    }
+    owl_clear_error();
+    return INTEGER_VAL(partIndex);
+}
+
 /* fRenomme(src, dst) / fDeplace — renames or moves (same filesystem). */
 static Value fn_file_rename(int argCount, Value* args) {
     (void)argCount;
@@ -1357,6 +1551,40 @@ static Value fn_path_extract(int argCount, Value* args) {
     return OBJ_VAL(obj_copy_string(out, oi));
 }
 
+/* fContentType(chemin) — type MIME deduit de l'extension du fichier.
+ * Divergence canon assumee (decision ticket ) : une extension
+ * inconnue ou absente renvoie "application/octet-stream" la ou le canon
+ * renvoie "" — repli explicite plus utile cote HTTP/web. */
+static Value fn_fcontent_type(int argCount, Value* args) {
+    (void)argCount;
+    const char* mime = "application/octet-stream";
+    if (IS_STRING(args[0])) mime = owl_mime_type_from_path(AS_CSTRING(args[0]));
+    return OBJ_VAL(obj_copy_string(mime, (int)strlen(mime)));
+}
+
+/* fEstUneImage(chemin|buffer) — reniflage par octets de signature.
+ * Buffer : analyse directe. Chemin : lit les premiers octets du fichier.
+ * Fichier absent / argument invalide -> Faux. Le test porte sur le
+ * contenu reel, pas sur l'extension. */
+#define OWL_IMG_SNIFF_BYTES 16
+static Value fn_fest_une_image(int argCount, Value* args) {
+    (void)argCount;
+    if (IS_BUFFER(args[0])) {
+        ObjBuffer* b = AS_BUFFER(args[0]);
+        return BOOL_VAL(owl_mime_sniff_is_image(b->bytes, (size_t)b->length) != 0);
+    }
+    if (IS_STRING(args[0])) {
+        FILE* f = owl_fopen(AS_CSTRING(args[0]), "rb");
+        if (f == NULL) { owl_clear_error(); return BOOL_VAL(false); }
+        unsigned char head[OWL_IMG_SNIFF_BYTES];
+        size_t n = fread(head, 1, sizeof head, f);
+        fclose(f);
+        owl_clear_error();
+        return BOOL_VAL(owl_mime_sniff_is_image(head, n) != 0);
+    }
+    return BOOL_VAL(false);
+}
+
 /* fRepExe() -> répertoire contenant l'exécutable en cours.
  * Chemin absolu, SANS séparateur final (aligné canon). Le chemin de l'exécutable
  * (potentiellement accentué) est résolu par owl_module_path (GetModuleFileNameW
@@ -1498,6 +1726,221 @@ static Value fn_data_dir_common(int argCount, Value* args) {
 }
 
 /* ================================================================
+ * RESSOURCES PROJET (, )
+ * Les ressources sont declarees dans le champ Ressources du bloc Projet
+ * (projet.owl) : chemins relatifs a la frontiere projet, cle d'acces = nom de
+ * fichier. Au runtime (owl run / owl test) le cwd est la frontiere projet, donc
+ * les chemins relatifs declares resolvent directement sur disque. L'embarquement
+ * des octets dans l'exe final au build est un lot ulterieur (LOT 2).
+ * ================================================================ */
+
+/* Resout un nom de ressource (basename) vers son chemin relatif declare.
+ * NULL si aucune ressource de ce nom n'est declaree. */
+static const char* ressource_resolve_path(const char* name) {
+    int n = compiler_projet_ressources_count();
+    for (int i = 0; i < n; i++) {
+        const char* base = compiler_projet_ressources_name(i);
+        if (base != NULL && strcmp(base, name) == 0)
+            return compiler_projet_ressources_path(i);
+    }
+    return NULL;
+}
+
+/* Lit l'integralite d'un fichier en memoire. Retourne un bloc alloue (a free par
+ * le caller) + ecrit la taille dans *outLen, ou NULL en cas d'echec (errno
+ * positionne par owl_fopen). Passe par owl_fopen (frontiere OS wide UTF-8). */
+static unsigned char* ressource_read_all(const char* path, long* outLen) {
+    FILE* f = owl_fopen(path, "rb");
+    if (f == NULL) return NULL;
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (sz < 0 || sz > INT_MAX) { fclose(f); return NULL; }
+    unsigned char* buf = (unsigned char*)malloc((size_t)(sz > 0 ? sz : 1));
+    if (buf == NULL) { fclose(f); return NULL; }
+    size_t rd = fread(buf, 1, (size_t)sz, f);
+    fclose(f);
+    *outLen = (long)rd;
+    return buf;
+}
+
+/* tinfl est fourni par miniz (linke dans owl_core : natives de compression).
+ * Forward-declare le seul symbole requis plutot que d'inclure miniz.h ici. */
+extern void* tinfl_decompress_mem_to_heap(const void* pSrc_buf,
+    size_t src_buf_len, size_t* pOut_len, int flags);
+
+/*  LOT 2 — tente de charger une ressource depuis le store EMBARQUE (exe
+ * owl-build soudE, dont les fichiers disque sont absents sur la machine cible).
+ * Retourne un bloc alloue (a free par le caller, comme ressource_read_all) +
+ * taille dans *outLen, ou NULL si la ressource n'est PAS embarquee (registre vide
+ * en owl run/test, ou blob corrompu) -> le caller retombe sur la lecture disque. */
+static unsigned char* ressource_read_embedded(const char* name, long* outLen) {
+    const OwlEmbeddedResource* emb = owl_resource_embedded_find(name);
+    if (emb == NULL) return NULL;
+    if (emb->origLen == 0) {
+        /* Ressource vide embarquee : jamais inflatee (bloc d'1 octet, taille 0). */
+        unsigned char* z = (unsigned char*)malloc(1);
+        if (z == NULL) return NULL;
+        *outLen = 0;
+        return z;
+    }
+    size_t plainLen = 0;
+    void* plain = tinfl_decompress_mem_to_heap(emb->deflated, (size_t)emb->compLen,
+                                               &plainLen, 0 /* raw deflate */);
+    if (plain == NULL || plainLen != (size_t)emb->origLen) {
+        free(plain);
+        return NULL;   /* blob corrompu -> fallback disque */
+    }
+    *outLen = (long)plainLen;
+    return (unsigned char*)plain;
+}
+
+/* Cree un repertoire et ses parents (idempotent, meme logique que fRepCree).
+ * Retourne false sur echec reel (autre que "existe deja"). */
+static bool ressource_mkdirs(const char* dir) {
+    if (dir == NULL || dir[0] == '\0') return true;
+    size_t len = strlen(dir);
+    char* path = (char*)malloc(len + 1);
+    if (path == NULL) return false;
+    memcpy(path, dir, len + 1);
+    size_t start = 0;
+    if (len >= 2 && isalpha((unsigned char)path[0]) && path[1] == ':') start = 2;
+    for (size_t i = start; i < len; i++) {
+        if (is_path_sep(path[i]) && i > start) {
+            char saved = path[i];
+            path[i] = '\0';
+            struct stat st;
+            if (owl_stat(path, &st) != 0
+                    && owl_mkdir_one(path) != 0 && errno != EEXIST) {
+                free(path);
+                return false;
+            }
+            path[i] = saved;
+        }
+    }
+    struct stat st;
+    bool ok = true;
+    if (owl_stat(path, &st) != 0) ok = (owl_mkdir_one(path) == 0 || errno == EEXIST);
+    free(path);
+    return ok;
+}
+
+/* fChargeRessource(nom) / fLoadResource -> buffer. Charge le contenu de la
+ * ressource declaree dont le nom de fichier est `nom`. Nom non declare :
+ * ErreurDetectee + buffer vide (fail-loud, jamais un vide silencieux). */
+static Value fn_fcharge_ressource(int argCount, Value* args) {
+    (void)argCount;
+    if (!IS_STRING(args[0])) return OBJ_VAL(obj_buffer_empty(0));
+    const char* name = AS_CSTRING(args[0]);
+    const char* rel  = ressource_resolve_path(name);
+    if (rel == NULL) {
+        owl_emit_native_error(E_NATIVE_RESSOURCE_NON_DECLAREE, "fChargeRessource",
+                              "native", "fChargeRessource", "name", name, NULL);
+        return OBJ_VAL(obj_buffer_empty(0));
+    }
+    long len = 0;
+    /* LOT 2 : store embarquE d'abord (exe owl-build), repli disque sinon. */
+    unsigned char* data = ressource_read_embedded(name, &len);
+    if (data == NULL) data = ressource_read_all(rel, &len);
+    if (data == NULL) {
+        file_error("fChargeRessource", rel);
+        return OBJ_VAL(obj_buffer_empty(0));
+    }
+    ObjBuffer* out = obj_new_buffer(data, (int)len);
+    free(data);
+    owl_clear_error();
+    return OBJ_VAL(out);
+}
+
+/* fExtraitRessource(nom [, destination]) / fExtractResource -> booleen. Extrait
+ * la ressource declaree vers un fichier disque (confort = Charge + sauvegarde).
+ * Destination (alignee canon) :
+ *   - repertoire existant : extraction dedans, fichier au nom de la ressource ;
+ *   - chemin de fichier : ecrit la (repertoires parents crees au besoin, fichier
+ *     existant ecrase) ;
+ *   - omise ou chaine vide : repertoire de donnees utilisateur, fichier au nom
+ *     de la ressource (PAS le dossier projet, divergerait du canon).
+ * Nom non declare : ErreurDetectee + Faux. */
+static Value fn_fextrait_ressource(int argCount, Value* args) {
+    if (!IS_STRING(args[0])) return BOOL_VAL(false);
+    const char* name = AS_CSTRING(args[0]);
+    const char* rel  = ressource_resolve_path(name);
+    if (rel == NULL) {
+        owl_emit_native_error(E_NATIVE_RESSOURCE_NON_DECLAREE, "fExtraitRessource",
+                              "native", "fExtraitRessource", "name", name, NULL);
+        return BOOL_VAL(false);
+    }
+
+    char destPath[1300];
+    const char* destArg = (argCount >= 2 && IS_STRING(args[1]))
+                              ? AS_CSTRING(args[1]) : NULL;
+    if (destArg == NULL || destArg[0] == '\0') {
+        /* Defaut : <repertoire de donnees utilisateur>/<nom ressource>. */
+        char root[1024];
+        data_root_user(root, (int)sizeof(root));
+        char app[256];
+        owl_program_name(app, (int)sizeof(app));
+        char dir[1300];
+        snprintf(dir, sizeof(dir), "%s%c%s", root, PATH_SEP_CHAR, app);
+        if (!ressource_mkdirs(dir)) { file_error("fExtraitRessource", dir); return BOOL_VAL(false); }
+        snprintf(destPath, sizeof(destPath), "%s%c%s", dir, PATH_SEP_CHAR, name);
+    } else {
+        struct stat st;
+        if (owl_stat(destArg, &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR) {
+            /* Repertoire existant : fichier au nom de la ressource dedans. */
+            snprintf(destPath, sizeof(destPath), "%s%c%s", destArg, PATH_SEP_CHAR, name);
+        } else {
+            /* Chemin de fichier : cree les repertoires parents au besoin. */
+            snprintf(destPath, sizeof(destPath), "%s", destArg);
+            char dirBuf[1300];
+            snprintf(dirBuf, sizeof(dirBuf), "%s", destPath);
+            char* lastSep = NULL;
+            for (char* p = dirBuf; *p != '\0'; p++) {
+                if (is_path_sep(*p)) lastSep = p;
+            }
+            if (lastSep != NULL) {
+                *lastSep = '\0';
+                if (dirBuf[0] != '\0' && !ressource_mkdirs(dirBuf)) {
+                    file_error("fExtraitRessource", dirBuf);
+                    return BOOL_VAL(false);
+                }
+            }
+        }
+    }
+
+    long len = 0;
+    /* LOT 2 : store embarquE d'abord (exe owl-build), repli disque sinon. */
+    unsigned char* data = ressource_read_embedded(name, &len);
+    if (data == NULL) data = ressource_read_all(rel, &len);
+    if (data == NULL) { file_error("fExtraitRessource", rel); return BOOL_VAL(false); }
+    FILE* out = owl_fopen(destPath, "wb");
+    if (out == NULL) { free(data); file_error("fExtraitRessource", destPath); return BOOL_VAL(false); }
+    size_t wr = fwrite(data, 1, (size_t)len, out);
+    fclose(out);
+    free(data);
+    if (wr != (size_t)len) { file_error("fExtraitRessource", destPath); return BOOL_VAL(false); }
+    owl_clear_error();
+    return BOOL_VAL(true);
+}
+
+/* fListeRessource() / fListResource -> tableau de chaines. Enumere les noms de
+ * fichier des ressources declarees (ordre de declaration). */
+static Value fn_fliste_ressource(int argCount, Value* args) {
+    (void)argCount; (void)args;
+    ObjArray* arr = obj_new_array();
+    vm_push(OBJ_VAL(arr));  /* root : obj_copy_string ci-dessous peut GC */
+    int n = compiler_projet_ressources_count();
+    for (int i = 0; i < n; i++) {
+        const char* name = compiler_projet_ressources_name(i);
+        if (name == NULL) continue;
+        ObjString* s = obj_copy_string(name, (int)strlen(name));
+        obj_array_push(arr, OBJ_VAL(s));
+    }
+    vm_pop();  /* arr */
+    return OBJ_VAL(arr);
+}
+
+/* ================================================================
  * BINARY I/O & POSITIONING (fLit, fPositionne, fChargeBuffer, fSauveBuffer,
  * fAjouteTexte, fAjouteBuffer, fCree, fChangeTaille)
  * ================================================================ */
@@ -1593,6 +2036,52 @@ static Value fn_fappend_text(int argCount, Value* args) {
     }
     fclose(f);
     if (!ok) { file_error("fAjouteTexte (ecriture partielle)", AS_CSTRING(args[0])); return BOOL_VAL(false); }
+    owl_clear_error();
+    return BOOL_VAL(true);
+}
+
+/* fInsèreTexteAuDébut(path, texte) / fInsertTextAtBeginning — insère un texte
+ * en tête d'un fichier sans écraser le contenu déjà présent : l'ancien contenu
+ * est décalé après le texte inséré. Le fichier est créé s'il n'existe pas.
+ * Octets UTF-8 tels quels — un préfixe accentué décale bien toute la suite. */
+static Value fn_finsert_text_begin(int argCount, Value* args) {
+    (void)argCount;
+    if (!IS_STRING(args[0]) || !IS_STRING(args[1])) return BOOL_VAL(false);
+    const char* path = AS_CSTRING(args[0]);
+    ObjString* prefix = AS_STRING(args[1]);
+
+    /* Relire le contenu existant (vide si le fichier n'existe pas encore). */
+    unsigned char* old = NULL;
+    long oldLen = 0;
+    FILE* in = owl_fopen(path, "rb");
+    if (in != NULL) {
+        fseek(in, 0, SEEK_END);
+        oldLen = ftell(in);
+        fseek(in, 0, SEEK_SET);
+        if (oldLen > 0) {
+            old = (unsigned char*)malloc((size_t)oldLen);
+            if (old == NULL || fread(old, 1, (size_t)oldLen, in) != (size_t)oldLen) {
+                free(old); fclose(in);
+                file_error("fInsèreTexteAuDébut", path);
+                return BOOL_VAL(false);
+            }
+        }
+        fclose(in);
+    }
+
+    FILE* out = owl_fopen(path, "wb");
+    if (out == NULL) {
+        free(old);
+        file_error("fInsèreTexteAuDébut", path);
+        return BOOL_VAL(false);
+    }
+    bool ok = fwrite(prefix->chars, 1, (size_t)prefix->length, out) == (size_t)prefix->length;
+    if (ok && oldLen > 0) {
+        ok = fwrite(old, 1, (size_t)oldLen, out) == (size_t)oldLen;
+    }
+    fclose(out);
+    free(old);
+    if (!ok) { file_error("fInsèreTexteAuDébut (ecriture partielle)", path); return BOOL_VAL(false); }
     owl_clear_error();
     return BOOL_VAL(true);
 }
@@ -1828,6 +2317,158 @@ static Value fn_fdateheure(int argCount, Value* args) {
  * PATH HELPERS (fConstruitChemin, fRelativise, fChangeExtension, fSep,
  * fNomFichier, fFichierTemp, fRepParent)
  * ================================================================ */
+
+/* Cibles de normalisation pour fSéparateur (<Séparateur> entier). */
+#define OWL_SEP_PLATFORM 0
+#define OWL_SEP_UNIX     1
+#define OWL_SEP_WINDOWS  2
+
+/* Modes de fRelativise. */
+#define OWL_REL_ALL          0
+#define OWL_REL_SUBDIR_ONLY  1
+
+/* fSéparateur(<chemin> [, <séparateur>]) — uniformise les séparateurs d'un
+ * chemin. <séparateur> peut être une des constantes fSéparateurPlateforme /
+ * fSéparateurUnix / fSéparateurWindows, ou une chaîne arbitraire qui remplace
+ * alors chaque séparateur. Sans argument, cible le séparateur de la plateforme. */
+static Value fn_fseparateur(int argCount, Value* args) {
+    if (!IS_STRING(args[0])) return OBJ_VAL(obj_copy_string("", 0));
+    ObjString* src = AS_STRING(args[0]);
+
+    /* Chaîne de remplacement : 1 char issu d'une constante, ou chaîne brute. */
+    const char* repl = NULL;
+    int repl_len = 0;
+    char onechar[2];
+    if (argCount >= 2 && IS_STRING(args[1])) {
+        repl = AS_CSTRING(args[1]);
+        repl_len = AS_STRING(args[1])->length;
+    } else {
+        char c = PATH_SEP_CHAR; /* fSéparateurPlateforme (et défaut) */
+        if (argCount >= 2 && IS_INTEGER(args[1])) {
+            long mode = (long)AS_INTEGER(args[1]);
+            if (mode == OWL_SEP_UNIX) c = '/';
+            else if (mode == OWL_SEP_WINDOWS) c = '\\';
+        }
+        onechar[0] = c; onechar[1] = '\0';
+        repl = onechar; repl_len = 1;
+    }
+
+    /* Compte les séparateurs pour dimensionner la sortie. */
+    int sepcount = 0;
+    for (int i = 0; i < src->length; i++) if (is_path_sep(src->chars[i])) sepcount++;
+    int out_len = src->length - sepcount + sepcount * repl_len;
+    char* out = ALLOCATE(char, out_len + 1);
+    int n = 0;
+    for (int i = 0; i < src->length; i++) {
+        if (is_path_sep(src->chars[i])) {
+            memcpy(out + n, repl, (size_t)repl_len);
+            n += repl_len;
+        } else {
+            out[n++] = src->chars[i];
+        }
+    }
+    Value result = OBJ_VAL(obj_copy_string(out, n));
+    FREE_ARRAY(char, out, out_len + 1);
+    return result;
+}
+
+/* Un segment de chemin (vue sans copie). */
+typedef struct { const char* s; int len; } OwlPathSeg;
+
+/* Découpe un chemin en racine + segments. root reçoit "/" (absolu POSIX),
+ * "x:" (lettre de lecteur, minuscule) ou "" (relatif). Retourne le nombre de
+ * segments non vides. */
+static int owl_path_split(const char* p, int plen, char* root, int rootcap,
+                          OwlPathSeg* segs, int maxsegs) {
+    int i = 0;
+    root[0] = '\0';
+    if (plen >= 1 && is_path_sep(p[0])) {
+        if (rootcap > 1) { root[0] = '/'; root[1] = '\0'; }
+        i = 1;
+    } else if (plen >= 2 && p[1] == ':') {
+        if (rootcap > 2) {
+            root[0] = (char)tolower((unsigned char)p[0]);
+            root[1] = ':'; root[2] = '\0';
+        }
+        i = 2;
+    }
+    int count = 0;
+    while (i < plen && count < maxsegs) {
+        while (i < plen && is_path_sep(p[i])) i++;
+        if (i >= plen) break;
+        int start = i;
+        while (i < plen && !is_path_sep(p[i])) i++;
+        segs[count].s = p + start;
+        segs[count].len = i - start;
+        count++;
+    }
+    return count;
+}
+
+/* Égalité de segments : insensible à la casse sous Windows (système de
+ * fichiers insensible), sensible ailleurs. */
+static bool owl_seg_eq(OwlPathSeg a, OwlPathSeg b) {
+    if (a.len != b.len) return false;
+#ifdef _WIN32
+    for (int i = 0; i < a.len; i++)
+        if (tolower((unsigned char)a.s[i]) != tolower((unsigned char)b.s[i])) return false;
+    return true;
+#else
+    return memcmp(a.s, b.s, (size_t)a.len) == 0;
+#endif
+}
+
+/* fRelativise(<chemin>, <référence> [, <mode>]) — chemin relatif du fichier
+ * vis-à-vis du répertoire de référence. Calcul pur, aucun accès disque. Si le
+ * chemin relatif ne peut pas être construit (racines/disques différents, ou
+ * fichier hors référence en mode frelSousRépertoireUniquement), renvoie le
+ * chemin d'origine du fichier inchangé. Séparateurs de sortie = plateforme. */
+static Value fn_frelativise(int argCount, Value* args) {
+    if (!IS_STRING(args[0]) || !IS_STRING(args[1]))
+        return OBJ_VAL(obj_copy_string("", 0));
+    ObjString* fileS = AS_STRING(args[0]);
+    ObjString* refS  = AS_STRING(args[1]);
+    bool subdirOnly = (argCount >= 3 && IS_INTEGER(args[2]) &&
+                       (long)AS_INTEGER(args[2]) == OWL_REL_SUBDIR_ONLY);
+
+    char froot[8], rroot[8];
+    OwlPathSeg fsegs[64], rsegs[64];
+    int fn = owl_path_split(fileS->chars, fileS->length, froot, sizeof froot, fsegs, 64);
+    int rn = owl_path_split(refS->chars,  refS->length,  rroot, sizeof rroot, rsegs, 64);
+
+    /* Racines (disque / absolu) différentes : pas de relatif possible. */
+    if (strcmp(froot, rroot) != 0)
+        return OBJ_VAL(obj_copy_string(fileS->chars, fileS->length));
+
+    int maxc = fn < rn ? fn : rn;
+    int common = 0;
+    while (common < maxc && owl_seg_eq(fsegs[common], rsegs[common])) common++;
+    int up = rn - common; /* niveaux à remonter depuis la référence */
+
+    if (subdirOnly && up > 0)
+        return OBJ_VAL(obj_copy_string(fileS->chars, fileS->length));
+
+    char out[1024];
+    int n = 0;
+    char sep = PATH_SEP_CHAR;
+    if (up == 0) {
+        if (n < (int)sizeof(out) - 2) { out[n++] = '.'; out[n++] = sep; }
+    } else {
+        for (int k = 0; k < up && n < (int)sizeof(out) - 3; k++) {
+            out[n++] = '.'; out[n++] = '.'; out[n++] = sep;
+        }
+    }
+    for (int k = common; k < fn; k++) {
+        int l = fsegs[k].len;
+        if (n + l >= (int)sizeof(out) - 1) l = (int)sizeof(out) - 1 - n;
+        memcpy(out + n, fsegs[k].s, (size_t)l);
+        n += l;
+        if (k < fn - 1 && n < (int)sizeof(out) - 1) out[n++] = sep;
+    }
+    /* "./" seul (fichier == référence) ou "../" final → retire le séparateur. */
+    if (n > 1 && out[n - 1] == sep) n--;
+    return OBJ_VAL(obj_copy_string(out, n));
+}
 
 /* fSep() -> platform path separator as a 1-char string. */
 static Value fn_fsep(int argCount, Value* args) {
@@ -2373,6 +3014,17 @@ static const OwlParam p_fid_c[]    = { {"id", "entier", "identifiant"}, {"conten
 static const OwlParam p_pc[]       = { {"chemin", "chaîne", "fichier"}, {"contenu", "chaîne", "texte"}, {0} };
 static const OwlParam p_pb[]       = { {"chemin", "chaîne", "fichier"}, {"buffer", "buffer", "données"}, {0} };
 static const OwlParam p_pp[]       = { {"source", "chaîne", "source"}, {"dest", "chaîne", "destination"}, {0} };
+static const OwlParam p_fsep[]     = { {"chemin", "chaîne", "chemin à normaliser"},
+                                        {"séparateur", "chaîne|entier?",
+                                         "cible : fSéparateurPlateforme (défaut), fSéparateurUnix, "
+                                         "fSéparateurWindows, ou une chaîne de remplacement"}, {0} };
+static const OwlSignature sig_fsep_norm[] = { {1, p_fsep, "chaîne", "chemin aux séparateurs de la plateforme"},
+                                               {2, p_fsep, "chaîne", "chemin aux séparateurs de la cible"}, {0} };
+static const OwlParam p_frel[]     = { {"chemin", "chaîne", "chemin complet du fichier"},
+                                        {"référence", "chaîne", "répertoire de référence"},
+                                        {"mode", "entier?", "frelTout (défaut) ou frelSousRépertoireUniquement"}, {0} };
+static const OwlSignature sig_frel[] = { {2, p_frel, "chaîne", "chemin relatif du fichier"},
+                                          {3, p_frel, "chaîne", "chemin relatif selon le mode"}, {0} };
 static const OwlParam p_path_mode2[] = {
     {"chemin",    "chaîne", "chemin"},
     {"composant", "entier", "composant à extraire", &E_fExtraitPartie},
@@ -2404,12 +3056,30 @@ static const OwlParam p_save_text_enc[]    = { {"chemin", "chaîne", "fichier"},
 static const OwlSignature sig_save_text[]  = { {2, p_pc,   "booléen", "succès"},
                                                 {3, p_save_text_enc, "booléen", "succès (avec encodage)"}, {0} };
 static const OwlSignature sig_save_buf[]   = { {2, p_pb,   "booléen", "succès"}, {0} };
+static const OwlSignature sig_insert_text[] = { {2, p_pc,  "booléen", "succès"}, {0} };
 static const OwlSignature sig_copy[]       = { {2, p_pp,   "booléen", "succès"}, {0} };
+static const OwlParam p_creelien[]         = { {"cible", "chaîne", "chemin du fichier existant vers lequel pointer"},
+                                                {"lien",  "chaîne", "chemin du lien à créer"},
+                                                {"type",  "entier", "fLienPhysique ou fLienSymbolique"}, {0} };
+static const OwlSignature sig_creelien[]   = { {3, p_creelien, "booléen", "Vrai si le lien a été créé"}, {0} };
 static const OwlParam p_copy_flags[]       = { {"source",      "chaîne", "fichier ou pattern avec * / ?"},
                                                 {"destination", "chaîne", "fichier ou dossier"},
                                                 {"flags",       "entier?", "combinaison fr* (frRécursif, …)"}, {0} };
 static const OwlSignature sig_copy_flags[] = { {2, p_pp,         "booléen", "succès"},
                                                 {3, p_copy_flags, "booléen", "succès"}, {0} };
+static const OwlParam p_fsplit[]           = { {"fichier",       "chaîne",  "fichier à découper"},
+                                                {"tailleMax",     "entier",  "taille maximale de chaque morceau en octets (> 0)"},
+                                                {"fichierSortie", "chaîne?", "base des morceaux créés (défaut : fichier source)"},
+                                                {"option",        "entier?", "fSupprimeSource pour supprimer le fichier source"}, {0} };
+static const OwlSignature sig_fsplit[]     = { {2, p_fsplit, "entier", "nombre de morceaux créés, 0 en cas d'erreur"},
+                                                {3, p_fsplit, "entier", "nombre de morceaux créés"},
+                                                {4, p_fsplit, "entier", "nombre de morceaux créés"}, {0} };
+static const OwlParam p_fmerge[]           = { {"fichier",       "chaîne",  "base des morceaux, sans l'extension .001"},
+                                                {"fichierSortie", "chaîne?", "fichier reconstruit (défaut : base des morceaux)"},
+                                                {"option",        "entier?", "fSupprimeDestination et/ou fSupprimeSource"}, {0} };
+static const OwlSignature sig_fmerge[]     = { {1, p_fmerge, "entier", "nombre de morceaux regroupés, 0 en cas d'erreur"},
+                                                {2, p_fmerge, "entier", "nombre de morceaux regroupés"},
+                                                {3, p_fmerge, "entier", "nombre de morceaux regroupés"}, {0} };
 static const OwlParam p_file_move[]        = { {"source",      "chaîne", "fichier, ou masque (* / ?) sur le dernier segment"},
                                                 {"destination", "chaîne", "fichier cible, ou dossier (cas masque)"}, {0} };
 static const OwlSignature sig_file_move[]   = { {2, p_file_move, "booléen", "succès"}, {0} };
@@ -2419,6 +3089,10 @@ static const OwlParam p_dir_move[]         = { {"source",      "chaîne", "dossi
 static const OwlSignature sig_dir_move[]    = { {2, p_pp,       "booléen", "succès"},
                                                 {3, p_dir_move, "booléen", "succès"}, {0} };
 static const OwlSignature sig_extract[]    = { {2, p_path_mode2, "chaîne", "composant extrait"}, {0} };
+static const OwlParam p_content_type[]     = { {"chemin", "chaîne", "chemin du fichier (l'extension détermine le type)"}, {0} };
+static const OwlSignature sig_content_type[] = { {1, p_content_type, "chaîne", "type MIME, ou application/octet-stream si inconnu"}, {0} };
+static const OwlParam p_est_image[]        = { {"source", "chaîne|buffer", "chemin du fichier ou buffer à analyser"}, {0} };
+static const OwlSignature sig_est_image[]  = { {1, p_est_image, "booléen", "Vrai si le contenu correspond à une image reconnue"}, {0} };
 static const OwlSignature sig_dir_bool[]   = { {1, p_path, "booléen", "Vrai/Faux"}, {0} };
 static const OwlSignature sig_dir_create[] = { {1, p_path, "booléen", "Vrai si créé ou déjà existant, sinon Faux"}, {0} };
 static const OwlSignature sig_dir_void[]   = { {1, p_path, "rien", "opération effectuée"}, {0} };
@@ -2488,6 +3162,15 @@ static const OwlSignature sig_env_var[]    = { {1, p_env_var, "chaîne", "valeur
                                                 {2, p_env_var, "chaîne", "valeur, ou défaut si absente"}, {0} };
 static const OwlSignature sig_complete_rep[] = { {1, p_path, "chaîne", "chemin avec séparateur final"}, {0} };
 
+/*  — ressources projet. */
+static const OwlParam p_ressource[]        = { {"nom", "chaîne", "nom de fichier de la ressource déclarée"}, {0} };
+static const OwlSignature sig_ressource_load[]   = { {1, p_ressource, "buffer", "contenu de la ressource"}, {0} };
+static const OwlParam p_ressource_extrait[] = { {"nom", "chaîne", "nom de fichier de la ressource déclarée"},
+                                                {"destination", "chaîne?", "fichier ou dossier cible (défaut : répertoire de données utilisateur)"}, {0} };
+static const OwlSignature sig_ressource_extrait[] = { {1, p_ressource, "booléen", "succès de l'extraction"},
+                                                       {2, p_ressource_extrait, "booléen", "succès de l'extraction"}, {0} };
+static const OwlSignature sig_ressource_liste[]  = { {0, NULL, "tableau de chaînes", "noms de fichier des ressources déclarées"}, {0} };
+
 /* Formes fonction des I/O sur un FichierDisque déjà ouvert : premier argument =
  * l'objet (jamais un entier). Pendants fonction des méthodes/propriétés fluent. */
 static const OwlParam p_fd[]         = { {"fichier", "FichierDisque", "fichier ouvert"}, {0} };
@@ -2556,6 +3239,38 @@ static const OwlNativeDef DEFS_FILE[] = {
         "(encUTF8 by default, encLatin1, encWindows1252, encUTF16LE, "
         "encUTF16BE) transcodes the content before writing. Returns True on success.",
         sig_save_text, fn_fsavetext),
+
+    /* Ressources projet (, ) */
+    F_DEF("fChargeRessource", "fLoadResource", "Fichiers",
+        "Charge le contenu d'une ressource déclarée du projet, désignée par son "
+        "nom de fichier, sous forme de buffer. La ressource doit figurer dans le "
+        "champ Ressources du projet. Un nom non déclaré positionne ErreurDétectée "
+        "à Vrai et retourne un buffer vide (jamais d'échec silencieux).",
+        "Load the content of a declared project resource, named by its file "
+        "name, as a buffer. The resource must be listed in the project's "
+        "Resources field. An undeclared name sets ErrorOccurred to True and "
+        "returns an empty buffer (never a silent failure).",
+        sig_ressource_load, fn_fcharge_ressource),
+    F_DEF("fExtraitRessource", "fExtractResource", "Fichiers",
+        "Extrait une ressource déclarée du projet vers un fichier sur disque et "
+        "retourne Vrai en cas de succès. La destination peut être un fichier "
+        "(répertoires parents créés au besoin, fichier existant écrasé) ou un "
+        "répertoire existant (fichier créé dedans au nom de la ressource). Sans "
+        "destination, la ressource est extraite dans le répertoire de données "
+        "utilisateur. Un nom non déclaré positionne ErreurDétectée et retourne Faux.",
+        "Extract a declared project resource to a file on disk and return True on "
+        "success. The destination may be a file (parent directories created as "
+        "needed, existing file overwritten) or an existing directory (file "
+        "created inside, named after the resource). Without a destination, the "
+        "resource is extracted to the user data directory. An undeclared name "
+        "sets ErrorOccurred and returns False.",
+        sig_ressource_extrait, fn_fextrait_ressource),
+    F_DEF("fListeRessource", "fListResource", "Fichiers",
+        "Énumère les noms de fichier des ressources déclarées du projet, sous "
+        "forme d'un tableau de chaînes (ordre de déclaration).",
+        "List the file names of the project's declared resources, as an array of "
+        "strings (declaration order).",
+        sig_ressource_liste, fn_fliste_ressource),
 
     /* Dossiers */
     { .canonical="fR\xc3\xa9pertoireExiste", .canonicalAscii="fRepertoireExiste",
@@ -2639,6 +3354,22 @@ static const OwlNativeDef DEFS_FILE[] = {
       .signatures = sig_no_arg, .impl = fn_data_dir_common },
 
     /* Fichier manipulation */
+    { .canonical="fCr\xc3\xa9" "eLien", .canonicalAscii="fCreeLien",
+      .nameEN="fCreateLink", .category="Fichiers",
+      .descFR="Crée un lien vers un fichier existant : lien physique (fLienPhysique — "
+              "le même contenu apparaît sous plusieurs chemins, même disque requis) ou "
+              "lien symbolique (fLienSymbolique — pointeur résoluble vers la cible, "
+              "cross-platform). Retourne Vrai si le lien a été créé. En cas d'échec "
+              "(cible absente, privilèges insuffisants pour un lien symbolique…), retourne "
+              "Faux et positionne ErreurDétectée à Vrai : aucun lien fantôme n'est créé, "
+              "aucune exception n'est levée.",
+      .descEN="Create a link to an existing file: a hard link (fLinkPhysical — the same "
+              "content appears under several paths, same disk required) or a symbolic "
+              "link (fLinkSymbolic — a resolvable pointer to the target, cross-platform). "
+              "Returns True if the link was created. On failure (missing target, "
+              "insufficient privileges for a symbolic link…), returns False and sets "
+              "ErrorOccurred to True: no dangling link is created, no exception is raised.",
+      .signatures=sig_creelien, .impl=fn_fcree_lien },
     F_DEF("fCopieFichier", "fCopyFile", "Fichiers",
         "Copie un fichier (ou un pattern glob avec frRécursif).",
         "Copy a file (or a glob pattern with frRecursive).", sig_copy_flags, fn_file_copy),
@@ -2650,8 +3381,47 @@ static const OwlNativeDef DEFS_FILE[] = {
       .descFR="Déplace un fichier, ou tous les fichiers d'un dossier correspondant à un masque (* / ?) vers une destination.",
       .descEN="Move a file, or every file in a directory matching a mask (* / ?) to a destination.",
       .signatures=sig_file_move, .impl=fn_file_move },
+    { .canonical="fD\xc3\xa9" "coupe", .canonicalAscii="fDecoupe",
+      .nameEN="fSplit", .category="Fichiers",
+      .descFR="Découpe un fichier en plusieurs morceaux d'une taille maximale fixée en octets. "
+              "Les morceaux sont nommés d'après le fichier de sortie suivi d'un indice (.001, .002, …), "
+              "le dernier pouvant être partiel. Retourne le nombre de morceaux créés, 0 en cas d'erreur. "
+              "Les morceaux se reconstituent avec fRegroupe.",
+      .descEN="Split a file into several chunks of a fixed maximum size in bytes. "
+              "Chunks are named after the output file followed by an index (.001, .002, …), "
+              "the last one possibly partial. Returns the number of chunks created, 0 on error. "
+              "Chunks are reassembled with fMerge.",
+      .signatures=sig_fsplit, .impl=fn_fsplit },
+    F_DEF("fRegroupe", "fMerge", "Fichiers",
+        "Reconstruit un fichier à partir des morceaux produits par fDécoupe "
+        "(le premier argument est la base, sans l'extension .001). Par défaut les "
+        "morceaux sont conservés et une destination déjà présente provoque une erreur. "
+        "Retourne le nombre de morceaux regroupés, 0 en cas d'erreur.",
+        "Reassemble a file from the chunks produced by fSplit "
+        "(the first argument is the base name, without the .001 extension). By default the "
+        "chunks are kept and an already existing destination raises an error. "
+        "Returns the number of chunks merged, 0 on error.",
+        sig_fmerge, fn_fmerge),
 
     /* Chemin */
+    F_DEF("fContentType", "fContentType", "Fichiers",
+        "Renvoie le type MIME d'un fichier d'après son extension. Couvre les "
+        "formats courants (images, documents, archives, texte, audio, vidéo, "
+        "polices) ; une extension inconnue ou absente renvoie "
+        "\"application/octet-stream\". N'accède pas au disque.",
+        "Return a file's MIME type from its extension. Covers common formats "
+        "(images, documents, archives, text, audio, video, fonts); an unknown "
+        "or missing extension returns \"application/octet-stream\". Does not "
+        "touch the disk.",
+        sig_content_type, fn_fcontent_type),
+    F_DEF("fEstUneImage", "fIsImage", "Fichiers",
+        "Indique si un fichier sur disque ou un buffer correspond à une image, "
+        "en analysant ses octets de signature (PNG, JPEG, GIF, BMP, WebP, "
+        "TIFF, icône). Le test porte sur le contenu, pas sur l'extension.",
+        "Tell whether a file on disk or a buffer is an image, by inspecting "
+        "its signature bytes (PNG, JPEG, GIF, BMP, WebP, TIFF, icon). The test "
+        "looks at content, not at the extension.",
+        sig_est_image, fn_fest_une_image),
     F_DEF("fExtraitChemin", "fExtractPath", "Fichiers",
         "Extrait un composant d'un chemin (fDisque, fRepertoire, fFichier, fExtension).",
         "Extract a component of a path (fDisque, fRepertoire, fFichier, fExtension).",
@@ -2672,6 +3442,18 @@ static const OwlNativeDef DEFS_FILE[] = {
         "default, encLatin1, encWindows1252, encUTF16LE, encUTF16BE) transcodes "
         "the content before appending.",
         sig_save_text, fn_fappend_text),
+    { .canonical="fIns\xc3\xa8reTexteAuD\xc3\xa9" "but",
+      .canonicalAscii="fInsereTexteAuDebut",
+      .nameEN="fInsertTextAtBeginning", .category="Fichiers",
+      .descFR="Insère un texte en tête d'un fichier sans écraser le contenu "
+              "déjà présent : tout l'ancien contenu est décalé après le texte "
+              "inséré. Le fichier est créé s'il n'existe pas. Retourne Vrai en "
+              "cas de succès.",
+      .descEN="Insert text at the beginning of a file without overwriting the "
+              "existing content: the whole previous content is shifted after "
+              "the inserted text. The file is created if it does not exist. "
+              "Returns True on success.",
+      .signatures=sig_insert_text, .impl=fn_finsert_text_begin },
     F_DEF("fAjouteBuffer", "fAddBuffer", "Fichiers",
         "Ajoute un buffer à la fin d'un fichier.", "Append a buffer to a file.",
         sig_save_buf, fn_fappend_buffer),
@@ -2769,6 +3551,35 @@ static const OwlNativeDef DEFS_FILE[] = {
     F_DEF("fSep", "fSep", "Fichiers",
         "Séparateur de chemin du système.", "System path separator.",
         sig_no_arg, fn_fsep),
+    { .canonical      = "fS\xc3\xa9parateur",
+      .canonicalAscii = "fSeparateur",
+      .nameEN         = "fSeparator",
+      .category       = "Fichiers",
+      .descFR = "Uniformise les séparateurs d'un chemin (\\ et /). Sans second argument, "
+                "cible le séparateur de la plateforme en cours ; avec fSéparateurUnix ou "
+                "fSéparateurWindows, force la cible ; avec une chaîne, remplace chaque "
+                "séparateur par cette chaîne. Pur calcul, aucun accès disque.",
+      .descEN = "Normalize a path's separators (\\ and /). With no second argument, targets "
+                "the current platform separator; with fSeparatorUnix or fSeparatorWindows, "
+                "forces the target; with a string, replaces each separator by that string. "
+                "Pure computation, no disk access.",
+      .signatures = sig_fsep_norm, .impl = fn_fseparateur },
+    { .canonical      = "fRelativise",
+      .canonicalAscii = "fRelativise",
+      .nameEN         = "fBuildRelativePath",
+      .category       = "Fichiers",
+      .descFR = "Construit le chemin relatif d'un fichier par rapport à un répertoire de "
+                "référence. Par défaut (frelTout), autorise les remontées \"..\". Avec "
+                "frelSousRépertoireUniquement, le fichier doit être contenu sous la "
+                "référence, sinon son chemin d'origine est renvoyé. Si le relatif ne peut "
+                "pas être construit (racines ou disques différents), renvoie le chemin "
+                "d'origine. Pur calcul, aucun accès disque.",
+      .descEN = "Build the relative path of a file with respect to a reference directory. "
+                "By default (frelAll), allows \"..\" ascents. With frelSubdirectoryOnly, the "
+                "file must be contained under the reference, otherwise its original path is "
+                "returned. If no relative path can be built (different roots or drives), "
+                "returns the original path. Pure computation, no disk access.",
+      .signatures = sig_frel, .impl = fn_frelativise },
     F_DEF("fConstruitChemin", "fBuildPath", "Fichiers",
         "Construit un chemin à partir de plusieurs segments.",
         "Build a path from multiple segments.", sig_path_multi, fn_fbuild_path),
@@ -2905,6 +3716,52 @@ static const OwlConstDef FDATE_CONSTS[] = {
         "fDate/fTime/fDateTime: last access date.", "fAccess"},
 };
 
+/* Cibles de fSéparateur (<Séparateur> entier). Pas un enum : le paramètre
+ * accepte aussi une chaîne arbitraire. */
+static const OwlConstDef FSEP_CONSTS[] = {
+    {"fS\xc3\xa9parateurPlateforme", "Fichiers", INTEGER_VAL(OWL_SEP_PLATFORM),
+        "fSéparateur: normalise vers le séparateur de la plateforme en cours (défaut).",
+        "fSeparator: normalize to the current platform separator (default).", "fSeparatorPlatform"},
+    {"fS\xc3\xa9parateurUnix", "Fichiers", INTEGER_VAL(OWL_SEP_UNIX),
+        "fSéparateur: normalise tous les séparateurs vers \"/\".",
+        "fSeparator: normalize all separators to \"/\".", "fSeparatorUnix"},
+    {"fS\xc3\xa9parateurWindows", "Fichiers", INTEGER_VAL(OWL_SEP_WINDOWS),
+        "fSéparateur: normalise tous les séparateurs vers \"\\\".",
+        "fSeparator: normalize all separators to \"\\\".", "fSeparatorWindows"},
+};
+
+/* Options de fDécoupe / fRegroupe. */
+static const OwlConstDef FDR_CONSTS[] = {
+    {"fSupprimeSource", "Fichiers", INTEGER_VAL(FDR_SUPPRIME_SOURCE),
+        "fDécoupe/fRegroupe : supprime le(s) fichier(s) source au fur et à mesure du traitement.",
+        "fSplit/fMerge: delete the source file(s) as the operation proceeds.", "fDeleteSource"},
+    {"fSupprimeDestination", "Fichiers", INTEGER_VAL(FDR_SUPPRIME_DESTINATION),
+        "fRegroupe : si le fichier de sortie existe déjà, le supprimer puis le recréer.",
+        "fMerge: if the output file already exists, delete then recreate it.", "fDeleteDestination"},
+};
+
+/* Types de lien de fCréeLien. */
+static const OwlConstDef FLINK_CONSTS[] = {
+    {"fLienPhysique", "Fichiers", INTEGER_VAL(FLINK_PHYSICAL),
+        "fCréeLien : crée un lien physique (le même contenu est accessible par plusieurs chemins, même disque requis).",
+        "fCreateLink: create a hard link (the same content is reachable through several paths, same disk required).", "fLinkPhysical"},
+    {"fLienSymbolique", "Fichiers", INTEGER_VAL(FLINK_SYMBOLIC),
+        "fCréeLien : crée un lien symbolique (pointeur résoluble vers la cible, supprimer le lien n'affecte pas la cible).",
+        "fCreateLink: create a symbolic link (a resolvable pointer to the target; deleting the link does not affect the target).", "fLinkSymbolic"},
+};
+
+/* Modes de fRelativise. */
+static const OwlConstDef FREL_CONSTS[] = {
+    {"frelTout", "Fichiers", INTEGER_VAL(OWL_REL_ALL),
+        "fRelativise: relativise le chemin, remontées \"..\" autorisées (défaut).",
+        "fBuildRelativePath: relativize the path, \"..\" ascents allowed (default).", "frelAll"},
+    {"frelSousR\xc3\xa9pertoireUniquement", "Fichiers", INTEGER_VAL(OWL_REL_SUBDIR_ONLY),
+        "fRelativise: relativise seulement si le fichier est sous la référence, "
+        "sinon renvoie le chemin d'origine.",
+        "fBuildRelativePath: relativize only if the file is under the reference, "
+        "otherwise return the original path.", "frelSubdirectoryOnly"},
+};
+
 void stdlib_file_init(void) {
     owl_registry_register_module(DEFS_FILE,  (int)(sizeof(DEFS_FILE) /sizeof(DEFS_FILE[0])));
     owl_registry_register_enums (FILE_ENUMS, (int)(sizeof(FILE_ENUMS)/sizeof(FILE_ENUMS[0])));
@@ -2914,9 +3771,13 @@ void stdlib_file_init(void) {
      * frSansRepertoireCache, flChangeRepertoire, etc.). */
     owl_registry_register_consts(FEXTRAIT_CONSTS,
         (int)(sizeof(FEXTRAIT_CONSTS)/sizeof(FEXTRAIT_CONSTS[0])));
+    owl_registry_register_consts(FSEP_CONSTS, (int)(sizeof(FSEP_CONSTS)/sizeof(FSEP_CONSTS[0])));
+    owl_registry_register_consts(FREL_CONSTS, (int)(sizeof(FREL_CONSTS)/sizeof(FREL_CONSTS[0])));
     owl_registry_register_consts(FO_CONSTS, (int)(sizeof(FO_CONSTS)/sizeof(FO_CONSTS[0])));
     owl_registry_register_consts(FR_CONSTS, (int)(sizeof(FR_CONSTS)/sizeof(FR_CONSTS[0])));
     owl_registry_register_consts(FL_CONSTS, (int)(sizeof(FL_CONSTS)/sizeof(FL_CONSTS[0])));
+    owl_registry_register_consts(FDR_CONSTS, (int)(sizeof(FDR_CONSTS)/sizeof(FDR_CONSTS[0])));
+    owl_registry_register_consts(FLINK_CONSTS, (int)(sizeof(FLINK_CONSTS)/sizeof(FLINK_CONSTS[0])));
 
     /* register_consts auto-enregistre dans vm.globals + auto-alias ASCII
      * (fCreation pour fCréation, fAcces pour fAccès, etc.). */

@@ -24,10 +24,10 @@ PostgresCategory postgres_oid_category(uint32_t oid) {
         case POSTGRES_OID_VARCHAR:
         case POSTGRES_OID_CHAR:
         case POSTGRES_OID_NAME:
-        case POSTGRES_OID_NUMERIC:                    /* NUMERIC = arbitrary precision : on garde en string */
         case POSTGRES_OID_JSON:
         case POSTGRES_OID_JSONB:
         case POSTGRES_OID_UUID:                       return POSTGRES_CAT_STRING;
+        case POSTGRES_OID_NUMERIC:                    return POSTGRES_CAT_NUMERIC;  /* decimal exact -> owlNumerique */
         case POSTGRES_OID_BYTEA:                      return POSTGRES_CAT_BYTEA;
         case POSTGRES_OID_DATE:                       return POSTGRES_CAT_DATE;
         case POSTGRES_OID_TIME:                       return POSTGRES_CAT_TIME;

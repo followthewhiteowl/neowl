@@ -1654,6 +1654,111 @@ static const OwlControlPropDef PROPS_CALENDRIER_FIELD[] = {
     NOTE_PROP,
 };
 
+/* Champ Agenda — planning mono-timeline. Lot 1 : props de base uniquement
+ * (geometrie / etat / apparence commune). Les rendez-vous se peuplent par
+ * programmation (natives Agenda*, lot ulterieur), pas par propriete
+ * declarative ; defaultProperty=NULL en consequence. */
+static const OwlControlPropDef PROPS_AGENDA_FIELD[] = {
+    { "X",              NULL, "X",              OWL_PROP_TYPE_INT,      NULL,
+      "Position X en pixels.", "X position in pixels.", NULL DFT_AUTO },
+    { "Y",              NULL, "Y",              OWL_PROP_TYPE_INT,      NULL,
+      "Position Y en pixels.", "Y position in pixels.", NULL DFT_AUTO },
+    { "Largeur",        NULL, "Width",          OWL_PROP_TYPE_INT,      NULL,
+      "Largeur en pixels.", "Width in pixels.", NULL DFT_INT(460) },
+    { "Hauteur",        NULL, "Height",         OWL_PROP_TYPE_INT,      NULL,
+      "Hauteur en pixels.", "Height in pixels.", NULL DFT_INT(340) },
+    { "Visible",        NULL, "Visible",        OWL_PROP_TYPE_BOOL,     NULL,
+      "Champ affiche.", "Control visible.", NULL DFT_BOOL(1) },
+    { "Gris\xc3\xa9",   "Grise", "Grayed",    OWL_PROP_TYPE_BOOL,     NULL,
+      "Champ desactive.", "Control grayed out.", NULL DFT_BOOL(0) },
+    { "Etat",           NULL, "State",          OWL_PROP_TYPE_ENUM,     "etat",
+      "Etat unifie.", "Unified state.", NULL DFT_ENUM("Actif") },
+    { "Bulle",          NULL, "Tooltip",        OWL_PROP_TYPE_MULTILINGUE, NULL,
+      "Texte d'info-bulle. Accepte une chaine simple (coerce auto) ou un litteral inline multilingue {langueXxx: \"...\"}.",
+      "Tooltip text. Accepts a plain string (auto-coerced) or an inline multilingual literal {langueXxx: \"...\"}.", NULL DFT_NULL },
+    { "CouleurFond",    NULL, "BackgroundColor", OWL_PROP_TYPE_COLOR,   NULL,
+      "Couleur de fond du champ.", "Field background color.", NULL DFT_NULL },
+    { "Cadre",          NULL, "Border",         OWL_PROP_TYPE_OBJECT,   NULL,
+      "Descripteur de cadre compose.", "Composite border descriptor.", "Cadre" DFT_NULL },
+    { "Opacit\xc3\xa9", "Opacite", "Opacity",   OWL_PROP_TYPE_INT,      NULL,
+      "Opacite 0..100.", "Opacity 0..100.", NULL DFT_INT(100) },
+    { "Altitude",       NULL, "Altitude",       OWL_PROP_TYPE_INT,  NULL,
+      "Z-order intra-fenetre.", "Intra-window z-order.", NULL DFT_NULL },
+    { "CurseurSouris",  NULL, "MouseCursor",    OWL_PROP_TYPE_ENUM, "curseurs",
+      "Forme du curseur de survol.", "Hover cursor shape.", NULL DFT_NULL },
+    /* Mode de vue : plage temporelle affichee (jour/semaine/mois/...). Prop de
+     * base declarative, validee compile-time contre l'enum modeAffichageAgenda.
+     * Le rendu effectif de la vue arrive a un lot ulterieur (placeholder vide
+     * au lot 1) ; defaut = vue semaine. */
+    { "ModeAffichage",  NULL, "DisplayMode",    OWL_PROP_TYPE_ENUM, "modeAffichageAgenda",
+      "Plage temporelle affichee : agzJour, agzSemaine, agzSemaineSur5, agzMois "
+      "ou agzNbJourPersonnalise.",
+      "Displayed time range: agzJour, agzSemaine, agzSemaineSur5, agzMois "
+      "or agzNbJourPersonnalise.",
+      NULL DFT_ENUM("agzSemaine") },
+    /* Premier jour affiche a gauche de la grille en vue Semaine / SemaineSur5 :
+     * valeur jourSemaine (jourDimanche..jourSamedi), honoree par firstDay().
+     * Defaut jourLundi (grille calee au lundi), i18n possible (debut dimanche).
+     * Memes forme et enum que le Champ Calendrier (Num1erJourDeLaSemaine). */
+    { "Num1erJourDeLaSemaine", NULL, "Num1stDayOfTheWeek", OWL_PROP_TYPE_ENUM,
+                                                "jourSemaine",
+      "Premier jour de semaine affiche a gauche de la grille (vues Semaine / "
+      "SemaineSur5) : valeur jourSemaine (jourDimanche..jourSamedi) ou l'entier "
+      "equivalent 0 (dimanche) a 6 (samedi). Defaut lundi.",
+      "First day of week shown on the left of the grid (Week / Week-over-5 "
+      "views): a jourSemaine value (weekdaySunday..weekdaySaturday) or the "
+      "equivalent integer 0 (Sunday) to 6 (Saturday). Default Monday.",
+      NULL DFT_ENUM("jourLundi") },
+    /* Granularite d'aimantation des rendez-vous, scindee en deux pas
+     * independants (parite planning). GranulariteDeplacement aimante le DEBUT
+     * (creation / glisser-deplacer) : les rendez-vous commencent sur un multiple
+     * de cette valeur. GranulariteDuree aimante la DUREE (redimensionnement) :
+     * la duree est un multiple de cette valeur. Minutes, defaut 15 pour chacune.
+     * Lues au montage par agenda_initial_sync et poussees au widget. */
+    { "Granularit\xc3\xa9""D\xc3\xa9placement", "GranulariteDeplacement", "GranularityMovement",
+                                                OWL_PROP_TYPE_INT, NULL,
+      "Pas d'aimantation (en minutes) du debut des rendez-vous lors de la creation "
+      "et du deplacement : un rendez-vous commence sur un multiple de cette valeur. "
+      "Defaut 15.",
+      "Snap step (in minutes) for the start of appointments on creation and move: "
+      "an appointment begins on a multiple of this value. Default 15.",
+      NULL DFT_INT(15) },
+    { "Granularit\xc3\xa9""Dur\xc3\xa9""e", "GranulariteDuree", "GranularityDuration",
+                                                OWL_PROP_TYPE_INT, NULL,
+      "Pas d'aimantation (en minutes) de la duree des rendez-vous lors du "
+      "redimensionnement : la duree est un multiple de cette valeur. Defaut 15.",
+      "Snap step (in minutes) for the duration of appointments on resize: the "
+      "duration is a multiple of this value. Default 15.",
+      NULL DFT_INT(15) },
+    /* Plage de periode selectionnee (date-heure). Lecture/ecriture : posable par
+     * programme (pose de la selection) et posee par le glisser-selection souris.
+     * Relue aussi par AgendaPlageSelectionnee. Null = aucune selection. */
+    { "DateD\xc3\xa9""but", "DateDebut", "StartDate", OWL_PROP_TYPE_DATE, NULL,
+      "Date-heure de debut de la plage de periode selectionnee. Null si aucune selection. Lecture/ecriture.",
+      "Start date-time of the selected period range. Null if no selection. Read/write.", NULL DFT_NULL },
+    { "DateFin",        NULL, "EndDate",         OWL_PROP_TYPE_DATE, NULL,
+      "Date-heure de fin de la plage de periode selectionnee. Null si aucune selection. Lecture/ecriture.",
+      "End date-time of the selected period range. Null if no selection. Read/write.", NULL DFT_NULL },
+    /*  — style typé du Champ Agenda (styleAgenda). Struct de cinq
+     * sous-elements : Grille (bande horaire), Entête (colonnes-jours), Carte
+     * (rendez-vous), CarteSélectionnée (surcharge d'interaction) et Aperçu
+     * (geste de creation/deplacement). La cascade `AGD..Style..SousElement..Prop`
+     * est validee compile-time contre les champs de styleAgenda (mecanisme
+     * OBJECT prop). Le runtime appliquait deja `AGD..Style` ; cette entree
+     * complete la surface declarative consommee par le designer. */
+    { "Style",          NULL, "Style",          OWL_PROP_TYPE_OBJECT,   NULL,
+      "Descripteur de style typé du champ (styleAgenda). Sous-elements : "
+      "Grille, Entête, Carte, CarteSélectionnée, Aperçu.",
+      "Typed style descriptor of the field (organizerStyle). Sub-elements: "
+      "Grid, Header, Card, SelectedCard, Preview.",
+      "styleAgenda" DFT_NULL },
+    FONT_PROPS,
+    LAYOUT_CHILD_PROPS,
+    GROUPE_PROP,
+    PLAN_PROP,
+    NOTE_PROP,
+};
+
 /* Champ Arbre — vue hierarchique mono-colonne. Props de base uniquement : le
  * contenu arborescent se peuple par les natives Arbre* (ArbreAjoute...), pas par
  * une propriete declarative. */
@@ -2455,6 +2560,10 @@ const OwlControlPropDef* owl_control_catalog_find(OwlControlKind kind,
             return find_in(PROPS_CALENDRIER_FIELD,
                            sizeof(PROPS_CALENDRIER_FIELD)/sizeof(PROPS_CALENDRIER_FIELD[0]),
                            prop_name);
+        case OWL_CONTROL_AGENDA:
+            return find_in(PROPS_AGENDA_FIELD,
+                           sizeof(PROPS_AGENDA_FIELD)/sizeof(PROPS_AGENDA_FIELD[0]),
+                           prop_name);
         case OWL_CONTROL_WINDOW:
             /* Pour la fenetre, utiliser owl_window_catalog_find directement. */
             return find_in(PROPS_WINDOW,
@@ -3036,6 +3145,26 @@ static const OwlEnum E_ModeAffichageKanban = {
     .descEN="Kanban field display mode: single-list (one scrolling column) "
             "or multi-list (columns side by side).",
     .values=E_ModeAffichageKanban_values, .combinable=false
+};
+
+/* modeAffichageAgenda — plage temporelle affichee par un Champ Agenda (vue
+ * jour / semaine / semaine sur 5 jours / mois / nombre de jours personnalise).
+ * Mutuellement exclusif. Formes FR agz* canon conservees ; formes EN orgz*
+ * canon (divergence de prefixe FR/EN, refletee telle quelle). Le lot 1 publie
+ * l'enum ; sa consommation (AgendaChangeMode/Mode) releve d'un lot ulterieur. */
+static const char* const E_ModeAffichageAgenda_values[] = {
+    "agzJour", "agzSemaine", "agzSemaineSur5", "agzMois",
+    "agzNbJourPersonnalis\xc3\xa9", NULL
+};
+static const OwlEnum E_ModeAffichageAgenda = {
+    .name="modeAffichageAgenda", .nameAscii="modeAffichageAgenda",
+    .nameEN="displayModeOrganizer", .category="UI",
+    .descFR="Plage temporelle affichee par un Champ Agenda : jour, semaine, "
+            "semaine sur 5 jours (sans week-end), mois, ou nombre de jours "
+            "personnalise.",
+    .descEN="Time range shown by an Agenda field: day, week, week on 5 days "
+            "(no weekend), month, or a custom number of days.",
+    .values=E_ModeAffichageAgenda_values, .combinable=false
 };
 
 /* jourSemaine — jour de la semaine, 1er jour affiche d'un Champ Calendrier.
@@ -3658,6 +3787,63 @@ static const OwlConstDef UI_CONSTS[] = {
          "Shows all columns side by side.",
          "displayModeKanbanMultiList"),
 
+    /* modeAffichageAgenda — Champ Agenda. Formes FR agz* / EN orgz* (prefixe
+     * divergent du canon, reflete tel quel). Valeurs sentinel-zone. */
+    C_UI_EN("agzJour",        OWL_AGZ_JOUR,
+         "Affiche l'agenda sur une journee.",
+         "Shows the organizer on a single day.", "orgzDay"),
+    C_UI_EN("agzSemaine",     OWL_AGZ_SEMAINE,
+         "Affiche l'agenda sur une semaine (ou le nombre de jours indique).",
+         "Shows the organizer on a week (or the given number of days).", "orgzWeek"),
+    C_UI_EN("agzSemaineSur5", OWL_AGZ_SEMAINE_SUR5,
+         "Affiche l'agenda sur 5 jours (le week-end n'est pas affiche).",
+         "Shows the organizer on 5 days (the weekend is not displayed).", "orgzWeekOn5"),
+    C_UI_EN("agzMois",        OWL_AGZ_MOIS,
+         "Affiche l'agenda sur un mois.",
+         "Shows the organizer on a month.", "orgzMonth"),
+    C_UI_EN("agzNbJourPersonnalis\xc3\xa9", OWL_AGZ_NB_JOUR_PERSO,
+         "Affiche l'agenda sur le nombre de jours indique.",
+         "Shows the organizer on the given number of days.", "orgzCustomNbDay"),
+
+    /* ag* — date recherchee par la lecture d'AgendaPosition (2e argument). Formes
+     * FR ag* / EN org* (prefixe divergent du canon, reflete tel quel). */
+    C_UI_EN("agDateD\xc3\xa9""but",       OWL_AG_POS_DEBUT,
+         "Premiere date affichee par le champ Agenda (valeur par defaut).",
+         "First date displayed by the organizer field (default value).", "orgStartDate"),
+    C_UI_EN("agDateFin",             OWL_AG_POS_FIN,
+         "Derniere date affichee par le champ Agenda.",
+         "Last date displayed by the organizer field.", "orgEndDate"),
+    C_UI_EN("agDateHeure1erVisible", OWL_AG_POS_DH_1ER_VISIBLE,
+         "Premiere date-heure visible selon la position de l'ascenseur vertical.",
+         "First date-time visible according to the vertical scrollbar position.", "orgDateTimeFirstVisible"),
+    C_UI_EN("agMoisEnCours",         OWL_AG_POS_MOIS_EN_COURS,
+         "Premier jour du mois affiche par le champ Agenda.",
+         "First day of the month displayed by the organizer field.", "orgCurrentMonth"),
+
+    /* agRdv* — type de rendez-vous lu par AgendaListeRendezVous(champ, <type>).
+     * Formes FR agRdv* / EN orgApt* (prefixe divergent du canon, reflete tel
+     * quel). Resultat : tableau de 0 ou 1 element. */
+    C_UI_EN("agRdvS\xc3\xa9""lectionn\xc3\xa9", OWL_AG_RDV_SELECTIONNE,
+         "Rendez-vous actuellement selectionne dans le champ Agenda (tableau de 0 ou 1 element).",
+         "Appointment currently selected in the organizer field (array of 0 or 1 element).", "orgAptSelected"),
+    C_UI_EN("agRdvSurvol\xc3\xa9",         OWL_AG_RDV_SURVOLE,
+         "Rendez-vous survole par la souris dans le champ Agenda (tableau de 0 ou 1 element).",
+         "Appointment hovered by the mouse in the organizer field (array of 0 or 1 element).", "orgAptHovered"),
+
+    /* agi* — type d'information rendu par AgendaInfoXY(champ, <type>, X, Y).
+     * Formes FR agi* / EN ori* (prefixe divergent du canon, reflete tel quel).
+     * agiOrigineEcran est un modificateur combinable (par addition) : il ne
+     * s'emploie pas seul, il bascule le repere des coordonnees vers l'ecran. */
+    C_UI_EN("agiDateHeure",          OWL_AG_INFO_DATEHEURE,
+         "Date-heure correspondant a la position fournie (chaine vide si aucune).",
+         "Date-time matching the given position (empty string if none).", "oriDateTime"),
+    C_UI_EN("agiRendezVous",         OWL_AG_INFO_RENDEZVOUS,
+         "Indice du rendez-vous a la position fournie (-1 si aucun).",
+         "Index of the appointment at the given position (-1 if none).", "oriAppointment"),
+    C_UI_EN("agiOrigine\xc3\x89""cran", OWL_AG_INFO_ORIGINE_ECRAN,
+         "Modificateur combinable : les coordonnees fournies sont relatives a l'ecran (et non au champ). Ne s'utilise pas seul.",
+         "Combinable modifier: the given coordinates are relative to the screen (not to the field). Cannot be used on its own.", "oriScreenOrigin"),
+
     /* jourSemaine — Champ Calendrier. Les valeurs sont les numeros de jour
      * canoniques 0 (dimanche) .. 6 (samedi) ; le test de convergence avec
      * l'entier impose ces valeurs exactes. */
@@ -4202,7 +4388,7 @@ void stdlib_ui_catalog_init(void) {
         &E_ColTypes, &E_OrientationsTable, &E_EtatsTableInitial, &E_ModeLoupe,
         &E_ToInfo, &E_TsInfo, &E_TiXY, &E_tdOperation, &E_tdCibleRelative,
         &E_TaInfo, &E_FiltreType, &E_SelMode,
-        &E_ZrSens, &E_ModeAffichageKanban, &E_JourSemaine, &E_ActionSouris, &E_PoliceEtirement,
+        &E_ZrSens, &E_ModeAffichageKanban, &E_ModeAffichageAgenda, &E_JourSemaine, &E_ActionSouris, &E_PoliceEtirement,
         &E_IDest, &E_IZoom, &E_IStyle, &E_IFamily, &E_ITrait, &E_IBrosse, &E_IBord, &E_IAlign, &E_IEchelle, &E_IInfoImpr,
         &E_EtatFormat, &E_EtatOrient,
         &E_pdfProtection,
@@ -4271,6 +4457,8 @@ void stdlib_ui_catalog_init(void) {
         (int)(sizeof(PROPS_KANBAN)/sizeof(PROPS_KANBAN[0])));
     register_dsl_props_table("Calendrier", PROPS_CALENDRIER_FIELD,
         (int)(sizeof(PROPS_CALENDRIER_FIELD)/sizeof(PROPS_CALENDRIER_FIELD[0])));
+    register_dsl_props_table("Agenda",   PROPS_AGENDA_FIELD,
+        (int)(sizeof(PROPS_AGENDA_FIELD)/sizeof(PROPS_AGENDA_FIELD[0])));
     /* Cle = forme ascii canon du kind colonne (owl_control_kind_name) ; la
      * colonne n'est pas un bloc DSL, mais l'index plat la rend visible du LSP
      * et du doc (precedent CelluleTable / LibelleEtat). */

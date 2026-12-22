@@ -113,8 +113,8 @@ FIN
 // porte un effet à appliquer.
 PROCEDURE scenario_dans_full_eval_toutes_evaluees()
 	nAppels = 0
-	nCible est un entier = 1
-	bRes est un booléen = nCible DANS (TagEval(1), TagEval(2), TagEval(3))
+	nCible est un entier  = 1
+	bRes   est un booléen = nCible DANS (TagEval(1), TagEval(2), TagEval(3))
 	dbgVérifieEgalité(nAppels, 3, "DANS : toutes les expressions de la liste sont évaluées")
 	dbgVérifieVrai(bRes, "1 appartient à (1, 2, 3)")
 FIN
@@ -125,8 +125,8 @@ FIN
 // faite de valeurs pures et que seul le résultat compte.
 PROCEDURE scenario_dans_sc_arret_au_premier_match()
 	nAppels = 0
-	nCible est un entier = 1
-	bRes est un booléen = nCible _DANS_(TagEval(1), TagEval(2), TagEval(3))
+	nCible est un entier  = 1
+	bRes   est un booléen = nCible _DANS_(TagEval(1), TagEval(2), TagEval(3))
 	dbgVérifieEgalité(nAppels, 1, "_DANS_ : évaluation stoppée dès qu'un match est trouvé")
 	dbgVérifieVrai(bRes, "1 appartient à la liste")
 FIN
@@ -137,8 +137,8 @@ FIN
 // uniquement quand un match précoce permet l'optimisation.
 PROCEDURE scenario_dans_sc_sans_match_evalue_tout()
 	nAppels = 0
-	nCible est un entier = 99
-	bRes est un booléen = nCible _DANS_(TagEval(1), TagEval(2), TagEval(3))
+	nCible est un entier  = 99
+	bRes   est un booléen = nCible _DANS_(TagEval(1), TagEval(2), TagEval(3))
 	dbgVérifieEgalité(nAppels, 3, "_DANS_ : sans match, parcourt toute la liste")
 	dbgVérifieFaux(bRes, "99 n'appartient pas à (1, 2, 3)")
 FIN
@@ -168,7 +168,7 @@ FIN
 PROCEDURE scenario_a_sc_borne_unique()
 	nAppels = 0
 	nIters est un entier = 0
-	POUR i = 1 _A_ BorneCalc()
+	POUR i = 1 _À_ BorneCalc()
 		nIters++
 	FIN
 	dbgVérifieEgalité(nIters, 3, "BorneCalc renvoie 3 : la boucle effectue 3 tours")

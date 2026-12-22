@@ -124,7 +124,11 @@ static void stem(const char* path, char* out, size_t out_size) {
  * Walk dirs
  * ------------------------------------------------------------------ */
 
-#define MAX_ENTRIES 1024
+/* Plafond par section (docs/templates/scenarios ont chacun leur tableau).
+ * tests/scenarios/ dépasse déjà 1000 .owl et croît en continu : marge large
+ * pour éviter une troncature silencieuse (examples manquants). Coût BSS
+ * négligeable pour un outil de build. */
+#define MAX_ENTRIES 4096
 
 typedef struct {
     char path[1024];     /* relatif au repo_root, séparateur '/' */
@@ -150,7 +154,6 @@ static int collect_dir(const char* repo_root, const char* rel_dir,
 
     do {
         if (fd.cFileName[0] == '.' || fd.cFileName[0] == '_') continue;
-        reject_non_ascii(fd.cFileName);
 
         char rel_path[1024];
         snprintf(rel_path, sizeof(rel_path), "%s/%s", rel_dir, fd.cFileName);
@@ -160,12 +163,21 @@ static int collect_dir(const char* repo_root, const char* rel_dir,
              * contrat flat strict : tout sous-dossier est skipped sans
              * condition (candidats/, drafts/, archived/, …). */
             if (recursive) {
+                /* Le nom du dossier parcouru entre dans les chemins
+                 * embarqués -> doit être ASCII. Un sous-dossier ignoré ne
+                 * passe pas par ici. */
+                reject_non_ascii(fd.cFileName);
                 collect_dir(repo_root, rel_path, recursive, ext,
                             out, out_count, max);
             }
             continue;
         }
         if (!has_suffix(fd.cFileName, ext)) continue;
+        /* Rejet APRÈS le filtre d'extension : seul un fichier réellement
+         * embarqué voit son nom finir dans le .c généré. Un fichier d'une
+         * autre extension (fixture data/, ex. café.txt) est ignoré sans
+         * casser le build. */
+        reject_non_ascii(fd.cFileName);
         if (*out_count >= max) {
             fprintf(stderr, "embed_docs: trop d'entrées (>%d)\n", max);
             FindClose(h);
@@ -190,7 +202,6 @@ static int collect_dir(const char* repo_root, const char* rel_dir,
     struct dirent* e;
     while ((e = readdir(d)) != NULL) {
         if (e->d_name[0] == '.' || e->d_name[0] == '_') continue;
-        reject_non_ascii(e->d_name);
 
         char rel_path[1024];
         snprintf(rel_path, sizeof(rel_path), "%s/%s", rel_dir, e->d_name);
@@ -205,12 +216,21 @@ static int collect_dir(const char* repo_root, const char* rel_dir,
              * contrat flat strict : tout sous-dossier est skipped sans
              * condition (candidats/, drafts/, archived/, …). */
             if (recursive) {
+                /* Le nom du dossier parcouru entre dans les chemins
+                 * embarqués -> doit être ASCII. Un sous-dossier ignoré ne
+                 * passe pas par ici. */
+                reject_non_ascii(e->d_name);
                 collect_dir(repo_root, rel_path, recursive, ext,
                             out, out_count, max);
             }
             continue;
         }
         if (!has_suffix(e->d_name, ext)) continue;
+        /* Rejet APRÈS le filtre d'extension : seul un fichier réellement
+         * embarqué voit son nom finir dans le .c généré. Un fichier d'une
+         * autre extension (fixture data/, ex. café.txt) est ignoré sans
+         * casser le build. */
+        reject_non_ascii(e->d_name);
         if (*out_count >= max) {
             fprintf(stderr, "embed_docs: trop d'entrées (>%d)\n", max);
             closedir(d);

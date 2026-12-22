@@ -26,8 +26,8 @@ FIN
 // passer une variable de type langue comme clé d'indexation. Équivalent
 // à passer directement la constante enum.
 PROCEDURE scenario_indexation_avec_variable_langue()
-	lang est une langue = langueAnglais
-	m est une chaîneMultilingue = {langueFrançais: "Bonjour", langueAnglais: "Hello"}
+	lang est une langue            = langueAnglais
+	m    est une chaîneMultilingue = {langueFrançais: "Bonjour", langueAnglais: "Hello"}
 
 	dbgVérifieEgalité(m[lang], "Hello")
 FIN
@@ -83,8 +83,8 @@ FIN
 // ou copie profonde selon design runtime, mais comportement utilisateur
 // est prévisible.
 PROCEDURE PRIVÉE scenario_reaffectation_variable_langue()
-	lang est une langue = langueFrançais
-	m est une chaîneMultilingue = {langueFrançais: "Bonjour", langueAnglais: "Hello"}
+	lang est une langue            = langueFrançais
+	m    est une chaîneMultilingue = {langueFrançais: "Bonjour", langueAnglais: "Hello"}
 
 	dbgVérifieEgalité(m[lang], "Bonjour")
 
@@ -96,8 +96,8 @@ FIN
 // Cas limite défensif : variable langue utilisée en indexation écriture.
 // Doit fonctionner de la même façon qu'en lecture.
 PROCEDURE PRIVÉE scenario_indexation_ecriture_avec_variable_langue()
-	lang est une langue = langueEspagnol
-	m est une chaîneMultilingue
+	lang est une langue            = langueEspagnol
+	m    est une chaîneMultilingue
 
 	m[lang] = "Hola"
 

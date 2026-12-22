@@ -5,20 +5,24 @@
 // externe pour poser la valeur initiale — seule la réécriture et la
 // vérification du type passent par les natives sous test.
 
-chemin est une chaîne = "HKEY_CURRENT_USER\SOFTWARE\OwlTestRegistre\Feat2692ExpandSz"
-RegistreCréeClé(chemin)
+// Le registre est un concept Windows (natives Registre* + commande `reg`).
+// Hors Windows, skip propre : rien à vérifier sur une plateforme sans registre.
+SI EnModeWindows() ALORS
+	chemin est une chaîne = "HKEY_CURRENT_USER\SOFTWARE\OwlTestRegistre\Feat2692ExpandSz"
+	RegistreCréeClé(chemin)
 
-resPose est un CommandeRésultat = ExécuteCommande("reg", ["add", "HKCU\SOFTWARE\OwlTestRegistre\Feat2692ExpandSz", "/v", "Chemin", "/t", "REG_EXPAND_SZ", "/d", "%TEMP%", "/f"])
-dbgVérifieVrai(resPose..Succès, "la pose externe de la valeur initiale réussit")
+	resPose est un CommandeRésultat = ExécuteCommande("reg", ["add", "HKCU\SOFTWARE\OwlTestRegistre\Feat2692ExpandSz", "/v", "Chemin", "/t", "REG_EXPAND_SZ", "/d", "%TEMP%", "/f"])
+	dbgVérifieVrai(resPose..Succès, "la pose externe de la valeur initiale réussit")
 
-sTypeAvant est une chaîne = RegistreTypeValeur(chemin, "Chemin")
-dbgVérifieEgalité(sTypeAvant, registreTypeChaîneEnv, "la valeur posée est bien typée chaîne avec variables d'environnement")
+	sTypeAvant est une chaîne = RegistreTypeValeur(chemin, "Chemin")
+	dbgVérifieEgalité(sTypeAvant, registreTypeChaîneEnv, "la valeur posée est bien typée chaîne avec variables d'environnement")
 
-RegistreEcrit(chemin, "Chemin", "autre valeur")
+	RegistreEcrit(chemin, "Chemin", "autre valeur")
 
-sTypeApres est une chaîne = RegistreTypeValeur(chemin, "Chemin")
-dbgVérifieEgalité(sTypeApres, registreTypeChaîneEnv, "le type est préservé après réécriture (pas retombé en chaîne simple)")
+	sTypeApres est une chaîne = RegistreTypeValeur(chemin, "Chemin")
+	dbgVérifieEgalité(sTypeApres, registreTypeChaîneEnv, "le type est préservé après réécriture (pas retombé en chaîne simple)")
 
-RegistreSupprimeClé(chemin)
+	RegistreSupprimeClé(chemin)
+FIN
 
 dbgBilanTest()

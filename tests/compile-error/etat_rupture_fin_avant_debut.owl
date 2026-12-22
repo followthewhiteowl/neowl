@@ -1,0 +1,26 @@
+// Compile-time error (RED pré-implémentation — ) : pour une
+// rupture à deux bandes, la bande FinDeRupture doit être déclarée APRÈS
+// sa bande DébutDeRupture appariée (le Début précède toujours la Fin).
+// Ici la FinDeRupture "Groupe" est déclarée avant son DébutDeRupture
+// "Groupe" : l'ordre est inversé.
+//
+// Oracle aspirationnel : à la date de dépôt de cette fixture, l'ordre
+// lexical des bandes de rupture n'a aucune incidence compile-time (modèle
+// permissif) — la sortie réelle de --check aujourd'hui est "errors":[]
+// (compile OK, aucune erreur). Une fois la validation d'agencement
+// implémentée, régénérer ce snapshot via --check pour verrouiller le
+// message canon définitif.
+ETAT_RuptureFinAvantDebut est un État
+	finGroupe est une FinDeRupture "Groupe"
+		Trace("fin groupe")
+	FIN
+
+	debGroupe est un DébutDeRupture "Groupe"
+		PROCEDURE ValeurDeRupture() : booléen
+			RENVOYER Vrai
+		FIN
+	FIN
+
+	corps est un Corps
+	FIN
+FIN

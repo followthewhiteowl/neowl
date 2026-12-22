@@ -90,6 +90,11 @@ int owl_etat_block_kind_from_name(const char* name) {
     if (canon_eq_ci_ai(name, "FinDeDocument") ||
         canon_eq_ci_ai(name, "DocumentFooter")) return OWL_ETAT_BLOCK_FINDOC;
     if (canon_eq_ci_ai(name, "Iteration"))      return OWL_ETAT_BLOCK_ITERATION;
+    /*  — bandes de rupture programmee (EN : BreakHeader / BreakFooter). */
+    if (canon_eq_ci_ai(name, "DebutDeRupture") ||
+        canon_eq_ci_ai(name, "BreakHeader"))    return OWL_ETAT_BLOCK_DEBUT_RUPTURE;
+    if (canon_eq_ci_ai(name, "FinDeRupture") ||
+        canon_eq_ci_ai(name, "BreakFooter"))    return OWL_ETAT_BLOCK_FIN_RUPTURE;
     return -1;
 }
 
@@ -113,6 +118,7 @@ void owl_etat_block_decl_add_property(OwlEtatBlockDecl* b, const char* name,
 static void block_decl_free(OwlEtatBlockDecl* b) {
     if (!b) return;
     free(b->name);
+    free(b->rupture_name);   /*  — NULL-safe */
     for (int i = 0; i < b->property_count; i++) {
         owl_property_init_free(&b->properties[i]);
     }

@@ -380,6 +380,17 @@ static const char* opt_str(ObjInstance* inst, const char* champ) {
     return "";
 }
 
+static int opt_bool(ObjInstance* inst, const char* champ, int def) {
+    if (!inst) return def;
+    Value v;
+    ObjString* k = obj_copy_string(champ, (int)strlen(champ));
+    vm_push(OBJ_VAL(k));
+    bool ok = table_get(&inst->fields, k, &v);
+    vm_pop();
+    if (ok && IS_BOOL(v)) return AS_BOOL(v) ? 1 : 0;
+    return def;
+}
+
 static ObjAssocArray* opt_assoc(ObjInstance* inst, const char* champ) {
     if (!inst) return NULL;
     Value v;
@@ -403,8 +414,10 @@ static OwlProcStreamMode map_stream_mode(int sentinel, int isStderr) {
 }
 
 /* ExécuteCommande(programme [, arguments] [, options]) -> CommandeRésultat.
- * Bloquante : spawn direct (aucun shell), attend la fin ou le Timeout, et
- * rend un objet structuré. */
+ * Bloquante par défaut : spawn direct (aucun shell), attend la fin ou le
+ * Timeout, et rend un objet structuré. Si options..Détaché = Vrai : lance
+ * l'enfant détaché (fire-and-forget), ne capture rien et rend la main aussitôt
+ * avec le PID (Succès/PID renseignés, flux vides, CodeRetour 0, Expiré Faux). */
 static Value fn_execute_commande(int argCount, Value* args) {
     if (argCount < 1 || !IS_STRING(args[0])) {
         owl_emit_native_error(E_NATIVE_ARG_TYPE_MISMATCH, "Ex\xc3\xa9" "cuteCommande",
@@ -451,6 +464,7 @@ static Value fn_execute_commande(int argCount, Value* args) {
     const char* cwd = opt_str(opt, "RepertoireTravail");
     int timeout     = opt_int(opt, "Timeout", 0);
     const char* stdinData = opt_str(opt, "EntreeStandard");
+    int detached    = opt_bool(opt, "Detache", 0);
 
     if (modeSortie == OWL_CMD_FUSIONNE) {
         /* cmdFusionne illégal sur ModeSortie : signalé, rabattu sur cmdCapture. */
@@ -492,6 +506,7 @@ static Value fn_execute_commande(int argCount, Value* args) {
     spec.envKeys    = envKeys;
     spec.envVals    = envVals;
     spec.envCount   = envCount;
+    spec.detached   = detached;
 
     OwlProcResult pr;
     int rc = owl_process_run(&spec, &pr);

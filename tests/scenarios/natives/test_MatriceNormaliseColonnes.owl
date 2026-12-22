@@ -10,7 +10,7 @@
 // Colonne 2 = [10, 20, 30] : min = 10, max = 30, étendue = 20.
 //   normalisé = (x-10)/20 -> 0, 0.5, 1.
 PROCEDURE PUBLIQUE scenario_normalise_deux_colonnes_main_calculees()
-	m est une Matrice = [[1.0, 10.0], [2.0, 20.0], [3.0, 30.0]]
+	m      est une Matrice = [[1.0, 10.0], [2.0, 20.0], [3.0, 30.0]]
 	sortie est une Matrice = MatriceNormaliseColonnes(m)
 
 	dbgVérifieEgalité(sortie..Lignes, 3, "Dimensions conservées : 3 lignes")
@@ -28,7 +28,7 @@ FIN
 // Une colonne constante a une étendue nulle (max = min) : la convention
 // figée met la colonne entière à 0.0, jamais NaN ni division par zéro.
 PROCEDURE PUBLIQUE scenario_colonne_constante_donne_zero()
-	m est une Matrice = [[1.0, 5.0], [2.0, 5.0], [3.0, 5.0]]
+	m      est une Matrice = [[1.0, 5.0], [2.0, 5.0], [3.0, 5.0]]
 	sortie est une Matrice = MatriceNormaliseColonnes(m)
 
 	dbgVérifieÉgalitéRéel(sortie[1][2], 0.0, "Colonne constante : ligne 1 = 0.0", 0.0001)
@@ -42,7 +42,7 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_forme_anglaise()
 	// MatrixNormalizeColumns désigne la même opération.
-	m est une Matrice = [[1.0], [2.0], [3.0]]
+	m      est une Matrice = [[1.0], [2.0], [3.0]]
 	sortie est une Matrice = MatrixNormalizeColumns(m)
 
 	dbgVérifieÉgalitéRéel(sortie[1][1], 0.0, "MatrixNormalizeColumns (EN) : ligne 1 = 0", 0.0001)
@@ -56,7 +56,7 @@ FIN
 
 PROCEDURE PRIVÉE scenario_edge_toutes_colonnes_constantes()
 	// Une Matrice entièrement constante ressort entièrement à 0.0.
-	m est une Matrice = [[7.0, 7.0], [7.0, 7.0]]
+	m      est une Matrice = [[7.0, 7.0], [7.0, 7.0]]
 	sortie est une Matrice = MatriceNormaliseColonnes(m)
 
 	dbgVérifieÉgalitéRéel(sortie[1][1], 0.0, "Tout constant : [1][1] = 0.0", 0.0001)
@@ -66,7 +66,7 @@ FIN
 PROCEDURE PRIVÉE scenario_edge_valeurs_negatives()
 	// min-max fonctionne aussi sur une colonne avec des valeurs négatives.
 	// col = [-10, 0, 10] : min=-10, max=10, étendue=20 -> 0, 0.5, 1.
-	m est une Matrice = [[-10.0], [0.0], [10.0]]
+	m      est une Matrice = [[-10.0], [0.0], [10.0]]
 	sortie est une Matrice = MatriceNormaliseColonnes(m)
 
 	dbgVérifieÉgalitéRéel(sortie[1][1], 0.0, "(-10-(-10))/20 = 0", 0.0001)
@@ -76,7 +76,7 @@ FIN
 
 PROCEDURE PRIVÉE scenario_edge_ne_modifie_pas_la_source()
 	// La Matrice source n'est jamais mutée.
-	m est une Matrice = [[1.0, 10.0], [2.0, 20.0], [3.0, 30.0]]
+	m      est une Matrice = [[1.0, 10.0], [2.0, 20.0], [3.0, 30.0]]
 	sortie est une Matrice = MatriceNormaliseColonnes(m)
 
 	dbgVérifieEgalité(m[1][1], 1.0, "Source intacte après normalisation : m[1][1]")
@@ -86,7 +86,7 @@ FIN
 // Un tableau brut n'est pas une Matrice : conversion explicite requise,
 // pas de coercion implicite (types distincts). L'opérande tableau est refusé.
 PROCEDURE PRIVÉE scenario_edge_operande_tableau_refuse()
-	brut est un tableau = [[1.0, 2.0], [3.0, 4.0]]
+	brut    est un tableau = [[1.0, 2.0], [3.0, 4.0]]
 	capturé est une chaîne = ""
 	QUAND EXCEPTION DANS
 		sortie est une Matrice = MatriceNormaliseColonnes(brut)

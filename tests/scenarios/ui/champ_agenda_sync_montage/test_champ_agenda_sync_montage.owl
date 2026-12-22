@@ -1,0 +1,32 @@
+// @sujet : Champ Agenda, Organizer
+// @résumé : au montage d'une fenêtre, l'état du modèle d'un Champ Agenda
+// configuré AVANT que le widget existe (mode de vue, position, rendez-vous
+// posés dans le top-level fenêtre) est poussé vers le widget réel. Sans ce
+// sync initial, la grille s'affiche au défaut (vue jour, aujourd'hui) alors
+// que le modèle est correct : le test lit la plage visible EFFECTIVE du widget
+// monté (pas le modèle) pour le verrouiller.
+//
+// Ressource DSL : FEN_AgendaMontage.owl (voisine), qui configure le champ dans
+// son top-level fenêtre (mode semaine + position 2026-06-17 + un rendez-vous).
+//
+// Note : TestModeHeadless(Faux) est requis pour monter le widget réel (hors
+// écran). En headless pur le widget est NULL et le défaut widget/modèle serait
+// invisible.
+
+TestModeHeadless(Faux)
+
+
+PROCEDURE PUBLIQUE scenario_agenda_sync_initial_au_montage()
+	OuvreSoeur(FEN_AgendaMontage)
+	Temporise(50)
+
+	// Plage visible lue SUR LE WIDGET monté (mode + position effectifs).
+	// Vue semaine ancrée au 2026-06-17 => début au lundi 2026-06-15, 7 jours.
+	// Sans sync initial, le widget reste au défaut (vue jour = 1 jour,
+	// aujourd'hui) et le descripteur diverge.
+	sEtat est une chaîne = __DebugAgendaEtat(AGE_Montage)
+	dbgVérifieEgalité(sEtat, "debut=20260615|jours=7",
+	"la plage visible du widget monté reflète le mode semaine + la position posés avant montage")
+
+	Ferme(FEN_AgendaMontage)
+FIN

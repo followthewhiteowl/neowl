@@ -661,6 +661,7 @@ const char* owl_control_kind_name(OwlControlKind kind) {
         case OWL_CONTROL_KANBAN:    return "Kanban";
         case OWL_CONTROL_KANBAN_COLONNE: return "ListeKanban";
         case OWL_CONTROL_CALENDRIER: return "Calendrier";
+        case OWL_CONTROL_AGENDA:    return "Agenda";
         case OWL_CONTROL_WINDOW:    return "Fenetre";
     }
     return "?";
@@ -708,6 +709,8 @@ OwlControlKind owl_control_kind_from_name(const char* name) {
     if (name_eq_ci(name, "Kanban"))    return OWL_CONTROL_KANBAN;
     if (name_eq_ci(name, "Calendrier") || name_eq_ci(name, "Calendar"))
                                        return OWL_CONTROL_CALENDRIER;
+    if (name_eq_ci(name, "Agenda") || name_eq_ci(name, "Organizer"))
+                                       return OWL_CONTROL_AGENDA;
     return OWL_CONTROL_LABEL; /* default fallback, ne devrait pas arriver */
 }
 
@@ -861,6 +864,15 @@ static const OwlControlKindInfo CONTROL_KINDS[] = {
      "Vue mensuelle permanente pour sélectionner une date, avec bornes et premier jour de semaine réglables.",
      "Permanent monthly view to select a date, with adjustable bounds and first day of week.",
      OWL_KIND_GENRE_M},   /* un calendrier */
+    /* Champ Agenda — planning mono-timeline (jour/semaine/mois) portant des
+     * rendez-vous. Lot 1 : socle statique (champ vide materialise, sans grille
+     * ni rendez-vous rendu) ; le rendu et les natives Agenda* arrivent aux lots
+     * ulterieurs. defaultProperty=NULL : le contenu est une collection de
+     * rendez-vous peuplee par programmation, pas une valeur scalaire affectable. */
+    {"Agenda",              NULL,        "Organizer",        true,  NULL, "AGD_",
+     "Planning affichant des rendez-vous sur une échelle de temps, en vue jour, semaine ou mois.",
+     "Scheduling view showing appointments on a time scale, in day, week or month view.",
+     OWL_KIND_GENRE_M},   /* un agenda */
     /* Colonne : sous-element de Table, pas un widget runtime independant.
      * is_widget=false car owl_control_kind_of_info ne resout pas
      * "Colonne" en OwlControlKind (il n'y a pas d'enum dedie). */
@@ -902,6 +914,17 @@ static const OwlControlKindInfo CONTROL_KINDS[] = {
      "Bloc imprimé une fois à la toute fin du document.",
      "Block printed once at the very end of the document.",
      OWL_KIND_GENRE_F},   /* une fin de document */
+    /*  — bandes de rupture programmée : ouverture et fermeture d'un
+     * groupe (EN : BreakHeader / BreakFooter). is_widget=false, comme les
+     * autres blocs d'État. */
+    {"D\xc3\xa9""butDeRupture", "DebutDeRupture", "BreakHeader", false, NULL, NULL,
+     "Bloc imprimé à l'ouverture d'un groupe de rupture, avant ses enregistrements.",
+     "Block printed when a break group opens, before its records.",
+     OWL_KIND_GENRE_M},   /* un début de rupture */
+    {"FinDeRupture",        NULL,        "BreakFooter",      false, NULL, NULL,
+     "Bloc imprimé à la fermeture d'un groupe de rupture, après ses enregistrements.",
+     "Block printed when a break group closes, after its records.",
+     OWL_KIND_GENRE_F},   /* une fin de rupture */
     /* Menu classique de fenetre — blocs structurels, pas des
      * widgets posables : ni geometrie, ni prefixe `Champ`, ni materialisation
      * ObjUiControl. is_widget=false, comme les sous-blocs d'Etat. */
@@ -951,6 +974,7 @@ static bool kind_from_canon(const char* canon, OwlControlKind* out) {
         OWL_CONTROL_JAUGE, OWL_CONTROL_CODEBARRE,
         OWL_CONTROL_ONGLET, OWL_CONTROL_VOLET, OWL_CONTROL_ARBRE,
         OWL_CONTROL_CANEVAS, OWL_CONTROL_KANBAN, OWL_CONTROL_CALENDRIER,
+        OWL_CONTROL_AGENDA,
         OWL_CONTROL_WINDOW,
     };
     for (size_t i = 0; i < sizeof(candidates)/sizeof(candidates[0]); i++) {

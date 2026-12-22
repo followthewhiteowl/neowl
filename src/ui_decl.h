@@ -113,6 +113,12 @@ typedef enum {
                            * jour de la semaine (0-6 / enum jourSemaine), format
                            * memorise. Rendu Qt QCalendarWidget = lot ulterieur ;
                            * ce lot est headless (modele in-memory). */
+    OWL_CONTROL_AGENDA,   /* Champ Agenda — planning mono-timeline (jour/semaine/
+                           * mois). Widget positionne (X/Y/Largeur/Hauteur). Lot 1 :
+                           * socle statique, champ materialise en placeholder vide
+                           * (aucune grille ni rendez-vous rendu). Le modele RDV
+                           * (type RendezVous) et le rendu arrivent aux lots
+                           * ulterieurs. */
     OWL_CONTROL_WINDOW,   /* Fenetre — virtuel, pas un sous-champ. Sert au
                            * dispatch runtime FEN_X..Prop via ObjUiControl. */
 } OwlControlKind;

@@ -36,9 +36,9 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_garde_meilleur_modele_restaure_stats_normalisation_lot_coherentes_fr()
 	matX est une Matrice = [[1.0], [-1.0], [2.0], [-2.0]]
-	tX est un Tenseur = Tenseur(matX).Redimensionne([4, 1, 1, 1])
+	tX   est un Tenseur  = Tenseur(matX).Redimensionne([4, 1, 1, 1])
 	matY est une Matrice = [[2.0], [-2.0], [4.0], [-4.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	// monA : 4 époques, taux instable, GardeMeilleurModèle=Vrai. La perte
 	// diverge dès l'époque 2 (vérifié expérimentalement, hors dépôt) donc
@@ -75,7 +75,7 @@ PROCEDURE PUBLIQUE scenario_garde_meilleur_modele_restaure_stats_normalisation_l
 	// de monRef (époque 1 seule). Prouve que GardeMeilleurModèle a bien
 	// identifié l'époque 1 comme meilleure ET restauré ses poids
 	// correctement — la partie du mécanisme qui fonctionne déjà.
-	wA est un réel = monA.Poids(1)..Valeur[1][1][1][1]
+	wA   est un réel = monA.Poids(1)..Valeur[1][1][1][1]
 	wRef est un réel = monRef.Poids(1)..Valeur[1][1][1][1]
 	dbgVérifieVrai(Abs(wA - wRef) < 0.0000001, "poids restaurés par GardeMeilleurModèle == poids de l'unique meilleure époque (contrôle positif)")
 
@@ -84,9 +84,9 @@ PROCEDURE PUBLIQUE scenario_garde_meilleur_modele_restaure_stats_normalisation_l
 	// l'époque 1, jamais désynchronisés). Un écart signale que les
 	// statistiques mobiles de normalisation de lot n'ont pas suivi la
 	// restauration des poids.
-	matP est une Matrice = [[1.0], [-1.0], [2.0], [-2.0]]
-	tP est un Tenseur = Tenseur(matP).Redimensionne([4, 1, 1, 1])
-	valA est une Matrice = monA.Infère(tP)..Valeur
+	matP   est une Matrice = [[1.0], [-1.0], [2.0], [-2.0]]
+	tP     est un Tenseur  = Tenseur(matP).Redimensionne([4, 1, 1, 1])
+	valA   est une Matrice = monA.Infère(tP)..Valeur
 	valRef est une Matrice = monRef.Infère(tP)..Valeur
 
 	POUR k = 1 À 4
@@ -110,9 +110,9 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_garde_meilleur_modele_restaure_stats_normalisation_lot_coherentes_en()
 	matX est une Matrice = [[1.0], [-1.0], [2.0], [-2.0]]
-	tX est un Tenseur = Tenseur(matX).Redimensionne([4, 1, 1, 1])
+	tX   est un Tenseur  = Tenseur(matX).Redimensionne([4, 1, 1, 1])
 	matY est une Matrice = [[2.0], [-2.0], [4.0], [-4.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	InitHasard(1234)
 	monA is an AIModel = construitModeleAvecBatchNormEn()
@@ -140,9 +140,9 @@ PROCEDURE PUBLIQUE scenario_garde_meilleur_modele_restaure_stats_normalisation_l
 	optsRef..KeepBestModel      = Faux
 	monRef.Train(tX, tY, optsRef)
 
-	matP est une Matrice = [[1.0], [-1.0], [2.0], [-2.0]]
-	tP est un Tenseur = Tenseur(matP).Redimensionne([4, 1, 1, 1])
-	valA est une Matrice = monA.Infer(tP)..Valeur
+	matP   est une Matrice = [[1.0], [-1.0], [2.0], [-2.0]]
+	tP     est un Tenseur  = Tenseur(matP).Redimensionne([4, 1, 1, 1])
+	valA   est une Matrice = monA.Infer(tP)..Valeur
 	valRef est une Matrice = monRef.Infer(tP)..Valeur
 
 	POUR k = 1 À 4

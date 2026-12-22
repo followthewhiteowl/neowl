@@ -40,10 +40,10 @@ FIN
 PROCEDURE PRIVÉE scenario_edge_valeur_negative()
 	ta est un Tenseur = Tenseur([-2.0])
 	tb est un Tenseur = Tenseur([3.0])
-	dbgVérifieEgalité(ta..Valeur[1],-2.0, "Valeur négative conservée")
+	dbgVérifieEgalité(ta..Valeur[1], -2.0, "Valeur négative conservée")
 
 	produit est un Tenseur = ta * tb
-	dbgVérifieEgalité(produit..Valeur[1],-6.0, "-2.0 * 3.0 = -6.0")
+	dbgVérifieEgalité(produit..Valeur[1], -6.0, "-2.0 * 3.0 = -6.0")
 FIN
 
 

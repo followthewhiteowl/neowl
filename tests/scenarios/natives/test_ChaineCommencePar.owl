@@ -11,7 +11,7 @@
 // Utilisation typique : valider un protocole (HTTP/1.1), une extension de fichier, un préfixe linguistique.
 PROCEDURE PUBLIQUE scenario_base_prefixe_present()
 	message est une chaîne = "Bonjour le monde"
-	taille est un entier = ChaîneCommencePar(message, "Bonjour")
+	taille  est un entier  = ChaîneCommencePar(message, "Bonjour")
 
 	dbgVérifieEgalité(taille, 7, "préfixe 'Bonjour' matche (7 caractères)")
 	dbgVérifieVrai(taille <> 0, "idiome SI <> 0 pour détection de match")
@@ -83,7 +83,7 @@ PROCEDURE PRIVÉE scenario_edge_utf8_et_extremes()
 
 	// Très long préfixe (performance)
 	longPrefixe est une chaîne = Répète("a", 1000)
-	longChaine est une chaîne = Répète("a", 10000)
+	longChaine  est une chaîne = Répète("a", 10000)
 	dbgVérifieEgalité(ChaîneCommencePar(longChaine, longPrefixe), 1000, "préfixe 1000 chars")
 
 	// Caractères spéciaux (emoji, symboles)

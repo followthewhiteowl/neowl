@@ -1,0 +1,153 @@
+//  — bind numérique/monétaire en paramètre SQL, sans perte de précision.
+//
+// Avant ce ticket, SQLEnvoie refuse tout paramètre numérique/monétaire avec
+// « bind {v}: type non supporté ». Pourtant ce sont les types recommandés
+// pour les montants : décimal exact, contrairement au réel (binaire flottant)
+// qui dérive (10.29 devient 10.289999999999999).
+//
+// Nuance SQLite : la colonne de sortie « SELECT {v} AS x » n'a aucune
+// affinité déclarée (pas une vraie colonne de table). La valeur relue
+// porte donc la classe de stockage du bind. Un bind en TEXT (via la
+// représentation décimale exacte, pas un double intermédiaire) est le
+// seul moyen de préserver la valeur caractère pour caractère — c'est ce
+// qui est vérifié ici : la valeur EXACTE, pas une étiquette de type
+// SQLite. Le round-trip de type (numérique → numérique) n'est PAS garanti
+// sur SQLite et n'est pas ce que ce fichier verrouille.
+
+PROCEDURE PRIVÉE connexion_test_ouverte()
+	cnx est une sqlConnexion
+	cnx..Provider = sqlSqlite
+	cnx..Source   = ":memory:"
+	cnx.Ouvre()
+	RENVOYER cnx
+FIN
+
+
+// ===== ROUGE attendu 1 : numérique simple =====
+PROCEDURE PUBLIQUE test_numerique_bind_reussit_sans_perte()
+	cnx est une sqlConnexion = connexion_test_ouverte()
+
+	nNum est un numérique   = 0n10.29
+	req  est une sqlRequête
+	req..Code            = "SELECT {v} AS x"
+	req..Paramètres["v"] = nNum
+	rep est une sqlRéponse = SQLEnvoie(cnx, req)
+
+	dbgVérifieEgalité(rep..Succès, Vrai, "un paramètre numérique est accepté par SQLEnvoie")
+
+	SI rep..Succès ALORS
+		sLu est une chaîne = rep..Lignes[1]["x"]
+		dbgVérifieEgalité(sLu, "10.29", "la valeur relue est exacte, pas de dérive binaire")
+
+		nLu est un numérique = ChaîneVersNumérique(sLu)
+		dbgVérifieEgalité(nLu, nNum, "reconverti en numérique, la valeur est strictement égale à l'originale")
+	FIN
+
+	cnx.Ferme()
+FIN
+
+
+// ===== ROUGE attendu 2 : monétaire simple =====
+PROCEDURE PUBLIQUE test_monetaire_bind_reussit_sans_perte()
+	cnx est une sqlConnexion = connexion_test_ouverte()
+
+	mMon est un monétaire   = 0m10.29
+	req  est une sqlRequête
+	req..Code            = "SELECT {v} AS x"
+	req..Paramètres["v"] = mMon
+	rep est une sqlRéponse = SQLEnvoie(cnx, req)
+
+	dbgVérifieEgalité(rep..Succès, Vrai, "un paramètre monétaire est accepté par SQLEnvoie")
+
+	SI rep..Succès ALORS
+		sLu est une chaîne = rep..Lignes[1]["x"]
+		dbgVérifieEgalité(sLu, "10.29", "la valeur relue est exacte, pas de dérive binaire")
+
+		mLu est un monétaire = sLu
+		dbgVérifieEgalité(mLu, mMon, "reconverti en monétaire, la valeur est strictement égale à l'originale")
+	FIN
+
+	cnx.Ferme()
+FIN
+
+
+// ===== ROUGE attendu 3 : grand numérique exact (c'est tout l'intérêt du
+// numérique face au réel : aucune limite de précision décimale). =====
+PROCEDURE PUBLIQUE test_numerique_grand_bind_reussit_exact()
+	cnx est une sqlConnexion = connexion_test_ouverte()
+
+	nGrand est un numérique   = 0n12345678901234.123456
+	req    est une sqlRequête
+	req..Code            = "SELECT {v} AS x"
+	req..Paramètres["v"] = nGrand
+	rep est une sqlRéponse = SQLEnvoie(cnx, req)
+
+	dbgVérifieEgalité(rep..Succès, Vrai, "un grand numérique est accepté par SQLEnvoie")
+
+	SI rep..Succès ALORS
+		sLu est une chaîne = rep..Lignes[1]["x"]
+		dbgVérifieEgalité(sLu, "12345678901234.123456", "aucun chiffre perdu sur un grand numérique")
+
+		nLu est un numérique = ChaîneVersNumérique(sLu)
+		dbgVérifieEgalité(nLu, nGrand, "reconverti, la valeur est strictement égale à l'originale (pas d'arrondi)")
+	FIN
+
+	cnx.Ferme()
+FIN
+
+
+// ===== GARDE non-régression : entier / réel / chaîne en paramètre SQL
+// doivent continuer à fonctionner (déjà verts avant ce ticket). =====
+PROCEDURE PUBLIQUE test_garde_entier_reel_chaine_toujours_bindables()
+	cnx est une sqlConnexion = connexion_test_ouverte()
+
+	reqEntier est une sqlRequête
+	reqEntier..Code            = "SELECT {v} AS x"
+	reqEntier..Paramètres["v"] = 42
+	repEntier est une sqlRéponse = SQLEnvoie(cnx, reqEntier)
+	dbgVérifieEgalité(repEntier..Succès, Vrai, "un paramètre entier reste accepté")
+	dbgVérifieEgalité(repEntier..Lignes[1]["x"], 42, "la valeur entière relue est inchangée")
+
+	reqReel est une sqlRequête
+	reqReel..Code            = "SELECT {v} AS x"
+	reqReel..Paramètres["v"] = 3.5
+	repReel est une sqlRéponse = SQLEnvoie(cnx, reqReel)
+	dbgVérifieEgalité(repReel..Succès, Vrai, "un paramètre réel reste accepté")
+	dbgVérifieEgalité(repReel..Lignes[1]["x"], 3.5, "la valeur réelle relue est inchangée")
+
+	reqChaine est une sqlRequête
+	reqChaine..Code            = "SELECT {v} AS x"
+	reqChaine..Paramètres["v"] = "Léa Dubois"
+	repChaine est une sqlRéponse = SQLEnvoie(cnx, reqChaine)
+	dbgVérifieEgalité(repChaine..Succès, Vrai, "un paramètre chaîne reste accepté")
+	dbgVérifieEgalité(repChaine..Lignes[1]["x"], "Léa Dubois", "la valeur chaîne relue est inchangée")
+
+	cnx.Ferme()
+FIN
+
+
+// ===== GARDE : le message d'échec « type non supporté » ne doit plus
+// jamais être déclenché par un numérique ou un monétaire. On le vérifie
+// en creusant le détail de l'erreur quand elle existe encore ailleurs
+// (ex. un type réellement non supporté, ici une date) — le numérique et
+// le monétaire, eux, n'atteignent jamais ce chemin d'échec. =====
+PROCEDURE PRIVÉE test_edge_numerique_monetaire_hors_du_chemin_erreur()
+	cnx est une sqlConnexion = connexion_test_ouverte()
+
+	nNum est un numérique = 0n0
+	mMon est un monétaire = 0m0
+
+	reqNum est une sqlRequête
+	reqNum..Code            = "SELECT {v} AS x"
+	reqNum..Paramètres["v"] = nNum
+	repNum est une sqlRéponse = SQLEnvoie(cnx, reqNum)
+	dbgVérifieEgalité(repNum..Succès, Vrai, "numérique à zéro : toujours accepté, pas d'échec de type")
+
+	reqMon est une sqlRequête
+	reqMon..Code            = "SELECT {v} AS x"
+	reqMon..Paramètres["v"] = mMon
+	repMon est une sqlRéponse = SQLEnvoie(cnx, reqMon)
+	dbgVérifieEgalité(repMon..Succès, Vrai, "monétaire à zéro : toujours accepté, pas d'échec de type")
+
+	cnx.Ferme()
+FIN

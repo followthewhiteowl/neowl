@@ -1,0 +1,48 @@
+// @sujet : AgendaHeureAffichée, OrganizerTimeDisplayed
+// @résumé : fixe la plage horaire visible (heure de début, heure de fin, au
+// format HHMM ou HH) d'un champ Agenda en mode jour ou semaine. La plage
+// horaire visible se fixe mais ne se relit pas : seul un smoke test de
+// non-erreur est possible ici. Ces scénarios vérifient uniquement que
+// l'appel réussit sans erreur pour des plages valides, en mode jour puis
+// en mode semaine.
+//
+// Ressources DSL : FEN_Agenda.owl (FR) et FEN_AgendaEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_agendaHeureAffichee_mode_jour_plage_valide()
+	Ouvre(FEN_Agenda)
+
+	AgendaChangeMode(AGD_Principal, agzJour)
+	AgendaHeureAffichée(AGD_Principal, "0900", "1930")
+
+	dbgVérifieVrai(ErreurDétectée = Faux, "poser une plage horaire valide en mode jour ne déclenche pas d'erreur")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_agendaHeureAffichee_mode_semaine_plage_valide()
+	Ouvre(FEN_Agenda)
+
+	AgendaChangeMode(AGD_Principal, agzSemaine)
+	AgendaHeureAffichée(AGD_Principal, "08", "18")
+
+	dbgVérifieVrai(ErreurDétectée = Faux, "poser une plage horaire valide (format HH) en mode semaine ne déclenche pas d'erreur")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Forme anglaise.
+PROCEDURE PUBLIQUE scenario_organizerTimeDisplayed_bilingue()
+	Ouvre(FEN_AgendaEN)
+
+	OrganizerChangeMode(AGD_EN, orgzDay)
+	OrganizerTimeDisplayed(AGD_EN, "0900", "1930")
+
+	dbgVérifieVrai(ErreurDétectée = Faux, "OrganizerTimeDisplayed mirrors AgendaHeureAffichée without error")
+
+	Ferme(FEN_AgendaEN)
+FIN

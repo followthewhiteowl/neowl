@@ -44,10 +44,10 @@ PROCEDURE PUBLIQUE scenario_coherence_dateversJour()
 	// EntierVersJour(X) et DateVersJour(EntierVersDate(X)) donnent le même résultat.
 	// Cohérence entre les conversions entier/date et jour de semaine.
 
-	entier1 est un entier = 73773 // 25/12/2001
+	entier1    est un entier = 73773 // 25/12/2001
 	jourEntier est un entier = EntierVersJour(73773)
 
-	d1 est une date = EntierVersDate(73773)
+	d1       est une date  = EntierVersDate(73773)
 	jourDate est un entier = DateVersJour(d1)
 
 	dbgVérifieEgalité(jourEntier, jourDate, "EntierVersJour(X) = DateVersJour(EntierVersDate(X))")
@@ -87,15 +87,15 @@ FIN
 PROCEDURE PRIVÉE scenario_edge_dates_extremes()
 	// Calcul via DateVersEntier pour éviter approximations fausses.
 
-	d1 est une date = "99991231" // 31/12/9999
-	entierMax est un entier = DateVersEntier(d1)
-	jourMax est un entier = EntierVersJour(entierMax)
+	d1          est une date  = "99991231" // 31/12/9999
+	entierMax   est un entier = DateVersEntier(d1)
+	jourMax     est un entier = EntierVersJour(entierMax)
 	jourDateMax est un entier = DateVersJour(d1)
 	dbgVérifieEgalité(jourMax, jourDateMax, "Cohérence EntierVersJour max avec DateVersJour")
 
-	d2 est une date = "00010101" // 01/01/0001
-	entierMin est un entier = DateVersEntier(d2)
-	jourMin est un entier = EntierVersJour(entierMin)
+	d2          est une date  = "00010101" // 01/01/0001
+	entierMin   est un entier = DateVersEntier(d2)
+	jourMin     est un entier = EntierVersJour(entierMin)
 	jourDateMin est un entier = DateVersJour(d2)
 	dbgVérifieEgalité(jourMin, jourDateMin, "Cohérence EntierVersJour min avec DateVersJour")
 FIN
@@ -105,15 +105,15 @@ PROCEDURE PRIVÉE scenario_edge_bornes_modulo_sept()
 	// Pas de débordement ni de valeur hors domaine sur entiers extrêmes.
 
 	entier1 est un entier = 36525 // 01/01/1900
-	jour1 est un entier = EntierVersJour(entier1)
+	jour1   est un entier = EntierVersJour(entier1)
 	dbgVérifieVrai(jour1 >= 1 ET jour1 <= 7, "Jour 1900 dans [1..7]")
 
 	entier2 est un entier = 73049 // 01/01/2000
-	jour2 est un entier = EntierVersJour(entier2)
+	jour2   est un entier = EntierVersJour(entier2)
 	dbgVérifieVrai(jour2 >= 1 ET jour2 <= 7, "Jour 2000 dans [1..7]")
 
 	entier3 est un entier = 100000 // Date future arbitraire
-	jour3 est un entier = EntierVersJour(entier3)
+	jour3   est un entier = EntierVersJour(entier3)
 	dbgVérifieVrai(jour3 >= 1 ET jour3 <= 7, "Jour 100000 dans [1..7]")
 FIN
 

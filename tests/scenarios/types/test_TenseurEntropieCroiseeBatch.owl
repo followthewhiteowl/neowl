@@ -12,8 +12,8 @@
 PROCEDURE PUBLIQUE scenario_ce_batch_logits_egaux_forward()
 	matLogits est une Matrice = [[0.0, 0.0], [0.0, 0.0]]
 	matCibles est une Matrice = [[1.0, 0.0], [0.0, 1.0]]
-	tLogits est un Tenseur = Tenseur(matLogits)
-	tCibles est un Tenseur = Tenseur(matCibles)
+	tLogits   est un Tenseur  = Tenseur(matLogits)
+	tCibles   est un Tenseur  = Tenseur(matCibles)
 
 	tPerte est un Tenseur = tLogits.EntropieCroisée(tCibles)
 	dbgVérifieEgalité(tPerte..Valeur[1], 0.6931471805599453, "moyenne(-log(0.5), -log(0.5)) = -log(0.5) exactement")
@@ -27,8 +27,8 @@ FIN
 PROCEDURE PUBLIQUE scenario_ce_batch_logits_egaux_backward()
 	matLogits est une Matrice = [[0.0, 0.0], [0.0, 0.0]]
 	matCibles est une Matrice = [[1.0, 0.0], [0.0, 1.0]]
-	tLogits est un Tenseur = Tenseur(matLogits)
-	tCibles est un Tenseur = Tenseur(matCibles)
+	tLogits   est un Tenseur  = Tenseur(matLogits)
+	tCibles   est un Tenseur  = Tenseur(matCibles)
 
 	tPerte est un Tenseur = tLogits.EntropieCroisée(tCibles)
 	tPerte.Rétropropage()
@@ -36,10 +36,10 @@ PROCEDURE PUBLIQUE scenario_ce_batch_logits_egaux_backward()
 	gradLogits est une Matrice = tLogits..Gradient
 	dbgVérifieEgalité(gradLogits..Lignes, 2, "Gradient garde la forme des logits : 2 lignes")
 	dbgVérifieEgalité(gradLogits..Colonnes, 2, "Gradient garde la forme des logits : 2 colonnes")
-	dbgVérifieEgalité(gradLogits[1][1],-0.25, "ligne1 : (0.5-1.0)/2 = -0.25")
+	dbgVérifieEgalité(gradLogits[1][1], -0.25, "ligne1 : (0.5-1.0)/2 = -0.25")
 	dbgVérifieEgalité(gradLogits[1][2], 0.25, "ligne1 : (0.5-0.0)/2 = 0.25")
 	dbgVérifieEgalité(gradLogits[2][1], 0.25, "ligne2 : (0.5-0.0)/2 = 0.25")
-	dbgVérifieEgalité(gradLogits[2][2],-0.25, "ligne2 : (0.5-1.0)/2 = -0.25")
+	dbgVérifieEgalité(gradLogits[2][2], -0.25, "ligne2 : (0.5-1.0)/2 = -0.25")
 
 	gradCibles est une Matrice = tCibles..Gradient
 	dbgVérifieEgalité(gradCibles[1][1], 0.0, "La cible ne porte pas de gradient")
@@ -56,8 +56,8 @@ FIN
 PROCEDURE PRIVÉE scenario_edge_ce_batch_lignes_asymetriques()
 	matLogits est une Matrice = [[1.0, 2.0], [0.0, 0.0]]
 	matCibles est une Matrice = [[0.0, 1.0], [1.0, 0.0]]
-	tLogits est un Tenseur = Tenseur(matLogits)
-	tCibles est un Tenseur = Tenseur(matCibles)
+	tLogits   est un Tenseur  = Tenseur(matLogits)
+	tCibles   est un Tenseur  = Tenseur(matCibles)
 
 	tPerte est un Tenseur = tLogits.EntropieCroisée(tCibles)
 	tPerte.Rétropropage()
@@ -67,6 +67,6 @@ PROCEDURE PRIVÉE scenario_edge_ce_batch_lignes_asymetriques()
 	gradLogits est une Matrice = tLogits..Gradient
 	dbgVérifieVrai(Abs(gradLogits[1][1] - 0.13447071068499755) < 0.0000001, "ligne1 : (0.2689414213699951-0.0)/2 ~= 0.13447071068499755")
 	dbgVérifieVrai(Abs(gradLogits[1][2] - (-0.13447071068499755)) < 0.0000001, "ligne1 : (0.7310585786300049-1.0)/2 ~= -0.13447071068499755")
-	dbgVérifieEgalité(gradLogits[2][1],-0.25, "ligne2 : (0.5-1.0)/2 = -0.25")
+	dbgVérifieEgalité(gradLogits[2][1], -0.25, "ligne2 : (0.5-1.0)/2 = -0.25")
 	dbgVérifieEgalité(gradLogits[2][2], 0.25, "ligne2 : (0.5-0.0)/2 = 0.25")
 FIN

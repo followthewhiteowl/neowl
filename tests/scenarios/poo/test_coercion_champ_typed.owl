@@ -15,7 +15,7 @@ stFacture est une Structure
 FIN
 
 stDonnees est une Structure
-	valReel est un réel
+	valReel   est un réel
 	valEntier est un entier
 	valChaine est une chaîne
 FIN

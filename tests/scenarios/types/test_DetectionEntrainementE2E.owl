@@ -32,13 +32,13 @@ FIN
 // l'absolu avant PrécisionMoyenne — cx = (col + cx_rel)/W, cy = (row + cy_rel)/H
 // avec col = idx%W, row = idx/W (patron détecteTop de la démo).
 PROCEDURE PRIVÉE ligneCellule(prédClasse est un Tenseur, prédBoite est un Tenseur, scores est un Tenseur, cellule est un entier) : tableau
-	idx est un entier = cellule - 1
-	col est un entier = idx % 2
+	idx  est un entier = cellule - 1
+	col  est un entier = idx % 2
 	rang est un entier = idx / 2
-	cx est un réel = (col + prédBoite..Valeur[cellule][1]) / 2.0
-	cy est un réel = (rang + prédBoite..Valeur[cellule][2]) / 2.0
-	l est un réel = prédBoite..Valeur[cellule][3]
-	h est un réel = prédBoite..Valeur[cellule][4]
+	cx   est un réel   = (col + prédBoite..Valeur[cellule][1]) / 2.0
+	cy   est un réel   = (rang + prédBoite..Valeur[cellule][2]) / 2.0
+	l    est un réel   = prédBoite..Valeur[cellule][3]
+	h    est un réel   = prédBoite..Valeur[cellule][4]
 	RENVOYER ligneDetection(classeDecodee(prédClasse, cellule), scores..Valeur[cellule][1], cx, cy, l, h)
 FIN
 
@@ -66,12 +66,12 @@ PROCEDURE PUBLIQUE scenario_entrainement_e2e_detecteur_map_monte()
 
 	// Cible : association automatique de la boîte annotée à sa cellule
 	// responsable, découpée en 3 groupes de canaux (hors boucle).
-	boites est un tableau = [[1.0, 0.7, 0.3, 0.4, 0.3]]
-	cible est un Tenseur = AssocieCiblesDétection(boites, 2, 2, 2)
-	cibleBoite est un Tenseur = cible.TrancheCanaux(1, 4)
-	cibleObj est un Tenseur = cible.TrancheCanaux(5, 1)
+	boites      est un tableau = [[1.0, 0.7, 0.3, 0.4, 0.3]]
+	cible       est un Tenseur = AssocieCiblesDétection(boites, 2, 2, 2)
+	cibleBoite  est un Tenseur = cible.TrancheCanaux(1, 4)
+	cibleObj    est un Tenseur = cible.TrancheCanaux(5, 1)
 	cibleClasse est un Tenseur = cible.TrancheCanaux(6, 2)
-	masque est un Tenseur = cible.TrancheCanaux(5, 1)
+	masque      est un Tenseur = cible.TrancheCanaux(5, 1)
 
 	// Vérité terrain en coin (même espace que PrécisionMoyenne) :
 	// x=cx-l/2=0.7-0.2=0.5, y=cy-h/2=0.3-0.15=0.15.
@@ -82,25 +82,25 @@ PROCEDURE PUBLIQUE scenario_entrainement_e2e_detecteur_map_monte()
 	// donc un taux trop élevé fait osciller la boîte apprise autour de la
 	// cible avec une amplitude proportionnelle au taux plutôt que de
 	// converger dessus.
-	taux est un réel = 0.1
-	perteInitiale est un réel = 0.0
-	perteFinale est un réel = 0.0
-	prédBoite est un Tenseur = Tenseur([0.0, 0.0, 0.0, 0.0])
-	prédObj est un Tenseur = Tenseur([0.0])
-	prédClasse est un Tenseur = Tenseur([0.0, 0.0])
-	mapAvant est un réel = 0.0
+	taux          est un réel    = 0.1
+	perteInitiale est un réel    = 0.0
+	perteFinale   est un réel    = 0.0
+	prédBoite     est un Tenseur = Tenseur([0.0, 0.0, 0.0, 0.0])
+	prédObj       est un Tenseur = Tenseur([0.0])
+	prédClasse    est un Tenseur = Tenseur([0.0, 0.0])
+	mapAvant      est un réel    = 0.0
 
 	POUR i = 1 À 1500
 		sortie4D est un Tenseur = entrée.Convolution2D(poids, 1, 0)
-		sortie est un Tenseur = sortie4D.Permute([1, 3, 4, 2]).Redimensionne([4, 7])
+		sortie   est un Tenseur = sortie4D.Permute([1, 3, 4, 2]).Redimensionne([4, 7])
 
 		prédBoite  = sortie.TrancheCanaux(1, 4)
 		prédObj    = sortie.TrancheCanaux(5, 1)
 		prédClasse = sortie.TrancheCanaux(6, 2)
 
-		pObj est un Tenseur = prédObj.EntropieCroiséeBinaire(cibleObj)
-		pBox est un Tenseur = (prédBoite * masque).L1(cibleBoite)
-		pClasse est un Tenseur = prédClasse.EntropieCroisée(cibleClasse)
+		pObj        est un Tenseur = prédObj.EntropieCroiséeBinaire(cibleObj)
+		pBox        est un Tenseur = (prédBoite * masque).L1(cibleBoite)
+		pClasse     est un Tenseur = prédClasse.EntropieCroisée(cibleClasse)
 		perteTotale est un Tenseur = pObj + pBox + pClasse
 		perteTotale.Rétropropage()
 
@@ -111,7 +111,7 @@ PROCEDURE PUBLIQUE scenario_entrainement_e2e_detecteur_map_monte()
 			// Chaque ligne est construite en un seul littéral (PAS via
 			// .Ajoute, qui aplatit un tableau argument au lieu de l'imbriquer).
 			scoresAvant est un Tenseur = prédObj.Sigmoïde()
-			detsAvant est un tableau = [ligneCellule(prédClasse, prédBoite, scoresAvant, 1), ligneCellule(prédClasse, prédBoite, scoresAvant, 2), ligneCellule(prédClasse, prédBoite, scoresAvant, 3), ligneCellule(prédClasse, prédBoite, scoresAvant, 4)]
+			detsAvant   est un tableau = [ligneCellule(prédClasse, prédBoite, scoresAvant, 1), ligneCellule(prédClasse, prédBoite, scoresAvant, 2), ligneCellule(prédClasse, prédBoite, scoresAvant, 3), ligneCellule(prédClasse, prédBoite, scoresAvant, 4)]
 			mapAvant = PrécisionMoyenne(detsAvant, gts, 0.5)
 		FIN
 		SI i = 1500 ALORS
@@ -148,7 +148,7 @@ PROCEDURE PUBLIQUE scenario_entrainement_e2e_detecteur_map_monte()
 	// mAP APRÈS entraînement : décodage des 4 cellules en détections
 	// (reconstruction du centre absolu à partir du centre relatif appris).
 	detsApres est un tableau = [ligneCellule(prédClasse, prédBoite, scoresFinaux, 1), ligneCellule(prédClasse, prédBoite, scoresFinaux, 2), ligneCellule(prédClasse, prédBoite, scoresFinaux, 3), ligneCellule(prédClasse, prédBoite, scoresFinaux, 4)]
-	mapApres est un réel = PrécisionMoyenne(detsApres, gts, 0.5)
+	mapApres  est un réel    = PrécisionMoyenne(detsApres, gts, 0.5)
 
 	// mAP AVANT ~0 (aucune détection de la bonne classe, la tête est à 0) ;
 	// mAP APRÈS proche de 1.0 (la cellule responsable détecte la bonne
@@ -177,10 +177,10 @@ PROCEDURE PRIVÉE cellRow(predClass is a Tensor, predBox is a Tensor, scores is 
 	idx is an integer = cell - 1
 	col is an integer = idx % 2
 	row is an integer = idx / 2
-	cx is a real = (col + predBox..Value[cell][1]) / 2.0
-	cy is a real = (row + predBox..Value[cell][2]) / 2.0
-	l is a real = predBox..Value[cell][3]
-	h is a real = predBox..Value[cell][4]
+	cx  is a real     = (col + predBox..Value[cell][1]) / 2.0
+	cy  is a real     = (row + predBox..Value[cell][2]) / 2.0
+	l   is a real     = predBox..Value[cell][3]
+	h   is a real     = predBox..Value[cell][4]
 	RETURN detectionRow(decodedClass(predClass, cell), scores..Value[cell][1], cx, cy, l, h)
 FIN
 
@@ -197,32 +197,32 @@ PROCEDURE PUBLIQUE scenario_end_to_end_training_map_increases_english_forms()
 	END
 	weights is a Tensor = Tensor(flatWeights).Reshape([7, 3, 1, 1])
 
-	boxes is an array = [[1.0, 0.7, 0.3, 0.4, 0.3]]
-	target is a Tensor = AssignDetectionTargets(boxes, 2, 2, 2)
-	targetBox is a Tensor = target.ChannelSlice(1, 4)
-	targetObj is a Tensor = target.ChannelSlice(5, 1)
+	boxes       is an array = [[1.0, 0.7, 0.3, 0.4, 0.3]]
+	target      is a Tensor = AssignDetectionTargets(boxes, 2, 2, 2)
+	targetBox   is a Tensor = target.ChannelSlice(1, 4)
+	targetObj   is a Tensor = target.ChannelSlice(5, 1)
 	targetClass is a Tensor = target.ChannelSlice(6, 2)
-	mask is a Tensor = target.ChannelSlice(5, 1)
+	mask        is a Tensor = target.ChannelSlice(5, 1)
 
 	groundTruth is an array = [[1.0, 0.5, 0.15, 0.4, 0.3]]
 
-	rate is a real = 0.1
-	initialLoss is a real = 0.0
-	finalLoss is a real = 0.0
-	predBox is a Tensor = Tensor([0.0, 0.0, 0.0, 0.0])
-	predObj is a Tensor = Tensor([0.0])
-	predClass is a Tensor = Tensor([0.0, 0.0])
+	rate        is a real   = 0.1
+	initialLoss is a real   = 0.0
+	finalLoss   is a real   = 0.0
+	predBox     is a Tensor = Tensor([0.0, 0.0, 0.0, 0.0])
+	predObj     is a Tensor = Tensor([0.0])
+	predClass   is a Tensor = Tensor([0.0, 0.0])
 
 	FOR i = 1 TO 1500
-		rawOutput is a Tensor = input.Convolution2D(weights, 1, 0)
+		rawOutput  is a Tensor = input.Convolution2D(weights, 1, 0)
 		flatOutput is a Tensor = rawOutput.Permute([1, 3, 4, 2]).Reshape([4, 7])
 
 		predBox   = flatOutput.ChannelSlice(1, 4)
 		predObj   = flatOutput.ChannelSlice(5, 1)
 		predClass = flatOutput.ChannelSlice(6, 2)
 
-		objLoss is a Tensor = predObj.BinaryCrossEntropy(targetObj)
-		boxLoss is a Tensor = (predBox * mask).L1(targetBox)
+		objLoss   is a Tensor = predObj.BinaryCrossEntropy(targetObj)
+		boxLoss   is a Tensor = (predBox * mask).L1(targetBox)
 		classLoss is a Tensor = predClass.CrossEntropy(targetClass)
 		totalLoss is a Tensor = objLoss + boxLoss + classLoss
 		totalLoss.Backpropagate()
@@ -250,6 +250,6 @@ PROCEDURE PUBLIQUE scenario_end_to_end_training_map_increases_english_forms()
 	// .Add, which flattens an array argument instead of nesting it). Each cell
 	// rebuilds its absolute center from the learned cell-relative center.
 	detections is an array = [cellRow(predClass, predBox, finalScores, 1), cellRow(predClass, predBox, finalScores, 2), cellRow(predClass, predBox, finalScores, 3), cellRow(predClass, predBox, finalScores, 4)]
-	mapAfter is a real = MeanAveragePrecision(detections, groundTruth, 0.5)
+	mapAfter   is a real   = MeanAveragePrecision(detections, groundTruth, 0.5)
 	dbgCheckTrue(mapAfter > 0.9, "English forms: mAP after training rises sharply toward 1.0")
 FIN

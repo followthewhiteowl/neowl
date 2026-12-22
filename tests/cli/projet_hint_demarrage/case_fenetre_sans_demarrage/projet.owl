@@ -1,0 +1,8 @@
+//  — projet avec une Fenêtre déclarée mais SANS FenêtreDémarrage :
+// `owl <projet>` doit guider vers la propriété FenêtreDémarrage à ajouter au
+// lieu de sortir en 0 muet.
+AppFenetreSansDemarrage est un Projet
+	PROPRIETES
+		Langues = [langueFrançais]
+	FIN
+FIN

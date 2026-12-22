@@ -122,12 +122,29 @@ PORT_STRIDE="${OWL_SCHED_PORT_STRIDE:-20}"
 #            dap  = requiert build/owl-dap-test$EXE (optionnel -> SKIP)
 #   soft   : 1 = avertissement non bloquant (n'empeche pas le vert global)
 # ----------------------------------------------------------
-# `diff` n'est pas fiable sur ce depot (fins de ligne) : comparaison binaire.
+# Comparaison INSENSIBLE aux fins de ligne ET aux 4 metriques de rendu font-
+# dependantes. Le golden est versionne en LF ; `owl --vscode-data`
+# sort en CRLF sur Windows (stdout mode texte) et en LF sur musl/Linux. Un `cmp`
+# binaire rendait le verdict dependant de l'OS qui a genere le golden (latent,
+# contraire au determinisme OWL). De plus, minWidth/minHeight/floorFontPt/
+# optionSpacing sont des mesures de layout qui dependent des polices systeme
+# (ex. minWidth 50 sur Windows vs 49 sur musl sans police) : non reproductibles
+# cross-platform. On neutralise le CR ET ces 4 valeurs (sentinelle 0) des DEUX
+# cotes avant comparaison, comme le harnais catalog (run_compiler_tests.sh).
+snapshot_norm() {
+    tr -d '\r' | sed \
+        -e 's/"minWidth":[^,}]*/"minWidth":0/g' \
+        -e 's/"minHeight":[^,}]*/"minHeight":0/g' \
+        -e 's/"floorFontPt":[^,}]*/"floorFontPt":0/g' \
+        -e 's/"optionSpacing":[^,}]*/"optionSpacing":0/g'
+}
+export -f snapshot_norm
 check_snapshot() {
     local tmp="$BUILDDIR/registry_snapshot.tmp.json" rc=0
-    "$OWL" --vscode-data > "$tmp" 2>/dev/null || rc=1
-    cmp -s tools/registry_snapshot.json "$tmp" || rc=1
-    rm -f "$tmp"
+    "$OWL" --vscode-data > "$tmp.raw" 2>/dev/null || rc=1
+    snapshot_norm < "$tmp.raw" > "$tmp"
+    snapshot_norm < tools/registry_snapshot.json | cmp -s - "$tmp" || rc=1
+    rm -f "$tmp" "$tmp.raw"
     return $rc
 }
 export -f check_snapshot   # appelee via `bash -c` (sous timeout) -> sous-shell
@@ -249,6 +266,11 @@ reg build build 0 build.log \
     "BUILD echec" \
     "Compilation cassee — rien d'aval n'est interpretable." \
     '"$CMAKE_BIN" --build "$BUILDDIR"'
+
+reg build-freshness bin 0 build-freshness.log \
+    "BINAIRE STALE apres build : le relink n'a pas eu lieu" \
+    "Un binaire plus vieux que la source = relink rate ou skippe. Cause classique : un owl.exe zombie (campagne de tests hung) tient build/owl.exe -> lld-link 'Permission denied' silencieux, ninja laisse le binaire d'AVANT le fix. Les checks d'aval testent alors un binaire perime et rendent des faux rouges (le piege multi-agents qui a coute 3 jours, fix_2607). Remede : taskkill //F //IM owl.exe (ou ps/kill sous Linux) puis relancer. NE PAS interpreter les rouges d'aval tant que celui-ci est rouge : ils mesurent le mauvais binaire. Voir scripts/check_build_freshness.sh." \
+    'bash scripts/check_build_freshness.sh'
 
 reg registry bin 0 registry-test.log \
     "REGISTRY SELF-TEST violations detectees apres ce build :" \
@@ -414,6 +436,21 @@ reg cli-serve bin 0 cli-serve.log \
     "\`owl serve api.owl\` doit resoudre la frontiere projet (meme moteur que \`owl <fichier>\` / \`owl .\`) et compiler TOUS les fichiers voisins (compagnons defs+corps AVANT l'entree), pour qu'un ServiceREST reference un ETAT_X ou une procedure declaree dans un fichier voisin. Le harnais monte \`owl serve api.owl\` sur un projet {projet.owl, etat_facture.owl, api.owl} : avant le fix, la compilation echoue sur 'ETAT_Facture inconnue'. Un rouge ici pointe handle_serve_command (src/main.c), owl_serve_prepare_projet (src/owl_serve.c) ou la voie projet de l'executeur (src/http_exec.c / project_run_sources_no_teardown), pas le compilateur (fix/1982)." \
     'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/serve/run.sh'
 
+reg cli-projet-imbrique-serve bin 0 cli-projet-imbrique-serve.log \
+    "FRONTIERE PROJET IMBRIQUEE violee (serve) : owl serve avale une frontiere projet imbriquee sous un sous-dossier." \
+    "Un projet (projet.owl) qui contient dans un sous-dossier un AUTRE projet (sub/projet.owl) doit etre une ile isolee : scan_directory (src/project.c ~L516-545) ne doit JAMAIS avaler les fichiers d'une frontiere imbriquee lors de l'execution. Le harnais monte 'owl serve host.owl' depuis parent/ (avec sub/projet.owl + sub/site.owl exposant chacun GET /) : avant le fix, les deux ServiceREST collisionnent. Un rouge ici pointe scan_directory / dir_has_projet_boundary (fix/2728)." \
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/projet_imbrique_serve/run.sh'
+
+reg cli-projet-imbrique-openapi bin 0 cli-projet-imbrique-openapi.log \
+    "FRONTIERE PROJET IMBRIQUEE violee (check/openapi) : owl --check / owl openapi avalent une frontiere projet imbriquee sous un sous-dossier." \
+    "Meme scan partage par owl serve (fix/2728) : owl --check et owl openapi compilent la frontiere resolue via serve_resout_frontiere, qui repose sur le meme scan_directory recursif. Le harnais compile host.owl (projet parent, reference Ping() d'un voisin du parent) alors que sub/ (sa propre frontiere imbriquee) declare un Ping homonyme : avant le fix, les deux fuient dans le meme espace de noms -> 'Symbole ambigu'. Un rouge ici pointe scan_directory (src/project.c), pas le compilateur (fix/2728)." \
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/projet_imbrique_openapi/run.sh'
+
+reg cli-projet-imbrique-test-isolation bin 0 cli-projet-imbrique-test-isolation.log \
+    "FRONTIERE PROJET IMBRIQUEE violee (owl test) : un test du projet parent resout a tort un compagnon d'une frontiere imbriquee, OU la decouverte de test sous cette frontiere a regresse." \
+    "Facette runner de test (distincte de serve/openapi/check) : collect_companions (src/testing.c ~L819-863) scope les compagnons d'un test par simple appartenance au sous-arbre du projet (path_under_root), sans verifier que le compagnon candidat a sa PROPRE frontiere plus proche. Le harnais verrouille DEUX proprietes : (1) un test du parent ne doit jamais resoudre un compagnon de sub/ (isolation) ; (2) owl test depuis parent/ doit TOUJOURS trouver et executer un test sous sub/, dans le contexte de SA frontiere (non-regression — digue test-first explicite du ticket). Un rouge sur (1) pointe collect_companions ; un rouge sur (2) est une regression introduite par un fix trop large (fix/2728)." \
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/projet_imbrique_test_isolation/run.sh'
+
 reg cli-webservice-demarrage-dsl bin 0 cli-webservice-demarrage-dsl.log \
     "DSL WEBSERVICEDEMARRAGE PROJET violee : le champ WebserviceDemarrage/StartupWebservice du bloc 'est un Projet' n'est pas reconnu ou ses gardes compile-time ont regresse." \
     "Le bloc \`est un Projet\` accepte un champ \`WebserviceDemarrage\` (bilingue \`StartupWebservice\`) = reference typee (sans guillemets) vers une instance \`est un ServiceREST\` d'un compagnon, miroir exact de \`FenetreDemarrage\`. 5 cas : FR + EN compilent propres ; FenetreDemarrage + WebserviceDemarrage ensemble => rejet nommant les deux champs (pas le message generique champ inconnu) ; reference vers une instance absente => rejet nommant l'identifiant ; reference vers un type non-ServiceREST => rejet nommant le type. Rouge => parse projet (src/compiler.c) ou catalogue (src/stdlib_builtin_types.c) (feat/2622)." \
@@ -423,6 +460,11 @@ reg cli-webservice-demarrage-run bin 0 cli-webservice-demarrage-run.log \
     "F9 SUR PROJET WEB violee : 'owl .' / 'owl <dossier>' sur un projet dont WebserviceDemarrage est renseigne ne demarre pas le service (sort en 0 au lieu de servir)." \
     "LE COEUR de feat/2622 : contrairement a tests/cli/serve/run.sh qui lance explicitement 'owl serve', ce harnais lance 'owl .' (ce que F9 declenche depuis l'editeur sur un fichier projet.owl) et attend que le service REST designe par WebserviceDemarrage se mette en ecoute sur 127.0.0.1:8080 (meme defaut que owl serve), reponde 200 sur une vraie requete GET, puis soit tue proprement. Rouge => la resolution du point d'entree web au run projet (src/project_run.c) ou le cablage serve-au-run (src/main.c), pas le compilateur." \
     'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/webservice_demarrage_run/run.sh'
+
+reg cli-projet-hint-demarrage bin 0 cli-projet-hint-demarrage.log \
+    "HINT POINT DE DEMARRAGE violee : 'owl <projet>' sort en 0 muet quand une instance demarrable (Fenetre/ServiceREST) existe mais qu'aucune propriete de demarrage n'est declaree, au lieu de guider l'utilisateur." \
+    "feat/2715 (support #451) : quand un lancement projet se termine sans rien lancer (ni FenetreDemarrage ni WebserviceDemarrage cables) ALORS qu'une instance demarrable existe, owl emet sur stderr un hint nommant l'instance candidate + la propriete a ajouter dans projet.owl. 4 cas : ServiceREST sans demarrage -> hint WebserviceDemarrage ; Fenetre sans demarrage -> hint FenetreDemarrage ; script legitime sans instance -> aucun hint ; FenetreDemarrage cablee -> aucun hint. Rouge => chemin de lancement projet (src/main.c run_project_scoped / projet_hint_point_demarrage)." \
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/projet_hint_demarrage/run.sh'
 
 reg cli-session-isolation bin 0 cli-session-isolation.log \
     "SESSION PAR VISITEUR violee : deux clients distincts partagent le meme etat de session, ou le cookie de session n'est pas pose automatiquement." \
@@ -619,6 +661,11 @@ reg cli-renvoyer-exit-code bin 0 cli-renvoyer-exit-code.log \
     "Un \`RENVOYER <entier>\` au TOP-LEVEL du programme (top-level du script lancé, ou top-level de projet.owl en mode projet — ADR_0120) pilote le code de sortie du process : 7->7, 255->255, 3.9->3 (tronqué), \"abc\"->0 (non-entier), absent->0. Un RENVOYER dans une PROCEDURE appelée n'affecte PAS le code (retour à l'appelant). En mode projet, le top-level de projet.owl gagne ; Fermeture() (teardown) est ignorée pour le code de sortie. FinProgramme(<codeFermeture>) : le booléen exécute (Vrai) ou saute (Faux) le code de fermeture du projet, et sort toujours 0. Le harnais joue chaque cas en SOUS-PROCESS ($? non observable in-process). Un rouge ici pointe la capture OP_RETURN top-level (vm.exit_code, src/vm.c), sa fenêtre (vm.capture_exit_code posé par src/project_run.c), le wiring main.c, ou fn_fin_programme (src/stdlib_ui.c) — fix/2491." \
     'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/renvoyer_exit_code/run.sh'
 
+reg cli-f9-fenetre-mono-ouverture bin 0 cli-f9-fenetre-mono-ouverture.log \
+    "DOUBLE OUVERTURE F9 : \`owl <FEN>\` ouvre la fenêtre deux fois quand un projet.owl voisin la désigne comme FenêtreDémarrage." \
+    "F9 dans l'éditeur lance \`owl <FEN>\` en mode FICHIER : un fichier-fenêtre pur s'auto-ouvre via le GO-mode (src/main.c, go_local_postrun). Quand le dossier contient un projet.owl avec \`FenêtreDémarrage = <cette FEN>\`, le lancement est résolu en mode projet (projet.owl ancêtre) et project_run ouvrait EN PLUS la fenêtre de démarrage -> double ouverture (ouvre #1, l'utilisateur ferme, ouvre #2). L'ouverture de la FenêtreDémarrage doit être réservée au lancement PROJET réel (entrée = projet.owl, \`owl <dossier>\` / Ctrl+F9) : gate \`projetIdx == entry\` dans src/project_run.c. Un rouge ici = soit la FenêtreDémarrage tire de nouveau en mode fichier (régression du gate), soit le GO-mode a cessé d'ouvrir (le cas sans projet.owl tomberait à 0). Le harnais compte les ouvertures via un marqueur tracé depuis FinInitialisation, en sous-process GUI offscreen (fix/2787)." \
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/f9_fenetre_demarrage_mono_ouverture/run.sh'
+
 reg real-to-str-locale none 0 real-to-str-locale.log \
     "LOCALE VIOLEE : owl_real_to_str fuit le separateur decimal de LC_NUMERIC." \
     "owl_real_to_str (src/value.c) doit toujours serialiser un reel avec un point decimal, quel que soit le LC_NUMERIC actif du processus — c'est la fonction canon utilisee par TOUTE serialisation reelle (JSON, OOXML, console...). Le harnais force une locale a separateur virgule (fr_FR/de_DE) DANS SON PROPRE PROCESSUS puis appelle la fonction extraite EN DIRECT depuis src/value.c (pas de copie). Si aucune locale virgule n'est disponible sur la machine, le check est un SKIP explicite (exit 0 logge), jamais un vert silencieux qui ne prouve rien (cf fix/1805)." \
@@ -803,6 +850,11 @@ reg go-local bin 0 go-local-test.log \
     "GO LOCAL SELF-TESTS echecs detectes apres ce build :" \
     "Build OK mais la detection fichier-fenetre pur (feat/0488) a derive — corriger src/main.c avant commit." \
     '"$OWL" --self-test-go-local'
+
+reg process bin 0 process-test.log \
+    "PROCESS DETACHE SELF-TESTS echecs detectes apres ce build :" \
+    "Build OK mais le lancement detache fire-and-forget (ExecuteCommande ..Detache, feat/2730) a derive : le double-fork+setsid POSIX / DETACHED_PROCESS Windows doit rendre la main avant la fin du child avec un PID reel, et echouer proprement (launched=0) sur programme introuvable. Corriger src/owl_process.c avant commit." \
+    '"$OWL" --self-test-process'
 
 reg repl-completion bin 0 repl-completion-test.log \
     "REPL COMPLETION SELF-TESTS echecs detectes apres ce build :" \

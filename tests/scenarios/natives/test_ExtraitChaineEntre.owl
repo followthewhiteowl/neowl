@@ -75,7 +75,7 @@ FIN
 // et permet d'arrêter proprement un parcours d'une liste de taille inconnue.
 PROCEDURE PRIVÉE scenario_rang_invalide()
 	sListe est une chaîne = "<a><bb><ccc>"
-	sRes est une chaîne = ExtraitChaîneEntre(sListe, 9, "<", ">")
+	sRes   est une chaîne = ExtraitChaîneEntre(sListe, 9, "<", ">")
 	dbgVérifieEgalité(sRes, Caract(4), "ExtraitChaîneEntre(rang hors plage) = marqueur de fin de liste")
 	dbgVérifieEgalité(Taille(sRes), 1, "ExtraitChaîneEntre(rang hors plage) : le marqueur de fin fait 1 octet")
 FIN

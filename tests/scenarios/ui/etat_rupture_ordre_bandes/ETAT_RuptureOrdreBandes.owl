@@ -1,0 +1,48 @@
+// Etat voisin — ressource pour test_etat_rupture_ordre_bandes.owl.
+// Rupture programmée à un seul niveau ("Ville") : la valeur de rupture
+// est fournie par code (pas de source liée), via le hook ValeurDeRupture
+// porté par la bande DébutDeRupture. Le Corps est volontairement répété
+// par code (iImprimeBloc) pour exercer l'ordre Fin(sortant) → Début(entrant).
+
+ETAT_RuptureOrdreBandes est un État
+	PROPRIETES
+		Format      = formatA4
+		Orientation = orientPortrait
+	FIN
+
+	sVillePrec     est une chaîne = ""
+	sVilleCourante est une chaîne = ""
+	sArticleActuel est une chaîne = ""
+
+	debVille est un DébutDeRupture "Ville"
+		PROCEDURE ValeurDeRupture() : booléen
+			RENVOYER sVilleCourante <> sVillePrec
+		FIN
+		callback_bande("debut_ville:" + sVilleCourante)
+		sVillePrec = sVilleCourante
+	FIN
+
+	ligne est un Corps // ciblée par son nom utilisateur via iImprimeBloc("ligne")
+		callback_bande("corps:" + sArticleActuel)
+	FIN
+
+	finVille est une FinDeRupture "Ville"
+		callback_bande("fin_ville:" + sVillePrec)
+	FIN
+
+	PROCEDURE Lecture()
+		sVilleCourante = "Paris"
+		sArticleActuel = "Stylo"
+		iImprimeBloc("ligne")
+
+		sArticleActuel = "Cahier"
+		iImprimeBloc("ligne")
+
+		sVilleCourante = "Lyon"
+		sArticleActuel = "Gomme"
+		iImprimeBloc("ligne")
+
+		sArticleActuel = "Règle"
+		iImprimeBloc("ligne")
+	FIN
+FIN

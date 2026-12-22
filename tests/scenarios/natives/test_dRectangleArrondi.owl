@@ -6,11 +6,11 @@
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PUBLIQUE scenario_coins_decoupes()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurJaune est un entier = RVB(255, 255, 0)
-	pixelCentre est un entier
-	pixelCoin est un entier
+	img           est un Image
+	couleurBlanc  est un entier = RVB(255, 255, 255)
+	couleurJaune  est un entier = RVB(255, 255, 0)
+	pixelCentre   est un entier
+	pixelCoin     est un entier
 	pixelBordHaut est un entier
 
 	// Rectangle (10,10)-(90,90), diamètre des coins 40 (rayon 20), fond jaune.
@@ -34,11 +34,11 @@ PROCEDURE PUBLIQUE scenario_coins_decoupes()
 FIN
 
 PROCEDURE PUBLIQUE scenario_contour_sur_bord_droit()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurJaune est un entier = RVB(255, 255, 0)
-	couleurBleu est un entier = RVB(0, 0, 255)
-	pixelCentre est un entier
+	img              est un Image
+	couleurBlanc     est un entier = RVB(255, 255, 255)
+	couleurJaune     est un entier = RVB(255, 255, 0)
+	couleurBleu      est un entier = RVB(0, 0, 255)
+	pixelCentre      est un entier
 	pixelContourHaut est un entier
 
 	// Fond jaune + contour bleu explicite.
@@ -57,11 +57,11 @@ PROCEDURE PUBLIQUE scenario_contour_sur_bord_droit()
 FIN
 
 PROCEDURE PUBLIQUE scenario_diametre_zero_angles_droits()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
 	couleurRouge est un entier = RVB(255, 0, 0)
-	pixelCoin est un entier
-	pixelCentre est un entier
+	pixelCoin    est un entier
+	pixelCentre  est un entier
 
 	// Diamètre 0 : coins droits → rectangle classique.
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -82,11 +82,11 @@ FIN
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PRIVÉE scenario_edge_diametre_superieur_au_cote()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurVert est un entier = RVB(0, 255, 0)
-	pixelCentre est un entier
-	pixelCoin est un entier
+	couleurVert  est un entier = RVB(0, 255, 0)
+	pixelCentre  est un entier
+	pixelCoin    est un entier
 
 	// Diamètre 400 >> côté : rayon clampé à la moitié du plus petit côté (40).
 	// Le rectangle 80x80 devient un disque inscrit, sans crash.
@@ -104,10 +104,10 @@ PROCEDURE PRIVÉE scenario_edge_diametre_superieur_au_cote()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_diametre_negatif()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
+	img            est un Image
+	couleurBlanc   est un entier = RVB(255, 255, 255)
 	couleurMagenta est un entier = RVB(255, 0, 255)
-	pixelCoin est un entier
+	pixelCoin      est un entier
 
 	// Diamètre négatif : traité comme 0 → coins droits.
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -120,10 +120,10 @@ PROCEDURE PRIVÉE scenario_edge_diametre_negatif()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_coordonnees_inversees()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
+	img           est un Image
+	couleurBlanc  est un entier = RVB(255, 255, 255)
 	couleurViolet est un entier = RVB(128, 0, 128)
-	pixelCentre est un entier
+	pixelCentre   est un entier
 
 	// Coins inversés (bas-droit avant haut-gauche) : normalisés, pas de crash.
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -136,8 +136,8 @@ PROCEDURE PRIVÉE scenario_edge_coordonnees_inversees()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_hauteur_nulle()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
+	img           est un Image
+	couleurBlanc  est un entier = RVB(255, 255, 255)
 	couleurOrange est un entier = RVB(255, 165, 0)
 
 	// Rectangle dégénéré (y1=y2) : pas de crash.

@@ -206,7 +206,7 @@ FIN
 // Edge case : forme EN de l'enum — littleEndian produit le même résultat que boutismePetit.
 PROCEDURE PRIVÉE scenario_edge_en_little_endian()
 	buf est un buffer = EntierVersBuffer(1000, 4, littleEndian)
-	o1 est un entier = BufferLitOctet(buf, 1)
+	o1  est un entier = BufferLitOctet(buf, 1)
 	dbgVérifieEgalité(o1, 232, "littleEndian donne le même octet 1 que boutismePetit")
 FIN
 
@@ -214,6 +214,6 @@ FIN
 // Edge case : forme EN de l'enum — bigEndian produit le même résultat que boutismeGros.
 PROCEDURE PRIVÉE scenario_edge_en_big_endian()
 	buf est un buffer = EntierVersBuffer(1000, 4, bigEndian)
-	o1 est un entier = BufferLitOctet(buf, 1)
+	o1  est un entier = BufferLitOctet(buf, 1)
 	dbgVérifieEgalité(o1, 0, "bigEndian : octet 1 = 0x00 (poids fort)")
 FIN

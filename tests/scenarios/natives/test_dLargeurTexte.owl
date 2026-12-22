@@ -6,7 +6,7 @@
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PUBLIQUE scenario_mesure_simple()
-	img est une Image
+	img      est une Image
 	nLargeur est un entier
 
 	// Préparer l'image avec une police chargée
@@ -24,10 +24,10 @@ PROCEDURE PUBLIQUE scenario_mesure_simple()
 FIN
 
 PROCEDURE PUBLIQUE scenario_centrage_horizontal()
-	img est une Image
+	img           est une Image
 	nLargeurImage est un entier = 400
 	nLargeurTexte est un entier
-	nX est un entier
+	nX            est un entier
 
 	// Usage typique : centrer un texte horizontalement dans une image
 	img = dCréeImage(nLargeurImage, 100)
@@ -46,7 +46,7 @@ PROCEDURE PUBLIQUE scenario_centrage_horizontal()
 FIN
 
 PROCEDURE PUBLIQUE scenario_chaine_vide()
-	img est une Image
+	img      est une Image
 	nLargeur est un entier
 
 	// La largeur d'une chaîne vide vaut 0
@@ -66,9 +66,9 @@ FIN
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PRIVÉE scenario_edge_sans_police()
-	img est une Image
+	img      est une Image
 	nLargeur est un entier
-	bErr est un booléen
+	bErr     est un booléen
 
 	// Sans police chargée, la mesure échoue avec erreur posée
 	img = dCréeImage(200, 100)
@@ -84,7 +84,7 @@ PROCEDURE PRIVÉE scenario_edge_sans_police()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_taille_police_influence()
-	img est une Image
+	img    est une Image
 	nPetit est un entier
 	nGrand est un entier
 
@@ -104,7 +104,7 @@ PROCEDURE PRIVÉE scenario_edge_taille_police_influence()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_accents_utf8()
-	img est une Image
+	img         est une Image
 	nSansAccent est un entier
 	nAvecAccent est un entier
 

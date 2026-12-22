@@ -16,7 +16,7 @@ FIN
 // composé en une seule invocation.
 PROCEDURE scenario_concatenation_multiple()
 	sContexte est une chaîne = "Validation"
-	nErreur est un entier = 500
+	nErreur   est un entier  = 500
 	ConsoleErreur("Erreur", sContexte, nErreur)
 	dbgVérifieEgalité(sContexte, "Validation", "contexte preserve")
 	dbgVérifieEgalité(nErreur, 500, "code erreur preserve")
@@ -27,7 +27,7 @@ FIN
 // pour journaliser une situation anormale découverte pendant l'exécution.
 PROCEDURE scenario_message_erreur_structure()
 	sFichier est une chaîne = "config.json"
-	nLigne est un entier = 42
+	nLigne   est un entier  = 42
 	ConsoleErreur("Erreur de syntaxe dans ", sFichier, " ligne ", nLigne)
 	dbgVérifieEgalité(sFichier, "config.json", "nom fichier preserve")
 	dbgVérifieEgalité(nLigne, 42, "numero ligne preserve")
@@ -86,9 +86,9 @@ FIN
 // Zéro et valeurs sentinel : ConsoleErreur affiche la valeur numérique
 // exacte sans traitement spécial pour zéro ou limites des types.
 PROCEDURE PRIVÉE scenario_edge_valeurs_sentinel()
-	nZero est un entier = 0
+	nZero    est un entier = 0
 	nNegatif est un entier = -1
 	ConsoleErreur("Codes : ", nZero, " et ", nNegatif)
 	dbgVérifieEgalité(nZero, 0, "zero preserve")
-	dbgVérifieEgalité(nNegatif,-1, "negatif preserve")
+	dbgVérifieEgalité(nNegatif, -1, "negatif preserve")
 FIN

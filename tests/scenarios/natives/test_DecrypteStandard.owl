@@ -9,8 +9,8 @@
 PROCEDURE PUBLIQUE scenario_dechiffrement_simple()
 	// Chiffrer d'abord un message connu
 	messageClair est une chaîne = "Message confidentiel"
-	cle est une chaîne = "motdepasse123"
-	chiffre est un buffer = CrypteStandard(messageClair, cle)
+	cle          est une chaîne = "motdepasse123"
+	chiffre      est un buffer  = CrypteStandard(messageClair, cle)
 
 	// Déchiffrer avec la même clé
 	resultat est un buffer = DécrypteStandard(chiffre, cle)
@@ -21,8 +21,8 @@ FIN
 PROCEDURE PUBLIQUE scenario_utf8_avec_accents()
 	// Message comportant des accents et caractères spéciaux
 	messageClair est une chaîne = "Clé sécurisée : café, théâtre, œuvre"
-	cle est une chaîne = "pwd123"
-	chiffre est un buffer = CrypteStandard(messageClair, cle)
+	cle          est une chaîne = "pwd123"
+	chiffre      est un buffer  = CrypteStandard(messageClair, cle)
 
 	// Le déchiffrement doit préserver l'intégralité UTF-8
 	resultat est un buffer = DécrypteStandard(chiffre, cle)
@@ -32,9 +32,9 @@ FIN
 // Cas nominal : message vide (round-trip sur chaîne vide)
 PROCEDURE PUBLIQUE scenario_message_vide()
 	// Un message vide chiffré produit un buffer non-vide (padding AES)
-	vide est une chaîne = ""
-	cle est une chaîne = "cle-valide"
-	chiffre est un buffer = CrypteStandard(vide, cle)
+	vide    est une chaîne = ""
+	cle     est une chaîne = "cle-valide"
+	chiffre est un buffer  = CrypteStandard(vide, cle)
 
 	// Le déchiffrement doit restituer la chaîne vide
 	resultat est un buffer = DécrypteStandard(chiffre, cle)
@@ -45,8 +45,8 @@ FIN
 PROCEDURE PRIVÉE scenario_cle_courte()
 	// Une clé d'un seul caractère est dérivée en SHA-256, donc valide
 	message est une chaîne = "test"
-	cle est une chaîne = "k"
-	chiffre est un buffer = CrypteStandard(message, cle)
+	cle     est une chaîne = "k"
+	chiffre est un buffer  = CrypteStandard(message, cle)
 
 	resultat est un buffer = DécrypteStandard(chiffre, cle)
 	dbgVérifieEgalité(resultat, message, "clé courte fonctionne correctement")
@@ -56,8 +56,8 @@ FIN
 PROCEDURE PRIVÉE scenario_message_long()
 	// Message dépassant un bloc AES (16 octets) pour vérifier le CBC multi-blocs
 	messageLong est une chaîne = "Ceci est un message assez long qui dépasse largement un seul bloc AES de 16 octets"
-	cle est une chaîne = "motdepasse"
-	chiffre est un buffer = CrypteStandard(messageLong, cle)
+	cle         est une chaîne = "motdepasse"
+	chiffre     est un buffer  = CrypteStandard(messageLong, cle)
 
 	resultat est un buffer = DécrypteStandard(chiffre, cle)
 	dbgVérifieEgalité(resultat, messageLong, "message long déchiffré intégralement")
@@ -67,7 +67,7 @@ FIN
 PROCEDURE PRIVÉE scenario_mauvaise_cle()
 	// Chiffrer avec une clé, tenter de déchiffrer avec une autre
 	message est une chaîne = "secret"
-	chiffre est un buffer = CrypteStandard(message, "bonne-cle")
+	chiffre est un buffer  = CrypteStandard(message, "bonne-cle")
 
 	ErreurRAZ()
 	mauvais est une chaîne = DécrypteStandard(chiffre, "mauvaise-cle")
@@ -79,8 +79,8 @@ FIN
 // Cas erreur : buffer corrompu ou trop court
 PROCEDURE PRIVÉE scenario_buffer_corrompu()
 	// Un buffer invalide (non produit par CrypteStandard) doit provoquer une erreur
-	bufferInvalide est un buffer = ChaîneVersBuffer("data-invalid")
-	cle est une chaîne = "cle"
+	bufferInvalide est un buffer  = ChaîneVersBuffer("data-invalid")
+	cle            est une chaîne = "cle"
 
 	ErreurRAZ()
 	resultat est une chaîne = DécrypteStandard(bufferInvalide, cle)

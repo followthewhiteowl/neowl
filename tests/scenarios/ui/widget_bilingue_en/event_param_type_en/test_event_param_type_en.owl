@@ -13,8 +13,8 @@
 
 TestModeHeadless(Faux)
 
-bFenPrete is un booléen = Faux
-nAppuyeeCapture is un entier = -1
+bFenPrete       is un booléen = Faux
+nAppuyeeCapture is un entier  = -1
 
 PROCEDURE callback_fen_prete()
 	bFenPrete = Vrai

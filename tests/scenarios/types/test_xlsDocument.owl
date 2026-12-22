@@ -13,8 +13,8 @@ PROCEDURE PUBLIQUE scenario_creation_et_relecture_cellule()
 	xlsFerme(doc)
 	dbgVérifieVrai(fFichierExiste("test_xls_creation.xlsx"), "le fichier .xlsx a bien été produit")
 
-	relu est un xlsDocument = xlsOuvre("test_xls_creation.xlsx", xlsEcriture)
-	valeur est une chaîne = xlsDonnée(relu, 1, 1)
+	relu   est un xlsDocument = xlsOuvre("test_xls_creation.xlsx", xlsEcriture)
+	valeur est une chaîne     = xlsDonnée(relu, 1, 1)
 	dbgVérifieEgalité(valeur, "Bonjour", "la cellule [1,1] relue correspond à la valeur écrite")
 	valeur2 est une chaîne = xlsDonnée(relu, 2, 3)
 	dbgVérifieEgalité(valeur2, "Deuxième ligne", "la cellule [2,3] relue correspond à la valeur écrite")
@@ -94,7 +94,7 @@ PROCEDURE PRIVÉE scenario_edge_cellule_vide()
 	xlsFerme(doc)
 
 	relu est un xlsDocument = xlsOuvre("test_xls_edge_vide.xlsx", xlsEcriture)
-	vide est une chaîne = xlsDonnée(relu, 50, 50)
+	vide est une chaîne     = xlsDonnée(relu, 50, 50)
 	dbgVérifieEgalité(vide, "", "une cellule jamais écrite renvoie une chaîne vide")
 	xlsFerme(relu)
 	fSupprime("test_xls_edge_vide.xlsx")
@@ -117,14 +117,14 @@ FIN
 // écriture/relecture : le classeur est un ZIP de fichiers XML, un caractère mal
 // échappé produirait un fichier corrompu ou une valeur tronquée.
 PROCEDURE PUBLIQUE scenario_echappement_caracteres_speciaux()
-	doc est un xlsDocument
-	valeurOrigine est une chaîne = `Tom & Jerry <script> "guillemets" 'apostrophe'`
+	doc           est un xlsDocument
+	valeurOrigine est une chaîne     = `Tom & Jerry <script> "guillemets" 'apostrophe'`
 	doc[1, 1] = valeurOrigine
 	xlsSauve(doc, "test_xls_echappement.xlsx")
 	xlsFerme(doc)
 
-	relu est un xlsDocument = xlsOuvre("test_xls_echappement.xlsx", xlsEcriture)
-	valeurRelue est une chaîne = xlsDonnée(relu, 1, 1)
+	relu        est un xlsDocument = xlsOuvre("test_xls_echappement.xlsx", xlsEcriture)
+	valeurRelue est une chaîne     = xlsDonnée(relu, 1, 1)
 	dbgVérifieEgalité(valeurRelue, valeurOrigine, "les caractères XML significatifs sont préservés à l'identique après écriture puis relecture")
 	xlsFerme(relu)
 	fSupprime("test_xls_echappement.xlsx")
@@ -134,8 +134,8 @@ FIN
 // Les cellules et les noms de feuille acceptent l'UTF-8 multi-octets (accents, emoji, idéogrammes),
 // pas seulement l'ASCII.
 PROCEDURE PUBLIQUE scenario_utf8_multi_octets()
-	doc est un xlsDocument
-	texteCellule est une chaîne = "Café Zürich 日本語 🎉"
+	doc          est un xlsDocument
+	texteCellule est une chaîne     = "Café Zürich 日本語 🎉"
 	doc[1, 1] = texteCellule
 	ajoutée est un booléen = xlsAjouteFeuille(doc, "北京Ünïcode")
 	dbgVérifieVrai(ajoutée, "un nom de feuille en UTF-8 multi-octets est accepté")
@@ -168,8 +168,8 @@ FIN
 
 // Un classeur sans aucune cellule écrite se sauvegarde quand même, avec sa feuille par défaut.
 PROCEDURE PRIVÉE scenario_edge_classeur_vide()
-	doc est un xlsDocument
-	résultat est un booléen = xlsSauve(doc, "test_xls_vide.xlsx")
+	doc      est un xlsDocument
+	résultat est un booléen     = xlsSauve(doc, "test_xls_vide.xlsx")
 	dbgVérifieVrai(résultat, "un classeur sans donnée se sauvegarde sans erreur")
 	xlsFerme(doc)
 
@@ -204,14 +204,14 @@ FIN
 // le 1er janvier 2020 correspond au sérial 43831. La relecture après sauvegarde/réouverture
 // ne doit jamais renvoyer une cellule vide.
 PROCEDURE PUBLIQUE scenario_ecriture_date_en_cellule()
-	doc est un xlsDocument
-	dateRef est une date = ChaîneVersDate("20200101")
+	doc     est un xlsDocument
+	dateRef est une date       = ChaîneVersDate("20200101")
 	doc[1, 1] = dateRef
 	xlsSauve(doc, "test_xls_date.xlsx")
 	xlsFerme(doc)
 
-	relu est un xlsDocument = xlsOuvre("test_xls_date.xlsx", xlsEcriture)
-	valeur est une chaîne = xlsDonnée(relu, 1, 1)
+	relu   est un xlsDocument = xlsOuvre("test_xls_date.xlsx", xlsEcriture)
+	valeur est une chaîne     = xlsDonnée(relu, 1, 1)
 	dbgVérifieVrai(Taille(valeur) > 0, "une date écrite en cellule ne relit jamais une chaîne vide")
 	dbgVérifieEgalité(valeur, "43831", "le 1er janvier 2020 est stocké comme le sérial Excel 43831")
 	xlsFerme(relu)
@@ -235,14 +235,14 @@ FIN
 // c'est une valeur numérique, elle ne doit jamais retomber sur une cellule vide après
 // sauvegarde/réouverture.
 PROCEDURE PUBLIQUE scenario_ecriture_montant_monetaire_en_cellule()
-	doc est un xlsDocument
-	montant est un monétaire = 12.50
+	doc     est un xlsDocument
+	montant est un monétaire   = 12.50
 	doc[1, 1] = montant
 	xlsSauve(doc, "test_xls_monetaire.xlsx")
 	xlsFerme(doc)
 
-	relu est un xlsDocument = xlsOuvre("test_xls_monetaire.xlsx", xlsEcriture)
-	valeur est une chaîne = xlsDonnée(relu, 1, 1)
+	relu   est un xlsDocument = xlsOuvre("test_xls_monetaire.xlsx", xlsEcriture)
+	valeur est une chaîne     = xlsDonnée(relu, 1, 1)
 	dbgVérifieVrai(Taille(valeur) > 0, "un montant monétaire écrit en cellule ne relit jamais une chaîne vide")
 	dbgVérifieEgalité(valeur, "12.5", "un montant monétaire de 12,50 est stocké sous sa forme décimale canonique 12.5")
 	xlsFerme(relu)
@@ -270,8 +270,8 @@ PROCEDURE PUBLIQUE scenario_garde_generique_types_scalaires_non_vides()
 	xlsSauve(doc, "test_xls_garde_scalaires.xlsx")
 	xlsFerme(doc)
 
-	relu est un xlsDocument = xlsOuvre("test_xls_garde_scalaires.xlsx", xlsEcriture)
-	vEntier est une chaîne = xlsDonnée(relu, 1, 1)
+	relu    est un xlsDocument = xlsOuvre("test_xls_garde_scalaires.xlsx", xlsEcriture)
+	vEntier est une chaîne     = xlsDonnée(relu, 1, 1)
 	dbgVérifieVrai(Taille(vEntier) > 0, "un entier écrit en cellule ne relit jamais une chaîne vide")
 	vRéel est une chaîne = xlsDonnée(relu, 2, 1)
 	dbgVérifieVrai(Taille(vRéel) > 0, "un réel écrit en cellule ne relit jamais une chaîne vide")

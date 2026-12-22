@@ -1,0 +1,8 @@
+// Frontière projet qui porte la déclaration `Ressources`
+// consommée par le scénario voisin.
+AppListeRessource est un Projet
+	PROPRIETES
+		Langues    = [langueFrançais]
+		Ressources = ["data/alpha.txt", "data/beta.txt"]
+	FIN
+FIN

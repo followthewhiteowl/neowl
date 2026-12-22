@@ -16,9 +16,9 @@
 
 cheminModèleTest est une chaîne = "tests/_local/llm_test.gguf"
 
-compteurTokensRecus est un entier = 0
+compteurTokensRecus   est un entier  = 0
 texteAccumuleParToken est une chaîne = ""
-compteurTerminaisons est un entier = 0
+compteurTerminaisons  est un entier  = 0
 
 PROCEDURE AccumuleToken(morceau est une chaîne, terminé est un booléen)
 	compteurTokensRecus = compteurTokensRecus + 1

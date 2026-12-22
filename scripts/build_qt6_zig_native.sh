@@ -22,6 +22,13 @@ set -e
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
+# --- CMake pinne (vendor/cmake via setup_cmake.sh, cf ) ------------
+# Uniformise la toolchain host : clang 21 (zig) exige un CMake recent (apt
+# 3.28.3 ne connait pas ses feature-tables). OWL_CMAKE herite/override.
+CMAKE="${OWL_CMAKE:-$(bash "$ROOT/scripts/setup_cmake.sh" --print-bin)}"
+[ -x "$CMAKE" ] || { echo "ERROR: cmake pinne introuvable ($CMAKE)" >&2; exit 2; }
+export OWL_CMAKE="$CMAKE"
+
 case "$(uname -s)" in
     Linux*) HOST="x86_64-linux"; EXE_EXT="" ;;
     MSYS*|MINGW*|CYGWIN*) HOST="x86_64-windows"; EXE_EXT=".exe" ;;
@@ -157,10 +164,10 @@ if [ "$SKIP_QTBASE" = "0" ]; then
             )
             ;;
     esac
-    cmake "${CMAKE_ARGS[@]}"
+    "$CMAKE" "${CMAKE_ARGS[@]}"
 
     echo "==> Build + install qtbase..."
-    cmake --build build --target install --parallel
+    "$CMAKE" --build build --target install --parallel
     echo "==> qtbase zig native installe : $INSTALL_DIR/install/"
 fi
 
@@ -178,7 +185,7 @@ fi
 
 echo "==> Configure qtsvg sous zig cc ($HOST), ~5-10 min..."
 mkdir -p "$INSTALL_DIR/build_qtsvg"
-cmake \
+"$CMAKE" \
     -G Ninja \
     -S "$QTSVG_SRC" \
     -B "$INSTALL_DIR/build_qtsvg" \
@@ -192,7 +199,7 @@ cmake \
     -DQT_HOST_PATH="$QT6_HOST_TOOLS"
 
 echo "==> Build + install qtsvg..."
-cmake --build "$INSTALL_DIR/build_qtsvg" --target install --parallel
+"$CMAKE" --build "$INSTALL_DIR/build_qtsvg" --target install --parallel
 echo "==> qtsvg zig native installe : $INSTALL_DIR/install/"
 
 echo "==> Qt6 (qtbase + qtsvg) zig native pret : $INSTALL_DIR/install/"

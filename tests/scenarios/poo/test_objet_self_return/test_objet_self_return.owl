@@ -4,7 +4,7 @@
 // Scenario 1 : self-return basique
 PROCEDURE PUBLIQUE scenario_self_return_basique()
 	o est un cChaineur()
-	o.sNom = "test"
+	o.sNom    = "test"
 	o.nValeur = 42
 
 	oRetour est un cChaineur = o.Soi()
@@ -37,8 +37,8 @@ FIN
 
 // Scenario 4 : coherence objet vs :champ dans meme methode
 PROCEDURE PUBLIQUE scenario_coherence_objet_colon()
-	o est un cProbe()
-	oRetour est un cProbe = o.ModifieEtRetourne("coherent")
+	o       est un cProbe()
+	oRetour est un cProbe   = o.ModifieEtRetourne("coherent")
 
 	dbgVérifieEgalité(oRetour.sEtat, "coherent", "objet et :champ pointent bien la meme instance")
 	dbgVérifieEgalité(o.sEtat, "coherent", "instance originale modifiee via :champ")
@@ -58,8 +58,8 @@ FIN
 
 // Scenario 6 : objet avec chaine vide / valeurs sentinel
 PROCEDURE PRIVÉE scenario_objet_valeurs_sentinel()
-	o est un cSentinel()
-	oRetour est un cSentinel = o.FixeVide()
+	o       est un cSentinel()
+	oRetour est un cSentinel   = o.FixeVide()
 
 	dbgVérifieEgalité(oRetour.sTexte, "", "objet avec chaine vide OK")
 	dbgVérifieEgalité(oRetour.nNombre, 0, "objet avec valeur zero OK")

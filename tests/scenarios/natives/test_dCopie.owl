@@ -6,12 +6,12 @@
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PUBLIQUE scenario_copie_complete_simple()
-	imgSource est un Image
-	imgDest est un Image
-	couleurRouge est un entier = RVB(255, 0, 0)
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	pixelCopie est un entier
-	ok est un booléen
+	imgSource    est un Image
+	imgDest      est un Image
+	couleurRouge est un entier  = RVB(255, 0, 0)
+	couleurBlanc est un entier  = RVB(255, 255, 255)
+	pixelCopie   est un entier
+	ok           est un booléen
 
 	// Copie intégrale sans coordonnées : toute la source → coin haut-gauche destination
 	imgSource = dCréeImage(50, 50, couleurRouge)
@@ -25,12 +25,12 @@ PROCEDURE PUBLIQUE scenario_copie_complete_simple()
 FIN
 
 PROCEDURE PUBLIQUE scenario_copie_region_partielle()
-	imgSource est un Image
-	imgDest est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurVert est un entier = RVB(0, 255, 0)
-	pixelCopie est un entier
-	ok est un booléen
+	imgSource    est un Image
+	imgDest      est un Image
+	couleurBlanc est un entier  = RVB(255, 255, 255)
+	couleurVert  est un entier  = RVB(0, 255, 0)
+	pixelCopie   est un entier
+	ok           est un booléen
 
 	// Copier une région rectangulaire de la source (x=10, y=10, largeur 30, hauteur 20)
 	// vers coin haut-gauche de la destination
@@ -48,12 +48,12 @@ PROCEDURE PUBLIQUE scenario_copie_region_partielle()
 FIN
 
 PROCEDURE PUBLIQUE scenario_copie_avec_zoom_agrandissement()
-	imgSource est un Image
-	imgDest est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurBleu est un entier = RVB(0, 0, 255)
-	pixelCopie est un entier
-	ok est un booléen
+	imgSource    est un Image
+	imgDest      est un Image
+	couleurBlanc est un entier  = RVB(255, 255, 255)
+	couleurBleu  est un entier  = RVB(0, 0, 255)
+	pixelCopie   est un entier
+	ok           est un booléen
 
 	// Zoom 2x : copier région source 20x10 → destination 40x20 (agrandissement)
 	imgSource = dCréeImage(100, 100, couleurBleu)
@@ -70,12 +70,12 @@ PROCEDURE PUBLIQUE scenario_copie_avec_zoom_agrandissement()
 FIN
 
 PROCEDURE PUBLIQUE scenario_copie_avec_reduction()
-	imgSource est un Image
-	imgDest est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurJaune est un entier = RVB(255, 255, 0)
-	pixelCopie est un entier
-	ok est un booléen
+	imgSource    est un Image
+	imgDest      est un Image
+	couleurBlanc est un entier  = RVB(255, 255, 255)
+	couleurJaune est un entier  = RVB(255, 255, 0)
+	pixelCopie   est un entier
+	ok           est un booléen
 
 	// Réduction 0.5x : copier région source 60x40 → destination 30x20 (rétrécissement)
 	imgSource = dCréeImage(100, 100, couleurJaune)
@@ -96,11 +96,11 @@ FIN
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PRIVÉE scenario_edge_copie_pixel_unique()
-	imgSource est un Image
-	imgDest est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurCyan est un entier = RVB(0, 255, 255)
-	ok est un booléen
+	imgSource    est un Image
+	imgDest      est un Image
+	couleurBlanc est un entier  = RVB(255, 255, 255)
+	couleurCyan  est un entier  = RVB(0, 255, 255)
+	ok           est un booléen
 
 	// Cas limite : copier 1 seul pixel (largeur=1, hauteur=1)
 	imgSource = dCréeImage(10, 10, couleurCyan)
@@ -113,10 +113,10 @@ PROCEDURE PRIVÉE scenario_edge_copie_pixel_unique()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_destination_non_initialisee()
-	imgSource est un Image
-	imgDest est un Image
-	couleurRouge est un entier = RVB(255, 0, 0)
-	ok est un booléen
+	imgSource    est un Image
+	imgDest      est un Image
+	couleurRouge est un entier  = RVB(255, 0, 0)
+	ok           est un booléen
 
 	// Copie échoue si destination non initialisée (taille non affectée)
 	imgSource = dCréeImage(50, 50, couleurRouge)

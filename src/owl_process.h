@@ -44,6 +44,11 @@ typedef struct {
     const char* const* envKeys;
     const char* const* envVals;
     int                envCount;
+    /* Mode detache (fire-and-forget) : 1 = lance l'enfant detache du host,
+     * N'ATTEND PAS et rend la main aussitot. stdio -> /dev/null (NUL), les
+     * modes de flux / l'entree standard / le timeout sont ignores. Le PID
+     * rendu est celui du vrai process long-vecu (petit-fils cote POSIX). */
+    int                detached;
 } OwlProcSpec;
 
 typedef struct {
@@ -61,7 +66,11 @@ typedef struct {
  * le process a pu etre lance (meme s'il renvoie un code non nul ou expire), -1
  * si le lancement lui-meme a echoue (programme introuvable, fork/pipe KO). Les
  * buffers res->out / res->err sont alloues par malloc et doivent etre liberes
- * via owl_process_result_free. */
+ * via owl_process_result_free.
+ *
+ * Si spec->detached : lance l'enfant detache puis rend la main sans attendre.
+ * res->launched / res->pid sont renseignes, res->exitCode = 0, res->timedOut = 0,
+ * out/err restent NULL. Retour 0 si le spawn a abouti, -1 sinon. */
 int  owl_process_run(const OwlProcSpec* spec, OwlProcResult* res);
 void owl_process_result_free(OwlProcResult* res);
 

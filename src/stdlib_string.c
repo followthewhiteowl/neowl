@@ -881,6 +881,11 @@ static Value fn_val(int argCount, Value* args) {
      * Sans ca Val(SAI) lisait l'objet controle au lieu de "42" -> 0.
      * Cible scalaire only : Val consomme une chaine, pas un controle. */
     Value v0 = owl_instance_default_unwrap(args[0]);
+    /* Coercion : un argument deja numerique (entier, reel, numerique,
+     * monetaire) est renvoye tel quel, type preserve — pas de remise a zero
+     * silencieuse. Cas courant : Val(SAI_X..Valeur) sur un champ de saisie
+     * numerique passe deja un nombre. Un booleen n'est pas un nombre -> 0. */
+    if (IS_NUMBER(v0)) return v0;
     if (!IS_STRING(v0)) return INTEGER_VAL(0);
     const char* s = AS_CSTRING(v0);
     /* Skip leading whitespace to mirror canon tolerance. */
@@ -6926,6 +6931,12 @@ void stdlib_string_init(void) {
             {0}
         };
         static const OwlSignature sig_s_to_n[] = { {1, p_s,    "numérique", "valeur numérique"}, {0} };
+        /*  — Val expose « réel ou entier » (canon WL) : entier si la
+         * chaîne ne contient pas de décimale, réel sinon. Signature dédiée pour
+         * ne pas affecter ses sœurs qui partagent sig_s_to_n (ChaîneVersEntier,
+         * ChaîneVersNumérique, ChaîneVersRéel). La forme EN « real or integer »
+         * est dérivée automatiquement par la disjonction « X ou Y ». */
+        static const OwlSignature sig_val[]    = { {1, p_s,    "réel ou entier", "valeur numérique (réel si décimale, entier sinon)"}, {0} };
         static const OwlParam p_estnum[] = { {"valeur", "chaîne|numérique", "valeur à tester"}, {0} };
         static const OwlSignature sig_estnum[] = { {1, p_estnum, "booléen", "Vrai si numérique ou chaîne entièrement numérique"}, {0} };
         static const OwlSignature sig_n_to_s[] = {
@@ -7228,9 +7239,9 @@ void stdlib_string_init(void) {
             /* Val(s) — canon-standard polymorphic numeric parser:
              * returns a real if the string contains a decimal, integer otherwise. */
             { .canonical = "Val", .nameEN = "Val", .category = "Chaines",
-              .descFR = "Convertit une chaîne en numérique (entier ou réel selon le contenu).",
-              .descEN = "Convert a string to a number (integer or real based on content).",
-              .signatures = sig_s_to_n, .impl = fn_val },
+              .descFR = "Convertit une chaîne en numérique : entier si elle ne contient pas de décimale, réel sinon. Un argument déjà numérique est renvoyé tel quel.",
+              .descEN = "Convert a string to a number: an integer when it has no decimal part, a real otherwise. An argument that is already numeric is returned as is.",
+              .signatures = sig_val, .impl = fn_val },
 
             /* ChaîneVersNumérique — identique à Val (doc 1410087852), alias officiel. */
             { .canonical      = "Cha\xc3\xae" "neVersNum\xc3\xa9" "rique",  /* ChaîneVersNumérique */

@@ -23,7 +23,7 @@ FIN
 // Types mixtes : les paramètres numériques (entier, réel négatif) sont
 // automatiquement convertis en texte lors de la substitution.
 PROCEDURE scenario_types_numeriques_convertis_en_texte()
-	sMessage est une chaîne = ErreurConstruit("Solde négatif détecté : %1",-7)
+	sMessage est une chaîne = ErreurConstruit("Solde négatif détecté : %1", -7)
 	dbgVérifieEgalité(sMessage, "Solde négatif détecté : -7", "Un entier négatif est converti en texte dans le message")
 FIN
 

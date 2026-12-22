@@ -1,0 +1,23 @@
+// Service du projet PARENT, documenté par `owl openapi` /
+// vérifié par `owl --check`. Référence la procédure `Ping` déclarée dans le
+// voisin `ping.owl`. Si la frontière imbriquée sub/ fuit vers le parent, la
+// compilation tombe sur un symbole ambigu avec le `Ping` homonyme de
+// `sub/helper.owl`, qui ne devrait jamais être visible ici.
+ServiceBuilder est un ServiceREST
+	PROPRIETES
+		UrlBase = []
+	FIN
+
+	Accueil est une OpérationHTTP
+		PROPRIETES
+			Méthode  = httpGet
+			Chemin   = []
+			Réponses = [httpOK]
+			CodeÉtat = httpOK
+		FIN
+		PROCEDURE surRequête()
+			MoiMême..Réponse..CodeÉtat = httpOK
+			MoiMême..Réponse..Corps    = Ping()
+		FIN
+	FIN
+FIN

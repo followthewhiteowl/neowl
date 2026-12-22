@@ -54,7 +54,7 @@ FIN
 // récupérable, pas un crash : ErreurDétectée est posé et la chaîne rendue
 // reste vide.
 PROCEDURE PUBLIQUE scenario_genere_sans_charger_erreur_recuperable()
-	mon est un LLM
+	mon  est un LLM
 	opts est un OptionsGénération
 
 	ErreurRAZ()
@@ -278,7 +278,7 @@ FIN
 // champs, puis un ajout dans un tableau. Rôle et Contenu se relisent
 // exactement comme ils ont été écrits.
 PROCEDURE PUBLIQUE scenario_messagellm_construction_deux_lignes_et_lecture()
-	m est un MessageLLM = {Rôle = rôleUtilisateur, Contenu = "Résume la photosynthèse."}
+	m        est un MessageLLM            = {Rôle = rôleUtilisateur, Contenu = "Résume la photosynthèse."}
 	messages est un tableau de MessageLLM
 	messages.Ajoute(m)
 
@@ -290,7 +290,7 @@ FIN
 
 // Forme anglaise LLMMessage : mêmes contrats, ..Role/..Content.
 PROCEDURE PUBLIQUE scenario_llmmessage_forme_anglaise_construction()
-	m is a LLMMessage = {Role = roleUser, Content = "Summarize photosynthesis."}
+	m        is a LLMMessage           = {Role = roleUser, Content = "Summarize photosynthesis."}
 	messages is an array of LLMMessage
 	messages.Add(m)
 
@@ -330,9 +330,9 @@ FIN
 // ici). Contenu vide, compteurs de jetons à zéro (aucun calcul effectué),
 // Raison malgré tout une valeur valide de l'énumération stricte.
 PROCEDURE PUBLIQUE scenario_reponsellm_proprietes_via_chat_sans_modele_charge()
-	mon est un LLM
+	mon      est un LLM
 	messages est un tableau de MessageLLM
-	m est un MessageLLM = {Rôle = rôleUtilisateur, Contenu = "Bonjour"}
+	m        est un MessageLLM            = {Rôle = rôleUtilisateur, Contenu = "Bonjour"}
 	messages.Ajoute(m)
 	opts est un OptionsGénération
 
@@ -349,9 +349,9 @@ FIN
 // Forme anglaise LLMResponse : ..Content/..Reason/..InputTokens/..OutputTokens,
 // même chemin soft-error.
 PROCEDURE PUBLIQUE scenario_llmresponse_forme_anglaise_via_chat_sans_modele_charge()
-	mon is an LLM
+	mon      is an LLM
 	messages is an array of LLMMessage
-	m is a LLMMessage = {Role = roleUser, Content = "Hello"}
+	m        is a LLMMessage           = {Role = roleUser, Content = "Hello"}
 	messages.Add(m)
 	opts is a GenerationOptions
 

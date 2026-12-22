@@ -3327,6 +3327,9 @@ static const char* skip_ws_ascii(const char* p) {
  * type (collision filename/type voulue par le test). Reconnait les formes
  * FR et EN canon. Un .owl non-test_* qui ne declare PAS un type homonyme
  * reste flagge par la regle 39 — on n'ouvre pas une exemption generale.
+ * Les seules autres exceptions sont nommees et fermees : la frontiere
+ * reservee 'projet.owl'/'project.owl' et les payloads sous un sous-dossier
+ * 'data/' (ressources embarquees). Tout autre fichier stray reste flagge.
  *
  * name : basename brut (avec ".owl"). full : chemin complet pour lecture. */
 static int is_owl_type_companion_file(const char* name, const char* full) {
@@ -3409,6 +3412,12 @@ static void scan_test_scenarios_dir(const char* dirPath, Reporter* r,
              * writer pour les generer a la volee (ex: .xls). Exclu du scan —
              * la convention 'test_*.owl' ne s'y applique pas. */
             if (strcmp(e->d_name, "fixtures") == 0) continue;
+            /* Sous-dossier 'data/' voisin d'un test_*.owl : payloads de
+             * ressources embarquees (fChargeRessource/fExtraitRessource/
+             * fListeRessource). Exempt du scan — comme fixtures, mais gate
+             * sur allow_companions pour rester narrow : un 'data/' isole
+             * sans test pilote reste scanne. */
+            if (allow_companions && strcmp(e->d_name, "data") == 0) continue;
             scan_test_scenarios_dir(full, r, checked);
         } else if (S_ISREG(st.st_mode)) {
             const char* name = e->d_name;
@@ -3422,6 +3431,15 @@ static void scan_test_scenarios_dir(const char* dirPath, Reporter* r,
             int is_owl_ext = (name_len > 4 &&
                               strcmp(name + name_len - 4, ".owl") == 0);
             if (is_test_prefix && is_owl_ext) continue;
+            /* Exception frontiere projet : 'projet.owl' (bilingue
+             * 'project.owl'), casse-insensible. Fichier reserve marquant la
+             * frontiere d'un scenario multifile a ressources embarquees —
+             * voisin obligatoire du test pilote. Narrow : seul ce nom reserve
+             * est exempte, gate sur allow_companions. */
+            if (allow_companions &&
+                (strcasecmp(name, "projet.owl") == 0 ||
+                 strcasecmp(name, "project.owl") == 0))
+                continue;
             /* Exception compagnon multifile : cFoo.owl, iFoo.owl, etc. */
             if (allow_companions && is_owl_companion_filename(name))
                 continue;
@@ -5806,6 +5824,8 @@ static bool dpl_doc_vocab_known(const char* name) {
         "Click", /* miroir EN de 'Clic' (11_charte_de_test.en : callback courte forme) */
         /* proprietes de type nommees en backtick sans prefixe `..` */
         "Source", "RépondreÀ", "RepondreA",
+        /* hook de rupture DSL reserve, FR + miroir EN (16_lifecycle_etats) */
+        "ValeurDeRupture", "BreakValue",
         NULL
     };
     for (int i = 0; EXTRA[i]; i++)

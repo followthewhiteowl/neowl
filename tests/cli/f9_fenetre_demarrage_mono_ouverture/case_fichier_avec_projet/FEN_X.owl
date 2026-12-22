@@ -1,0 +1,15 @@
+// Fichier-fenêtre pur : lancé directement (`owl FEN_X.owl`, le geste F9 de
+// l'éditeur) il s'auto-ouvre (GO-mode). Il se referme lui-même depuis
+// FinInitialisation pour ne pas bloquer la boucle événementielle sous
+// exécution offscreen, et trace un marqueur par ouverture : le harnais compte
+// les marqueurs pour vérifier qu'il n'est ouvert qu'UNE fois.
+FEN_X est une Fenêtre
+	PROPRIETES
+		Titre = "demarrage"
+	FIN
+
+	PROCEDURE FinInitialisation()
+		Trace("OUVERTURE_MARQUEUR")
+		Ferme()
+	FIN
+FIN

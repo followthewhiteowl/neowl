@@ -4,7 +4,7 @@
 
 // Cas canonique : semaine au milieu de l'année, format par défaut.
 PROCEDURE scenario_milieu_annee_format_defaut()
-	d est une date = ChaîneVersDate("20260416")
+	d est une date  = ChaîneVersDate("20260416")
 	n est un entier = DateVersNuméroDeSemaine(d)
 	dbgVérifieEgalité(n, 16, "16 avril 2026 = semaine 16")
 FIN
@@ -12,7 +12,7 @@ FIN
 
 // Même date avec format ISO 8601 explicite (devrait donner le même résultat au milieu de l'année).
 PROCEDURE scenario_milieu_annee_iso8601()
-	d est une date = ChaîneVersDate("20260416")
+	d est une date  = ChaîneVersDate("20260416")
 	n est un entier = DateVersNuméroDeSemaine(d, iso8601)
 	dbgVérifieEgalité(n, 16, "16 avril 2026 = semaine 16 ISO")
 FIN
@@ -21,7 +21,7 @@ FIN
 // Premier janvier peut appartenir à la dernière semaine de l'année précédente selon ISO 8601.
 // 1er janvier 2024 est un lundi → semaine 1 de 2024.
 PROCEDURE scenario_premier_janvier_semaine_1()
-	d est une date = ChaîneVersDate("20240101")
+	d est une date  = ChaîneVersDate("20240101")
 	n est un entier = DateVersNuméroDeSemaine(d, iso8601)
 	dbgVérifieEgalité(n, 1, "1er janvier 2024 (lundi) = semaine 1")
 FIN
@@ -29,7 +29,7 @@ FIN
 
 // 1er janvier 2026 est un jeudi → appartient encore à la semaine 1 de 2026.
 PROCEDURE scenario_premier_janvier_2026_jeudi()
-	d est une date = ChaîneVersDate("20260101")
+	d est une date  = ChaîneVersDate("20260101")
 	n est un entier = DateVersNuméroDeSemaine(d, iso8601)
 	dbgVérifieEgalité(n, 1, "1er janvier 2026 (jeudi) = semaine 1")
 FIN
@@ -38,7 +38,7 @@ FIN
 // 31 décembre peut appartenir à la semaine 1 de l'année suivante selon ISO 8601.
 // 31 décembre 2024 est un mardi → semaine 1 de 2025 en ISO 8601.
 PROCEDURE scenario_dernier_decembre_bascule_annee_suivante()
-	d est une date = ChaîneVersDate("20241231")
+	d est une date  = ChaîneVersDate("20241231")
 	n est un entier = DateVersNuméroDeSemaine(d, iso8601)
 	dbgVérifieEgalité(n, 1, "31 décembre 2024 (mardi) = semaine 1 de 2025")
 FIN
@@ -46,7 +46,7 @@ FIN
 
 // Forme méthode : la date possède une méthode NumeroDeSemaine() (mode défaut).
 PROCEDURE scenario_forme_methode()
-	d est une date = ChaîneVersDate("20260416")
+	d est une date  = ChaîneVersDate("20260416")
 	n est un entier = d.NumeroDeSemaine()
 	dbgVérifieEgalité(n, 16, "forme méthode .NumeroDeSemaine()")
 FIN
@@ -62,7 +62,7 @@ FIN
 // PROCEDURE PRIVÉE : cas limite 1er janvier qui appartient à la semaine 52 ou 53 de l'année précédente.
 // 1er janvier 2021 est un vendredi → semaine 53 de 2020 en ISO 8601.
 PROCEDURE PRIVÉE scenario_edge_premier_janvier_semaine_precedente()
-	d est une date = ChaîneVersDate("20210101")
+	d est une date  = ChaîneVersDate("20210101")
 	n est un entier = DateVersNuméroDeSemaine(d, iso8601)
 	dbgVérifieEgalité(n, 53, "1er janvier 2021 (vendredi) = semaine 53 de 2020")
 FIN
@@ -71,7 +71,7 @@ FIN
 // PROCEDURE PRIVÉE : semaine 53 possible dans une année ISO 8601.
 // 31 décembre 2020 est un jeudi → semaine 53 de 2020.
 PROCEDURE PRIVÉE scenario_edge_semaine_53()
-	d est une date = ChaîneVersDate("20201231")
+	d est une date  = ChaîneVersDate("20201231")
 	n est un entier = DateVersNuméroDeSemaine(d, iso8601)
 	dbgVérifieEgalité(n, 53, "31 décembre 2020 (jeudi) = semaine 53")
 FIN

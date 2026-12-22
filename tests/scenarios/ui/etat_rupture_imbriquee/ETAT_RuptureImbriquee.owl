@@ -1,0 +1,61 @@
+// Etat voisin — ressource pour test_etat_rupture_imbriquee.owl.
+// Deux ruptures programmées imbriquées : "Région" (externe, déclarée en
+// premier) englobe "Ville" (interne, déclarée en second). L'ordre de
+// déclaration fixe l'ordre d'imbrication.
+
+ETAT_RuptureImbriquee est un État
+	PROPRIETES
+		Format      = formatA4
+		Orientation = orientPortrait
+	FIN
+
+	sRegionPrec     est une chaîne = ""
+	sRegionCourante est une chaîne = ""
+	sVillePrec      est une chaîne = ""
+	sVilleCourante  est une chaîne = ""
+	sArticleActuel  est une chaîne = ""
+
+	debRegion est un DébutDeRupture "Région"
+		PROCEDURE ValeurDeRupture() : booléen
+			RENVOYER sRegionCourante <> sRegionPrec
+		FIN
+		callback_bande("debut_region:" + sRegionCourante)
+		sRegionPrec = sRegionCourante
+	FIN
+
+	debVille est un DébutDeRupture "Ville"
+		PROCEDURE ValeurDeRupture() : booléen
+			RENVOYER sVilleCourante <> sVillePrec
+		FIN
+		callback_bande("debut_ville:" + sVilleCourante)
+		sVillePrec = sVilleCourante
+	FIN
+
+	ligne est un Corps
+		callback_bande("corps:" + sArticleActuel)
+	FIN
+
+	finVille est une FinDeRupture "Ville"
+		callback_bande("fin_ville:" + sVillePrec)
+	FIN
+
+	finRegion est une FinDeRupture "Région"
+		callback_bande("fin_region:" + sRegionPrec)
+	FIN
+
+	PROCEDURE Lecture()
+		sRegionCourante = "Nord"
+		sVilleCourante  = "Paris"
+		sArticleActuel  = "Stylo"
+		iImprimeBloc("ligne")
+
+		sVilleCourante = "Lyon"
+		sArticleActuel = "Cahier"
+		iImprimeBloc("ligne")
+
+		sRegionCourante = "Sud"
+		sVilleCourante  = "Marseille"
+		sArticleActuel  = "Gomme"
+		iImprimeBloc("ligne")
+	FIN
+FIN

@@ -1,0 +1,6 @@
+// Compagnon non démarrable (une classe ordinaire) : il ne doit PAS être pris
+// pour une instance démarrable par la détection du hint.
+Compteur est une Classe
+	PUBLIC
+		valeur est un entier = 0
+FIN

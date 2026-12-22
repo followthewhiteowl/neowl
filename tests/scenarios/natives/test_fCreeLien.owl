@@ -1,0 +1,79 @@
+// @sujet : fCréeLien
+// @résumé : fCréeLien crée un lien sur un fichier existant, soit un lien physique (hardlink : même inode, même disque), soit un lien symbolique (pointeur vers la cible, résoluble, cross-platform). Échec de privilège = erreur propre, jamais de repli silencieux.
+
+
+// Cas A (universel, pas de privilège requis) : le lien physique partage le
+// même contenu que la cible, une écriture via l'un se voit via l'autre
+// (même inode), et le lien survit à la suppression du fichier d'origine.
+PROCEDURE PUBLIQUE scenario_lien_physique_partage_inode()
+	src  est une chaîne = "_tmp_test_2723_hardlink_src.txt"
+	lien est une chaîne = "_tmp_test_2723_hardlink_lien.txt"
+	fSupprime(src)
+	fSupprime(lien)
+
+	fSauveTexte(src, "contenu original")
+
+	ok est un booléen = fCréeLien(src, lien, fLienPhysique)
+	dbgVérifieEgalité(ok, Vrai, "fCréeLien crée le lien physique")
+	dbgVérifieEgalité(fChargeTexte(lien), "contenu original", "le lien physique donne le même contenu que la cible")
+
+	fSauveTexte(lien, "modifié via le lien")
+	dbgVérifieEgalité(fChargeTexte(src), "modifié via le lien", "écrire via le lien se voit via le chemin d'origine (inode partagé)")
+
+	fSupprime(src)
+	dbgVérifieVrai(fFichierExiste(lien), "le lien physique survit à la suppression du fichier d'origine")
+	dbgVérifieEgalité(fChargeTexte(lien), "modifié via le lien", "le contenu reste accessible via le lien après suppression de la cible")
+
+	fSupprime(lien)
+FIN
+
+
+// Cas B : lien symbolique. Comportement dynamique selon les droits en cours
+// plutôt qu'une hypothèse sur l'OS — un lien symbolique réclame un privilège
+// (admin sous Windows, propriétaire du fichier sous Linux). Si la création
+// réussit, on vérifie la vraie sémantique symlink (résolution + suppression
+// du lien sans impact sur la cible). Si elle échoue (droits insuffisants),
+// on vérifie le contrat d'erreur propre : pas de repli silencieux, pas de
+// lien fantôme créé.
+PROCEDURE PUBLIQUE scenario_lien_symbolique_resout_ou_erreur_propre()
+	cible est une chaîne = "_tmp_test_2723_symlink_cible.txt"
+	lien  est une chaîne = "_tmp_test_2723_symlink_lien.txt"
+	fSupprime(cible)
+	fSupprime(lien)
+
+	fSauveTexte(cible, "contenu pointé")
+
+	ErreurRAZ()
+	ok est un booléen = fCréeLien(cible, lien, fLienSymbolique)
+
+	SI ok ALORS
+		dbgVérifieVrai(ErreurDétectée = Faux, "la création du lien symbolique a réussi : pas d'erreur détectée")
+		dbgVérifieEgalité(fChargeTexte(lien), "contenu pointé", "le lien symbolique résout vers le contenu de la cible")
+
+		fSupprime(lien)
+		dbgVérifieVrai(fFichierExiste(cible), "supprimer le lien symbolique n'affecte pas la cible pointée")
+		dbgVérifieEgalité(fChargeTexte(cible), "contenu pointé", "le contenu de la cible reste intact après suppression du lien")
+	SINON
+		dbgVérifieVrai(ErreurDétectée, "échec de création du lien symbolique : erreur détectée, pas de repli silencieux")
+		dbgVérifieVrai(fFichierExiste(lien) = Faux, "aucun lien fantôme n'existe après un échec de création")
+	FIN
+
+	fSupprime(cible)
+	fSupprime(lien)
+FIN
+
+
+// Edge : créer un lien physique vers une source inexistante échoue proprement
+// (pas de création partielle, pas de crash).
+PROCEDURE PRIVÉE scenario_lien_physique_source_inexistante()
+	cible est une chaîne = "_tmp_test_2723_hardlink_absent_src.txt"
+	lien  est une chaîne = "_tmp_test_2723_hardlink_absent_lien.txt"
+	fSupprime(cible)
+	fSupprime(lien)
+
+	ErreurRAZ()
+	ok est un booléen = fCréeLien(cible, lien, fLienPhysique)
+	dbgVérifieVrai(ErreurDétectée, "créer un lien physique vers une source inexistante positionne une erreur")
+	dbgVérifieEgalité(ok, Faux, "fCréeLien renvoie Faux quand la source est inexistante")
+	dbgVérifieVrai(fFichierExiste(lien) = Faux, "aucun lien n'est créé quand la source est absente")
+FIN

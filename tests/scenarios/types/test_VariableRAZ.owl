@@ -42,7 +42,7 @@ PROCEDURE PUBLIQUE scenario_structure_recursive_remise_a_zero()
 	seg.depart.x = 3
 	seg.depart.y = 4
 	seg.longueur = 12.5
-	seg.libellé = "diagonale"
+	seg.libellé  = "diagonale"
 
 	VariableRAZ(seg)
 

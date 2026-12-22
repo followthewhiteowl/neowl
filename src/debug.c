@@ -142,6 +142,16 @@ int debug_disassemble_instruction(Chunk* chunk, int offset) {
         case OP_METHOD:        return constant_instruction("OP_METHOD", chunk, offset);
         case OP_ENUM_VALUE:    return constant_instruction("OP_ENUM_VALUE", chunk, offset);
         case OP_STATIC_FIELD:  return constant_instruction("OP_STATIC_FIELD", chunk, offset);
+        case OP_AUTO_MEMBER: {
+            int size     = chunk_opcode_size(instruction, chunk, offset);
+            int fieldIdx = read_const_operand(chunk, offset, 0);
+            int classIdx = read_const_operand(chunk, offset, 1);
+            printf("%-16s field=%d '%s' class=%d '%s'\n",
+                   "OP_AUTO_MEMBER",
+                   fieldIdx, const_operand_text(chunk, fieldIdx),
+                   classIdx, const_operand_text(chunk, classIdx));
+            return offset + size;
+        }
         case OP_MARK_CLASS_KIND: return byte_instruction("OP_MARK_CLASS_KIND", chunk, offset);
         case OP_ITER_BEGIN:      return simple_instruction("OP_ITER_BEGIN", offset);
         case OP_ITER_TRACK_KEY:  return simple_instruction("OP_ITER_TRACK_KEY", offset);

@@ -6,8 +6,8 @@
 TestModeHeadless(Vrai)
 
 bTableFocusPrete est un booléen = Faux
-nEntree_obs est un entier = -1
-nSortie_obs est un entier = -1
+nEntree_obs      est un entier  = -1
+nSortie_obs      est un entier  = -1
 
 PROCEDURE cb_evt_table_focus_prete()
 	bTableFocusPrete = Vrai

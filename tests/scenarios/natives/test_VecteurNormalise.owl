@@ -5,9 +5,9 @@
 // Normaliser un Vecteur produit un nouveau Vecteur de même direction dont
 // la magnitude vaut exactement 1.0.
 PROCEDURE PUBLIQUE scenario_normalisation_magnitude_unitaire()
-	v est un Vecteur = [3.0, 4.0]
-	vNormalisé est un Vecteur = VecteurNormalise(v)
-	nMagnitudeRésultat est un réel = VecteurMagnitude(vNormalisé)
+	v                  est un Vecteur = [3.0, 4.0]
+	vNormalisé         est un Vecteur = VecteurNormalise(v)
+	nMagnitudeRésultat est un réel    = VecteurMagnitude(vNormalisé)
 	dbgVérifieVrai(Abs(nMagnitudeRésultat - 1.0) < 0.0001, "Magnitude du Vecteur normalisé = 1.0")
 FIN
 
@@ -15,9 +15,9 @@ FIN
 // La méthode fluente .Normalise() produit exactement le même résultat que
 // la native préfixée.
 PROCEDURE PUBLIQUE scenario_fluent_equivalent_natif()
-	v est un Vecteur = [3.0, 4.0]
+	v          est un Vecteur = [3.0, 4.0]
 	vViaFluent est un Vecteur = v.Normalise()
-	vViaNatif est un Vecteur = VecteurNormalise(v)
+	vViaNatif  est un Vecteur = VecteurNormalise(v)
 	dbgVérifieVrai(Abs(vViaFluent[1] - vViaNatif[1]) < 0.0001, "v.Normalise()[1] == VecteurNormalise(v)[1]")
 	dbgVérifieVrai(Abs(vViaFluent[2] - vViaNatif[2]) < 0.0001, "v.Normalise()[2] == VecteurNormalise(v)[2]")
 FIN
@@ -26,8 +26,8 @@ FIN
 // La forme anglaise VectorNormalize / .Normalize désigne la même
 // opération.
 PROCEDURE PUBLIQUE scenario_formes_anglaises()
-	v est un Vecteur = [3.0, 4.0]
-	vNatifEN est un Vecteur = VectorNormalize(v)
+	v         est un Vecteur = [3.0, 4.0]
+	vNatifEN  est un Vecteur = VectorNormalize(v)
 	vFluentEN est un Vecteur = v.Normalize()
 	dbgVérifieVrai(Abs(VecteurMagnitude(vNatifEN) - 1.0) < 0.0001, "VectorNormalize(v) a une magnitude 1.0")
 	dbgVérifieVrai(Abs(VecteurMagnitude(vFluentEN) - 1.0) < 0.0001, "v.Normalize() a une magnitude 1.0")

@@ -1,0 +1,12 @@
+// Non-regression  : AUTRE en position reelle de mot-cle (branche
+// defaut d'un SELON) reste canonise, meme ecrit en minuscule/casse libre.
+// A distinguer du cas RED (canon_classe_methode_mot_cle_reserve) ou AUTRE
+// est un identifiant user declare (methode/champ) qui doit garder sa forme.
+
+n est un entier = 3
+SELON n
+	CAS 1 :
+		Trace("un")
+	autre cas :
+		Trace("autre")
+FIN

@@ -6,7 +6,7 @@
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PUBLIQUE scenario_mesure_simple()
-	img est une Image
+	img      est une Image
 	nHauteur est un entier
 
 	// Préparer l'image avec une police chargée
@@ -23,10 +23,10 @@ PROCEDURE PUBLIQUE scenario_mesure_simple()
 FIN
 
 PROCEDURE PUBLIQUE scenario_centrage_vertical()
-	img est une Image
+	img           est une Image
 	nHauteurImage est un entier = 200
 	nHauteurTexte est un entier
-	nY est un entier
+	nY            est un entier
 
 	// Usage typique : centrer un texte verticalement dans une image
 	img = dCréeImage(400, nHauteurImage)
@@ -44,10 +44,10 @@ PROCEDURE PUBLIQUE scenario_centrage_vertical()
 FIN
 
 PROCEDURE PUBLIQUE scenario_hauteur_independante_du_texte()
-	img est une Image
+	img           est une Image
 	nHauteurCourt est un entier
-	nHauteurLong est un entier
-	nHauteurVide est un entier
+	nHauteurLong  est un entier
+	nHauteurVide  est un entier
 
 	// La hauteur dépend de la police, pas du contenu textuel
 	img = dCréeImage(400, 100)
@@ -69,9 +69,9 @@ FIN
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PRIVÉE scenario_edge_sans_police()
-	img est une Image
+	img      est une Image
 	nHauteur est un entier
-	bErr est un booléen
+	bErr     est un booléen
 
 	// Sans police chargée, la mesure échoue avec erreur posée
 	img = dCréeImage(200, 100)
@@ -87,7 +87,7 @@ PROCEDURE PRIVÉE scenario_edge_sans_police()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_taille_police_influence()
-	img est une Image
+	img    est une Image
 	nPetit est un entier
 	nGrand est un entier
 

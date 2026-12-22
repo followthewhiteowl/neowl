@@ -60,10 +60,10 @@ FIN
 // tc = -1.0*3.0 + 2.0*(-4.0) = -3.0 - 8.0 = -11.0
 PROCEDURE PRIVÉE scenario_edge_valeurs_negatives()
 	ta est un Tenseur = Tenseur([-1.0, 2.0])
-	tb est un Tenseur = Tenseur([3.0,-4.0])
+	tb est un Tenseur = Tenseur([3.0, -4.0])
 	tc est un Tenseur = ta.ProduitMatriciel(tb)
 	tc.Rétropropage()
-	dbgVérifieEgalité(tc..Valeur[1],-11.0, "-1.0*3.0 + 2.0*(-4.0) = -11.0")
+	dbgVérifieEgalité(tc..Valeur[1], -11.0, "-1.0*3.0 + 2.0*(-4.0) = -11.0")
 	dbgVérifieEgalité(ta..Gradient[1], 3.0, "dC/dta[1] = tb[1] = 3.0")
 	dbgVérifieEgalité(tb..Gradient[2], 2.0, "dC/dtb[2] = ta[2] = 2.0")
 FIN

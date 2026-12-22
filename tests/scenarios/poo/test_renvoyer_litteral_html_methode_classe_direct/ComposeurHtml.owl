@@ -1,0 +1,8 @@
+// Classe dont une méthode renvoie directement un littéral composé (sans
+// passer par une variable intermédiaire typée).
+ComposeurHtml est une Classe
+PUBLIC
+	PROCEDURE RenvoieDirect() : HtmlNœud
+		RENVOYER {Balise = "p", Enfants = ["x"]}
+	FIN
+FIN

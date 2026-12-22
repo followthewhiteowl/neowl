@@ -1,0 +1,24 @@
+// Premier maillon d'un cycle de membres-objets entre deux classes : A a un
+// membre non-nullable vers B, B a un membre nullable vers A. Le cote
+// nullable casse le cycle, A doit se construire sans recursion infinie.
+XzNoeudA est une Classe
+PUBLIC
+	sLabel  est une chaîne
+	oEnfant est un XzNoeudB
+
+	PROCEDURE Constructeur()
+		:sLabel = "A"
+	FIN
+
+	PROCEDURE LitLabel() : chaîne
+		RENVOYER :sLabel
+	FIN
+
+	PROCEDURE LitLabelEnfant() : chaîne
+		RENVOYER :oEnfant.LitLabel()
+	FIN
+
+	PROCEDURE EnfantParentEstNull() : booléen
+		RENVOYER :oEnfant.ParentEstNull()
+	FIN
+FIN

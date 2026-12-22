@@ -32,6 +32,14 @@ REPO="$WORK/repo"
 case "$WORK" in "$HOME"/*) : ;; *) echo "FATAL: OWL_LINUX_WORKDIR doit etre sous \$HOME (recu: $WORK)"; exit 2 ;; esac
 mkdir -p "$WORK"
 
+# CMake pinne (vendor/cmake via setup_cmake.sh, cf ) : le build musl
+# (build_owl_musl.sh) ET la batterie (run_all_checks.sh) doivent utiliser le
+# meme CMake que celui qui connait le clang 21 de zig. L'apt WSL2 (3.28.3) ne
+# le connait pas -> configure froide cassee. On resout une fois ici et on
+# exporte : le build (ligne build_owl_musl) et les checks (ligne --skip) heritent.
+export OWL_CMAKE="${OWL_CMAKE:-$(bash "$MOUNT_ROOT/scripts/setup_cmake.sh" --print-bin)}"
+[ -x "$OWL_CMAKE" ] || { echo "FATAL: cmake pinne introuvable ($OWL_CMAKE)"; exit 2; }
+
 # --- Verrou : serialise les runs (build dir + work partages) ------------------
 exec 9>"$WORK/.lock"
 if ! flock -n 9; then
@@ -83,7 +91,7 @@ done
 # --- 4. Batterie -------------------------------------------------------------
 # Checks GUARDES sur Linux (tournent sur le gate Windows). A reduire au fil des
 # tickets de finition (cf. ) :
-GUARD="build"                                                               # binaires pre-copies
+GUARD="build,build-freshness"                                               # binaires pre-copies (pas de build.ninja dans le clone)
 GUARD="$GUARD,net,dap-tests"      # ecarts owl-code profonds (fmt-stability* un-guardes )
 # ce-workdir-isolation un-guarde ( : offset tz deterministe cross-OS, )
 GUARD="$GUARD,cfg-relocatable"    # propriete RELEASE (cfg sans chemin absolu) ; le dev build linke _local/ en absolu -> N/A dev loop

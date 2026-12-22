@@ -26,36 +26,36 @@ FEN_CanvasAnime est une Fenêtre
 	tTimer est un Timer
 
 	PROCEDURE FinInitialisation()
-		PROCEDURE ActionTic()
-			nFrame += 1
+	PROCEDURE ActionTic()
+		nFrame += 1
 
-			// Position et couleur dérivées du numéro de frame : chaque tic
-			// produit un état d'image différent dans le même Champ Image.
-			xPos est un entier = 5 + (nFrame * 10)
-			couleurFrame est un entier = RVB(nFrame * 40, 0, 255 - (nFrame * 20))
+		// Position et couleur dérivées du numéro de frame : chaque tic
+		// produit un état d'image différent dans le même Champ Image.
+		xPos         est un entier = 5 + (nFrame * 10)
+		couleurFrame est un entier = RVB(nFrame * 40, 0, 255 - (nFrame * 20))
 
-			// dDébutDessin (option dEffacer par défaut) efface la surface avant
-			// de retracer : le Champ Image est repeint de zéro à chaque tic.
-			dDébutDessin(IMG_Canvas)
-			dStylo(couleurFrame)
-			dRectangle(xPos, 20, xPos + 20, 60, couleurFrame)
+		// dDébutDessin (option dEffacer par défaut) efface la surface avant
+		// de retracer : le Champ Image est repeint de zéro à chaque tic.
+		dDébutDessin(IMG_Canvas)
+		dStylo(couleurFrame)
+		dRectangle(xPos, 20, xPos + 20, 60, couleurFrame)
 
-			// Pixel témoin au centre de la forme : signature de la frame
-			// courante, relue directement depuis la surface dessinée.
-			sig est un entier = dPixelCouleur(xPos + 10, 40)
+		// Pixel témoin au centre de la forme : signature de la frame
+		// courante, relue directement depuis la surface dessinée.
+		sig est un entier = dPixelCouleur(xPos + 10, 40)
 
-			dFinDessin(IMG_Canvas)
+		dFinDessin(IMG_Canvas)
 
-			callback_frame(nFrame, sig)
-		FIN
-
-		tTimer..Intervalle = 20
-		tTimer..Procédure  = ActionTic
-		tTimer..Répète     = Vrai
-		TimerDémarre(tTimer)
+		callback_frame(nFrame, sig)
 	FIN
 
-	PROCEDURE ArretTimer()
-		TimerArrête(tTimer)
-	FIN
+	tTimer..Intervalle = 20
+	tTimer..Procédure  = ActionTic
+	tTimer..Répète     = Vrai
+	TimerDémarre(tTimer)
+FIN
+
+PROCEDURE ArretTimer()
+	TimerArrête(tTimer)
+FIN
 FIN

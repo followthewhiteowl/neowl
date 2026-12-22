@@ -57,10 +57,10 @@ FIN
 // Les autres types courants passent de la même manière : booléen, date,
 // durée, réel, tableau.
 PROCEDURE scenario_types_courants()
-	bActif est un booléen = Vrai
-	dEcheance est une date = "20250101"
-	rTaux est un réel = 3.5
-	tCodes est un tableau de entiers = [1, 2, 3]
+	bActif    est un booléen            = Vrai
+	dEcheance est une date              = "20250101"
+	rTaux     est un réel               = 3.5
+	tCodes    est un tableau de entiers = [1, 2, 3]
 
 	Info(bActif, dEcheance, rTaux, tCodes)
 	dbgVérifieVrai(MockVérifieAppelé(mockInfoValeurs, 1))

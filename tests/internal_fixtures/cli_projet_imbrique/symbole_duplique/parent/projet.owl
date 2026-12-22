@@ -1,0 +1,7 @@
+// Frontière projet PARENT — contient une frontière imbriquée
+// sous sub/, qui doit rester une île isolée.
+AppParent est un Projet
+	PROPRIETES
+		Langues = [langueFrançais]
+	FIN
+FIN

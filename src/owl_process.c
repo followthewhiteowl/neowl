@@ -283,8 +283,73 @@ static HANDLE open_null_handle(void) {
                        OPEN_EXISTING, 0, NULL);
 }
 
+/* Lancement detache (fire-and-forget) : DETACHED_PROCESS, stdio -> NUL, aucun
+ * pipe, aucune attente. Rend 0 si CreateProcessW a abouti (res->pid =
+ * dwProcessId), -1 sinon. Les handles du process sont fermes aussitot : l'enfant
+ * survit au host. */
+static int run_detached_win(const OwlProcSpec* spec, OwlProcResult* res) {
+    wchar_t* appW      = resolve_program_w(spec);
+    wchar_t* cmdW      = NULL;
+    wchar_t* envBlockW = NULL;
+    wchar_t* cwdW      = NULL;
+    HANDLE   nullH     = INVALID_HANDLE_VALUE;
+    int      rc        = -1;
+
+    if (!appW) goto done;
+
+    ByteBuf cmd; bb_init(&cmd);
+    append_quoted(&cmd, spec->program);
+    for (int i = 0; i < spec->argc; i++) {
+        bb_push(&cmd, ' ');
+        append_quoted(&cmd, spec->argv[i]);
+    }
+    bb_push(&cmd, '\0');
+    if (!cmd.data) goto done;
+    cmdW = utf8_to_wide(cmd.data);
+    free(cmd.data);
+    if (!cmdW) goto done;
+
+    envBlockW = build_env_block_w(spec);
+    cwdW = utf8_to_wide(spec->cwd);
+
+    nullH = open_null_handle();   /* heritable : partage stdin/stdout/stderr */
+
+    STARTUPINFOW si;
+    memset(&si, 0, sizeof(si));
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput  = nullH;
+    si.hStdOutput = nullH;
+    si.hStdError  = nullH;
+
+    PROCESS_INFORMATION pi;
+    memset(&pi, 0, sizeof(pi));
+
+    DWORD creationFlags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+                        | (envBlockW ? CREATE_UNICODE_ENVIRONMENT : 0);
+    BOOL ok = CreateProcessW(appW, cmdW, NULL, NULL,
+                             TRUE, creationFlags, envBlockW, cwdW, &si, &pi);
+    if (ok) {
+        res->launched = 1;
+        res->pid = (long)pi.dwProcessId;
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+        rc = 0;
+    }
+
+done:
+    if (nullH != INVALID_HANDLE_VALUE && nullH != NULL) CloseHandle(nullH);
+    free(appW);
+    free(cmdW);
+    free(envBlockW);
+    free(cwdW);
+    return rc;
+}
+
 int owl_process_run(const OwlProcSpec* spec, OwlProcResult* res) {
     memset(res, 0, sizeof(*res));
+
+    if (spec->detached) return run_detached_win(spec, res);
 
     SECURITY_ATTRIBUTES sa;
     sa.nLength = sizeof(sa);
@@ -488,8 +553,106 @@ static void set_nonblock(int fd) {
     if (fl >= 0) fcntl(fd, F_SETFL, fl | O_NONBLOCK);
 }
 
+/* Lancement detache (fire-and-forget) : double-fork + setsid pour reparenter le
+ * vrai process (petit-fils) a init, zero zombie cote host (l'intermediaire est
+ * reape ici). Le PID du petit-fils remonte par un pipe ; un second pipe CLOEXEC
+ * signale un echec d'execvp (errno). Rend 0 si le spawn a abouti (res->pid =
+ * petit-fils), -1 sinon. stdio de l'enfant -> /dev/null. */
+static int run_detached_posix(const OwlProcSpec* spec, OwlProcResult* res) {
+    int pidPipe[2] = {-1,-1};   /* petit-fils -> parent : son PID */
+    int errRep[2]  = {-1,-1};   /* petit-fils -> parent : errno d'execvp (CLOEXEC) */
+
+    if (pipe(pidPipe) != 0) return -1;
+    if (pipe(errRep) != 0) {
+        close(pidPipe[0]); close(pidPipe[1]);
+        return -1;
+    }
+    fcntl(errRep[1], F_SETFD, FD_CLOEXEC);
+
+    pid_t mid = fork();
+    if (mid < 0) {
+        close(pidPipe[0]); close(pidPipe[1]);
+        close(errRep[0]);  close(errRep[1]);
+        return -1;
+    }
+
+    if (mid == 0) {
+        /* ---- intermediaire ---- */
+        close(pidPipe[0]);
+        close(errRep[0]);
+        setsid();   /* nouvelle session : detache du terminal de controle */
+
+        pid_t gc = fork();
+        if (gc < 0) {
+            pid_t none = -1;
+            (void)!write(pidPipe[1], &none, sizeof(none));
+            _exit(127);
+        }
+        if (gc == 0) {
+            /* ---- petit-fils : le vrai process detache ---- */
+            close(pidPipe[1]);   /* pas de PID a ecrire depuis le petit-fils */
+            if (spec->cwd && spec->cwd[0]) {
+                if (chdir(spec->cwd) != 0) {
+                    int e = errno; (void)!write(errRep[1], &e, sizeof(e)); _exit(127);
+                }
+            }
+            int devnull = open("/dev/null", O_RDWR);
+            if (devnull >= 0) {
+                dup2(devnull, STDIN_FILENO);
+                dup2(devnull, STDOUT_FILENO);
+                dup2(devnull, STDERR_FILENO);
+                if (devnull > STDERR_FILENO) close(devnull);
+            }
+            for (int i = 0; i < spec->envCount; i++) {
+                setenv(spec->envKeys[i], spec->envVals[i] ? spec->envVals[i] : "", 1);
+            }
+            char** av = (char**)malloc((size_t)(spec->argc + 2) * sizeof(char*));
+            if (!av) { int e = ENOMEM; (void)!write(errRep[1], &e, sizeof(e)); _exit(127); }
+            av[0] = (char*)spec->program;
+            for (int i = 0; i < spec->argc; i++) av[i + 1] = (char*)spec->argv[i];
+            av[spec->argc + 1] = NULL;
+            execvp(spec->program, av);
+            { int e = errno; (void)!write(errRep[1], &e, sizeof(e)); }
+            _exit(127);
+        }
+
+        /* intermediaire : transmet le PID du petit-fils puis sort (reape ici). */
+        (void)!write(pidPipe[1], &gc, sizeof(gc));
+        _exit(0);
+    }
+
+    /* ---- parent ---- */
+    close(pidPipe[1]); pidPipe[1] = -1;
+    close(errRep[1]);  errRep[1]  = -1;
+
+    int st; waitpid(mid, &st, 0);   /* reape l'intermediaire : zero zombie */
+
+    pid_t gcPid = 0;
+    ssize_t rp = read(pidPipe[0], &gcPid, sizeof(gcPid));
+    close(pidPipe[0]); pidPipe[0] = -1;
+
+    /* read bloquant jusqu'a l'exec du petit-fils : CLOEXEC ferme errRep[1] au
+     * succes (EOF, r==0) ; en cas d'echec execvp, errno y est ecrit (r>0). */
+    int childErrno = 0;
+    ssize_t re = read(errRep[0], &childErrno, sizeof(childErrno));
+    close(errRep[0]); errRep[0] = -1;
+
+    if (rp != (ssize_t)sizeof(gcPid) || gcPid <= 0 || re == (ssize_t)sizeof(childErrno)) {
+        res->launched = 0;
+        return -1;
+    }
+
+    res->launched = 1;
+    res->pid = (long)gcPid;
+    res->exitCode = 0;
+    res->timedOut = 0;
+    return 0;
+}
+
 int owl_process_run(const OwlProcSpec* spec, OwlProcResult* res) {
     memset(res, 0, sizeof(*res));
+
+    if (spec->detached) return run_detached_posix(spec, res);
 
     int outP[2] = {-1,-1}, errP[2] = {-1,-1}, inP[2] = {-1,-1};
     int errReport[2] = {-1,-1};   /* pipe CLOEXEC : errno d'execvp */

@@ -6,11 +6,11 @@
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PUBLIQUE scenario_flou_defaut_image_complete()
-	img est une Image
-	couleurRouge est un entier = RVB(200, 0, 0)
-	couleurAvant est un entier
+	img                est une Image
+	couleurRouge       est un entier   = RVB(200, 0, 0)
+	couleurAvant       est un entier
 	couleurApresEntier est un entier
-	couleurApres est une Couleur
+	couleurApres       est une Couleur
 
 	// Appliquer flou avec rayon par defaut (5) sur image unie
 	img          = dCréeImage(50, 50, couleurRouge)
@@ -30,10 +30,10 @@ PROCEDURE PUBLIQUE scenario_flou_defaut_image_complete()
 FIN
 
 PROCEDURE PUBLIQUE scenario_flou_rayon_explicite_grand()
-	img est une Image
-	couleurVert est un entier = RVB(0, 220, 0)
+	img                    est une Image
+	couleurVert            est un entier   = RVB(0, 220, 0)
 	couleurDominanteEntier est un entier
-	couleurDominante est une Couleur
+	couleurDominante       est une Couleur
 
 	// Appliquer flou avec rayon large (20) sur image unie verte
 	img = dCréeImage(80, 80, couleurVert)
@@ -46,10 +46,10 @@ PROCEDURE PUBLIQUE scenario_flou_rayon_explicite_grand()
 FIN
 
 PROCEDURE PUBLIQUE scenario_flou_rayon_petit()
-	img est une Image
-	couleurBleu est un entier = RVB(0, 0, 230)
+	img                    est une Image
+	couleurBleu            est un entier   = RVB(0, 0, 230)
 	couleurDominanteEntier est un entier
-	couleurDominante est une Couleur
+	couleurDominante       est une Couleur
 
 	// Appliquer flou avec rayon petit (2) sur image unie bleue
 	img = dCréeImage(60, 60, couleurBleu)
@@ -62,19 +62,19 @@ PROCEDURE PUBLIQUE scenario_flou_rayon_petit()
 FIN
 
 PROCEDURE PUBLIQUE scenario_flou_image_avec_contraste()
-	img est une Image
-	couleurRouge est un entier = RVB(255, 0, 0)
-	couleurBleu est un entier = RVB(0, 0, 255)
+	img                      est une Image
+	couleurRouge             est un entier   = RVB(255, 0, 0)
+	couleurBleu              est un entier   = RVB(0, 0, 255)
 	couleurAvantGaucheEntier est un entier
-	couleurAvantDroitEntier est un entier
-	couleurAvantGauche est une Couleur
-	couleurAvantDroit est une Couleur
+	couleurAvantDroitEntier  est un entier
+	couleurAvantGauche       est une Couleur
+	couleurAvantDroit        est une Couleur
 	couleurApresGaucheEntier est un entier
-	couleurApresDroitEntier est un entier
-	couleurApresGauche est une Couleur
-	couleurApresDroit est une Couleur
-	deltaR est un entier
-	deltaB est un entier
+	couleurApresDroitEntier  est un entier
+	couleurApresGauche       est une Couleur
+	couleurApresDroit        est une Couleur
+	deltaR                   est un entier
+	deltaB                   est un entier
 
 	// Créer image moitié rouge, moitié bleue (contraste net)
 	img = dCréeImage(100, 50, couleurRouge)
@@ -107,7 +107,7 @@ PROCEDURE PUBLIQUE scenario_flou_image_avec_contraste()
 FIN
 
 PROCEDURE PUBLIQUE scenario_flou_sans_effet_rayon_zero()
-	img est une Image
+	img          est une Image
 	couleurJaune est un entier = RVB(255, 255, 0)
 	couleurAvant est un entier
 	couleurApres est un entier
@@ -123,13 +123,13 @@ PROCEDURE PUBLIQUE scenario_flou_sans_effet_rayon_zero()
 FIN
 
 PROCEDURE PUBLIQUE scenario_flou_images_multiples_independance()
-	img1 est une Image
-	img2 est une Image
-	couleurRouge est un entier = RVB(255, 0, 0)
-	couleurVert est un entier = RVB(0, 255, 0)
+	img1                est une Image
+	img2                est une Image
+	couleurRouge        est un entier   = RVB(255, 0, 0)
+	couleurVert         est un entier   = RVB(0, 255, 0)
 	couleur1ApresEntier est un entier
 	couleur2ApresEntier est un entier
-	couleur1Apres est une Couleur
+	couleur1Apres       est une Couleur
 
 	// Appliquer flou sur img1 uniquement, img2 non affectée
 	img1 = dCréeImage(50, 50, couleurRouge)
@@ -151,8 +151,8 @@ FIN
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PRIVÉE scenario_flou_image_1x1_invariant()
-	img est une Image
-	couleurCyan est un entier = RVB(0, 200, 200)
+	img          est une Image
+	couleurCyan  est un entier = RVB(0, 200, 200)
 	couleurAvant est un entier
 	couleurApres est un entier
 
@@ -167,10 +167,10 @@ PROCEDURE PRIVÉE scenario_flou_image_1x1_invariant()
 FIN
 
 PROCEDURE PRIVÉE scenario_flou_rayon_tres_large()
-	img est une Image
-	couleurMagenta est un entier = RVB(255, 0, 255)
+	img                    est une Image
+	couleurMagenta         est un entier   = RVB(255, 0, 255)
 	couleurDominanteEntier est un entier
-	couleurDominante est une Couleur
+	couleurDominante       est une Couleur
 
 	// Rayon tres large (100) sur image moyenne (60x60) : convergence moyenne
 	img = dCréeImage(60, 60, couleurMagenta)
@@ -185,10 +185,10 @@ PROCEDURE PRIVÉE scenario_flou_rayon_tres_large()
 FIN
 
 PROCEDURE PRIVÉE scenario_flou_image_transparente()
-	img est une Image
-	couleurSemiRouge est un entier
+	img                    est une Image
+	couleurSemiRouge       est un entier
 	couleurDominanteEntier est un entier
-	couleurDominante est une Couleur
+	couleurDominante       est une Couleur
 
 	// Flou sur image avec canal alpha (pas de RVBA dans registry OWL, skip)
 	// RVB ne gère pas alpha, on crée une couleur avec opacité manuelle
@@ -203,10 +203,10 @@ PROCEDURE PRIVÉE scenario_flou_image_transparente()
 FIN
 
 PROCEDURE PRIVÉE scenario_flou_rayon_negatif_erreur()
-	img est une Image
+	img         est une Image
 	couleurBleu est un entier = RVB(0, 0, 255)
-	avantFlou est un entier
-	apresFlou est un entier
+	avantFlou   est un entier
+	apresFlou   est un entier
 
 	// Rayon negatif : comportement non-specifie (probablement clamp ou erreur)
 	// On teste qu'aucun crash ne survient, pas d'assertion forte
@@ -214,7 +214,7 @@ PROCEDURE PRIVÉE scenario_flou_rayon_negatif_erreur()
 	avantFlou = CouleurDominanteImage(img)
 
 	// Appel avec rayon négatif (comportement indéterminé, on vérifie juste pas de crash)
-	dFlou(img,-5)
+	dFlou(img, -5)
 
 	apresFlou = CouleurDominanteImage(img)
 	// Si rayon négatif clamp à 0 : aucun effet attendu

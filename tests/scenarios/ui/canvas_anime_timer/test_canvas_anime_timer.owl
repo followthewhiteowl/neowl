@@ -9,9 +9,9 @@
 // observable en test automatisé.
 
 gCanvasNbFrames est un entier = 0
-gCanvasSig1 est un entier = -1
-gCanvasSig2 est un entier = -1
-gCanvasSig3 est un entier = -1
+gCanvasSig1     est un entier = -1
+gCanvasSig2     est un entier = -1
+gCanvasSig3     est un entier = -1
 
 // Appelée par la fenêtre à chaque tic du Timer, avec le numéro de frame et la
 // signature pixel relue après le repaint. On mémorise les trois premières.
@@ -28,9 +28,9 @@ PROCEDURE PUBLIQUE scenario_canvas_repeint_trois_frames_distinctes()
 	TestModeHeadless(Faux)
 
 	gCanvasNbFrames = 0
-	gCanvasSig1 = -1
-	gCanvasSig2 = -1
-	gCanvasSig3 = -1
+	gCanvasSig1     = -1
+	gCanvasSig2     = -1
+	gCanvasSig3     = -1
 
 	OuvreSoeur(FEN_CanvasAnime)
 

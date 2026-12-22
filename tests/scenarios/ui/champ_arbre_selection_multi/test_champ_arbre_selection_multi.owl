@@ -49,7 +49,7 @@ PROCEDURE PRIVÉE scenario_edge_arbre_multi_select_rang_zero_ou_negatif()
 	ArbreSelectPlus(ARBRE_Multi, "Racine" + TAB + "A")
 
 	dbgVérifieEgalité(ArbreSelect(ARBRE_Multi, Faux, 0), "", "rang 0 renvoie une chaîne vide")
-	dbgVérifieEgalité(ArbreSelect(ARBRE_Multi, Faux,-1), "", "rang négatif renvoie une chaîne vide")
+	dbgVérifieEgalité(ArbreSelect(ARBRE_Multi, Faux, -1), "", "rang négatif renvoie une chaîne vide")
 
 	Ferme(FEN_ArbreSelectionMulti)
 FIN

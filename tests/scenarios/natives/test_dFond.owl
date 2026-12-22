@@ -6,9 +6,9 @@
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PUBLIQUE scenario_fond_plein_rectangle()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurVert est un entier = RVB(0, 255, 0)
+	img            est un Image
+	couleurBlanc   est un entier = RVB(255, 255, 255)
+	couleurVert    est un entier = RVB(0, 255, 0)
 	pixelInterieur est un entier
 
 	// Fond vert uni : un rectangle dessiné prendra ce fond
@@ -24,10 +24,10 @@ PROCEDURE PUBLIQUE scenario_fond_plein_rectangle()
 FIN
 
 PROCEDURE PUBLIQUE scenario_fond_transparent_rectangle()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
 	couleurRouge est un entier = RVB(255, 0, 0)
-	pixelCentre est un entier
+	pixelCentre  est un entier
 
 	// Fond transparent : le rectangle aura un contour mais pas de remplissage
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -44,13 +44,13 @@ PROCEDURE PUBLIQUE scenario_fond_transparent_rectangle()
 FIN
 
 PROCEDURE PUBLIQUE scenario_fond_hachure_horizontal()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurBleu est un entier = RVB(0, 0, 255)
-	pixelA est un entier
-	pixelB est un entier
-	pixelC est un entier
-	pixelD est un entier
+	couleurBleu  est un entier = RVB(0, 0, 255)
+	pixelA       est un entier
+	pixelB       est un entier
+	pixelC       est un entier
+	pixelD       est un entier
 
 	// Fond hachuré horizontal (type 0) : rectangle avec hachures horizontales bleues
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -68,13 +68,13 @@ PROCEDURE PUBLIQUE scenario_fond_hachure_horizontal()
 FIN
 
 PROCEDURE PUBLIQUE scenario_fond_hachure_vertical()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
+	img            est un Image
+	couleurBlanc   est un entier = RVB(255, 255, 255)
 	couleurMagenta est un entier = RVB(255, 0, 255)
-	pixelA est un entier
-	pixelB est un entier
-	pixelC est un entier
-	pixelD est un entier
+	pixelA         est un entier
+	pixelB         est un entier
+	pixelC         est un entier
+	pixelD         est un entier
 
 	// Fond hachuré vertical (type 1)
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -92,13 +92,13 @@ PROCEDURE PUBLIQUE scenario_fond_hachure_vertical()
 FIN
 
 PROCEDURE PUBLIQUE scenario_fond_hachure_croise()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurCyan est un entier = RVB(0, 255, 255)
-	pixelA est un entier
-	pixelB est un entier
-	pixelC est un entier
-	pixelD est un entier
+	couleurCyan  est un entier = RVB(0, 255, 255)
+	pixelA       est un entier
+	pixelB       est un entier
+	pixelC       est un entier
+	pixelD       est un entier
 
 	// Fond hachuré croisé (type 4) : dense, doit bien se voir
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -120,10 +120,10 @@ FIN
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PRIVÉE scenario_fond_opacite_nulle()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
 	couleurRouge est un entier = RVB(255, 0, 0)
-	pixelCentre est un entier
+	pixelCentre  est un entier
 
 	// Opacité 0 (totalement transparent) : le fond ne doit pas apparaître
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -138,10 +138,10 @@ PROCEDURE PRIVÉE scenario_fond_opacite_nulle()
 FIN
 
 PROCEDURE PRIVÉE scenario_fond_opacite_partielle()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurVert est un entier = RVB(0, 255, 0)
-	pixelCentre est un entier
+	couleurVert  est un entier = RVB(0, 255, 0)
+	pixelCentre  est un entier
 
 	// Opacité 128 (50%) : le fond doit être semi-transparent, visible mais atténué
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -156,10 +156,10 @@ PROCEDURE PRIVÉE scenario_fond_opacite_partielle()
 FIN
 
 PROCEDURE PRIVÉE scenario_fond_opacite_totale()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurBleu est un entier = RVB(0, 0, 255)
-	pixelCentre est un entier
+	couleurBleu  est un entier = RVB(0, 0, 255)
+	pixelCentre  est un entier
 
 	// Opacité 255 (100%, opacité complète)
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -174,11 +174,11 @@ PROCEDURE PRIVÉE scenario_fond_opacite_totale()
 FIN
 
 PROCEDURE PRIVÉE scenario_fond_multiples_appels_successifs()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
 	couleurRouge est un entier = RVB(255, 0, 0)
-	couleurVert est un entier = RVB(0, 255, 0)
-	pixelCentre est un entier
+	couleurVert  est un entier = RVB(0, 255, 0)
+	pixelCentre  est un entier
 
 	// Changer le fond plusieurs fois : seul le dernier doit être actif
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -194,11 +194,11 @@ PROCEDURE PRIVÉE scenario_fond_multiples_appels_successifs()
 FIN
 
 PROCEDURE PRIVÉE scenario_fond_persistant_entre_rectangles()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
 	couleurJaune est un entier = RVB(255, 255, 0)
-	pixel1 est un entier
-	pixel2 est un entier
+	pixel1       est un entier
+	pixel2       est un entier
 
 	// Le fond défini par dFond persiste pour plusieurs rectangles successifs
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -216,13 +216,13 @@ PROCEDURE PRIVÉE scenario_fond_persistant_entre_rectangles()
 FIN
 
 PROCEDURE PRIVÉE scenario_fond_hachure_diagonal_60()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
+	img           est un Image
+	couleurBlanc  est un entier = RVB(255, 255, 255)
 	couleurOrange est un entier = RVB(255, 165, 0)
-	pixelA est un entier
-	pixelB est un entier
-	pixelC est un entier
-	pixelD est un entier
+	pixelA        est un entier
+	pixelB        est un entier
+	pixelC        est un entier
+	pixelD        est un entier
 
 	// Hachures diagonales 60° (type 2)
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -240,13 +240,13 @@ PROCEDURE PRIVÉE scenario_fond_hachure_diagonal_60()
 FIN
 
 PROCEDURE PRIVÉE scenario_fond_hachure_diagonal_120()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
+	img           est un Image
+	couleurBlanc  est un entier = RVB(255, 255, 255)
 	couleurViolet est un entier = RVB(238, 130, 238)
-	pixelA est un entier
-	pixelB est un entier
-	pixelC est un entier
-	pixelD est un entier
+	pixelA        est un entier
+	pixelB        est un entier
+	pixelC        est un entier
+	pixelD        est un entier
 
 	// Hachures diagonales 120° (type 3)
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -264,13 +264,13 @@ PROCEDURE PRIVÉE scenario_fond_hachure_diagonal_120()
 FIN
 
 PROCEDURE PRIVÉE scenario_fond_hachure_diagonal_croise()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
+	img           est un Image
+	couleurBlanc  est un entier = RVB(255, 255, 255)
 	couleurMarron est un entier = RVB(165, 42, 42)
-	pixelA est un entier
-	pixelB est un entier
-	pixelC est un entier
-	pixelD est un entier
+	pixelA        est un entier
+	pixelB        est un entier
+	pixelC        est un entier
+	pixelD        est un entier
 
 	// Hachures diagonales croisées (type 5)
 	img = dCréeImage(100, 100, couleurBlanc)

@@ -1,0 +1,11 @@
+//  — non-régression : une méthode de classe SANS type de retour
+// déclaré qui tente RENVOYER {littéral} doit CONTINUER à être refusée avec
+// le message canon « sans type cible ». Le fix qui propage le type de
+// retour de la méthode comme type-cible du littéral ne doit pas s'appliquer
+// quand il n'y a justement pas de type de retour à propager.
+ComposeurSansType est une Classe
+PUBLIC
+	PROCEDURE RenvoieSansType()
+		RENVOYER {Balise = "p", Enfants = ["x"]}
+	FIN
+FIN

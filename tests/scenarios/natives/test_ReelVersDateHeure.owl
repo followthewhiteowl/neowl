@@ -5,8 +5,8 @@
 // Cas canonique : conversion d'un réel en dateheure (format exact dépend de
 // l'implémentation runtime, on vérifie juste que le résultat est non-vide).
 PROCEDURE scenario_reel_vers_dateheure_defaut()
-	dh est une dateheure = RéelVersDateHeure(44000.5)
-	sCast est une chaîne = dh
+	dh    est une dateheure = RéelVersDateHeure(44000.5)
+	sCast est une chaîne    = dh
 	dbgVérifieVrai(Taille(sCast) > 0, "réel valide retourne dateheure non vide")
 FIN
 

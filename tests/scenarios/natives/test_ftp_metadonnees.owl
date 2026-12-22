@@ -47,7 +47,7 @@ PROCEDURE PUBLIQUE scenario_taille_fichier_introuvable_retourne_moins_un()
 
 	nTaille est un entier = FTPTaille(cnx, "/depot/absent.zip")
 
-	dbgVérifieEgalité(nTaille,-1, "fichier introuvable signalé par -1")
+	dbgVérifieEgalité(nTaille, -1, "fichier introuvable signalé par -1")
 
 	mockTaille.Desactive()
 FIN
@@ -301,7 +301,7 @@ PROCEDURE PRIVÉE scenario_edge_date_creation_distincte_de_modification()
 	mockDate.Quand().Avec(MockTout, MockTout, ftpCréation).Retourne(ChaîneVersDate("20200101")).Active()
 	mockDate.Quand().Avec(MockTout, MockTout, ftpModification).Retourne(ChaîneVersDate("20260315")).Active()
 
-	dCreation est une date = FTPDate(cnx, "/depot/rapport.zip", ftpCréation)
+	dCreation     est une date = FTPDate(cnx, "/depot/rapport.zip", ftpCréation)
 	dModification est une date = FTPDate(cnx, "/depot/rapport.zip", ftpModification)
 
 	dbgVérifieEgalité(dCreation..Année, 2020, "date de création : année")

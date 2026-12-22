@@ -11,9 +11,9 @@
 // pour ce genre de contenu.
 PROCEDURE scenario_objet_simple()
 	sJSON est une chaîne = `{"nom":"Alice","age":32}`
-	j est un JSON = ChaîneVersJSON(sJSON)
-	sNom est une chaîne = j.Nom
-	nAge est un entier = j.age
+	j     est un JSON    = ChaîneVersJSON(sJSON)
+	sNom  est une chaîne = j.Nom
+	nAge  est un entier  = j.age
 	dbgVérifieEgalité(sNom, "Alice", "membre chaîne extrait")
 	dbgVérifieEgalité(nAge, 32, "membre entier extrait")
 FIN
@@ -24,7 +24,7 @@ FIN
 // intentionnelle, même si JavaScript indexe à partir de 0.
 PROCEDURE scenario_tableau()
 	sJSON est une chaîne = `[10,20,30]`
-	j est un JSON = ChaîneVersJSON(sJSON)
+	j     est un JSON    = ChaîneVersJSON(sJSON)
 	dbgVérifieEgalité(j[1], 10, "premier élément")
 	dbgVérifieEgalité(j[2], 20, "deuxième élément")
 	dbgVérifieEgalité(j[3], 30, "troisième élément")
@@ -35,8 +35,8 @@ FIN
 // pointée et d'index. La profondeur d'imbrication n'est pas limitée.
 PROCEDURE scenario_objet_imbrique()
 	sJSON est une chaîne = `{"user":{"nom":"Alice","tags":["admin","dev"]}}`
-	j est un JSON = ChaîneVersJSON(sJSON)
-	sNom est une chaîne = j.user.Nom
+	j     est un JSON    = ChaîneVersJSON(sJSON)
+	sNom  est une chaîne = j.user.Nom
 	sTag1 est une chaîne = j.user.tags[1]
 	dbgVérifieEgalité(sNom, "Alice", "membre objet imbriqué")
 	dbgVérifieEgalité(sTag1, "admin", "élément tableau imbriqué")
@@ -48,8 +48,8 @@ FIN
 // légèrement (whitespace, ordre des clés selon implémentation).
 PROCEDURE scenario_round_trip()
 	sOriginal est une chaîne = `{"a":1,"b":[2,3]}`
-	j est un JSON = ChaîneVersJSON(sOriginal)
-	sFinal est une chaîne = JSONVersChaîne(j, psdMinifie)
+	j         est un JSON    = ChaîneVersJSON(sOriginal)
+	sFinal    est une chaîne = JSONVersChaîne(j, psdMinifie)
 	dbgVérifieEgalité(sFinal, sOriginal, "round-trip sans perte")
 FIN
 
@@ -78,7 +78,7 @@ FIN
 // backtick mais utile dans les cas où un seul "..." sert à la fois de modèle
 // et de chaîne calculée.
 PROCEDURE scenario_input_avec_guillemets_owl()
-	j est un JSON = ChaîneVersJSON("{""produit"":""café""}")
+	j        est un JSON    = ChaîneVersJSON("{""produit"":""café""}")
 	sProduit est une chaîne = j.produit
 	dbgVérifieEgalité(sProduit, "café", "guillemets doublés parsés")
 FIN
@@ -107,7 +107,7 @@ FIN
 // correctement. De même pour un tableau vide. Les deux donnent un JSON dont
 // la sérialisation produit respectivement "{}" et "[]".
 PROCEDURE PRIVÉE scenario_structures_vides()
-	jObjet est un JSON = ChaîneVersJSON(`{}`)
+	jObjet   est un JSON = ChaîneVersJSON(`{}`)
 	jTableau est un JSON = ChaîneVersJSON(`[]`)
 	dbgVérifieEgalité(JSONVersChaîne(jObjet, psdMinifie), `{}`, "objet vide")
 	dbgVérifieEgalité(JSONVersChaîne(jTableau, psdMinifie), `[]`, "tableau vide")
@@ -148,7 +148,7 @@ FIN
 // pas préserver l'échappement (forme canonique = UTF-8 direct).
 PROCEDURE PRIVÉE scenario_echappement_unicode()
 	sJSON est une chaîne = `{"char":"A"}`
-	j est un JSON = ChaîneVersJSON(sJSON)
+	j     est un JSON    = ChaîneVersJSON(sJSON)
 	sChar est une chaîne = j.char
 	dbgVérifieEgalité(sChar, "A", "\\u0041 décodé en A")
 FIN
@@ -158,9 +158,9 @@ FIN
 // perte lors du parse si le JSON contient un nombre décimal. Le type exact
 // (numérique ou monétaire) est déterminé par le contexte d'affectation.
 PROCEDURE PRIVÉE scenario_precision_numerique_exacte()
-	sJSON est une chaîne = `{"valeur":99999999999999999999999999999999.123456}`
-	j est un JSON = ChaîneVersJSON(sJSON)
-	n est un numérique = j.Valeur
+	sJSON   est une chaîne   = `{"valeur":99999999999999999999999999999999.123456}`
+	j       est un JSON      = ChaîneVersJSON(sJSON)
+	n       est un numérique = j.Valeur
 	attendu est un numérique = 0n99999999999999999999999999999999.123456
 	dbgVérifieEgalité(n, attendu, "numérique exact préservé")
 FIN

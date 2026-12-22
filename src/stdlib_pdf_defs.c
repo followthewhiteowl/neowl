@@ -88,14 +88,14 @@ static const OwlParam p_ellipse[] = {{"X1","reel","Coin haut-gauche X (mm)"},{"Y
                                       {"trait","entier","iContinu/iTiret/...", &E_ITrait, NULL},
                                       {"brosse","entier","iPleine/iHorizontale/...", &E_IBrosse, NULL},{0}};
 /* iImprimeImage : 3 syntaxes canon distinctes -> 3 jeux de params dedies. */
-static const OwlParam p_image_pos[]  = {{"chemin","chaine","Fichier image (PNG/JPEG/BMP)"},
+static const OwlParam p_image_pos[]  = {{"source","Image|chaine","Image en memoire ou chemin de fichier (PNG/JPEG/BMP)"},
                                          {"X1","reel","Position X (mm)"},{"Y1","reel","Position Y (mm)"},
                                          {"echelle","entier","Optionnel : zoom 0-999 ou iAffichageNormal/Homothetique/HomoCentre", &E_IEchelle, NULL},{0}};
-static const OwlParam p_image_zone[] = {{"chemin","chaine","Fichier image (PNG/JPEG/BMP)"},
+static const OwlParam p_image_zone[] = {{"source","Image|chaine","Image en memoire ou chemin de fichier (PNG/JPEG/BMP)"},
                                          {"X1","reel","Coin haut-gauche X (mm)"},{"Y1","reel","Coin haut-gauche Y (mm)"},
                                          {"X2","reel","Coin bas-droit X (mm)"},{"Y2","reel","Coin bas-droit Y (mm)"},
                                          {"echelle","entier","Optionnel : iAffichageNormal/Homothetique/HomoCentre", &E_IEchelle, NULL},{0}};
-static const OwlParam p_image_part[] = {{"chemin","chaine","Fichier image"},
+static const OwlParam p_image_part[] = {{"source","Image|chaine","Image en memoire ou chemin de fichier (PNG/JPEG/BMP)"},
                                          {"X1","reel","Cible coin haut-gauche X (mm)"},{"Y1","reel","Cible coin haut-gauche Y (mm)"},
                                          {"X2","reel","Cible coin bas-droit X (mm)"},{"Y2","reel","Cible coin bas-droit Y (mm)"},
                                          {"X3","reel","Source coin haut-gauche X (mm)"},{"Y3","reel","Source coin haut-gauche Y (mm)"},

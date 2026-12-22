@@ -1,0 +1,7 @@
+// "declaree.txt" figure dans le champ Ressources du projet : le littéral est
+// accepté. "inexistante.pdf" n'y figure pas : erreur de compilation unique,
+// pointée sur le littéral fautif. Un argument DYNAMIQUE (concaténation,
+// variable) ne serait PAS vérifié ici — c'est le fail-loud runtime qui s'en
+// charge ( §4).
+ressourceDeclaree est un buffer = fChargeRessource("declaree.txt")
+ressourceAbsente  est un buffer = fChargeRessource("inexistante.pdf")

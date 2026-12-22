@@ -29,8 +29,8 @@ FIN
 // A · I = A.
 PROCEDURE PUBLIQUE scenario_identite_neutre_produit()
 	matA est une Matrice = [[1.0, 2.0], [3.0, 4.0]]
-	i est une Matrice = MatriceIdentité(2)
-	c est une Matrice = ProduitMatriciel(matA, i)
+	i    est une Matrice = MatriceIdentité(2)
+	c    est une Matrice = ProduitMatriciel(matA, i)
 	dbgVérifieEgalité(c[1][1], matA[1][1], "A · I préserve A[1][1]")
 	dbgVérifieEgalité(c[1][2], matA[1][2], "A · I préserve A[1][2]")
 	dbgVérifieEgalité(c[2][1], matA[2][1], "A · I préserve A[2][1]")

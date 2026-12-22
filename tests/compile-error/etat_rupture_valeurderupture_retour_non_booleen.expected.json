@@ -1,0 +1,1 @@
+{"errors":[{"line":17,"column":13,"message":"Le hook ValeurDeRupture() de la bande 'Groupe' doit renvoyer un booléen ; reçu un tableau d'entiers."}],"warnings":[]}

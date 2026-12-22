@@ -19,9 +19,9 @@
 
 cheminModèleTest est une chaîne = "tests/_local/llm_test.gguf"
 
-compteurTokensRecusChat est un entier = 0
+compteurTokensRecusChat   est un entier  = 0
 texteAccumuleParTokenChat est une chaîne = ""
-compteurTerminaisonsChat est un entier = 0
+compteurTerminaisonsChat  est un entier  = 0
 
 PROCEDURE AccumuleTokenChat(morceau est une chaîne, terminé est un booléen)
 	compteurTokensRecusChat = compteurTokensRecusChat + 1
@@ -42,7 +42,7 @@ PROCEDURE PUBLIQUE scenario_chat_systeme_utilisateur_reel_si_modele_disponible()
 		mon.Charge(cheminModèleTest)
 
 		messages est un tableau de MessageLLM
-		mSys est un MessageLLM = {Rôle = rôleSystème, Contenu = "Tu es un assistant concis."}
+		mSys     est un MessageLLM            = {Rôle = rôleSystème, Contenu = "Tu es un assistant concis."}
 		messages.Ajoute(mSys)
 		mUser est un MessageLLM = {Rôle = rôleUtilisateur, Contenu = "Explique la photosynthèse en une phrase."}
 		messages.Ajoute(mUser)
@@ -73,7 +73,7 @@ PROCEDURE PUBLIQUE scenario_chat_maxtokens_bas_coupe_raison_stopmaxtokens_si_mod
 		mon.Charge(cheminModèleTest)
 
 		messages est un tableau de MessageLLM
-		mUser est un MessageLLM = {Rôle = rôleUtilisateur, Contenu = "Raconte une longue histoire détaillée sur un dragon."}
+		mUser    est un MessageLLM            = {Rôle = rôleUtilisateur, Contenu = "Raconte une longue histoire détaillée sur un dragon."}
 		messages.Ajoute(mUser)
 
 		opts est un OptionsGénération
@@ -98,7 +98,7 @@ PROCEDURE PUBLIQUE scenario_chat_contrainte_json_facon_contenu_si_modele_disponi
 		mon.Charge(cheminModèleTest)
 
 		messages est un tableau de MessageLLM
-		mUser est un MessageLLM = {Rôle = rôleUtilisateur, Contenu = "Donne un objet JSON avec un champ nom et un champ age."}
+		mUser    est un MessageLLM            = {Rôle = rôleUtilisateur, Contenu = "Donne un objet JSON avec un champ nom et un champ age."}
 		messages.Ajoute(mUser)
 
 		opts est un OptionsGénération
@@ -125,7 +125,7 @@ PROCEDURE PUBLIQUE scenario_chat_surtoken_deux_parametres_si_modele_disponible()
 		mon.Charge(cheminModèleTest)
 
 		messages est un tableau de MessageLLM
-		mUser est un MessageLLM = {Rôle = rôleUtilisateur, Contenu = "Bonjour"}
+		mUser    est un MessageLLM            = {Rôle = rôleUtilisateur, Contenu = "Bonjour"}
 		messages.Ajoute(mUser)
 
 		opts est un OptionsGénération
@@ -158,16 +158,16 @@ PROCEDURE PUBLIQUE scenario_chat_genere_chat_independance_meme_instance_si_model
 		mon.Charge(cheminModèleTest)
 
 		messages est un tableau de MessageLLM
-		mUser est un MessageLLM = {Rôle = rôleUtilisateur, Contenu = "Bonjour"}
+		mUser    est un MessageLLM            = {Rôle = rôleUtilisateur, Contenu = "Bonjour"}
 		messages.Ajoute(mUser)
 
 		opts est un OptionsGénération
 		opts..Température = 0
 		opts..MaxTokens   = 16
 
-		rep1 est un RéponseLLM = mon.Chat(messages, opts)
-		texteGenere est une chaîne = mon.Génère("Autre chose entièrement différente.", opts)
-		rep2 est un RéponseLLM = mon.Chat(messages, opts)
+		rep1        est un RéponseLLM = mon.Chat(messages, opts)
+		texteGenere est une chaîne    = mon.Génère("Autre chose entièrement différente.", opts)
+		rep2        est un RéponseLLM = mon.Chat(messages, opts)
 
 		dbgVérifieEgalité(rep1..Contenu, rep2..Contenu, ".Génère intercalé ne modifie pas le résultat déterministe d'un .Chat identique sur la même instance")
 	FIN

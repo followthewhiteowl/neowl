@@ -1,0 +1,146 @@
+// @sujet : AgendaListeRendezVous, OrganizerListAppointment
+// @résumé : renvoie les rendez-vous d'un champ Agenda dont la période
+// intersecte [début, fin[ — la borne de fin est EXCLUSIVE : un rendez-vous
+// qui démarre pile à la date de fin demandée n'est pas renvoyé.
+//
+// Ressources DSL : FEN_Agenda.owl (FR) et FEN_AgendaEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_agendaListeRendezVous_periode_contient_le_rdv()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre     = "Comité de pilotage"
+	rdv..DateDébut = "20260615100000"
+	rdv..DateFin   = "20260615110000"
+	AgendaAjouteRendezVous(AGD_Principal, rdv)
+
+	tabRdv est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, "20260615000000", "20260616000000")
+
+	dbgVérifieEgalité(tabRdv..Occurrence, 1, "le rendez-vous compris dans la période est renvoyé")
+	dbgVérifieEgalité(tabRdv[1]..Titre, "Comité de pilotage", "..Titre du rendez-vous retrouvé restitué tel qu'écrit")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Fin exclusive : un rendez-vous qui démarre PILE à la date de fin de la
+// période demandée n'y est pas inclus.
+PROCEDURE PUBLIQUE scenario_agendaListeRendezVous_fin_exclusive_rdv_hors_periode()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre     = "Après la frontière"
+	rdv..DateDébut = "20260615110000"
+	rdv..DateFin   = "20260615120000"
+	AgendaAjouteRendezVous(AGD_Principal, rdv)
+
+	tabRdv est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, "20260615100000", "20260615110000")
+
+	dbgVérifieEgalité(tabRdv..Occurrence, 0, "un rendez-vous qui démarre pile à la date de fin de la période est exclu")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Un rendez-vous qui se termine PILE au début de la période demandée
+// (..DateFin == début de période) n'y est pas inclus non plus (fin exclusive
+// du rendez-vous lui-même).
+PROCEDURE PUBLIQUE scenario_agendaListeRendezVous_rdv_termine_avant_periode_exclu()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre     = "Avant la frontière"
+	rdv..DateDébut = "20260615090000"
+	rdv..DateFin   = "20260615100000"
+	AgendaAjouteRendezVous(AGD_Principal, rdv)
+
+	tabRdv est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, "20260615100000", "20260615120000")
+
+	dbgVérifieEgalité(tabRdv..Occurrence, 0, "un rendez-vous déjà terminé (..DateFin == début de la période) est exclu")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Aucun rendez-vous présent dans le champ : tableau vide, pas d'erreur.
+PROCEDURE PUBLIQUE scenario_agendaListeRendezVous_champ_vide_tableau_vide()
+	Ouvre(FEN_Agenda)
+
+	tabRdv est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, "20260101000000", "20270101000000")
+
+	dbgVérifieEgalité(tabRdv..Occurrence, 0, "aucun rendez-vous ajouté : tableau vide")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Forme anglaise : OrganizerListAppointment mirrore le même comportement.
+PROCEDURE PUBLIQUE scenario_organizerListAppointment_bilingue()
+	Ouvre(FEN_AgendaEN)
+
+	appt est an Appointment
+	appt..Title     = "Status update"
+	appt..StartDate = "20260618090000"
+	appt..EndDate   = "20260618093000"
+	OrganizerAddAppointment(AGD_EN, appt)
+
+	tabRdv est un tableau de Appointment = OrganizerListAppointment(AGD_EN, "20260618000000", "20260619000000")
+
+	dbgCheckEqual(tabRdv..Count, 1, "OrganizerListAppointment mirrors AgendaListeRendezVous")
+	dbgCheckEqual(tabRdv[1]..Title, "Status update", "..Title read back as written")
+
+	Ferme(FEN_AgendaEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Un rendez-vous à cheval sur la frontière de début (commence avant, finit
+// dans la période) est inclus : l'intersection suffit, pas d'inclusion totale.
+PROCEDURE PRIVÉE scenario_edge_agendaListeRendezVous_chevauchement_partiel_inclus()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre     = "À cheval"
+	rdv..DateDébut = "20260615080000"
+	rdv..DateFin   = "20260615103000"
+	AgendaAjouteRendezVous(AGD_Principal, rdv)
+
+	tabRdv est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, "20260615100000", "20260615120000")
+
+	dbgVérifieEgalité(tabRdv..Occurrence, 1, "un rendez-vous commencé avant la période mais qui empiète dessus est inclus")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Deux rendez-vous dans des champs/périodes disjointes : seul celui de la
+// période demandée est renvoyé, le compte reste précis.
+PROCEDURE PRIVÉE scenario_edge_agendaListeRendezVous_filtre_parmi_plusieurs()
+	Ouvre(FEN_Agenda)
+
+	rdvDedans est un RendezVous
+	rdvDedans..Titre     = "Dedans"
+	rdvDedans..DateDébut = "20260615100000"
+	rdvDedans..DateFin   = "20260615110000"
+	AgendaAjouteRendezVous(AGD_Principal, rdvDedans)
+
+	rdvDehors est un RendezVous
+	rdvDehors..Titre     = "Dehors"
+	rdvDehors..DateDébut = "20260620100000"
+	rdvDehors..DateFin   = "20260620110000"
+	AgendaAjouteRendezVous(AGD_Principal, rdvDehors)
+
+	tabRdv est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, "20260615000000", "20260616000000")
+
+	dbgVérifieEgalité(tabRdv..Occurrence, 1, "seul le rendez-vous de la période demandée est renvoyé, l'autre est filtré")
+	dbgVérifieEgalité(tabRdv[1]..Titre, "Dedans", "le rendez-vous renvoyé est bien celui de la période demandée")
+
+	Ferme(FEN_Agenda)
+FIN

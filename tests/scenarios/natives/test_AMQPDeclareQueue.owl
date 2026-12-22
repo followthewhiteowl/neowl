@@ -18,12 +18,12 @@ FIN
 // valeur d'un autre type (ici un réel) est refusée avec le code d'erreur
 // canonique de type d'argument invalide, pas silencieusement ignorée.
 PROCEDURE PUBLIQUE scenario_declare_queue_argument_valeur_type_invalide()
-	cnx est un amqpConnection
+	cnx           est un amqpConnection
 	argsInvalides est un tableau associatif de réels
 	argsInvalides["x-message-ttl"] = 3.14
 	ErreurRAZ()
-	sNom est une chaîne = AMQPDéclareQueue(cnx, "q-args-invalides", Faux, Faux, Faux, argsInvalides)
-	bErr est un booléen = ErreurDétectée
+	sNom  est une chaîne = AMQPDéclareQueue(cnx, "q-args-invalides", Faux, Faux, Faux, argsInvalides)
+	bErr  est un booléen = ErreurDétectée
 	sCode est une chaîne = ErreurInfo(errCode)
 	dbgVérifieEgalité(sNom, "", "AMQPDéclareQueue renvoie une chaîne vide quand un argument étendu a un type invalide")
 	dbgVérifieVrai(bErr, "une erreur est posée quand un argument étendu a un type invalide")

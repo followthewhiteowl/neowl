@@ -6,13 +6,13 @@
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PUBLIQUE scenario_corde_cercle_quart_superieur_droit()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
 	couleurJaune est un entier = RVB(255, 255, 0)
 	couleurRouge est un entier = RVB(255, 0, 0)
-	pixelA est un entier
-	pixelB est un entier
-	pixelC est un entier
+	pixelA       est un entier
+	pixelB       est un entier
+	pixelC       est un entier
 
 	// Corde de cercle (bbox carrée 100x100) : quart supérieur droit
 	// Arc de (100,50) à (50,0) + corde droite reliant ces points = zone fermée remplie jaune, contour rouge
@@ -30,10 +30,10 @@ PROCEDURE PUBLIQUE scenario_corde_cercle_quart_superieur_droit()
 FIN
 
 PROCEDURE PUBLIQUE scenario_corde_ellipse_large()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurBleu est un entier = RVB(0, 0, 255)
-	couleurVert est un entier = RVB(0, 255, 0)
+	img            est un Image
+	couleurBlanc   est un entier = RVB(255, 255, 255)
+	couleurBleu    est un entier = RVB(0, 0, 255)
+	couleurVert    est un entier = RVB(0, 255, 0)
 	pixelInterieur est un entier
 
 	// Corde d'ellipse (bbox rectangulaire 150x80) : demi-arc
@@ -50,12 +50,12 @@ PROCEDURE PUBLIQUE scenario_corde_ellipse_large()
 FIN
 
 PROCEDURE PUBLIQUE scenario_corde_avec_fond_seul()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
+	img            est un Image
+	couleurBlanc   est un entier = RVB(255, 255, 255)
 	couleurMagenta est un entier = RVB(255, 0, 255)
-	pixelA est un entier
-	pixelB est un entier
-	pixelC est un entier
+	pixelA         est un entier
+	pixelB         est un entier
+	pixelC         est un entier
 
 	// Corde avec fond magenta, contour non spécifié → utilise stylo courant ou fond
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -71,13 +71,13 @@ PROCEDURE PUBLIQUE scenario_corde_avec_fond_seul()
 FIN
 
 PROCEDURE PUBLIQUE scenario_corde_petit_angle()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurCyan est un entier = RVB(0, 255, 255)
+	img           est un Image
+	couleurBlanc  est un entier = RVB(255, 255, 255)
+	couleurCyan   est un entier = RVB(0, 255, 255)
 	couleurOrange est un entier = RVB(255, 165, 0)
-	pixelA est un entier
-	pixelB est un entier
-	pixelC est un entier
+	pixelA        est un entier
+	pixelB        est un entier
+	pixelC        est un entier
 
 	// Corde de petit angle (~30 degrés) : zone étroite remplie cyan, contour orange
 	// Arc de (100,50) à (93,25) + corde = petite zone fermée
@@ -98,10 +98,10 @@ FIN
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PRIVÉE scenario_corde_bbox_degeneree_largeur_nulle()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
 	couleurJaune est un entier = RVB(255, 255, 0)
-	pixelCentre est un entier
+	pixelCentre  est un entier
 
 	// Bbox dégénérée : largeur 0 (x1=x2) → corde non dessinable, image reste blanche
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -115,10 +115,10 @@ PROCEDURE PRIVÉE scenario_corde_bbox_degeneree_largeur_nulle()
 FIN
 
 PROCEDURE PRIVÉE scenario_corde_bbox_degeneree_hauteur_nulle()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
+	img           est un Image
+	couleurBlanc  est un entier = RVB(255, 255, 255)
 	couleurOrange est un entier = RVB(255, 165, 0)
-	pixelCentre est un entier
+	pixelCentre   est un entier
 
 	// Bbox dégénérée : hauteur 0 (y1=y2) → corde non dessinable
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -132,12 +132,12 @@ PROCEDURE PRIVÉE scenario_corde_bbox_degeneree_hauteur_nulle()
 FIN
 
 PROCEDURE PRIVÉE scenario_corde_tres_petite()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
 	couleurRouge est un entier = RVB(255, 0, 0)
-	pixelA est un entier
-	pixelB est un entier
-	pixelC est un entier
+	pixelA       est un entier
+	pixelB       est un entier
+	pixelC       est un entier
 
 	// Corde très petite (bbox 10x10 pixels) : vérifier qu'elle est quand même tracée
 	img = dCréeImage(100, 100, couleurBlanc)

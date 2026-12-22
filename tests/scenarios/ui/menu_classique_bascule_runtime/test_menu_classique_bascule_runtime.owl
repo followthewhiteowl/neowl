@@ -7,7 +7,7 @@
 
 TestModeHeadless(Vrai)
 
-nInitialOuvrir_obs est un entier = -1
+nInitialOuvrir_obs  est un entier = -1
 nAlternéOptions_obs est un entier = -1
 
 PROCEDURE cb_menu_bascule_compteurs(nInitialOuvrir est un entier, nAlternéOptions est un entier)

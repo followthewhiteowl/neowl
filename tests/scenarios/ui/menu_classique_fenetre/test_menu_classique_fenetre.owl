@@ -8,7 +8,7 @@ TestModeHeadless(Vrai)
 
 nNouveau_obs est un entier = -1
 nQuitter_obs est un entier = -1
-nCopier_obs est un entier = -1
+nCopier_obs  est un entier = -1
 
 PROCEDURE cb_menu_compteurs(nNouveau est un entier, nQuitter est un entier, nCopier est un entier)
 	nNouveau_obs = nNouveau

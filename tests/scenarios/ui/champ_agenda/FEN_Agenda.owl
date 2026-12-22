@@ -1,0 +1,21 @@
+// Fenêtre voisine — ressource pour test_champ_agenda.owl. Un champ Agenda
+// sans rendez-vous à l'ouverture : il reste un placeholder vide tant que le
+// lot de rendu n'est pas livré.
+
+FEN_Agenda est une Fenêtre
+	PROPRIETES
+		Titre       = "Agenda"
+		Disposition = dispLibre
+		Largeur     = 500
+		Hauteur     = 400
+	FIN
+
+	AGE_Principal est un Champ Agenda
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 460
+			Hauteur = 340
+		FIN
+	FIN
+FIN

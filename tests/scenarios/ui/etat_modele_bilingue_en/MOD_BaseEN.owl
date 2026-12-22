@@ -16,10 +16,10 @@ MOD_BaseEN is a ReportTemplate
 
 		LBL_BaseEN is a Field Label
 			PROPERTIES
-				X      = 10
-				Y      = 10
-				Width  = 100
-				Height = 10
+				X       = 10
+				Y       = 10
+				Width   = 100
+				Height  = 10
 				Caption = "Template : base label"
 			END
 			callback_observe("template:" + LBL_BaseEN..Caption)

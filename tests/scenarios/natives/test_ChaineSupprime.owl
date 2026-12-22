@@ -5,7 +5,7 @@
 // Forme positionnelle canonique : suppression de n caractères à partir d'une position (base 1).
 // Retourne une nouvelle chaîne sans modifier la source.
 PROCEDURE scenario_position_longueur()
-	s est une chaîne = "Bonjour"
+	s   est une chaîne = "Bonjour"
 	res est une chaîne = ChaîneSupprime(s, 4, 2) // supprime "jo"
 	dbgVérifieEgalité(res, "Bonur")
 	dbgVérifieEgalité(s, "Bonjour", "chaîne source non modifiée")
@@ -36,7 +36,7 @@ FIN
 // Forme 1 : suppression par sous-chaîne (toutes occurrences).
 // Supprime chaque occurrence exacte de la sous-chaîne trouvée dans la source.
 PROCEDURE scenario_suppression_sous_chaine()
-	s est une chaîne = "le chat et le chien"
+	s   est une chaîne = "le chat et le chien"
 	res est une chaîne = ChaîneSupprime(s, "le ")
 	dbgVérifieEgalité(res, "chat et chien", "toutes les occurrences de 'le ' supprimées")
 FIN

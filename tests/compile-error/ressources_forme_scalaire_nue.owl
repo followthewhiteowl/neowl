@@ -1,0 +1,12 @@
+//  — `Ressources` attend une liste (même à un seul élément). Une
+// forme scalaire nue, hors crochets, est rejetée à la compilation.
+//
+// NOTE implémentation : le snapshot capture l'état ACTUEL (champ pas encore
+// reconnu). À régénérer une fois la validation de forme posée (le message
+// visera alors spécifiquement la forme scalaire nue).
+AppRessourcesScalaireNue est un Projet
+	PROPRIETES
+		Langues    = [langueFrançais]
+		Ressources = "data/notes.txt"
+	FIN
+FIN

@@ -1940,6 +1940,92 @@ int  owl_ui_tree_effective_text_color_bgr(OwlControl* t);
  * Qt::DayOfWeek. `has*` != 0 => borne posee.
  * ============================================================ */
 OwlControl* owl_ui_calendrier_create(OwlWindow* parent, int x, int y, int w, int h);
+/* Champ Agenda — backend QWidget peint main. Trois vues (jour / semaine / mois)
+ * pilotees par le mode courant ; VIDE de rendez-vous a ce stade (positionnement
+ * + CRUD relevent d'un lot ulterieur). Le modele headless (stdlib_ui.c) reste la
+ * source de verite ; les setters ci-dessous poussent l'etat vers le widget pour
+ * le rendu GUI. */
+OwlControl* owl_ui_agenda_create(OwlWindow* parent, int x, int y, int w, int h);
+/* Mode de vue courant (sentinel modeAffichageAgenda) + nombre de jours effectif
+ * (pour semaine reduite / nombre de jours personnalise ; <= 0 = defaut du mode). */
+void owl_ui_agenda_set_mode(OwlControl* c, int modeSentinel, int nbDays);
+/* Date d'ancrage de la plage affichee (y/m/d). Le widget en derive les bornes
+ * selon le mode (jour = ce jour ; semaine = semaine contenant la date ; mois =
+ * mois contenant la date). */
+void owl_ui_agenda_set_position(OwlControl* c, int y, int m, int d);
+/* Plage horaire visible des vues jour/semaine, en minutes depuis minuit
+ * (startMin..endMin). Sans effet sur la vue mois. */
+void owl_ui_agenda_set_hour_range(OwlControl* c, int startMin, int endMin);
+/* Premier jour de semaine des vues Semaine / SemaineSur5. Entree = valeur
+ * jourSemaine (0 = dimanche .. 6 = samedi, convention du Champ Calendrier).
+ * Defaut lundi (jourLundi). Sans effet sur les autres vues. */
+void owl_ui_agenda_set_first_day(OwlControl* c, int jourSemaine);
+/* Granularite d'aimantation des rendez-vous, en minutes (<= 0 ignore). Mouvement
+ * aimante le debut (creation / deplacement), duree aimante le redimensionnement.
+ * Defaut 15 pour chacune, pas independants. */
+void owl_ui_agenda_set_gran_mouvement(OwlControl* c, int minutes);
+void owl_ui_agenda_set_gran_duree(OwlControl* c, int minutes);
+/* Crochet de test : applique les deux fonctions d'aimantation effectives du
+ * widget a une valeur brute en minutes, descripteur "dep=N|dur=M". "" si NULL. */
+void owl_ui_agenda_debug_granularite(OwlControl* c, int rawMin, char* buf, int n);
+/*  — crochet de test : simule un clic au centre de la fleche de
+ * navigation peinte (sens < 0 precedente, > 0 suivante), routage par le vrai
+ * hit-test du widget, puis ecrit dans buf la plage visible resultante
+ * "debut=AAAAMMJJ|jours=N". "" (buf vide) si widget NULL ou fleche inerte. */
+bool owl_ui_agenda_debug_click_nav(OwlControl* c, int sens, char* buf, int cap);
+/* Plage de dates couverte par la vue courante (jour/semaine/nombre de jours),
+ * sous forme de clés "AAAAMMJJHHMMSS" demi-ouvertes [début, fin[. Sert à borner
+ * l'expansion des rendez-vous récurrents poussés vers la grille. Renvoie false
+ * si la plage n'est pas déterminable (pas de widget, vue mois). */
+bool owl_ui_agenda_visible_range(OwlControl* c, char* startKey, char* endKey,
+                                 size_t cap);
+/* Rendez-vous poussés vers le widget pour le rendu (lot 3). Le modèle headless
+ * (stdlib_ui.c) reste la source de vérité : à chaque mutation, il vide le widget
+ * (clear) puis re-pousse chaque rendez-vous (add). add reçoit les composantes
+ * date-heure début/fin (clampées côté widget) et le titre (UTF-8). */
+void owl_ui_agenda_clear_rdv(OwlControl* c);
+/*  — bgFond / fgTexte : couleurs RVB packees du rendez-vous (-1 = non
+ * posee, le widget retombe sur sa palette de defaut). categorie : libelle de la
+ * puce de categorie (UTF-8, "" = aucune puce). journeeEntiere != 0 : le
+ * rendez-vous couvre la journee entiere -> dispose dans la bande dediee (au-dessus
+ * de la grille horaire) au lieu d'une tranche horaire. lieu : libelle du lieu
+ * (UTF-8, "" = aucun) peint sous l'heure quand la carte est assez haute. */
+void owl_ui_agenda_add_rdv(OwlControl* c,
+                           int sy, int smo, int sd, int sh, int smi,
+                           int ey, int emo, int ed, int eh, int emi,
+                           const char* title, const char* id,
+                           int bgFond, int fgTexte, const char* categorie,
+                           int journeeEntiere, const char* lieu);
+/* Identité (chaîne) du rendez-vous à mettre en surbrillance (sélection). "" =
+ * aucune sélection. Repoussé par le modèle headless après chaque mutation. */
+void owl_ui_agenda_set_selected(OwlControl* c, const char* id);
+/* Ponts GUI des interactions souris du Champ Agenda (lot 5). Appelés par le
+ * backend Qt au relâchement d'un geste ; mutent le modèle headless puis tirent
+ * l'event. Clés date-heure au format "AAAAMMJJHHMMSS". */
+void owl_agenda_on_move_rdv(void* agendaWidget, const char* id,
+                            const char* newStartKey, const char* newEndKey);
+void owl_agenda_on_create_rdv(void* agendaWidget,
+                              const char* startKey, const char* endKey);
+void owl_agenda_on_edit_rdv(void* agendaWidget, const char* id);
+/*  — clic sur une fleche de navigation peinte dans le widget Agenda
+ * (sens = -1 periode precedente, +1 suivante) : decale la periode affichee selon
+ * le mode courant, meme logique que les natives AgendaAffichePeriode*. */
+void owl_agenda_on_navigate(void* agendaWidget, int sens);
+/*  — crochet de test : plage visible REELLE du widget Agenda monte,
+ * descripteur "debut=AAAAMMJJ|jours=N" (vues jour/semaine/nombre de jours) ou
+ * "mois" en vue mois (grille calendaire). Vide ("") si widget NULL. Mesure le
+ * widget (mode + position effectifs), PAS le store : distingue un sync initial
+ * applique d'un rendu reste au defaut (vue jour / aujourd'hui). */
+void owl_ui_agenda_debug_state(OwlControl* c, char* buf, int n);
+/*  — resultat d'un DragMove simule (press->release en pour-mille de la
+ * hauteur de la carte) sur le premier rendez-vous, descripteur "debutKey|finKey"
+ * (cles AAAAMMJJHHMMSS). "" si widget NULL ou aucune carte valide. Test-only. */
+void owl_ui_agenda_debug_move_result(OwlControl* c, int pressPm, int releasePm,
+                                     char* buf, int n);
+/*  — forme d'interaction resolue au survol (posPm en pour-mille de la
+ * hauteur de la carte) du premier rendez-vous, "resize" / "move" / "defaut". ""
+ * si widget NULL ou aucune carte valide. Test-only. */
+void owl_ui_agenda_debug_cursor_zone(OwlControl* c, int posPm, char* buf, int n);
 void owl_ui_calendrier_set_selected_date(OwlControl* c, int y, int m, int d);
 void owl_ui_calendrier_set_range(OwlControl* c,
                                  int hasMin, int miny, int minm, int mind,
@@ -2248,6 +2334,75 @@ typedef struct {
 /* Applique le styleKanban : memorise la spec sur le board et re-style colonnes,
  * en-tetes, listes et cartes (delegate). */
 void owl_ui_kanban_set_style(OwlControl* kanban, const OwlKanbanStyleSpec* s);
+
+/*  — habillage par defaut du Champ Agenda. Contrairement au styleKanban
+ * (rempli depuis une instance styleKanban cote utilisateur), ce spec n'expose PAS
+ * encore de descripteur de customisation : il porte uniquement la palette de
+ * defaut peinte par OwlAgendaWidget (grille, cartes de rendez-vous, en-tete deux
+ * etages, trait d'heure courante, apercu de geste). Un descripteur styleAgenda
+ * reste un follow-up. Couleurs : RVB packe (R en octet de poids faible), comme
+ * owl_value_to_color. */
+typedef struct {
+    /* Fonds. */
+    int gutter_bg;        /* gouttiere des heures (colonne gauche) : bleu-gris clair */
+    int surface_bg;       /* cellules de grille + en-tete : clair (blanc) */
+    int offhours_bg;      /* teinte des heures hors plage ouvrable */
+    int work_start_min;   /* debut des heures ouvrables (minutes depuis minuit) */
+    int work_end_min;     /* fin des heures ouvrables */
+    int hour_line;        /* trait horaire plein */
+    int half_line;        /* trait de demi-heure attenue */
+    int col_line;         /* trait vertical entre colonnes-jours */
+    /* En-tete des colonnes-jours (deux etages, fond clair). */
+    int day_name_fg;      /* nom du jour (etage haut, attenue) */
+    int date_fg;          /* grand numero de date (etage bas) */
+    int today_tint;       /* teinte du fond de la colonne du jour courant */
+    int today_fg;         /* accent du jour courant (date + trait d'heure) */
+    int header_h;         /* hauteur du bandeau d'en-tete (px) */
+    int time_col_w;       /* largeur de la gouttiere des heures (px) */
+    int time_fg;          /* libelles d'heures */
+    /* Carte de rendez-vous (etat de base). */
+    int card_bg;          /* fond par defaut (sans categorie ni CouleurFond) */
+    int card_border;      /* cadre de la carte */
+    int card_radius;      /* arrondi des coins (px) */
+    int card_accent;      /* accent par defaut (bande gauche, sans categorie) */
+    int title_fg;         /* titre du rendez-vous (defaut si pas de CouleurTexte) */
+    int time_fg_card;     /* ligne d'heure sous le titre */
+    int tint_pct;         /* pourcentage de teinte accent->surface du fond de carte */
+    /* Rendez-vous selectionne. */
+    int sel_border;       /* cadre d'accent de la carte selectionnee */
+    /* Apercu de geste (drag/creation/redim). */
+    int preview_fill;     /* remplissage leger de l'apercu */
+    int preview_border;   /* cadre plein (accent) de l'apercu */
+    int preview_fg;       /* texte de l'apercu (heure + titre du candidat) */
+} OwlAgendaStyleSpec;
+
+/* Remplit s avec la palette de defaut (inspiree de l'agenda communautaire). */
+void owl_ui_agenda_default_style(OwlAgendaStyleSpec* s);
+
+/*  — applique un styleAgenda surcharge au widget : fusionne feuille par
+ * feuille dans le m_style du widget (sentinelle -1 = champ non pose, defaut
+ * inchange), puis repeint. Couleurs : RVB packe (R en octet de poids faible). */
+void owl_ui_agenda_set_style(OwlControl* c, const OwlAgendaStyleSpec* s);
+
+/*  — crochet de test : style effectif du widget Agenda monte, descripteur
+ * "header_h|time_col_w|card_radius" (hauteur d'en-tete, largeur de gouttiere,
+ * arrondi de carte). "" si widget NULL. Lit le widget, PAS le store. */
+void owl_ui_agenda_debug_style(OwlControl* c, char* buf, int n);
+
+/*  — crochet de test : dimensions reelles de l'en-tete compact de la vue
+ * mois, descripteur "entete_h|semcol_w" (hauteur de la rangee des jours | largeur
+ * de la colonne n° de semaine). "" si widget NULL. Lit le widget, PAS le store. */
+void owl_ui_agenda_debug_month_chrome(OwlControl* c, char* buf, int n);
+
+/*  — crochet de test : couleur de fond reellement peinte pour un jour de
+ * la vue mois Agenda (calendrier enfant), echantillonnee sur un grab offscreen.
+ * Entier couleur OWL, -1 si widget absent / date hors page affichee. */
+int owl_ui_agenda_debug_month_day_pixel(OwlControl* c, int y, int m, int d);
+
+/*  — crochet de test : force un theme systeme sombre sur le calendrier
+ * enfant de la vue mois (base de palette sombre), pour exposer le fond de cellule
+ * reellement peint sous un theme sombre. No-op si le widget est absent. */
+void owl_ui_agenda_debug_month_simulate_dark(OwlControl* c);
 
 /* Helpers transverses pour identification + walk des QWidget enfants.
  * Utilises par l'indexation ZR[i].sub..prop : chaque sous-widget d'une

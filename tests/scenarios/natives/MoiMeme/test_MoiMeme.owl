@@ -21,7 +21,7 @@
 
 // Drapeaux observés côté script — alimentés par callback_drapeaux.
 dernierLibelleObs est une chaîne = ""
-dernierCouleurObs est un entier = 0
+dernierCouleurObs est un entier  = 0
 
 PROCEDURE callback_drapeaux(lib est une chaîne, coul est un entier)
 	dernierLibelleObs = lib

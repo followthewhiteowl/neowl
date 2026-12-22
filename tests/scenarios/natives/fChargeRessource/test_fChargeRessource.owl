@@ -1,0 +1,34 @@
+// @sujet : fChargeRessource
+// @résumé : Charge le contenu d'une ressource déclarée du projet, sous forme de buffer.
+
+// Cas nominal : la ressource "notes.txt" a été déclarée dans `Ressources` du
+// projet. Son contenu chargé correspond exactement au fichier source.
+PROCEDURE PUBLIQUE scenario_nominal_charge_notes()
+	surDisque est un buffer = fChargeBuffer("data/notes.txt")
+	chargee   est un buffer = fChargeRessource("notes.txt")
+	dbgVérifieVrai(chargee = surDisque, "Le contenu chargé correspond exactement au fichier source")
+FIN
+
+// Forme anglaise bilingue de la native : même résultat.
+PROCEDURE PUBLIQUE scenario_forme_anglaise()
+	surDisque est un buffer = fChargeBuffer("data/notes.txt")
+	chargee   est un buffer = fLoadResource("notes.txt")
+	dbgVérifieVrai(chargee = surDisque, "fLoadResource rend le même contenu que fChargeRessource")
+FIN
+
+// Nom de fichier ET contenu accentués : round-trip correct.
+PROCEDURE PRIVÉE scenario_edge_nom_contenu_utf8()
+	surDisque est un buffer = fChargeBuffer("data/café.txt")
+	chargee   est un buffer = fChargeRessource("café.txt")
+	dbgVérifieVrai(chargee = surDisque, "Nom et contenu accentués : round-trip correct")
+FIN
+
+// Un nom calculé dynamiquement (pas un littéral) qui ne correspond à aucune
+// ressource déclarée est accepté à la compilation, mais échoue fail-loud à
+// l'exécution (pas un buffer vide silencieux).
+PROCEDURE PRIVÉE scenario_edge_nom_dynamique_non_declare()
+	suffixe    est une chaîne = ".pdf"
+	nomCalcule est une chaîne = "inexistante" + suffixe
+	resultat   est un buffer  = fChargeRessource(nomCalcule)
+	dbgVérifieVrai(ErreurDétectée, "nom dynamique vers une ressource non déclarée : erreur fail-loud")
+FIN

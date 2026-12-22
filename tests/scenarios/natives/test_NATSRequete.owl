@@ -13,8 +13,8 @@ PROCEDURE PUBLIQUE scenario_requete_sans_connexion()
 	requete..Corps = "ping"
 
 	ErreurRAZ()
-	rep est un natsMessage = NATSRequête(sess, "owl.service", requete, 200)
-	bErr est un booléen = ErreurDétectée
+	rep  est un natsMessage = NATSRequête(sess, "owl.service", requete, 200)
+	bErr est un booléen     = ErreurDétectée
 	dbgVérifieVrai(bErr, "requête sans connexion pose une erreur")
 	dbgVérifieEgalité(rep..Corps, "", "aucune réponse : le natsMessage renvoyé est vide")
 FIN
@@ -30,9 +30,9 @@ PROCEDURE PUBLIQUE scenario_sujet_type_invalide()
 	requete..Corps = "ping"
 
 	ErreurRAZ()
-	rep est un natsMessage = NATSRequête(sess, 42, requete, 200)
-	bErr est un booléen = ErreurDétectée
-	sCode est une chaîne = ErreurInfo(errCode)
+	rep   est un natsMessage = NATSRequête(sess, 42, requete, 200)
+	bErr  est un booléen     = ErreurDétectée
+	sCode est une chaîne     = ErreurInfo(errCode)
 	dbgVérifieVrai(bErr, "sujet d'un type invalide pose une erreur")
 	dbgVérifieEgalité(sCode, "E_NATIVE_ARG_TYPE_MISMATCH", "l'erreur est bien un type d'argument invalide")
 	dbgVérifieEgalité(rep..Corps, "", "aucune réponse : le natsMessage renvoyé est vide")
@@ -46,9 +46,9 @@ PROCEDURE PUBLIQUE scenario_message_type_invalide()
 	sess est un natsConnexion
 
 	ErreurRAZ()
-	rep est un natsMessage = NATSRequête(sess, "owl.service", "corps-brut-refuse", 200)
-	bErr est un booléen = ErreurDétectée
-	sCode est une chaîne = ErreurInfo(errCode)
+	rep   est un natsMessage = NATSRequête(sess, "owl.service", "corps-brut-refuse", 200)
+	bErr  est un booléen     = ErreurDétectée
+	sCode est une chaîne     = ErreurInfo(errCode)
 	dbgVérifieVrai(bErr, "message d'un type invalide pose une erreur")
 	dbgVérifieEgalité(sCode, "E_NATIVE_ARG_TYPE_MISMATCH", "l'erreur est bien un type d'argument invalide")
 	dbgVérifieEgalité(rep..Corps, "", "aucune réponse : le natsMessage renvoyé est vide")
@@ -65,9 +65,9 @@ PROCEDURE PUBLIQUE scenario_delai_type_invalide()
 	requete..Corps = "ping"
 
 	ErreurRAZ()
-	rep est un natsMessage = NATSRequête(sess, "owl.service", requete, "pas-un-entier")
-	bErr est un booléen = ErreurDétectée
-	sCode est une chaîne = ErreurInfo(errCode)
+	rep   est un natsMessage = NATSRequête(sess, "owl.service", requete, "pas-un-entier")
+	bErr  est un booléen     = ErreurDétectée
+	sCode est une chaîne     = ErreurInfo(errCode)
 	dbgVérifieVrai(bErr, "délai d'un type invalide pose une erreur")
 	dbgVérifieEgalité(sCode, "E_NATIVE_ARG_TYPE_MISMATCH", "l'erreur est bien un type d'argument invalide")
 	dbgVérifieEgalité(rep..Corps, "", "aucune réponse : le natsMessage renvoyé est vide")

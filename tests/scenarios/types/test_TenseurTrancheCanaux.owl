@@ -153,16 +153,16 @@ PROCEDURE PUBLIQUE scenario_tranchecanaux_gradient_verifie_par_differences_finie
 	tperte est un Tenseur = sortie.ErreurQuadratique(cibleNulleGradientCheckTranche())
 	tperte.Rétropropage()
 
-	eps est un réel = 0.0001
+	eps       est un réel = 0.0001
 	tolérance est un réel = 0.001
 
 	// canal 2 (dans la plage [2,3]), ligne 1 -> indice à plat 0-based = 1.
-	dDansPlageFindiff est un réel = (perteTrancheEntréePerturbée(1, eps) - perteTrancheEntréePerturbée(1,-eps)) / (2 * eps)
+	dDansPlageFindiff    est un réel = (perteTrancheEntréePerturbée(1, eps) - perteTrancheEntréePerturbée(1, -eps)) / (2 * eps)
 	dDansPlageAnalytique est un réel = entrée..Gradient[1][2]
 	dbgVérifieVrai(Abs(dDansPlageAnalytique - dDansPlageFindiff) < tolérance, "canal 2 (dans la plage tranchée), ligne 1 : gradient analytique proche des différences finies")
 
 	// canal 1 (hors plage [2,3]), ligne 1 -> indice à plat 0-based = 0.
-	dHorsPlageFindiff est un réel = (perteTrancheEntréePerturbée(0, eps) - perteTrancheEntréePerturbée(0,-eps)) / (2 * eps)
+	dHorsPlageFindiff    est un réel = (perteTrancheEntréePerturbée(0, eps) - perteTrancheEntréePerturbée(0, -eps)) / (2 * eps)
 	dHorsPlageAnalytique est un réel = entrée..Gradient[1][1]
 	dbgVérifieVrai(Abs(dHorsPlageFindiff) < tolérance, "canal 1 (hors plage tranchée) : différences finies proches de zéro (aucune contribution à la perte)")
 	dbgVérifieEgalité(dHorsPlageAnalytique, 0.0, "canal 1 (hors plage tranchée) : gradient analytique exactement zéro")
@@ -198,14 +198,14 @@ FIN
 // idxPerturbe (0-based, ordre ligne puis canal). Forward seul, indépendant
 // du backward qu'il vérifie.
 PROCEDURE PRIVÉE perteTeteDetectionPerturbée(idxPerturbe est un entier, delta est un réel) : réel
-	tete est un Tenseur = construitTeteDetectionGradientCheck(idxPerturbe, delta)
-	boite est un Tenseur = tete.TrancheCanaux(1, 4)
-	obj est un Tenseur = tete.TrancheCanaux(5, 1)
-	classes est un Tenseur = tete.TrancheCanaux(6, 2)
-	pBoite est un Tenseur = boite.ErreurQuadratique(citeNulleGroupeTete(4))
-	pObj est un Tenseur = obj.ErreurQuadratique(citeNulleGroupeTete(1))
+	tete     est un Tenseur = construitTeteDetectionGradientCheck(idxPerturbe, delta)
+	boite    est un Tenseur = tete.TrancheCanaux(1, 4)
+	obj      est un Tenseur = tete.TrancheCanaux(5, 1)
+	classes  est un Tenseur = tete.TrancheCanaux(6, 2)
+	pBoite   est un Tenseur = boite.ErreurQuadratique(citeNulleGroupeTete(4))
+	pObj     est un Tenseur = obj.ErreurQuadratique(citeNulleGroupeTete(1))
 	pClasses est un Tenseur = classes.ErreurQuadratique(citeNulleGroupeTete(2))
-	pTotale est un Tenseur = pBoite + pObj + pClasses
+	pTotale  est un Tenseur = pBoite + pObj + pClasses
 	RENVOYER pTotale..Valeur[1]
 FIN
 
@@ -218,36 +218,36 @@ FIN
 // canaux (boîte / objectness / classes) sont routés séparément, sans se
 // mélanger.
 PROCEDURE PUBLIQUE scenario_tranchecanaux_tete_detection_boite_objectness_classes_gradient_findiff()
-	tete est un Tenseur = construitTeteDetectionGradientCheck(-1, 0.0)
-	boite est un Tenseur = tete.TrancheCanaux(1, 4)
-	obj est un Tenseur = tete.TrancheCanaux(5, 1)
+	tete    est un Tenseur = construitTeteDetectionGradientCheck(-1, 0.0)
+	boite   est un Tenseur = tete.TrancheCanaux(1, 4)
+	obj     est un Tenseur = tete.TrancheCanaux(5, 1)
 	classes est un Tenseur = tete.TrancheCanaux(6, 2)
 
 	dbgVérifieEgalité(boite..Forme[2], 4, "tranche boîte : 4 canaux")
 	dbgVérifieEgalité(obj..Forme[2], 1, "tranche objectness : 1 canal")
 	dbgVérifieEgalité(classes..Forme[2], 2, "tranche classes : 2 canaux")
 
-	pBoite est un Tenseur = boite.ErreurQuadratique(citeNulleGroupeTete(4))
-	pObj est un Tenseur = obj.ErreurQuadratique(citeNulleGroupeTete(1))
+	pBoite   est un Tenseur = boite.ErreurQuadratique(citeNulleGroupeTete(4))
+	pObj     est un Tenseur = obj.ErreurQuadratique(citeNulleGroupeTete(1))
 	pClasses est un Tenseur = classes.ErreurQuadratique(citeNulleGroupeTete(2))
-	pTotale est un Tenseur = pBoite + pObj + pClasses
+	pTotale  est un Tenseur = pBoite + pObj + pClasses
 	pTotale.Rétropropage()
 
-	eps est un réel = 0.0001
+	eps       est un réel = 0.0001
 	tolérance est un réel = 0.001
 
 	// canal 2 (boîte), ligne 1 -> indice à plat 0-based = 1 (7 canaux/ligne).
-	dBoiteFindiff est un réel = (perteTeteDetectionPerturbée(1, eps) - perteTeteDetectionPerturbée(1,-eps)) / (2 * eps)
+	dBoiteFindiff    est un réel = (perteTeteDetectionPerturbée(1, eps) - perteTeteDetectionPerturbée(1, -eps)) / (2 * eps)
 	dBoiteAnalytique est un réel = tete..Gradient[1][2]
 	dbgVérifieVrai(Abs(dBoiteAnalytique - dBoiteFindiff) < tolérance, "canal boîte (2), ligne 1 : gradient analytique proche des différences finies")
 
 	// canal 5 (objectness), ligne 2 -> indice à plat 0-based = 7*1+4 = 11.
-	dObjFindiff est un réel = (perteTeteDetectionPerturbée(11, eps) - perteTeteDetectionPerturbée(11,-eps)) / (2 * eps)
+	dObjFindiff    est un réel = (perteTeteDetectionPerturbée(11, eps) - perteTeteDetectionPerturbée(11, -eps)) / (2 * eps)
 	dObjAnalytique est un réel = tete..Gradient[2][5]
 	dbgVérifieVrai(Abs(dObjAnalytique - dObjFindiff) < tolérance, "canal objectness (5), ligne 2 : gradient analytique proche des différences finies")
 
 	// canal 7 (classe 2), ligne 3 -> indice à plat 0-based = 7*2+6 = 20.
-	dClasseFindiff est un réel = (perteTeteDetectionPerturbée(20, eps) - perteTeteDetectionPerturbée(20,-eps)) / (2 * eps)
+	dClasseFindiff    est un réel = (perteTeteDetectionPerturbée(20, eps) - perteTeteDetectionPerturbée(20, -eps)) / (2 * eps)
 	dClasseAnalytique est un réel = tete..Gradient[3][7]
 	dbgVérifieVrai(Abs(dClasseAnalytique - dClasseFindiff) < tolérance, "canal classes (7), ligne 3 : gradient analytique proche des différences finies")
 FIN
@@ -277,41 +277,41 @@ PROCEDURE PRIVÉE zeroTargetHeadGroup(nChannels est un entier) : Tenseur
 FIN
 
 PROCEDURE PRIVÉE detectionHeadLossPerturbed(idxPerturb est un entier, delta est un réel) : réel
-	head is a Tensor = buildDetectionHeadGradientCheck(idxPerturb, delta)
-	box is a Tensor = head.ChannelSlice(1, 4)
-	obj is a Tensor = head.ChannelSlice(5, 1)
-	classes is a Tensor = head.ChannelSlice(6, 2)
-	pBox is a Tensor = box.ErreurQuadratique(zeroTargetHeadGroup(4))
-	pObj is a Tensor = obj.ErreurQuadratique(zeroTargetHeadGroup(1))
+	head     is a Tensor = buildDetectionHeadGradientCheck(idxPerturb, delta)
+	box      is a Tensor = head.ChannelSlice(1, 4)
+	obj      is a Tensor = head.ChannelSlice(5, 1)
+	classes  is a Tensor = head.ChannelSlice(6, 2)
+	pBox     is a Tensor = box.ErreurQuadratique(zeroTargetHeadGroup(4))
+	pObj     is a Tensor = obj.ErreurQuadratique(zeroTargetHeadGroup(1))
 	pClasses is a Tensor = classes.ErreurQuadratique(zeroTargetHeadGroup(2))
-	pTotal is a Tensor = pBox + pObj + pClasses
+	pTotal   is a Tensor = pBox + pObj + pClasses
 	RENVOYER pTotal..Valeur[1]
 FIN
 
 PROCEDURE PUBLIQUE scenario_formes_anglaises_channelslice_detection_head_gradient_findiff()
-	head is a Tensor = buildDetectionHeadGradientCheck(-1, 0.0)
-	box is a Tensor = head.ChannelSlice(1, 4)
-	obj is a Tensor = head.ChannelSlice(5, 1)
+	head    is a Tensor = buildDetectionHeadGradientCheck(-1, 0.0)
+	box     is a Tensor = head.ChannelSlice(1, 4)
+	obj     is a Tensor = head.ChannelSlice(5, 1)
 	classes is a Tensor = head.ChannelSlice(6, 2)
 
 	dbgCheckEqual(box..Shape[2], 4, "English forms: box slice has 4 channels")
 	dbgCheckEqual(obj..Shape[2], 1, "English forms: objectness slice has 1 channel")
 	dbgCheckEqual(classes..Shape[2], 2, "English forms: classes slice has 2 channels")
 
-	pBox is a Tensor = box.ErreurQuadratique(zeroTargetHeadGroup(4))
-	pObj is a Tensor = obj.ErreurQuadratique(zeroTargetHeadGroup(1))
+	pBox     is a Tensor = box.ErreurQuadratique(zeroTargetHeadGroup(4))
+	pObj     is a Tensor = obj.ErreurQuadratique(zeroTargetHeadGroup(1))
 	pClasses is a Tensor = classes.ErreurQuadratique(zeroTargetHeadGroup(2))
-	pTotal is a Tensor = pBox + pObj + pClasses
+	pTotal   is a Tensor = pBox + pObj + pClasses
 	pTotal.Backpropagate()
 
-	eps is a real = 0.0001
+	eps       is a real = 0.0001
 	tolerance is a real = 0.001
 
-	dBoxFindiff is a real = (detectionHeadLossPerturbed(1, eps) - detectionHeadLossPerturbed(1,-eps)) / (2 * eps)
+	dBoxFindiff    is a real = (detectionHeadLossPerturbed(1, eps) - detectionHeadLossPerturbed(1, -eps)) / (2 * eps)
 	dBoxAnalytical is a real = head..Gradient[1][2]
 	dbgCheckTrue(Abs(dBoxAnalytical - dBoxFindiff) < tolerance, "English forms: box channel (2), row 1: analytical gradient close to finite differences")
 
-	dClassFindiff is a real = (detectionHeadLossPerturbed(20, eps) - detectionHeadLossPerturbed(20,-eps)) / (2 * eps)
+	dClassFindiff    is a real = (detectionHeadLossPerturbed(20, eps) - detectionHeadLossPerturbed(20, -eps)) / (2 * eps)
 	dClassAnalytical is a real = head..Gradient[3][7]
 	dbgCheckTrue(Abs(dClassAnalytical - dClassFindiff) < tolerance, "English forms: classes channel (7), row 3: analytical gradient close to finite differences")
 FIN
@@ -347,7 +347,7 @@ FIN
 PROCEDURE PRIVÉE scenario_edge_tranchecanaux_longueur_negative_refuse()
 	t est un Tenseur = entréeTrancheRang2()
 	ErreurRAZ()
-	s est un Tenseur = t.TrancheCanaux(1,-3)
+	s est un Tenseur = t.TrancheCanaux(1, -3)
 	dbgVérifieVrai(ErreurDétectée, "longueur négative signale une erreur")
 FIN
 

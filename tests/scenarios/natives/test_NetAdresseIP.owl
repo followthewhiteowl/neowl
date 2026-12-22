@@ -25,7 +25,7 @@ FIN
 PROCEDURE PRIVÉE scenario_indice_negatif()
 	// Un indice négatif n'est pas une position de liste valide : chaîne vide
 	// attendue, comme pour un indice trop grand.
-	ip est une chaîne = NetAdresseIP("",-1)
+	ip est une chaîne = NetAdresseIP("", -1)
 	dbgVérifieEgalité(ip, "", "indice négatif renvoie une chaîne vide")
 FIN
 

@@ -67,8 +67,8 @@ PROCEDURE PUBLIQUE scenario_concat_deux_branches_convolution_egal_calcul_manuel(
 
 	entrée est un Tenseur = entréeConcatForward()
 
-	tF est un Tenseur = entrée.Convolution2D(tWF, 1, 1) + tbF
-	tG est un Tenseur = entrée.Convolution2D(tWG, 1, 1) + tbG
+	tF      est un Tenseur = entrée.Convolution2D(tWF, 1, 1) + tbF
+	tG      est un Tenseur = entrée.Convolution2D(tWG, 1, 1) + tbG
 	tManuel est un Tenseur = concatCanalManuel4D(tF, tG, 3, 5, 4, 4)
 
 	sortie est un Tenseur = mon.Infère(entrée)
@@ -104,8 +104,8 @@ PROCEDURE PUBLIQUE scenario_formes_anglaises_concat_deux_branches_convolution()
 
 	entrée is a Tensor = entréeConcatForward()
 
-	tF is a Tensor = entrée.Convolution2D(tWF, 1, 1) + tbF
-	tG is a Tensor = entrée.Convolution2D(tWG, 1, 1) + tbG
+	tF      is a Tensor = entrée.Convolution2D(tWF, 1, 1) + tbF
+	tG      is a Tensor = entrée.Convolution2D(tWG, 1, 1) + tbG
 	tManuel is a Tensor = concatCanalManuel4D(tF, tG, 3, 5, 4, 4)
 
 	sortie is a Tensor = mon.Infer(entrée)
@@ -136,9 +136,9 @@ FIN
 // en un Tenseur [1,c1+c2] — même principe que concatCanalManuel4D mais pour
 // une sortie sans axes spatiaux.
 PROCEDURE PRIVÉE concatCanalManuel2D(tF est un Tenseur, tG est un Tenseur, c1 est un entier, c2 est un entier) : Tenseur
-	valF est une Matrice = tF..Valeur
-	valG est une Matrice = tG..Valeur
-	arr est un tableau de réels
+	valF est une Matrice         = tF..Valeur
+	valG est une Matrice         = tG..Valeur
+	arr  est un tableau de réels
 	POUR c = 1 À c1
 		arr.Ajoute(valF[1][c])
 	FIN
@@ -154,12 +154,12 @@ FIN
 // différences finies, indépendante du chemin de backward qu'elle vérifie
 // (patron test_TenseurConvolution2DGroupe.owl / test_IAModeleBranches.owl).
 PROCEDURE PRIVÉE perteConcatMergeDeuxBranches(tW1 est un Tenseur, tb1 est un Tenseur, tW2 est un Tenseur, tb2 est un Tenseur) : réel
-	tX est un Tenseur = entréeGradientCheckConcat()
-	tY est un Tenseur = cibleGradientCheckConcat()
-	tF est un Tenseur = tX.ProduitMatriciel(tW1) + tb1
-	tG est un Tenseur = tX.ProduitMatriciel(tW2) + tb2
+	tX      est un Tenseur = entréeGradientCheckConcat()
+	tY      est un Tenseur = cibleGradientCheckConcat()
+	tF      est un Tenseur = tX.ProduitMatriciel(tW1) + tb1
+	tG      est un Tenseur = tX.ProduitMatriciel(tW2) + tb2
 	tSortie est un Tenseur = concatCanalManuel2D(tF, tG, 2, 3)
-	tPerte est un Tenseur = tSortie.ErreurQuadratique(tY)
+	tPerte  est un Tenseur = tSortie.ErreurQuadratique(tY)
 	RENVOYER tPerte..Valeur[1]
 FIN
 
@@ -225,23 +225,23 @@ PROCEDURE PUBLIQUE scenario_gradient_concatmerge_deux_branches_verifie_par_diffe
 	valW2avant est une Matrice = tW2avant..Valeur
 	valW2après est une Matrice = tW2après..Valeur
 
-	tauxApprentissage est un réel = 0.1
+	tauxApprentissage   est un réel = 0.1
 	dW1AnalytiqueViaSGD est un réel = (valW1avant[1][1] - valW1après[1][1]) / tauxApprentissage
 	dW2AnalytiqueViaSGD est un réel = (valW2avant[1][1] - valW2après[1][1]) / tauxApprentissage
 
 	eps est un réel = 0.0001
 
-	tW1plus est un Tenseur = tW1avant + tenseurUnSeulÉlémentConcat(2, 2, 1, 1, eps)
-	tW1moins est un Tenseur = tW1avant + tenseurUnSeulÉlémentConcat(2, 2, 1, 1,-eps)
-	perteW1Plus est un réel = perteConcatMergeDeuxBranches(tW1plus, tb1avant, tW2avant, tb2avant)
-	perteW1Moins est un réel = perteConcatMergeDeuxBranches(tW1moins, tb1avant, tW2avant, tb2avant)
-	dW1Findiff est un réel = (perteW1Plus - perteW1Moins) / (2 * eps)
+	tW1plus      est un Tenseur = tW1avant + tenseurUnSeulÉlémentConcat(2, 2, 1, 1, eps)
+	tW1moins     est un Tenseur = tW1avant + tenseurUnSeulÉlémentConcat(2, 2, 1, 1, -eps)
+	perteW1Plus  est un réel    = perteConcatMergeDeuxBranches(tW1plus, tb1avant, tW2avant, tb2avant)
+	perteW1Moins est un réel    = perteConcatMergeDeuxBranches(tW1moins, tb1avant, tW2avant, tb2avant)
+	dW1Findiff   est un réel    = (perteW1Plus - perteW1Moins) / (2 * eps)
 
-	tW2plus est un Tenseur = tW2avant + tenseurUnSeulÉlémentConcat(2, 3, 1, 1, eps)
-	tW2moins est un Tenseur = tW2avant + tenseurUnSeulÉlémentConcat(2, 3, 1, 1,-eps)
-	perteW2Plus est un réel = perteConcatMergeDeuxBranches(tW1avant, tb1avant, tW2plus, tb2avant)
-	perteW2Moins est un réel = perteConcatMergeDeuxBranches(tW1avant, tb1avant, tW2moins, tb2avant)
-	dW2Findiff est un réel = (perteW2Plus - perteW2Moins) / (2 * eps)
+	tW2plus      est un Tenseur = tW2avant + tenseurUnSeulÉlémentConcat(2, 3, 1, 1, eps)
+	tW2moins     est un Tenseur = tW2avant + tenseurUnSeulÉlémentConcat(2, 3, 1, 1, -eps)
+	perteW2Plus  est un réel    = perteConcatMergeDeuxBranches(tW1avant, tb1avant, tW2plus, tb2avant)
+	perteW2Moins est un réel    = perteConcatMergeDeuxBranches(tW1avant, tb1avant, tW2moins, tb2avant)
+	dW2Findiff   est un réel    = (perteW2Plus - perteW2Moins) / (2 * eps)
 
 	tolérance est un réel = 0.001
 	dbgVérifieVrai(Abs(dW1AnalytiqueViaSGD - dW1Findiff) < tolérance, "branche 1 : le gradient qui traverse FusionneParConcaténation() est proche des différences finies indépendantes")
@@ -274,7 +274,7 @@ PROCEDURE PUBLIQUE scenario_import_onnx_module_feu_concat_egal_oracle()
 		FIN
 		entrée est un Tenseur = Tenseur(brut).Redimensionne([1, 3, 8, 8])
 
-		sortie est un Tenseur = mon.Infère(entrée)
+		sortie        est un Tenseur = mon.Infère(entrée)
 		bInfereEchoue est un booléen = ErreurDétectée
 		dbgVérifieVrai(PAS bInfereEchoue, "l'inférence d'un module feu réussit (les deux branches convoluées sont concaténées, pas mélangées)")
 
@@ -309,7 +309,7 @@ PROCEDURE PUBLIQUE scenario_load_onnx_fire_module_concat_infer_egale_oracle()
 		FIN
 		input is a Tensor = Tensor(raw).Redimensionne([1, 3, 8, 8])
 
-		output is a Tensor = mon.Infer(input)
+		output       is a Tensor  = mon.Infer(input)
 		bInferFailed is a boolean = ErrorOccurred
 		dbgCheckTrue(PAS bInferFailed, "inferring a fire module succeeds (the two convolved branches are concatenated, not mixed)")
 

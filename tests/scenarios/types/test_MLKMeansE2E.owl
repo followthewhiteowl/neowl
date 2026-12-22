@@ -11,7 +11,7 @@
 // source (1-3 / 11-13 / 21-23). KMeans doit retrouver ces trois groupes de
 // bout en bout, en partant d'une chaîne CSV brute.
 PROCEDURE PUBLIQUE scenario_pipeline_csv_clustering_trois_groupes()
-	csvX est une chaîne = "1.0" + CRLF + "2.0" + CRLF + "3.0" + CRLF + "11.0" + CRLF + "12.0" + CRLF + "13.0" + CRLF + "21.0" + CRLF + "22.0" + CRLF + "23.0"
+	csvX est une chaîne  = "1.0" + CRLF + "2.0" + CRLF + "3.0" + CRLF + "11.0" + CRLF + "12.0" + CRLF + "13.0" + CRLF + "21.0" + CRLF + "22.0" + CRLF + "23.0"
 	matX est une Matrice = CSVVersMatrice(csvX, ";", Faux)
 
 	km est un MLKMeans

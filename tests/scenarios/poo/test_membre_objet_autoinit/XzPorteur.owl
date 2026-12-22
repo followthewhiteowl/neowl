@@ -1,0 +1,11 @@
+// Classe avec un membre-objet non-nullable type par une autre classe
+// (XzHelper, constructeur par defaut). Aucune affectation explicite du
+// membre dans le constructeur : l'auto-instanciation doit suffire.
+XzPorteur est une Classe
+PUBLIC
+	oAide est un XzHelper
+
+	PROCEDURE LitValeurAide() : entier
+		RENVOYER :oAide.LitValeur()
+	FIN
+FIN

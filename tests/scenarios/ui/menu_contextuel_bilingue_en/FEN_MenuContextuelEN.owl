@@ -52,7 +52,7 @@ FEN_MenuContextuelEN is a Window
 		FIN
 	FIN
 
-	nCopyCount is an integer = 0
+	nCopyCount  is an integer = 0
 	nPasteCount is an integer = 0
 
 	PROCEDURE ReadCountersEN()

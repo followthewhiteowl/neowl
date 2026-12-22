@@ -341,35 +341,412 @@ static void test_parse_decimal(void) {
 }
 
 /* ================================================================
- * Parse : DATETIME2 (TDS_LEN_BYTE avec scale prefix)
+ * Parse : DATETIME2 (TDS_LEN_BYTE, scale SEUL en COLMETADATA)
+ *
+ * Vecteur capture d'un vrai SQL Server 2022 :
+ *   SELECT CAST('2020-01-01 13:45:30' AS DATETIME2) a, CAST(1 AS INT) i
+ * DATETIME2N (0x2A) ne porte QU'UN octet de scale en COLMETADATA — pas de
+ * max_len. La colonne INT qui suit materialise un eventuel desync.
  * ================================================================ */
 
 static void test_parse_datetime2(void) {
-    /* DATETIME2N (0x2A) : scale (u8) AVANT max_len (u8). */
     uint8_t payload[] = {
-        0x81,
-        0x01, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x09, 0x00,
-        0x2A,                              /* DATETIME2N */
-        0x07,                              /* scale = 7 */
-        0x08,                              /* max_len = 8 */
-        0x01, 't', 0,
-        /* Row : len=8 (DATETIME2(7) sur 8 octets : 5 time + 3 date) */
+        0x81, 0x02, 0x00,
+        /* col0 DATETIME2N : usertype, flags, type, scale=7, name "a" */
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x2A, 0x07, 0x01, 0x61, 0x00,
+        /* col1 INTN(4) : name "i" */
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x26, 0x04, 0x01, 0x69, 0x00,
+        /* ROW : datetime2 len=8 (5 time + 3 date), puis INT len=4 val=1 */
         0xD1,
-        0x08,
-        0,0,0,0,0,0, 0,0,
+        0x08, 0x00, 0x39, 0x2E, 0x52, 0x73, 0x90, 0x40, 0x0B,
+        0x04, 0x01, 0x00, 0x00, 0x00,
         /* DONE */
-        0xFD,
-        0x00, 0x00, 0x00, 0x00,
-        0x01, 0, 0, 0, 0, 0, 0, 0,
+        0xFD, 0x10, 0x00, 0xC1, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0,
     };
     OwlMssqlResult r;
     char err[128];
     CHECK(owl_mssql_query_parse_response(payload, sizeof(payload), &r, err),
                                                           "parse DATETIME2 OK");
+    CHECK(r.column_count == 2,                              "2 cols");
     CHECK(r.columns[0].type_code == 0x2A,                   "DATETIME2N");
     CHECK(r.columns[0].scale == 7,                          "scale 7");
     CHECK(r.cells[0].len == 8,                              "cell 8 bytes");
+    /* Pas de desync : la colonne INT suivante est lue correctement (=1). */
+    CHECK(r.columns[1].type_code == 0x26,                   "col1 INTN");
+    CHECK(r.cells[1].len == 4 && r.cells[1].data[0] == 0x01, "col1 = 1 (pas de desync)");
+    owl_mssql_result_free(&r);
+}
+
+/* ================================================================
+ * Fixtures octets reels (SQL Server 2022) — regression des 3 bugs TDS
+ * corriges + bug latent date/time. Chaque vecteur place la colonne
+ * fautive SUIVIE d'une colonne INT pour materialiser tout desync inter-
+ * colonnes (symptome d'origine : la 2e colonne lisait un type byte garbage).
+ * ================================================================ */
+
+/* DATE (0x28) : aucun length/scale en COLMETADATA.
+ *   SELECT CAST('2020-01-01' AS DATE) a, CAST(1 AS INT) i */
+static void test_parse_real_date(void) {
+    uint8_t payload[] = {
+        0x81, 0x02, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x28, 0x01, 0x61, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x26, 0x04, 0x01, 0x69, 0x00,
+        0xD1,
+        0x03, 0x90, 0x40, 0x0B,            /* DATE len=3, 2020-01-01 */
+        0x04, 0x01, 0x00, 0x00, 0x00,      /* INT = 1 */
+        0xFD, 0x10, 0x00, 0xC1, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0,
+    };
+    OwlMssqlResult r;
+    char err[128];
+    CHECK(owl_mssql_query_parse_response(payload, sizeof(payload), &r, err),
+                                                          "parse DATE reel OK");
+    CHECK(r.column_count == 2,                              "date: 2 cols");
+    CHECK(r.columns[0].type_code == 0x28,                   "date: col0 DATEN");
+    CHECK(r.columns[0].len_cat == TDS_LEN_BYTE,             "date: BYTELEN en ROW");
+    CHECK(strcmp(r.columns[0].name, "a") == 0,              "date: col0 name 'a'");
+    CHECK(r.cells[0].len == 3,                              "date: cell 3 bytes");
+    CHECK(strcmp(r.columns[1].name, "i") == 0,              "date: col1 name 'i' (pas de desync)");
+    CHECK(r.cells[1].len == 4 && r.cells[1].data[0] == 0x01, "date: col1 = 1");
+    owl_mssql_result_free(&r);
+}
+
+/* TIME (0x29) et DATETIMEOFFSET (0x2B) : scale seul, pas de length. */
+static void test_parse_real_time_and_offset(void) {
+    /* TIME : SELECT CAST('13:45:30' AS TIME) a, CAST(1 AS INT) i */
+    uint8_t time_pl[] = {
+        0x81, 0x02, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x29, 0x07, 0x01, 0x61, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x26, 0x04, 0x01, 0x69, 0x00,
+        0xD1,
+        0x05, 0x00, 0x39, 0x2E, 0x52, 0x73,   /* TIME len=5 */
+        0x04, 0x01, 0x00, 0x00, 0x00,
+        0xFD, 0x10, 0x00, 0xC1, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0,
+    };
+    OwlMssqlResult r;
+    char err[128];
+    CHECK(owl_mssql_query_parse_response(time_pl, sizeof(time_pl), &r, err),
+                                                          "parse TIME reel OK");
+    CHECK(r.columns[0].type_code == 0x29 && r.columns[0].scale == 7, "time: TIMEN scale 7");
+    CHECK(r.cells[0].len == 5,                              "time: cell 5 bytes");
+    CHECK(r.cells[1].len == 4 && r.cells[1].data[0] == 0x01, "time: col1 = 1 (pas de desync)");
+    owl_mssql_result_free(&r);
+
+    /* DATETIMEOFFSET : len=10 en ROW (5 time + 3 date + 2 offset). */
+    uint8_t dto_pl[] = {
+        0x81, 0x02, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x2B, 0x07, 0x01, 0x61, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x26, 0x04, 0x01, 0x69, 0x00,
+        0xD1,
+        0x0A, 0x00, 0x69, 0xA5, 0x8E, 0x62, 0x90, 0x40, 0x0B, 0x78, 0x00,
+        0x04, 0x01, 0x00, 0x00, 0x00,
+        0xFD, 0x10, 0x00, 0xC1, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0,
+    };
+    CHECK(owl_mssql_query_parse_response(dto_pl, sizeof(dto_pl), &r, err),
+                                                          "parse DATETIMEOFFSET reel OK");
+    CHECK(r.columns[0].type_code == 0x2B && r.columns[0].scale == 7, "dto: DATETIMEOFFSETN scale 7");
+    CHECK(r.cells[0].len == 10,                            "dto: cell 10 bytes");
+    CHECK(r.cells[1].len == 4 && r.cells[1].data[0] == 0x01, "dto: col1 = 1 (pas de desync)");
+    owl_mssql_result_free(&r);
+}
+
+/* NTEXT (0x63) : NumParts TableName en u8 + ROW textptr/timestamp/datalen.
+ *   SELECT CAST('abc' AS NTEXT) a, CAST(1 AS INT) i */
+static void test_parse_real_ntext(void) {
+    uint8_t payload[] = {
+        0x81, 0x02, 0x00,
+        /* col0 NTEXT : type, maxlen u32, collation 5, TableName (NumParts u8=1,
+         * part_len u16=0), ColName "a" */
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x63,
+        0xFE, 0xFF, 0xFF, 0x7F,
+        0x09, 0x04, 0xD0, 0x00, 0x34,
+        0x01, 0x00, 0x00,
+        0x01, 0x61, 0x00,
+        /* col1 INTN(4) "i" */
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x26, 0x04, 0x01, 0x69, 0x00,
+        /* ROW : NTEXT textptr(16) + timestamp(8) + datalen=6 + "abc" UCS-2 */
+        0xD1,
+        0x10,
+        0x64,0x75,0x6D,0x6D,0x79,0x20,0x74,0x65,0x78,0x74,0x70,0x74,0x72,0x00,0x00,0x00,
+        0x64,0x75,0x6D,0x6D,0x79,0x54,0x53,0x00,
+        0x06, 0x00, 0x00, 0x00,
+        0x61, 0x00, 0x62, 0x00, 0x63, 0x00,
+        0x04, 0x01, 0x00, 0x00, 0x00,       /* INT = 1 */
+        0xFD, 0x10, 0x00, 0xC1, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0,
+    };
+    OwlMssqlResult r;
+    char err[128];
+    CHECK(owl_mssql_query_parse_response(payload, sizeof(payload), &r, err),
+                                                          "parse NTEXT reel OK");
+    CHECK(r.column_count == 2,                              "ntext: 2 cols");
+    CHECK(r.columns[0].type_code == 0x63,                   "ntext: col0 NTEXT");
+    CHECK(strcmp(r.columns[0].name, "a") == 0,              "ntext: col0 name 'a'");
+    CHECK(r.cells[0].len == 6,                              "ntext: 'abc' = 6 octets UCS-2");
+    CHECK(r.cells[0].data[0] == 0x61 && r.cells[0].data[2] == 0x62, "ntext: contenu 'abc'");
+    CHECK(strcmp(r.columns[1].name, "i") == 0,              "ntext: col1 name 'i' (pas de desync)");
+    CHECK(r.cells[1].len == 4 && r.cells[1].data[0] == 0x01, "ntext: col1 = 1");
+    owl_mssql_result_free(&r);
+}
+
+/* TEXT (0x23) et IMAGE (0x22) : variantes single-byte / sans collation. */
+static void test_parse_real_text_image(void) {
+    /* TEXT : "abc" en single-byte. */
+    uint8_t text_pl[] = {
+        0x81, 0x02, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x23,
+        0xFF, 0xFF, 0xFF, 0x7F,
+        0x09, 0x04, 0xD0, 0x00, 0x34,
+        0x01, 0x00, 0x00,
+        0x01, 0x61, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x26, 0x04, 0x01, 0x69, 0x00,
+        0xD1,
+        0x10,
+        0x64,0x75,0x6D,0x6D,0x79,0x20,0x74,0x65,0x78,0x74,0x70,0x74,0x72,0x00,0x00,0x00,
+        0x64,0x75,0x6D,0x6D,0x79,0x54,0x53,0x00,
+        0x03, 0x00, 0x00, 0x00,
+        0x61, 0x62, 0x63,                    /* "abc" single-byte */
+        0x04, 0x01, 0x00, 0x00, 0x00,
+        0xFD, 0x10, 0x00, 0xC1, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0,
+    };
+    OwlMssqlResult r;
+    char err[128];
+    CHECK(owl_mssql_query_parse_response(text_pl, sizeof(text_pl), &r, err),
+                                                          "parse TEXT reel OK");
+    CHECK(r.columns[0].type_code == 0x23,                   "text: col0 TEXT");
+    CHECK(r.cells[0].len == 3 && r.cells[0].data[0] == 'a', "text: 'abc' single-byte");
+    CHECK(r.cells[1].len == 4 && r.cells[1].data[0] == 0x01, "text: col1 = 1 (pas de desync)");
+    owl_mssql_result_free(&r);
+
+    /* IMAGE : pas de collation en COLMETADATA ; donnees 0x414243. */
+    uint8_t img_pl[] = {
+        0x81, 0x02, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x22,
+        0xFF, 0xFF, 0xFF, 0x7F,
+        0x01, 0x00, 0x00,                    /* TableName NumParts u8=1, part_len=0 */
+        0x01, 0x61, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x26, 0x04, 0x01, 0x69, 0x00,
+        0xD1,
+        0x10,
+        0x64,0x75,0x6D,0x6D,0x79,0x20,0x74,0x65,0x78,0x74,0x70,0x74,0x72,0x00,0x00,0x00,
+        0x64,0x75,0x6D,0x6D,0x79,0x54,0x53,0x00,
+        0x03, 0x00, 0x00, 0x00,
+        0x41, 0x42, 0x43,
+        0x04, 0x01, 0x00, 0x00, 0x00,
+        0xFD, 0x10, 0x00, 0xC1, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0,
+    };
+    CHECK(owl_mssql_query_parse_response(img_pl, sizeof(img_pl), &r, err),
+                                                          "parse IMAGE reel OK");
+    CHECK(r.columns[0].type_code == 0x22,                   "image: col0 IMAGE");
+    CHECK(!r.columns[0].has_collation,                      "image: pas de collation");
+    CHECK(r.cells[0].len == 3 && r.cells[0].data[0] == 0x41, "image: 0x414243");
+    CHECK(r.cells[1].len == 4 && r.cells[1].data[0] == 0x01, "image: col1 = 1 (pas de desync)");
+    owl_mssql_result_free(&r);
+}
+
+/* NVARCHAR(MAX) / PLP (0xE7, maxlen 0xFFFF) : ROW en u64 total + chunks.
+ *   SELECT CAST('xyz' AS NVARCHAR(MAX)) a, CAST(1 AS INT) i */
+static void test_parse_real_nvarchar_max(void) {
+    uint8_t payload[] = {
+        0x81, 0x02, 0x00,
+        /* col0 NVARCHAR(MAX) : type, maxlen 0xFFFF, collation 5, name "a" */
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0xE7,
+        0xFF, 0xFF,
+        0x09, 0x04, 0xD0, 0x00, 0x34,
+        0x01, 0x61, 0x00,
+        /* col1 INTN(4) "i" */
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x26, 0x04, 0x01, 0x69, 0x00,
+        /* ROW : PLP total=6, 1 chunk len=6 "xyz" UCS-2, terminateur 0 */
+        0xD1,
+        0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x06, 0x00, 0x00, 0x00,
+        0x78, 0x00, 0x79, 0x00, 0x7A, 0x00,
+        0x00, 0x00, 0x00, 0x00,
+        0x04, 0x01, 0x00, 0x00, 0x00,
+        0xFD, 0x10, 0x00, 0xC1, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0,
+    };
+    OwlMssqlResult r;
+    char err[128];
+    CHECK(owl_mssql_query_parse_response(payload, sizeof(payload), &r, err),
+                                                          "parse NVARCHAR(MAX) reel OK");
+    CHECK(r.column_count == 2,                              "nvmax: 2 cols");
+    CHECK(r.columns[0].type_code == 0xE7,                   "nvmax: col0 NVARCHAR");
+    CHECK(r.columns[0].len_cat == TDS_LEN_PART,             "nvmax: bascule en PLP");
+    CHECK(r.cells[0].len == 6,                              "nvmax: 'xyz' = 6 octets UCS-2");
+    CHECK(r.cells[0].data[0] == 0x78 && r.cells[0].data[2] == 0x79, "nvmax: contenu 'xyz'");
+    CHECK(r.cells[1].len == 4 && r.cells[1].data[0] == 0x01, "nvmax: col1 = 1 (pas de desync)");
+    owl_mssql_result_free(&r);
+}
+
+/* PLP multi-chunks : plusieurs chunks a reassembler en un buffer contigu.
+ * Vecteur synthetique derive du format reel (2 chunks "xy" + "z!"). */
+static void test_parse_plp_multichunk(void) {
+    uint8_t payload[] = {
+        0x81, 0x02, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0xE7,
+        0xFF, 0xFF,
+        0x09, 0x04, 0xD0, 0x00, 0x34,
+        0x01, 0x61, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x26, 0x04, 0x01, 0x69, 0x00,
+        /* ROW : total=8, chunk1 len=4 "xy", chunk2 len=4 "z!", terminateur 0 */
+        0xD1,
+        0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x04, 0x00, 0x00, 0x00,
+        0x78, 0x00, 0x79, 0x00,              /* "xy" */
+        0x04, 0x00, 0x00, 0x00,
+        0x7A, 0x00, 0x21, 0x00,              /* "z!" */
+        0x00, 0x00, 0x00, 0x00,
+        0x04, 0x01, 0x00, 0x00, 0x00,
+        0xFD, 0x10, 0x00, 0xC1, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0,
+    };
+    OwlMssqlResult r;
+    char err[128];
+    CHECK(owl_mssql_query_parse_response(payload, sizeof(payload), &r, err),
+                                                          "parse PLP multi-chunk OK");
+    CHECK(r.cells[0].len == 8,                              "plp2: 8 octets reassembles");
+    /* Contenu contigu "xyz!" en UCS-2 LE. */
+    CHECK(r.cells[0].data[0] == 0x78 && r.cells[0].data[2] == 0x79
+       && r.cells[0].data[4] == 0x7A && r.cells[0].data[6] == 0x21,
+                                                           "plp2: 'xyz!' contigu");
+    CHECK(r.cells[1].len == 4 && r.cells[1].data[0] == 0x01, "plp2: col1 = 1 (pas de desync)");
+    owl_mssql_result_free(&r);
+}
+
+/* VARCHAR(MAX) (0xA7) et VARBINARY(MAX) (0xA5) : PLP single-byte / sans collation. */
+static void test_parse_real_varchar_varbinary_max(void) {
+    /* VARCHAR(MAX) : PLP "xyz" single-byte. */
+    uint8_t vc_pl[] = {
+        0x81, 0x02, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0xA7,
+        0xFF, 0xFF,
+        0x09, 0x04, 0xD0, 0x00, 0x34,
+        0x01, 0x61, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x26, 0x04, 0x01, 0x69, 0x00,
+        0xD1,
+        0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x03, 0x00, 0x00, 0x00,
+        0x78, 0x79, 0x7A,                    /* "xyz" single-byte */
+        0x00, 0x00, 0x00, 0x00,
+        0x04, 0x01, 0x00, 0x00, 0x00,
+        0xFD, 0x10, 0x00, 0xC1, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0,
+    };
+    OwlMssqlResult r;
+    char err[128];
+    CHECK(owl_mssql_query_parse_response(vc_pl, sizeof(vc_pl), &r, err),
+                                                          "parse VARCHAR(MAX) reel OK");
+    CHECK(r.columns[0].type_code == 0xA7,                   "vcmax: col0 BIGVARCHAR");
+    CHECK(r.columns[0].len_cat == TDS_LEN_PART,             "vcmax: PLP");
+    CHECK(r.cells[0].len == 3 && r.cells[0].data[0] == 'x', "vcmax: 'xyz'");
+    CHECK(r.cells[1].len == 4 && r.cells[1].data[0] == 0x01, "vcmax: col1 = 1 (pas de desync)");
+    owl_mssql_result_free(&r);
+
+    /* VARBINARY(MAX) : pas de collation ; donnees 0x414243. */
+    uint8_t vb_pl[] = {
+        0x81, 0x02, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0xA5,
+        0xFF, 0xFF,
+        0x01, 0x61, 0x00,                    /* pas de collation -> ColName direct */
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x26, 0x04, 0x01, 0x69, 0x00,
+        0xD1,
+        0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x03, 0x00, 0x00, 0x00,
+        0x41, 0x42, 0x43,
+        0x00, 0x00, 0x00, 0x00,
+        0x04, 0x01, 0x00, 0x00, 0x00,
+        0xFD, 0x10, 0x00, 0xC1, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0,
+    };
+    CHECK(owl_mssql_query_parse_response(vb_pl, sizeof(vb_pl), &r, err),
+                                                          "parse VARBINARY(MAX) reel OK");
+    CHECK(r.columns[0].type_code == 0xA5,                   "vbmax: col0 BIGVARBINARY");
+    CHECK(!r.columns[0].has_collation,                      "vbmax: pas de collation");
+    CHECK(r.cells[0].len == 3 && r.cells[0].data[0] == 0x41, "vbmax: 0x414243");
+    CHECK(r.cells[1].len == 4 && r.cells[1].data[0] == 0x01, "vbmax: col1 = 1 (pas de desync)");
+    owl_mssql_result_free(&r);
+}
+
+/* PLP NULL : TotalLen = 0xFFFFFFFFFFFFFFFF. */
+static void test_parse_plp_null(void) {
+    uint8_t payload[] = {
+        0x81, 0x02, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0xE7,
+        0xFF, 0xFF,
+        0x09, 0x04, 0xD0, 0x00, 0x34,
+        0x01, 0x61, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x26, 0x04, 0x01, 0x69, 0x00,
+        0xD1,
+        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,   /* PLP_NULL */
+        0x04, 0x01, 0x00, 0x00, 0x00,
+        0xFD, 0x10, 0x00, 0xC1, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0,
+    };
+    OwlMssqlResult r;
+    char err[128];
+    CHECK(owl_mssql_query_parse_response(payload, sizeof(payload), &r, err),
+                                                          "parse PLP NULL OK");
+    CHECK(r.cells[0].is_null,                               "plpnull: col0 NULL");
+    CHECK(r.cells[1].len == 4 && r.cells[1].data[0] == 0x01, "plpnull: col1 = 1 (pas de desync)");
+    owl_mssql_result_free(&r);
+}
+
+/* TEXT/NTEXT/IMAGE NULL : TextPointerLen = 0 en ROW. */
+static void test_parse_text_null(void) {
+    uint8_t payload[] = {
+        0x81, 0x02, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x63,
+        0xFE, 0xFF, 0xFF, 0x7F,
+        0x09, 0x04, 0xD0, 0x00, 0x34,
+        0x01, 0x00, 0x00,
+        0x01, 0x61, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0x26, 0x04, 0x01, 0x69, 0x00,
+        0xD1,
+        0x00,                                /* TextPointerLen = 0 -> NULL */
+        0x04, 0x01, 0x00, 0x00, 0x00,
+        0xFD, 0x10, 0x00, 0xC1, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0,
+    };
+    OwlMssqlResult r;
+    char err[128];
+    CHECK(owl_mssql_query_parse_response(payload, sizeof(payload), &r, err),
+                                                          "parse NTEXT NULL OK");
+    CHECK(r.cells[0].is_null,                               "textnull: col0 NULL");
+    CHECK(r.cells[1].len == 4 && r.cells[1].data[0] == 0x01, "textnull: col1 = 1 (pas de desync)");
+    owl_mssql_result_free(&r);
+}
+
+/* ================================================================
+ * Parse : flux epuise sans jeton DONE final -> erreur visible (digue)
+ *
+ * Symptome d'origine : une desynchronisation du parseur consomme un
+ * mauvais nombre d'octets et court au-dela de la fin du buffer AVANT le
+ * jeton DONE. L'ancienne boucle sortait alors sur epuisement et renvoyait
+ * un succes silencieux ("0 ligne" ou donnees partielles trompeuses). Le
+ * filet : tout flux sans DONE-family est un echec explicite, entonne dans
+ * le chemin d'erreur visible du driver (last_error -> exception).
+ * ================================================================ */
+
+static void test_parse_no_done_rejected(void) {
+    /* Cas A : COLMETADATA (1 col INT4 "x") seule, aucune ligne, aucun DONE.
+     * C'est le symptome exact "0 ligne trompeur" : l'ancien code renvoyait
+     * true avec row_count=0. */
+    uint8_t meta_only[] = {
+        0x81, 0x01, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x09, 0x00, 0x38, 0x01, 'x', 0,
+        /* PAS de DONE */
+    };
+    OwlMssqlResult r;
+    char err[128];
+    CHECK(!owl_mssql_query_parse_response(meta_only, sizeof(meta_only), &r, err),
+                                          "no-done: metadata seule rejetee");
+    CHECK(err[0] != '\0',                 "no-done: err msg fourni (meta seule)");
+    owl_mssql_result_free(&r);
+
+    /* Cas B : COLMETADATA + une ROG lue entierement, mais flux coupe avant
+     * le DONE. L'ancien code renvoyait true avec 1 ligne partielle. */
+    uint8_t meta_row[] = {
+        0x81, 0x01, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x09, 0x00, 0x38, 0x01, 'x', 0,
+        0xD1, 0x2A, 0x00, 0x00, 0x00,     /* ROW = 42 */
+        /* PAS de DONE */
+    };
+    CHECK(!owl_mssql_query_parse_response(meta_row, sizeof(meta_row), &r, err),
+                                          "no-done: lignes sans DONE rejetees");
+    CHECK(err[0] != '\0',                 "no-done: err msg fourni (meta+row)");
     owl_mssql_result_free(&r);
 }
 
@@ -655,6 +1032,16 @@ int sql_mssql_query_self_test_run(void) {
     test_parse_intn();
     test_parse_decimal();
     test_parse_datetime2();
+    test_parse_real_date();
+    test_parse_real_time_and_offset();
+    test_parse_real_ntext();
+    test_parse_real_text_image();
+    test_parse_real_nvarchar_max();
+    test_parse_plp_multichunk();
+    test_parse_real_varchar_varbinary_max();
+    test_parse_plp_null();
+    test_parse_text_null();
+    test_parse_no_done_rejected();
     test_parse_unsupported_token();
     test_parse_row_without_metadata();
     test_parse_envchange_skipped();

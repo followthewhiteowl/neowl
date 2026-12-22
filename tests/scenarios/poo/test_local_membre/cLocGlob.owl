@@ -6,7 +6,7 @@ cLocGlob est une Classe
 	LOCAL
 	nPropre est un entier = 0 // champ d'instance (revient a l'axe instance apres GLOBAL)
 
-	PUBLIC
+PUBLIC
 	PROCEDURE Constructeur()
 		// Incremente le compteur partage a chaque instanciation
 		cLocGlob.nPartage = cLocGlob.nPartage + 1

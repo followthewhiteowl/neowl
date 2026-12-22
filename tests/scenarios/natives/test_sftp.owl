@@ -157,8 +157,8 @@ FIN
 // Ce cas prouve à la fois le routage réel du préfixe sftp:// vers le tunnel
 // SSH et le contrat d'échec silencieux, sans dépendre d'un serveur vivant.
 PROCEDURE PUBLIQUE scenario_connexion_sftp_port_mort_echoue_en_douceur()
-	cnx est une ftpClient = FTPConnecte("sftp://127.0.0.1", "u", "p", 2)
-	bEchec est un booléen = (cnx = Null)
+	cnx    est une ftpClient = FTPConnecte("sftp://127.0.0.1", "u", "p", 2)
+	bEchec est un booléen    = (cnx = Null)
 
 	dbgVérifieVrai(bEchec, "la connexion sftp:// vers un port mort échoue sans exception")
 	dbgVérifieVrai(Taille(ErreurInfo()) > 0, "ErreurInfo détaille l'échec de la connexion sftp://")

@@ -1,0 +1,159 @@
+// @sujet : fDécoupe / fRegroupe
+// @résumé : fDécoupe découpe un fichier en morceaux nommés .001, .002, … d'une taille maximale fixée en octets ; fRegroupe reconstitue le fichier d'origine à partir de ces morceaux. Le round-trip est exact octet par octet, y compris quand le dernier morceau est partiel.
+
+
+// Construit une chaîne de <n> octets ASCII déterministes (motif "abcde").
+PROCEDURE PRIVÉE _contenuFixe(n est un entier)
+	s     est une chaîne = ""
+	motif est une chaîne = "abcde"
+	TANTQUE Taille(s) < n
+		s = s + motif
+	FIN
+	RENVOYER Gauche(s, n)
+FIN
+
+
+// Cas A : taille multiple — un fichier de 2000 octets découpé en morceaux de
+// 1000 octets donne exactement 2 morceaux, et le round-trip est byte-exact.
+PROCEDURE PUBLIQUE scenario_fdr_roundtrip_multiple_exact()
+	src est une chaîne = "_tmp_fdr_2721_A.bin"
+	dst est une chaîne = "_tmp_fdr_2721_A.out"
+	fSupprime(src)
+	fSupprime(dst)
+	fSupprime(src + ".001")
+	fSupprime(src + ".002")
+
+	fSauveTexte(src, _contenuFixe(2000))
+
+	nMorceaux est un entier = fDécoupe(src, 1000)
+	dbgVérifieEgalité(nMorceaux, 2, "2000 octets / 1000 = 2 morceaux créés")
+	dbgVérifieEgalité(fTaille(src + ".001"), 1000, "premier morceau = 1000 octets")
+	dbgVérifieEgalité(fTaille(src + ".002"), 1000, "second morceau = 1000 octets")
+
+	nRegroupes est un entier = fRegroupe(src, dst)
+	dbgVérifieEgalité(nRegroupes, 2, "2 morceaux regroupés")
+	dbgVérifieEgalité(fTaille(dst), 2000, "fichier reconstruit = 2000 octets")
+	dbgVérifieEgalité(fCompare(src, dst), 0, "round-trip byte-exact (fCompare = 0)")
+
+	fSupprime(src)
+	fSupprime(dst)
+	fSupprime(src + ".001")
+	fSupprime(src + ".002")
+FIN
+
+
+// Cas B : dernier morceau partiel — 2500 octets / 1000 donne 3 morceaux
+// (1000 + 1000 + 500), round-trip byte-exact.
+PROCEDURE PUBLIQUE scenario_fdr_dernier_morceau_partiel()
+	src est une chaîne = "_tmp_fdr_2721_B.bin"
+	dst est une chaîne = "_tmp_fdr_2721_B.out"
+	fSupprime(src)
+	fSupprime(dst)
+
+	fSauveTexte(src, _contenuFixe(2500))
+
+	nMorceaux est un entier = fDécoupe(src, 1000)
+	dbgVérifieEgalité(nMorceaux, 3, "2500 octets / 1000 = 3 morceaux")
+	dbgVérifieEgalité(fTaille(src + ".001"), 1000, "morceau 1 = 1000 octets")
+	dbgVérifieEgalité(fTaille(src + ".003"), 500, "dernier morceau partiel = 500 octets")
+
+	nRegroupes est un entier = fRegroupe(src, dst)
+	dbgVérifieEgalité(nRegroupes, 3, "3 morceaux regroupés")
+	dbgVérifieEgalité(fCompare(src, dst), 0, "round-trip byte-exact malgré le dernier morceau partiel")
+
+	fSupprime(src)
+	fSupprime(dst)
+	fSupprime(src + ".001")
+	fSupprime(src + ".002")
+	fSupprime(src + ".003")
+FIN
+
+
+// Cas C : fichier de sortie explicite distinct de la source.
+PROCEDURE PUBLIQUE scenario_fdr_sortie_explicite()
+	src  est une chaîne = "_tmp_fdr_2721_C.bin"
+	base est une chaîne = "_tmp_fdr_2721_C_part"
+	dst  est une chaîne = "_tmp_fdr_2721_C.out"
+	fSupprime(src)
+	fSupprime(dst)
+	fSupprime(base + ".001")
+
+	fSauveTexte(src, _contenuFixe(800))
+
+	nMorceaux est un entier = fDécoupe(src, 1000, base)
+	dbgVérifieEgalité(nMorceaux, 1, "800 octets / 1000 = 1 seul morceau")
+	dbgVérifieEgalité(fTaille(base + ".001"), 800, "morceau nommé d'après la sortie explicite")
+
+	nRegroupes est un entier = fRegroupe(base, dst)
+	dbgVérifieEgalité(nRegroupes, 1, "1 morceau regroupé")
+	dbgVérifieEgalité(fCompare(src, dst), 0, "round-trip byte-exact")
+
+	fSupprime(src)
+	fSupprime(dst)
+	fSupprime(base + ".001")
+FIN
+
+
+// Edge : taille maximale invalide (<= 0) — fDécoupe renvoie 0 et signale l'erreur.
+PROCEDURE PRIVÉE scenario_fdr_edge_taille_invalide()
+	src est une chaîne = "_tmp_fdr_2721_D.bin"
+	fSupprime(src)
+	fSauveTexte(src, _contenuFixe(100))
+
+	ErreurRAZ()
+	n est un entier = fDécoupe(src, 0)
+	dbgVérifieVrai(ErreurDétectée, "taille maximale = 0 positionne ErreurDétectée")
+	dbgVérifieEgalité(n, 0, "fDécoupe renvoie 0 sur taille invalide")
+
+	fSupprime(src)
+FIN
+
+
+// Edge : fRegroupe vers une destination existante — erreur par défaut,
+// succès avec fSupprimeDestination.
+PROCEDURE PRIVÉE scenario_fdr_edge_destination_existante()
+	src est une chaîne = "_tmp_fdr_2721_E.bin"
+	dst est une chaîne = "_tmp_fdr_2721_E.out"
+	fSupprime(src)
+	fSupprime(src + ".001")
+
+	fSauveTexte(src, _contenuFixe(300))
+	fDécoupe(src, 1000)
+
+	// Destination déjà présente.
+	fSauveTexte(dst, "déjà là")
+
+	ErreurRAZ()
+	n est un entier = fRegroupe(src, dst)
+	dbgVérifieVrai(ErreurDétectée, "destination existante sans option = erreur")
+	dbgVérifieEgalité(n, 0, "fRegroupe renvoie 0 quand la destination existe déjà")
+
+	n2 est un entier = fRegroupe(src, dst, fSupprimeDestination)
+	dbgVérifieEgalité(n2, 1, "fSupprimeDestination écrase la destination existante")
+	dbgVérifieEgalité(fCompare(src, dst), 0, "round-trip byte-exact après écrasement")
+
+	fSupprime(src)
+	fSupprime(dst)
+	fSupprime(src + ".001")
+FIN
+
+
+// Edge : fSupprimeSource retire les morceaux après regroupement.
+PROCEDURE PRIVÉE scenario_fdr_edge_supprime_source()
+	src est une chaîne = "_tmp_fdr_2721_F.bin"
+	dst est une chaîne = "_tmp_fdr_2721_F.out"
+	fSupprime(src)
+	fSupprime(dst)
+	fSupprime(src + ".001")
+
+	fSauveTexte(src, _contenuFixe(400))
+	fDécoupe(src, 1000)
+	dbgVérifieVrai(fFichierExiste(src + ".001"), "le morceau existe avant regroupement")
+
+	n est un entier = fRegroupe(src, dst, fSupprimeSource)
+	dbgVérifieEgalité(n, 1, "1 morceau regroupé")
+	dbgVérifieVrai(fFichierExiste(src + ".001") = Faux, "fSupprimeSource a retiré le morceau")
+
+	fSupprime(src)
+	fSupprime(dst)
+FIN

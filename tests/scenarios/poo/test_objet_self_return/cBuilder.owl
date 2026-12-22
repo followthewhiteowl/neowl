@@ -1,8 +1,8 @@
 // Classe support pour scenario chainage multi-appel
 cBuilder est une Classe
 PUBLIC
-	sNom est une chaîne
-	nAge est un entier
+	sNom   est une chaîne
+	nAge   est un entier
 	sVille est une chaîne
 
 	PROCEDURE FixeNom(s est une chaîne) : cBuilder

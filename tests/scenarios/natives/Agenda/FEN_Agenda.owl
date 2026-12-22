@@ -1,0 +1,22 @@
+// Fenêtre ressource — voisine des scénarios test_Agenda*.owl. Un champ
+// Agenda vide à l'ouverture : les scénarios bascule de vue (AgendaChangeMode)
+// et navigation (AgendaPosition, AgendaAffichePériode*, AgendaHeureAffichée)
+// s'appuient dessus sans aucun rendez-vous.
+
+FEN_Agenda est une Fenêtre
+	PROPRIETES
+		Titre       = "Agenda"
+		Disposition = dispLibre
+		Largeur     = 500
+		Hauteur     = 400
+	FIN
+
+	AGD_Principal est un Champ Agenda
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 460
+			Hauteur = 340
+		FIN
+	FIN
+FIN

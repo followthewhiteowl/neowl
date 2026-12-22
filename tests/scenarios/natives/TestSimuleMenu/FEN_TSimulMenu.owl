@@ -81,7 +81,7 @@ FEN_TSimulMenu est une Fenêtre
 
 	nNouveauCount est un entier = 0
 	nQuitterCount est un entier = 0
-	nCopierCount est un entier = 0
+	nCopierCount  est un entier = 0
 
 	// Remonte l'état courant au script de test via callback_etat, défini
 	// côté test (le script reste seul possesseur des variables observées).

@@ -1,7 +1,7 @@
 // Classe implementant trois interfaces listees sur une seule clause,
 // separees par des virgules, avec espaces tolere autour des virgules.
 cX est une Classe
-	implemente iUn,  iDeux ,iTrois
+	implemente iUn, iDeux, iTrois
 PUBLIC
 	PROCEDURE Dit1() : chaîne
 		RENVOYER "un"

@@ -27,7 +27,7 @@ PROCEDURE PUBLIQUE scenario_charge_onnx_shape_int64_infere_egale_oracle()
 	brut.Ajoute(0.4)
 	entrée est un Tenseur = Tenseur(brut)
 
-	sortie est un Tenseur = mon.Infère(entrée)
+	sortie        est un Tenseur = mon.Infère(entrée)
 	bInfereEchoue est un booléen = ErreurDétectée
 	dbgVérifieVrai(PAS bInfereEchoue, "l'inférence après import INT64 réussit")
 
@@ -58,7 +58,7 @@ PROCEDURE PUBLIQUE scenario_load_onnx_shape_int64_infer_equals_oracle()
 	raw.Ajoute(0.4)
 	input is a Tensor = Tensor(raw)
 
-	output is a Tensor = mon.Infer(input)
+	output       is a Tensor  = mon.Infer(input)
 	bInferFailed is a boolean = ErrorOccurred
 	dbgCheckTrue(PAS bInferFailed, "inference after INT64 import succeeds")
 

@@ -7,7 +7,7 @@
 
 // Dessiner un point simple en passant couleur explicite en argument
 PROCEDURE PUBLIQUE scenario_point_simple_couleur_explicite()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
 	couleurRouge est un entier = RVB(255, 0, 0)
 	pixelCouleur est un entier
@@ -24,9 +24,9 @@ FIN
 
 // Dessiner un point avec opacité partielle pour obtenir transparence
 PROCEDURE PUBLIQUE scenario_point_avec_opacite()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurBleu est un entier = RVB(0, 0, 255)
+	couleurBleu  est un entier = RVB(0, 0, 255)
 	pixelCouleur est un entier
 
 	// Dessiner un point semi-transparent (opacité 128) → mélange avec fond
@@ -42,9 +42,9 @@ FIN
 
 // Dessiner un point sans couleur explicite en utilisant stylo défini par dStylo
 PROCEDURE PUBLIQUE scenario_point_avec_dStylo()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurVert est un entier = RVB(0, 255, 0)
+	couleurVert  est un entier = RVB(0, 255, 0)
 	pixelCouleur est un entier
 
 	// Dessiner un point sans couleur explicite → utilise stylo courant
@@ -62,14 +62,14 @@ FIN
 
 // Dessiner plusieurs points de couleurs différentes sur une même image
 PROCEDURE PUBLIQUE scenario_plusieurs_points()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurJaune est un entier = RVB(255, 255, 0)
-	couleurCyan est un entier = RVB(0, 255, 255)
+	img            est un Image
+	couleurBlanc   est un entier = RVB(255, 255, 255)
+	couleurJaune   est un entier = RVB(255, 255, 0)
+	couleurCyan    est un entier = RVB(0, 255, 255)
 	couleurMagenta est un entier = RVB(255, 0, 255)
-	pixel1 est un entier
-	pixel2 est un entier
-	pixel3 est un entier
+	pixel1         est un entier
+	pixel2         est un entier
+	pixel3         est un entier
 
 	// Dessiner plusieurs points de couleurs différentes sur la même image
 	img = dCréeImage(80, 80, couleurBlanc)
@@ -93,10 +93,10 @@ FIN
 
 // Vérifier tracé point à l'origine (0, 0) coin haut-gauche
 PROCEDURE PRIVÉE scenario_point_coordonnees_zero()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
+	img           est un Image
+	couleurBlanc  est un entier = RVB(255, 255, 255)
 	couleurOrange est un entier = RVB(255, 165, 0)
-	pixelCouleur est un entier
+	pixelCouleur  est un entier
 
 	// Point à l'origine (0, 0) : coin haut-gauche de l'image
 	img = dCréeImage(50, 50, couleurBlanc)
@@ -110,10 +110,10 @@ FIN
 
 // Vérifier tracé point à coordonnée maximale valide (bord inférieur-droit)
 PROCEDURE PRIVÉE scenario_point_coordonnees_limite_bord()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
+	img           est un Image
+	couleurBlanc  est un entier = RVB(255, 255, 255)
 	couleurViolet est un entier = RVB(128, 0, 128)
-	pixelCouleur est un entier
+	pixelCouleur  est un entier
 
 	// Point à la limite exacte (dernière coordonnée valide 49,49 pour image 50x50)
 	img = dCréeImage(50, 50, couleurBlanc)
@@ -127,9 +127,9 @@ FIN
 
 // Vérifier que point hors dimensions image est ignoré sans erreur
 PROCEDURE PRIVÉE scenario_point_hors_image()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurNoir est un entier = RVB(0, 0, 0)
+	couleurNoir  est un entier = RVB(0, 0, 0)
 	pixelCouleur est un entier
 
 	// Point hors limites (x ou y hors [0..49]) → doit être ignoré silencieusement
@@ -144,7 +144,7 @@ FIN
 
 // Vérifier comportement opacités extrêmes (0 transparent, 255 opaque)
 PROCEDURE PRIVÉE scenario_point_opacite_extremes()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
 	couleurRouge est un entier = RVB(255, 0, 0)
 	pixelCouleur est un entier
@@ -164,14 +164,14 @@ FIN
 
 // Vérifier que coordonnées négatives sont ignorées sans crash
 PROCEDURE PRIVÉE scenario_point_coordonnees_negatives()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurBleu est un entier = RVB(0, 0, 255)
+	couleurBleu  est un entier = RVB(0, 0, 255)
 	pixelCouleur est un entier
 
 	// Coordonnées négatives → doit être ignoré silencieusement
 	img = dCréeImage(50, 50, couleurBlanc)
-	dPoint(img,-5,-10, couleurBleu)
+	dPoint(img, -5, -10, couleurBleu)
 
 	pixelCouleur = dPixelCouleur(img, 25, 25)
 

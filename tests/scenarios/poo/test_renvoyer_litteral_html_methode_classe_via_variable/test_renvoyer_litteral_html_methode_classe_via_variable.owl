@@ -1,0 +1,10 @@
+// @sujet : HtmlNœudVersChaîne
+// @résumé : contournement : une méthode de classe peut renvoyer un littéral composé via une variable intermédiaire typée.
+
+// Témoin : le contournement par variable intermédiaire typée fonctionne déjà
+// dans une méthode de classe.
+PROCEDURE PUBLIQUE scenario_renvoyer_litteral_via_variable_methode_classe()
+	oPage  est un ComposeurHtmlVariable()
+	sRendu est une chaîne                 = HtmlNœudVersChaîne(oPage.RenvoieViaVariable())
+	dbgVérifieEgalité(sRendu, "<p>x</p>", "méthode de classe : variable intermédiaire typée contourne le bug")
+FIN

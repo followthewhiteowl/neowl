@@ -4,7 +4,7 @@
 
 // Cas nominal : mercredi en milieu de semaine.
 PROCEDURE PUBLIQUE scenario_mercredi()
-	d est une date = ChaîneVersDate("20260603")
+	d    est une date  = ChaîneVersDate("20260603")
 	jour est un entier = DateVersJourDeLaSemaine(d)
 	// 3 juin 2026 = mercredi.
 	dbgVérifieEgalité(jour, 3, "3 juin 2026 doit être mercredi (3)")
@@ -13,7 +13,7 @@ FIN
 
 // Forme méthode : même comportement que fonction globale.
 PROCEDURE PUBLIQUE scenario_forme_methode()
-	d est une date = ChaîneVersDate("20260610")
+	d    est une date  = ChaîneVersDate("20260610")
 	jour est un entier = d.DateVersJourDeLaSemaine()
 	// 10 juin 2026 = mercredi.
 	dbgVérifieEgalité(jour, 3, "forme méthode retourne 3 pour mercredi")
@@ -22,9 +22,9 @@ FIN
 
 // Vérifier l'équivalence avec l'alias DateVersJour.
 PROCEDURE PUBLIQUE scenario_alias_dateversjour()
-	d est une date = ChaîneVersDate("20260615")
+	d             est une date  = ChaîneVersDate("20260615")
 	jourPrincipal est un entier = DateVersJourDeLaSemaine(d)
-	jourAlias est un entier = DateVersJour(d)
+	jourAlias     est un entier = DateVersJour(d)
 	// Les deux formes doivent retourner la même valeur.
 	dbgVérifieEgalité(jourPrincipal, jourAlias, "alias DateVersJour équivalent")
 FIN
@@ -32,7 +32,7 @@ FIN
 
 // Weekend : samedi et dimanche.
 PROCEDURE PUBLIQUE scenario_weekend()
-	samedi est une date = ChaîneVersDate("20260606")
+	samedi   est une date = ChaîneVersDate("20260606")
 	dimanche est une date = ChaîneVersDate("20260607")
 
 	jourSam est un entier = DateVersJourDeLaSemaine(samedi)
@@ -62,7 +62,7 @@ FIN
 
 // Année bissextile : 29 février.
 PROCEDURE PRIVÉE scenario_edge_bissextile()
-	d est une date = ChaîneVersDate("20240229")
+	d    est une date  = ChaîneVersDate("20240229")
 	jour est un entier = DateVersJourDeLaSemaine(d)
 	// 29 février 2024 = jeudi (4).
 	dbgVérifieEgalité(jour, 4, "29 février 2024 doit être jeudi (4)")

@@ -666,6 +666,54 @@
 #define OWL_CMD_IGNORE               (OWL_CMD_BASE + 2)
 #define OWL_CMD_FUSIONNE             (OWL_CMD_BASE + 3)
 
+/* agz* / orgz* — plage temporelle affichée par un champ Agenda (mode de vue).
+ * Mutuellement exclusif : un agenda a UNE vue active. Sentinel-zone : la valeur
+ * ne doit pas tomber sur un entier naturel passe par erreur. Valeurs internes
+ * OWL (reimplementation : pas de valeur canon externe requise). Formes EN orgz*
+ * (divergence de prefixe FR/EN du canon, refletee telle quelle). */
+#define OWL_AGZ_MODE_BASE            OWL_SENTINEL_OFFSET(125)
+#define OWL_AGZ_JOUR                 (OWL_AGZ_MODE_BASE + 0)
+#define OWL_AGZ_SEMAINE              (OWL_AGZ_MODE_BASE + 1)
+#define OWL_AGZ_SEMAINE_SUR5         (OWL_AGZ_MODE_BASE + 2)
+#define OWL_AGZ_MOIS                 (OWL_AGZ_MODE_BASE + 3)
+#define OWL_AGZ_NB_JOUR_PERSO        (OWL_AGZ_MODE_BASE + 4)
+
+/* ag* — date recherchee par la lecture d'AgendaPosition (2e argument optionnel).
+ * Selectionne quelle borne de la plage affichee est renvoyee : 1re date affichee
+ * (defaut), derniere date affichee, 1re date-heure visible (haut de l'ascenseur),
+ * ou 1er du mois affiche. Mutuellement exclusif : une seule date demandee.
+ * Sentinel-zone : la valeur ne doit pas tomber sur un entier naturel. Formes EN
+ * org* (divergence de prefixe FR/EN du canon, refletee telle quelle). */
+#define OWL_AG_POS_BASE              OWL_SENTINEL_OFFSET(126)
+#define OWL_AG_POS_DEBUT            (OWL_AG_POS_BASE + 0)
+#define OWL_AG_POS_FIN             (OWL_AG_POS_BASE + 1)
+#define OWL_AG_POS_DH_1ER_VISIBLE  (OWL_AG_POS_BASE + 2)
+#define OWL_AG_POS_MOIS_EN_COURS   (OWL_AG_POS_BASE + 3)
+
+/* ag* — type de rendez-vous recherche par la 2e forme d'AgendaListeRendezVous
+ * (champ, <type>). Selectionne le rendez-vous courant designe par un etat
+ * d'interaction du champ : actuellement selectionne, ou survole par la souris.
+ * Resultat : tableau de 0 ou 1 element. Sentinel-zone : la valeur ne doit pas
+ * tomber sur un entier naturel. Formes EN org* (divergence de prefixe FR/EN du
+ * canon, refletee telle quelle). */
+#define OWL_AG_RDV_BASE              OWL_SENTINEL_OFFSET(127)
+#define OWL_AG_RDV_SELECTIONNE      (OWL_AG_RDV_BASE + 0)
+#define OWL_AG_RDV_SURVOLE          (OWL_AG_RDV_BASE + 1)
+
+/* agi* — type d'information rendu par AgendaInfoXY (hit-test pixel -> modele).
+ * agiDateHeure = date-heure a la position (chaine vide si rien) ; agiRendezVous
+ * = indice du rendez-vous a la position (-1 si rien) ; agiOrigineEcran =
+ * modificateur COMBINABLE (par addition) qui bascule le repere des coordonnees
+ * du champ vers l'ecran. Ne s'utilise pas seul. La valeur combinee agi*+origine
+ * sort de la zone sentinelle int32 mais tient dans l'int64 de la stack VM et
+ * reste decodable sans ambiguite (deux sommes distinctes). Sentinel-zone pour
+ * les formes simples : la valeur ne doit pas tomber sur un entier naturel.
+ * Formes EN ori* (divergence de prefixe FR/EN du canon, refletee telle quelle). */
+#define OWL_AG_INFO_BASE             OWL_SENTINEL_OFFSET(128)
+#define OWL_AG_INFO_DATEHEURE       (OWL_AG_INFO_BASE + 0)
+#define OWL_AG_INFO_RENDEZVOUS      (OWL_AG_INFO_BASE + 1)
+#define OWL_AG_INFO_ORIGINE_ECRAN   (OWL_AG_INFO_BASE + 2)
+
 /* a* — mode d'iteration de ArbreRecupereFils (aPremier reinitialise le
  * curseur et renvoie le 1er fils direct, aSuivant renvoie le fils suivant).
  * Sentinel-zone : evite une collision avec un entier naturel. */

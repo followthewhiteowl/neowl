@@ -52,6 +52,29 @@ Fréquence recommandée pour iconify-sets : 6-12 mois.
 | Outil | Version | Pin | Upstream |
 |---|---|---|---|
 | zig (clang+lld+sysroots) | 0.16.0 | `ZIG_VERSION` dans `scripts/setup_zig.sh:10` | https://ziglang.org/download/ |
+| cmake (binaire officiel statique) | 4.3.2 | `CMAKE_VERSION` dans `scripts/setup_cmake.sh` | https://github.com/Kitware/CMake/releases |
+
+**Note cmake** : outil de build vendoré (pas un composant runtime), provisionné
+dans `vendor/cmake/<host_triple>/` par `scripts/setup_cmake.sh` (calqué sur
+`setup_zig.sh`, non-tracké git). Raison du pin : le clang 21.1.0 fourni par zig
+0.16.0 exige un CMake qui connaît ses feature-tables C++ ; les hôtes sont
+hétérogènes (MSYS2 = CMake récent OK, apt Ubuntu/WSL2 = 3.28.3 trop vieux →
+`No known features for CXX compiler "Clang" version 21.1.0` à la configure à
+froid). Le pin supprime cette hétérogénéité : même CMake sur tous les hôtes et
+clones d'agents (cf fix_2747). Les scripts de build (`build_owl_musl.sh`,
+`build_qt6/duckdb/tesseract/llama_zig_native.sh`, `build_mega.sh`,
+`build_release.sh`, `build_appimage.sh`) et `run_linux_battery.sh` résolvent le
+binaire via `OWL_CMAKE` (override possible). 4.3.2 = version déjà éprouvée sous
+Windows, binaire officiel Kitware autoportant (zéro dépendance système).
+
+**Bump cmake** :
+
+```bash
+# Editer scripts/setup_cmake.sh : CMAKE_VERSION="4.4.0"
+rm -rf vendor/cmake/x86_64-linux vendor/cmake/x86_64-windows
+bash scripts/setup_cmake.sh   # re-DL
+make all-linux                 # verif configure froide + batterie
+```
 
 **Bump zig** :
 

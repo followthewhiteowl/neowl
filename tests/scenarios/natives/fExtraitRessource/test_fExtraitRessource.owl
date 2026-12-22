@@ -1,0 +1,45 @@
+// @sujet : fExtraitRessource
+// @résumé : Extrait une ressource déclarée vers un vrai fichier sur disque.
+
+// Cas nominal : destination explicite. L'extraction rend Vrai, le fichier
+// existe réellement et son contenu correspond à la ressource source.
+PROCEDURE PUBLIQUE scenario_nominal_destination_explicite()
+	cheminCible est une chaîne = fConstruitChemin(fRépertoireTemp(), "doc_extrait.txt")
+	fSupprime(cheminCible)
+
+	ok est un booléen = fExtraitRessource("doc.txt", cheminCible)
+	dbgVérifieVrai(ok, "L'extraction réussit")
+	dbgVérifieVrai(fFichierExiste(cheminCible), "Le fichier existe réellement sur disque")
+
+	attendu est un buffer = fChargeBuffer("data/doc.txt")
+	obtenu  est un buffer = fChargeBuffer(cheminCible)
+	dbgVérifieVrai(obtenu = attendu, "Le contenu extrait correspond au fichier source")
+
+	fSupprime(cheminCible)
+FIN
+
+// Forme anglaise bilingue : même comportement.
+PROCEDURE PUBLIQUE scenario_forme_anglaise()
+	cheminCible est une chaîne = fConstruitChemin(fRépertoireTemp(), "doc_extrait_en.txt")
+	fSupprime(cheminCible)
+
+	ok est un booléen = fExtractResource("doc.txt", cheminCible)
+	dbgVérifieVrai(ok, "fExtractResource réussit comme fExtraitRessource")
+	dbgVérifieVrai(fFichierExiste(cheminCible), "Le fichier existe réellement sur disque")
+
+	fSupprime(cheminCible)
+FIN
+
+// Destination implicite : sans second paramètre, l'extraction se fait dans le
+// répertoire de données utilisateur, fichier nommé d'après la
+// ressource — pas dans le dossier projet.
+PROCEDURE PRIVÉE scenario_edge_destination_implicite()
+	cheminDefaut est une chaîne = fConstruitChemin(fRépertoireDonnéesUtilisateur(), "doc.txt")
+	fSupprime(cheminDefaut)
+
+	ok est un booléen = fExtraitRessource("doc.txt")
+	dbgVérifieVrai(ok, "extraction sans destination explicite réussit aussi")
+	dbgVérifieVrai(fFichierExiste(cheminDefaut), "fichier créé dans le répertoire de données utilisateur")
+
+	fSupprime(cheminDefaut)
+FIN

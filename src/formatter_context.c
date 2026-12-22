@@ -40,7 +40,7 @@ OwlFormatContext* owl_format_build_context(const char* root,
     /* skipTestDirs : on saute les sous-dossiers test/tests sauf si la cible
      * est elle-meme un test (alors tout le projet est pertinent).
      * recursive : , false en mode script/point d'entree. */
-    if (!project_discover_scoped(&project, root, !targetIsTest, recursive)) {
+    if (!project_discover_scoped(&project, root, !targetIsTest, recursive, true)) {
         project_free(&project);
         return NULL;
     }

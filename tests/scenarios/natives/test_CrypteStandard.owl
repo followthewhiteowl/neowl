@@ -7,7 +7,7 @@
 // Cas nominal : chiffrer un message texte simple et le déchiffrer
 PROCEDURE PUBLIQUE scenario_round_trip_simple()
 	message est une chaîne = "Message secret"
-	cle est une chaîne = "motdepasse123"
+	cle     est une chaîne = "motdepasse123"
 
 	chiffre est un buffer = CrypteStandard(message, cle)
 	dbgVérifieVrai(Taille(chiffre) > 0, "buffer chiffré non vide")
@@ -19,9 +19,9 @@ FIN
 // Cas nominal : message avec accents et caractères spéciaux (UTF-8)
 PROCEDURE PUBLIQUE scenario_utf8_avec_accents()
 	message est une chaîne = "Sécurité renforcée : café, déjà, été"
-	cle est une chaîne = "pwd"
+	cle     est une chaîne = "pwd"
 
-	chiffre est un buffer = CrypteStandard(message, cle)
+	chiffre   est un buffer = CrypteStandard(message, cle)
 	dechiffre est un buffer = DécrypteStandard(chiffre, cle)
 
 	dbgVérifieEgalité(dechiffre, message, "message UTF-8 préservé après round-trip")
@@ -30,7 +30,7 @@ FIN
 // Cas limite : deux chiffrements du même message produisent des résultats différents (IV aléatoire)
 PROCEDURE PUBLIQUE scenario_iv_aleatoire()
 	message est une chaîne = "texte identique"
-	cle est une chaîne = "meme-cle"
+	cle     est une chaîne = "meme-cle"
 
 	chiffre1 est un buffer = CrypteStandard(message, cle)
 	chiffre2 est un buffer = CrypteStandard(message, cle)
@@ -45,11 +45,11 @@ FIN
 
 // Cas limite : buffer en entrée (pas seulement chaîne)
 PROCEDURE PRIVÉE scenario_buffer_en_entree()
-	bufferMsg est un buffer = ChaîneVersBuffer("message binaire")
-	cle est une chaîne = "k"
+	bufferMsg est un buffer  = ChaîneVersBuffer("message binaire")
+	cle       est une chaîne = "k"
 
 	chiffre est un buffer = CrypteStandard(bufferMsg, cle)
-	clair est un buffer = DécrypteStandard(chiffre, cle)
+	clair   est un buffer = DécrypteStandard(chiffre, cle)
 
 	dbgVérifieEgalité(clair, "message binaire", "buffer source accepté et déchiffré")
 FIN
@@ -57,7 +57,7 @@ FIN
 // Cas limite : message vide
 PROCEDURE PRIVÉE scenario_message_vide()
 	vide est une chaîne = ""
-	cle est une chaîne = "cle-valide"
+	cle  est une chaîne = "cle-valide"
 
 	chiffre est un buffer = CrypteStandard(vide, cle)
 	dbgVérifieVrai(Taille(chiffre) > 0, "chiffré d'un message vide non vide (padding AES)")
@@ -69,9 +69,9 @@ FIN
 // Cas limite : clé très courte (1 caractère)
 PROCEDURE PRIVÉE scenario_cle_courte()
 	message est une chaîne = "test"
-	cle est une chaîne = "x"
+	cle     est une chaîne = "x"
 
-	chiffre est un buffer = CrypteStandard(message, cle)
+	chiffre   est un buffer = CrypteStandard(message, cle)
 	dechiffre est un buffer = DécrypteStandard(chiffre, cle)
 
 	dbgVérifieEgalité(dechiffre, message, "clé courte acceptée et fonctionne")
@@ -80,7 +80,7 @@ FIN
 // Cas erreur : mauvaise clé au déchiffrement provoque une erreur
 PROCEDURE PRIVÉE scenario_mauvaise_cle()
 	message est une chaîne = "secret"
-	chiffre est un buffer = CrypteStandard(message, "bonne-cle")
+	chiffre est un buffer  = CrypteStandard(message, "bonne-cle")
 
 	ErreurRAZ()
 	mauvais est une chaîne = DécrypteStandard(chiffre, "mauvaise-cle")

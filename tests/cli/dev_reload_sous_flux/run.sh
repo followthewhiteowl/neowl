@@ -116,16 +116,20 @@ BASE="http://127.0.0.1:$PORT"
 
 # N flux SSE de fond : la route boucle AVANT son 1er FluxÉcrit, le worker
 # reste tenu EN VOL pendant toute la fenetre de mutation/reload ci-dessous.
+# --max-time genereux (60 s) : les clients doivent rester connectes pendant
+# TOUT le drain (cf. dimensionnement du poll reload plus bas).
 for i in $(seq 1 "$NB_FLUX"); do
-    curl -s -N --max-time 30 "$BASE/api/flux" > /dev/null 2>&1 &
+    curl -s -N --max-time 60 "$BASE/api/flux" > /dev/null 2>&1 &
     SSE_PIDS+=("$!")
 done
 
 # Connexion SSE de fond vers le canal de reload, capturee pour verifier que
-# `event: reload` est bien pousse pendant la fenetre de mutation. Genereux
-# (25 s) : sous famine non corrigee, le drain du pool avant reload peut
-# retarder la poussee de l'evenement de plusieurs secondes (mesure : ~10 s).
-curl -s -N --max-time 25 "$BASE/__owl_dev/reload" > "$RELOAD_OUT" 2>&1 &
+# `event: reload` est bien pousse pendant la fenetre de mutation. --max-time
+# doit OUTLIVRE l'evenement : le drain avant reload est GIL-serialise sur les
+# NB_FLUX boucles de la fixture famine (~2,5 s chacune, cf. dev_famine_sse) +
+# la recompile, soit ~15-21 s mesures en isolation, davantage sous la charge
+# pleine de la batterie (-j6 sature les coeurs). 60 s laisse une marge franche.
+curl -s -N --max-time 60 "$BASE/__owl_dev/reload" > "$RELOAD_OUT" 2>&1 &
 RELOAD_PID=$!
 
 # Laisse les flux et le canal de reload s'etablir avant de muter.
@@ -137,15 +141,23 @@ cat >> "$WORKDIR/$FICHIER" <<'EOF'
 // mutation de test (fix/2585) : ajout inerte, declenche un reload valide
 EOF
 
+# Horodatage de la mutation : les deux deadlines ci-dessous sont ANCREES ici,
+# pas sur la fin du poll statique. Raison (mesure ) : le statique
+# repond 200 TOT -- avant meme que le thread de watch ne prenne exec_mx, l'ancien
+# executeur sert encore. Ancrer le poll reload sur ce 200 precoce ouvrait une
+# fenetre qui se fermait AVANT la poussee reelle de l'evenement (~15-21 s apres
+# mutation). On mesure donc tout depuis la mutation.
+MUT_TS=$SECONDS
+
 # Laisse le temps au polling mtime (~250 ms annonce) de detecter + recompiler
 # + pousser `event: reload`, PENDANT que les flux SSE sont toujours ouverts.
-# Sous famine non corrigee ( pas encore livre), le drain du pool
-# avant reload retarde statique ET evenement de ~10 s (mesure de ma main) --
-# poll genereux (20 s) plutot qu'un essai unique.
+# Le drain du pool avant reload est GIL-serialise sur les NB_FLUX boucles de la
+# fixture (~2,5 s chacune) + recompile : ~15-21 s en isolation, plus sous charge.
+# Deadline large (50 s depuis la mutation) plutot qu'un essai unique.
 OK_SURVIT=0
 OK_STATIQUE=0
 CODE_STATIQUE="000"
-DEADLINE=$((SECONDS + 20))
+DEADLINE=$((MUT_TS + 50))
 while [ $SECONDS -lt $DEADLINE ]; do
     if ! kill -0 "$SERVEUR_PID" 2>/dev/null; then
         break
@@ -163,12 +175,13 @@ kill -0 "$SERVEUR_PID" 2>/dev/null && OK_SURVIT=1
 # L'evenement de reload est DECOUPLE du poll statique ci-dessus : le design
 # swap-safe attend la quiescence des emprunts des flux en vol (rendus au 1er
 # FluxÉcrit de chaque requete) avant de pousser `event: reload`, alors que le
-# statique (hors pool de flux) peut deja repondre 200 bien avant. Sur la
-# fixture de famine (boucle 40M iterations AVANT son 1er ecrit), l'emprunt
-# reste tenu plusieurs secondes -- poll dedie, borne large (15 s), plutot
-# qu'un essai unique juste apres le poll statique.
+# statique (hors pool de flux) peut deja repondre 200 bien avant (ancien
+# executeur, avant prise d'exec_mx par le watch). Sur la fixture de famine
+# (boucle 40M iterations AVANT son 1er ecrit, GIL-serialisee sur NB_FLUX flux),
+# l'emprunt reste tenu ~15-21 s -- poll ANCRE SUR LA MUTATION, borne large
+# (50 s), plutot qu'un essai unique juste apres le poll statique.
 OK_RELOAD_EVENT=0
-RELOAD_DEADLINE=$((SECONDS + 15))
+RELOAD_DEADLINE=$((MUT_TS + 50))
 while [ $SECONDS -lt $RELOAD_DEADLINE ]; do
     if grep -q "event: reload" "$RELOAD_OUT" 2>/dev/null; then
         OK_RELOAD_EVENT=1

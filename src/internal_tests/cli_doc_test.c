@@ -1278,7 +1278,10 @@ static void test_examples_strip_wrapper_texte(void) {
      * d'affichage + le commentaire. */
     CHECK_HAS("    // DateVersEntier accepte Date",
               "1er commentaire interne présent, dé-indenté");
-    CHECK_HAS("d1 est une date", "déclaration interne présente");
+    /* L'alignement canon du scénario insère des espaces variables entre le
+     * nom et « est un(e) » ; on ne matche donc que la partie stable de la
+     * déclaration, insensible à la largeur de colonne. */
+    CHECK_HAS("est une date", "déclaration interne présente");
     CHECK_HAS("DateVersEntier(d1)", "appel interne présent");
 }
 
@@ -4480,6 +4483,7 @@ static const struct { const char* cle; const char* canon; } PROPS_CANON[] = {
     { "Kanban",         "Kanban"         },
     { "ListeKanban",    "ListeKanban"    },
     { "Calendrier",     "Calendrier"     },
+    { "Agenda",         "Agenda"         },
 };
 #define PROPS_CANON_COUNT \
     ((int)(sizeof(PROPS_CANON) / sizeof(PROPS_CANON[0])))

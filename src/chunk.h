@@ -194,6 +194,11 @@ typedef enum {
     OP_ENUM_VALUE,      /* Store value in class defaults: stack [class] [value], operand: name */
     OP_STATIC_FIELD,    /* : store value in class staticFields (GLOBAL member).
                          * Stack: [class] [value] (class stays). Operand: name const idx. */
+    OP_AUTO_MEMBER,     /* : record an auto-instantiated object-member on the
+                         * ObjClass (top of stack, unchanged). Operands: fieldName const
+                         * idx + className const idx. A l'instanciation du porteur, le
+                         * membre est construit (classe a constructeur par defaut) avant
+                         * l'appel du constructeur. */
     OP_MARK_CLASS_KIND, /* Tag the ObjClass on top of stack with a ClassKind. operand: 0=class, 1=enum, 2=combinaison */
 
     /* --- Collections --- */

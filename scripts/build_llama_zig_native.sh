@@ -20,6 +20,13 @@ set -e
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
+# --- CMake pinne (vendor/cmake via setup_cmake.sh, cf ) ------------
+# Uniformise la toolchain host : clang 21 (zig) exige un CMake recent (apt
+# 3.28.3 ne connait pas ses feature-tables). OWL_CMAKE herite/override.
+CMAKE="${OWL_CMAKE:-$(bash "$ROOT/scripts/setup_cmake.sh" --print-bin)}"
+[ -x "$CMAKE" ] || { echo "ERROR: cmake pinne introuvable ($CMAKE)" >&2; exit 2; }
+export OWL_CMAKE="$CMAKE"
+
 case "$(uname -s)" in
     Linux*) HOST="x86_64-linux"; EXE_EXT="" ;;
     MSYS*|MINGW*|CYGWIN*) HOST="x86_64-windows"; EXE_EXT=".exe" ;;
@@ -142,10 +149,10 @@ CMAKE_ARGS=(
     -DLLAMA_BUILD_NUMBER=10442
     -DLLAMA_BUILD_COMMIT=9b0a2ce8
 )
-cmake "${CMAKE_ARGS[@]}"
+"$CMAKE" "${CMAKE_ARGS[@]}"
 
 echo "==> Build (cibles statiques CPU-only)..."
-cmake --build build --parallel --target ggml-base ggml ggml-cpu llama
+"$CMAKE" --build build --parallel --target ggml-base ggml ggml-cpu llama
 
 echo "==> Install manuel..."
 INST="$INSTALL_DIR/install"

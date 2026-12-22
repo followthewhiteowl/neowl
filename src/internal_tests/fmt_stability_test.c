@@ -44,6 +44,7 @@
 #include "formatter.h"
 #include "prescan.h"
 #include "project.h"
+#include "fixture_unique.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -165,34 +166,14 @@ static void run_one(const char* name) {
     free(out); free(src); free(exp);
 }
 
-/*  — construit un OwlFormatContext en pre-scannant tous les
- * fichiers `.owl` du sous-dossier `subDir` SAUF `targetBasename`. Reproduit
- * la logique de fmt_build_context (main.c) pour les tests : les declarations
- * des fichiers voisins alimentent la canonisation de casse de la cible. */
-static OwlFormatContext* build_subproject_context(const char* subDir,
-                                                  const char* targetBasename) {
-    Project project;
-    project_init(&project);
-    /* Scan recursif (le sous-dossier contient projet.owl). */
-    if (!project_discover_scoped(&project, subDir, true, true)) {
-        project_free(&project);
-        return NULL;
-    }
-
-    SymbolTable* symbols = symtable_create();
-    for (int i = 0; i < project.fileCount; i++) {
-        /* Skip la cible elle-meme. Compare sur le basename pour eviter les
-         * differences de separateurs `/` vs `\` selon project_discover. */
-        const char* path = project.files[i].path;
-        const char* base = path;
-        for (const char* q = path; *q; q++) {
-            if (*q == '/' || *q == '\\') base = q + 1;
-        }
-        if (strcmp(base, targetBasename) == 0) continue;
-        prescan_file(symbols, project.files[i].source, i);
-    }
-
-    OwlFormatContext* ctx = owl_format_context_new();
+/* Seede un OwlFormatContext deja cree depuis une SymbolTable deja prescannee.
+ * Reproduit la logique de seeding de formatter_context.c::owl_format_build_context
+ * (types/globales/procedures/membres/methodes de classe, avec les memes regles
+ * d'ambiguite). Factorise ici car deux appelants le partagent : le harness
+ * cross-fichier (build_subproject_context, cible EXCLUE en amont au prescan) et
+ * le lock « cible dans son contexte » (selfctx, cible INCLUSE). Le seeding est
+ * identique ; seul le choix des fichiers prescannes differe entre les deux. */
+static void seed_context_from_symbols(OwlFormatContext* ctx, SymbolTable* symbols) {
     for (int i = 0; i < symbols->count; i++) {
         SymbolKind k = symbols->symbols[i].kind;
         if (k == SYM_CLASS || k == SYM_STRUCT || k == SYM_ENUM) {
@@ -239,6 +220,38 @@ static OwlFormatContext* build_subproject_context(const char* subDir,
         if (!cls[0] || !mname[0]) continue;
         owl_format_context_add_member(ctx, cls, mname, NULL);
     }
+}
+
+/*  — construit un OwlFormatContext en pre-scannant tous les
+ * fichiers `.owl` du sous-dossier `subDir` SAUF `targetBasename`. Reproduit
+ * la logique de fmt_build_context (main.c) pour les tests : les declarations
+ * des fichiers voisins alimentent la canonisation de casse de la cible. */
+static OwlFormatContext* build_subproject_context(const char* subDir,
+                                                  const char* targetBasename) {
+    Project project;
+    project_init(&project);
+    /* Scan recursif (le sous-dossier contient projet.owl) ; parite fmt :
+     * frontieres imbriquees exclues. */
+    if (!project_discover_scoped(&project, subDir, true, true, true)) {
+        project_free(&project);
+        return NULL;
+    }
+
+    SymbolTable* symbols = symtable_create();
+    for (int i = 0; i < project.fileCount; i++) {
+        /* Skip la cible elle-meme. Compare sur le basename pour eviter les
+         * differences de separateurs `/` vs `\` selon project_discover. */
+        const char* path = project.files[i].path;
+        const char* base = path;
+        for (const char* q = path; *q; q++) {
+            if (*q == '/' || *q == '\\') base = q + 1;
+        }
+        if (strcmp(base, targetBasename) == 0) continue;
+        prescan_file(symbols, project.files[i].source, i);
+    }
+
+    OwlFormatContext* ctx = owl_format_context_new();
+    seed_context_from_symbols(ctx, symbols);
 
     symtable_destroy(symbols);
     project_free(&project);
@@ -680,9 +693,18 @@ static void run_agree_case(const char* caseName, const char* content,
      * depot sautent les entrees pointees, donc une campagne `owl test`
      * concurrente ne le charge plus comme compagnon pour abandonner quand le
      * cas suivant l'efface. Le `remove` de fin nettoie, il ne ferme pas la
-     * fenetre de course : elle est ouverte pendant l'execution. */
+     * fenetre de course : elle est ouverte pendant l'execution.
+     *
+     *  : le nom etait constant par cas, donc partage entre les lanes
+     * `fmt-stability` (owl.exe) et `fmt-stability-catalog` (owl-lsp-test) qui
+     * tournent en parallele sous `make -j` depuis le meme CWD. Elles se
+     * marchaient dessus sur le temporaire -> faux rouge intermittent. Le PID
+     * ajoute par fixture_unique rend l'etat propre au processus ; le prefixe
+     * reste litteral (les quatre cas tournent sequentiellement in-process,
+     * write->check->remove chacun, donc pas de collision intra-process) pour
+     * que l'extraction statique du meta-test puisse lire le nom en source. */
     char path[1024];
-    snprintf(path, sizeof path, ".fmt_accord_%s.owl", caseName);
+    fixture_unique(path, sizeof path, ".fmt_accord_", ".owl");
     if (!write_bytes(path, content)) {
         g_agree_fail++;
         fprintf(stderr, "  FAIL fmt-check-accord/%s: ecriture du temporaire "
@@ -750,11 +772,282 @@ static int run_check_accord(void) {
     return g_agree_fail;
 }
 
+/* ------------------------------------------------------------------ *
+ * Lock : la cible presente dans son PROPRE contexte
+ *
+ * LOCK DE NON-REGRESSION, PAS UN TEST TDD ROUGE-D'ABORD. Il est VERT des sa
+ * pose et DOIT le rester : il verrouille un comportement deja correct, comme
+ * une fixture canon_* de non-regression (cf. test-writing-pitfalls Cas A — un
+ * vert ici n'est pas un faux-vert, c'est precisement l'etat attendu).
+ *
+ * Ce qu'il garde : `owl_format_ctx` doit RENDRE PROPREMENT (non-NULL, sans
+ * crash ni boucle infinie) meme quand le fichier formate est PRESENT DANS SON
+ * PROPRE CONTEXTE. En prod, les deux constructeurs de contexte excluent la
+ * cible par basename (formatter_context.c::owl_format_build_context et
+ * build_subproject_context ci-dessus) : aucun flux user n'atteint donc ce
+ * chemin. On CONTOURNE volontairement cette exclusion ici en seedant le
+ * contexte depuis TOUS les fichiers d'un dossier, cible COMPRISE — c'est
+ * exactement la condition structurelle de la recursion historiquement observee
+ * (stack overflow 0xC00000FD en formatant sous
+ * tests/scenarios/natives/TestSimuleSouris, via une variante de self-test non
+ * committee ou chaque fichier figurait dans son propre contexte).
+ *
+ * Role d'alarme : si cette recursion (ou toute auto-inclusion recursive de la
+ * cible) etait reintroduite, ce self-test ne « failerait » pas proprement — il
+ * CRASHERAIT le process entier (stack overflow), ce qui fait tomber `make all`.
+ * C'est le filet voulu : le vert d'aujourd'hui est la preuve que le chemin est
+ * sain, le crash de demain serait la preuve de la regression.
+ *
+ * Corpus : des groupes de fichiers reels (FEN + test) qui forment un vrai
+ * voisinage cross-fichier, dont le declencheur historique exact. On ne walk
+ * pas tout tests/scenarios/ (les buckets plats de centaines de tests
+ * independants n'ont pas de voisinage cross-fichier pertinent et brouilleraient
+ * le prescan combine) : un petit set cible, DSL-lourd (menu/onglet/table,
+ * widgets styles), suffit a exercer le chemin « cible dans son contexte ».
+ * ------------------------------------------------------------------ */
+
+static int g_selfctx_pass = 0;
+static int g_selfctx_fail = 0;
+static int g_selfctx_dirs = 0;
+
+/* Pour un dossier : slurp tous ses `.owl` directs, prescanne-les TOUS (cible
+ * INCLUSE, sans exclusion de basename), construit UN contexte partage, puis
+ * formate chaque fichier avec ce contexte en assertant le retour propre. */
+static void selfctx_run_dir(const char* dir) {
+    DIR* d = opendir(dir);
+    if (!d) return;
+
+    char** paths = NULL;   /* non-owning-free : strdup, libere en fin */
+    char** srcs = NULL;    /* slurp, libere en fin */
+    int count = 0, cap = 0;
+
+    struct dirent* e;
+    while ((e = readdir(d)) != NULL) {
+        const char* n = e->d_name;
+        size_t len = strlen(n);
+        if (len < 5 || strcmp(n + len - 4, ".owl") != 0) continue;
+        if (has_suffix(n, EXPECTED_SUFFIX)) continue;
+        if (has_suffix(n, COMPANION_SUFFIX)) continue;
+        if (strcmp(n, "projet.owl") == 0) continue;
+
+        char path[1024];
+        snprintf(path, sizeof path, "%s/%s", dir, n);
+        char* src = slurp(path);
+        if (!src) continue;
+
+        if (count == cap) {
+            cap = cap ? cap * 2 : 16;
+            paths = realloc(paths, (size_t)cap * sizeof *paths);
+            srcs = realloc(srcs, (size_t)cap * sizeof *srcs);
+        }
+        paths[count] = strdup(path);
+        srcs[count] = src;
+        count++;
+    }
+    closedir(d);
+
+    if (count == 0) { free(paths); free(srcs); return; }
+
+    /* Contexte seede depuis TOUS les fichiers, cible comprise : c'est ce qui
+     * place chaque cible dans son propre contexte au format suivant. */
+    SymbolTable* symbols = symtable_create();
+    for (int i = 0; i < count; i++) prescan_file(symbols, srcs[i], i);
+    OwlFormatContext* ctx = owl_format_context_new();
+    seed_context_from_symbols(ctx, symbols);
+    /* La table peut mourir : seed_context_from_symbols a copie les noms, et le
+     * format ne lit que `ctx` + la source passee (srcs[i], gardee vivante). */
+    symtable_destroy(symbols);
+
+    for (int i = 0; i < count; i++) {
+        char* out = owl_format_ctx(srcs[i], ctx);
+        if (out) {
+            g_selfctx_pass++;
+            free(out);
+        } else {
+            g_selfctx_fail++;
+            fprintf(stderr, "  FAIL fmt-cible-dans-contexte/%s: owl_format_ctx "
+                            "a renvoye NULL (cible presente dans son contexte)\n",
+                    paths[i]);
+        }
+    }
+    g_selfctx_dirs++;
+
+    owl_format_context_free(ctx);
+    for (int i = 0; i < count; i++) { free(paths[i]); free(srcs[i]); }
+    free(paths);
+    free(srcs);
+}
+
+static int run_selfctx_cible_dans_contexte(void) {
+    g_selfctx_pass = 0;
+    g_selfctx_fail = 0;
+    g_selfctx_dirs = 0;
+
+    /* Groupes reels FEN + test. Le premier est le declencheur historique exact
+     * (TestSimuleSouris) ; les autres sont DSL-lourds (menu/onglet/table,
+     * onglet style) — la famille de constructs ou la recursion vivait. */
+    static const char* dirs[] = {
+        "tests/scenarios/natives/TestSimuleSouris",
+        "tests/scenarios/ui/menu_classique_fenetre",
+        "tests/scenarios/ui/champ_onglet",
+        "tests/scenarios/ui/table_colonnes_declaration",
+        "tests/scenarios/ui/onglet_style",
+        "tests/scenarios/ui/champ_arbre_structure",
+    };
+    for (size_t i = 0; i < sizeof dirs / sizeof dirs[0]; i++) {
+        selfctx_run_dir(dirs[i]);
+    }
+
+    fprintf(stderr, "fmt-cible-dans-contexte: %d fichiers formates dans %d "
+                    "dossiers (%d pass, %d fail)\n",
+            g_selfctx_pass + g_selfctx_fail, g_selfctx_dirs,
+            g_selfctx_pass, g_selfctx_fail);
+
+    /* Meme garde ensemble vide que les autres sections : « 0 fail » sur zero
+     * fichier formate ne prouverait rien (corpus deplace/renomme). */
+    if (g_selfctx_pass + g_selfctx_fail == 0) {
+        g_selfctx_fail++;
+        fprintf(stderr, "fmt-cible-dans-contexte: CORPUS VIDE — aucun fichier "
+                        "formate (cwd = racine du depot attendue, ou dossiers "
+                        "corpus deplaces).\n");
+    }
+    return g_selfctx_fail;
+}
+
+/* ------------------------------------------------------------------ *
+ * Scenarios deja canon
+ *
+ * tests/scenarios/ est une surface user-facing (Regle 7), formatee par le
+ * meme gatekeeper canonique que le code livre (Regle 4). Jusqu'ici seul le
+ * corpus cure tests/compiler/fmt-stability/ etait verrouille ; la famille
+ * scenarios derivait en silence (constat  : des centaines de .owl
+ * jamais passes au formatter). Cette section exige que chaque .owl de
+ * tests/scenarios/ soit DEJA dans sa forme canon : owl_format(src) == src.
+ *
+ * In-process par necessite : un `owl fmt --check` par fichier couterait un
+ * boot (+ taxe antivirus) par fichier, soit des heures sur Windows pour
+ * ~1000 fichiers (mesure  : ~7,5 s/lancement). Ici, un seul boot, le
+ * formatage se fait en memoire.
+ *
+ * EXCLUSIONS co-localisees : un fichier dont le contenu porte la sous-chaine
+ *   fmt-check: skip
+ * (dans un commentaire) est ecarte. Reserve aux tests qui prouvent
+ * l'insensibilite casse/accent du runtime : leurs identifiants sont
+ * volontairement non-canon, les canoniser effacerait l'intention (Regle 2).
+ * Marqueur co-localise plutot qu'une liste out-of-band : le role du fichier
+ * est lisible dans le fichier, pas dans une table qui derive (meme axe que
+ * .companion.owl / .expected.owl ci-dessus).
+ *
+ * Portee intra-fichier (owl_format sans contexte cross-fichier), comme
+ * run_idempotence : le contexte canonise la casse de symboles USER, or ce
+ * sont precisement les fichiers exclus (tests d'insensibilite). La derive
+ * mesuree sur le corpus est intra-fichier (whitespace, casse de natives /
+ * mots-cles / valeurs d'enum), toute captee par owl_format seul.
+ * ------------------------------------------------------------------ */
+
+#define SCENARIOS_DIR "tests/scenarios"
+#define FMT_SKIP_MARKER "fmt-check: skip"
+#define SCEN_MAX_REPORTED 40
+
+static int g_scen_pass = 0;
+static int g_scen_fail = 0;
+static int g_scen_skip = 0;
+static int g_scen_reported = 0;
+
+static void scen_check_file(const char* path) {
+    char* src = slurp(path);
+    if (!src) return;
+
+    if (strstr(src, FMT_SKIP_MARKER)) {
+        g_scen_skip++;
+        free(src);
+        return;
+    }
+
+    char* out = owl_format(src);
+    if (!out) {
+        g_scen_fail++;
+        if (g_scen_reported++ < SCEN_MAX_REPORTED)
+            fprintf(stderr, "  FAIL scenarios-canon/%s: owl_format a renvoye NULL\n",
+                    path);
+        free(src);
+        return;
+    }
+
+    char* srcLF = collapse_to_lf(src);
+    strip_cr(out);
+    if (srcLF && strcmp(out, srcLF) == 0) {
+        g_scen_pass++;
+    } else {
+        g_scen_fail++;
+        if (g_scen_reported++ < SCEN_MAX_REPORTED)
+            fprintf(stderr, "  FAIL scenarios-canon/%s: le formatter veut modifier "
+                            "ce fichier (derive de style — lancer `owl fmt %s`, ou "
+                            "marquer `fmt-check: skip` si la forme non-canon est le "
+                            "sujet du test)\n", path, path);
+    }
+    free(srcLF); free(out); free(src);
+}
+
+static void scen_walk(const char* dir) {
+    DIR* d = opendir(dir);
+    if (!d) return;
+    struct dirent* e;
+    while ((e = readdir(d)) != NULL) {
+        const char* n = e->d_name;
+        if (n[0] == '.') continue;  /* . .. et dossiers caches */
+        char path[1024];
+        snprintf(path, sizeof path, "%s/%s", dir, n);
+        if (is_dir(path)) { scen_walk(path); continue; }
+        size_t len = strlen(n);
+        if (len < 5 || strcmp(n + len - 4, ".owl") != 0) continue;
+        if (has_suffix(n, EXPECTED_SUFFIX)) continue;
+        if (has_suffix(n, COMPANION_SUFFIX)) continue;
+        if (strcmp(n, "projet.owl") == 0) continue;
+        scen_check_file(path);
+    }
+    closedir(d);
+}
+
+static int run_scenarios_canon(void) {
+    g_scen_pass = 0;
+    g_scen_fail = 0;
+    g_scen_skip = 0;
+    g_scen_reported = 0;
+
+    scen_walk(SCENARIOS_DIR);
+
+    if (g_scen_reported > SCEN_MAX_REPORTED) {
+        fprintf(stderr, "  ... %d autres fichiers non canon (non listes)\n",
+                g_scen_reported - SCEN_MAX_REPORTED);
+    }
+    fprintf(stderr, "scenarios-canon: %d fichiers (%d pass, %d fail), %d exclus "
+                    "(fmt-check: skip)\n",
+            g_scen_pass + g_scen_fail, g_scen_pass, g_scen_fail, g_scen_skip);
+
+    /* Meme garde ensemble vide que les autres sections : « 0 fail » sur zero
+     * fichier examine ne prouve rien (corpus deplace / cwd errone). */
+    if (g_scen_pass + g_scen_fail == 0) {
+        g_scen_fail++;
+        fprintf(stderr, "scenarios-canon: CORPUS VIDE — aucun .owl examine sous "
+                        "%s (cwd = racine du depot attendue).\n", SCENARIOS_DIR);
+    }
+    return g_scen_fail;
+}
+
 int fmt_stability_self_test_run(void) {
     g_pass = 0;
     g_fail = 0;
 
     g_companions = 0;
+
+    /* Digue  : arme le mode VERIFY du cache de resolution native
+     * pendant toute la run. Chaque resolution memoisee recalcule l'impl
+     * directe et abort() sur divergence. Branche ici, ce controle tourne
+     * sous `--self-test-fmt-stability` ET `--self-test-fmt-stability-catalog`
+     * -> couverture des DEUX backends (registry owl.exe + catalogue owl-lsp),
+     * sur tout corpus et toute plateforme. */
+    owl_format_memo_set_verify(true);
 
     DIR* d = opendir(FMT_DIR);
     if (!d) {
@@ -765,6 +1058,7 @@ int fmt_stability_self_test_run(void) {
         fprintf(stderr, "fmt-stability: CORPUS INTROUVABLE — %s absent "
                         "(cwd = racine du depot attendue). 0 cas examine.\n",
                 FMT_DIR);
+        owl_format_memo_set_verify(false);
         return 1 + run_eol_parity();
     }
 
@@ -814,5 +1108,10 @@ int fmt_stability_self_test_run(void) {
      * code de retour agrege. */
     int idemFail = run_idempotence();
     int accordFail = run_check_accord();
-    return g_fail + eolFail + idemFail + accordFail;
+    /* Lock  : cible presente dans son propre contexte (cf. bloc dedie). */
+    int selfCtxFail = run_selfctx_cible_dans_contexte();
+    /* Gate  : scenarios user-facing deja canon (hors fmt-check: skip). */
+    int scenFail = run_scenarios_canon();
+    owl_format_memo_set_verify(false);
+    return g_fail + eolFail + idemFail + accordFail + selfCtxFail + scenFail;
 }

@@ -46,8 +46,8 @@ FIN
 
 // Cas F : mode borné (clamp) par le bas — -300 dans [-5,100] → -5.
 PROCEDURE PUBLIQUE scenario_borne_clamp_bas()
-	n est un entier = EntierDansPlage(-300,-5, 100, débordementBorne)
-	dbgVérifieEgalité(n,-5, "-300 dans [-5,100] clamp = -5 (plancher)")
+	n est un entier = EntierDansPlage(-300, -5, 100, débordementBorne)
+	dbgVérifieEgalité(n, -5, "-300 dans [-5,100] clamp = -5 (plancher)")
 FIN
 
 
@@ -88,15 +88,15 @@ FIN
 // Edge case : mode cyclique avec plage négative (-300 dans [-5,100]) → 18.
 // Formule : min + modulo_positif(valeur - min, max-min+1) = -5 + modulo_positif(-295, 106) = -5 + 23 = 18.
 PROCEDURE PRIVÉE scenario_edge_cyclique_plage_negative()
-	n est un entier = EntierDansPlage(-300,-5, 100, débordementCyclique)
+	n est un entier = EntierDansPlage(-300, -5, 100, débordementCyclique)
 	dbgVérifieEgalité(n, 18, "-300 dans [-5,100] cyclique = 18")
 FIN
 
 
 // Edge case : valeur = min-1 en mode borné → clamp vers min.
 PROCEDURE PRIVÉE scenario_edge_borne_min_moins_un()
-	n est un entier = EntierDansPlage(-6,-5, 100, débordementBorne)
-	dbgVérifieEgalité(n,-5, "-6 dans [-5,100] clamp = -5")
+	n est un entier = EntierDansPlage(-6, -5, 100, débordementBorne)
+	dbgVérifieEgalité(n, -5, "-6 dans [-5,100] clamp = -5")
 FIN
 
 

@@ -21,14 +21,14 @@ FIN
 
 // Chargement du fixture au format branches + inférence == oracle (formes FR).
 PROCEDURE PUBLIQUE scenario_charge_modele_bloc_branches_egal_oracle()
-	mon est un IAModèle
-	bChargé est un booléen = mon.Charge("tests/internal_fixtures/iamodele/fixture_branches.json")
-	bÉchec est un booléen = ErreurDétectée
+	mon     est un IAModèle
+	bChargé est un booléen  = mon.Charge("tests/internal_fixtures/iamodele/fixture_branches.json")
+	bÉchec  est un booléen  = ErreurDétectée
 	dbgVérifieVrai(PAS bÉchec, "le chargement d'un modèle contenant un bloc de branches réussit (aucun « type de couche inconnu »)")
 	dbgVérifieEgalité(bChargé, Vrai, ".Charge renvoie Vrai sur un modèle au format branches")
 
 	sortie est un Tenseur = mon.Infère(entréeFixtureBranches())
-	v est un Vecteur = sortie..Valeur
+	v      est un Vecteur = sortie..Valeur
 	dbgVérifieEgalité(v..Taille, 3, "la couche dense de sortie (4→3) donne 3 scores")
 
 	attendu1 est un réel = -1.3483387978501329
@@ -44,14 +44,14 @@ FIN
 // Verrou de la forme anglaise : .Load / .Infer sur le même fixture produit le
 // même comportement observable.
 PROCEDURE PUBLIQUE scenario_load_branch_block_model_equals_oracle()
-	mon is an AIModel
-	bLoaded is a boolean = mon.Load("tests/internal_fixtures/iamodele/fixture_branches.json")
-	bFailed is a boolean = ErrorOccurred
+	mon     is an AIModel
+	bLoaded is a boolean  = mon.Load("tests/internal_fixtures/iamodele/fixture_branches.json")
+	bFailed is a boolean  = ErrorOccurred
 	dbgCheckTrue(PAS bFailed, "loading a model containing a branch block succeeds (no « unknown layer type »)")
 	dbgCheckEqual(bLoaded, Vrai, ".Load returns True on a branch-format model")
 
 	output is a Tensor = mon.Infer(entréeFixtureBranches())
-	v is a Vector = output..Value
+	v      is a Vector = output..Value
 	dbgCheckEqual(v..Length, 3, "the output dense layer (4->3) yields 3 scores")
 
 	expected1 is a real = -1.3483387978501329

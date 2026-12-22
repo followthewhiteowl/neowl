@@ -1,0 +1,8 @@
+// Frontière projet qui porte la déclaration `Ressources`
+// consommée par le scénario voisin.
+AppChargeRessource est un Projet
+	PROPRIETES
+		Langues    = [langueFrançais]
+		Ressources = ["data/notes.txt", "data/café.txt"]
+	FIN
+FIN

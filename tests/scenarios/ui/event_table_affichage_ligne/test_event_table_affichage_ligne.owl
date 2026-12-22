@@ -10,9 +10,9 @@
 
 TestModeHeadless(Faux)
 
-bTblAffichagePrete est un booléen = Faux
-nAffichageCount_obs est un entier = 0
-nDernierIndice_obs est un entier = 0
+bTblAffichagePrete  est un booléen = Faux
+nAffichageCount_obs est un entier  = 0
+nDernierIndice_obs  est un entier  = 0
 
 PROCEDURE cb_evt_tbl_affichage_prete()
 	bTblAffichagePrete = Vrai

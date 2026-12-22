@@ -490,7 +490,8 @@ static void project_add_file(Project* project, const char* path,
  * ================================================================ */
 
 static bool scan_directory(Project* project, const char* dirPath,
-                           bool skipTestDirs, bool recursive) {
+                           bool skipTestDirs, bool recursive,
+                           bool excludeNestedProjects) {
     ProjDir* dir = proj_opendir(dirPath);
     if (dir == NULL) {
         fprintf(stderr, "owl: cannot open directory '%s': %s\n",
@@ -535,7 +536,22 @@ static bool scan_directory(Project* project, const char* dirPath,
                 free(fullPath);
                 continue;
             }
-            if (!scan_directory(project, fullPath, skipTestDirs, recursive)) {
+            /* Frontiere de projet imbriquee : un sous-dossier qui porte son
+             * propre projet.owl/project.owl est une racine de projet distincte
+             *. En execution (serve/run/--check/openapi/fmt) on ne
+             * descend PAS dedans — ses fichiers appartiennent a un autre projet
+             * et saigneraient dans le parent (symboles, routes, openapi). La
+             * decouverte du runner de test passe excludeNestedProjects=false :
+             * elle doit trouver les tests sous la frontiere imbriquee (chacun
+             * s'executant ensuite dans le contexte de SA propre frontiere).
+             * Seuls les SOUS-dossiers sont testes ici ; la racine du scan est
+             * une entree du 1er appel, jamais re-traversee. */
+            if (excludeNestedProjects && dir_has_projet_boundary(fullPath)) {
+                free(fullPath);
+                continue;
+            }
+            if (!scan_directory(project, fullPath, skipTestDirs, recursive,
+                                excludeNestedProjects)) {
                 free(fullPath);
                 proj_closedir(dir);
                 return false;
@@ -607,18 +623,23 @@ static void project_sort(Project* project) {
  * ================================================================ */
 
 bool project_discover(Project* project, const char* dir) {
-    return project_discover_ex(project, dir, true);
+    /* Execution (run) : frontieres imbriquees exclues. */
+    return project_discover_scoped(project, dir, true, true, true);
 }
 
 bool project_discover_ex(Project* project, const char* dir, bool skipTestDirs) {
-    return project_discover_scoped(project, dir, skipTestDirs, true);
+    /* Entree du runner de test : on NE prune PAS les frontieres imbriquees
+     * (il faut trouver les tests sous un projet imbrique). */
+    return project_discover_scoped(project, dir, skipTestDirs, true, false);
 }
 
 bool project_discover_scoped(Project* project, const char* dir,
-                             bool skipTestDirs, bool recursive) {
+                             bool skipTestDirs, bool recursive,
+                             bool excludeNestedProjects) {
     project->rootDir = proj_strdup(dir);
 
-    if (!scan_directory(project, dir, skipTestDirs, recursive)) {
+    if (!scan_directory(project, dir, skipTestDirs, recursive,
+                        excludeNestedProjects)) {
         return false;
     }
 

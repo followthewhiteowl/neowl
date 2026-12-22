@@ -6,12 +6,12 @@
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PUBLIQUE scenario_polyligne_quatre_segments()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurVert est un entier = RVB(0, 255, 0)
-	pixelA est un entier
-	pixelB est un entier
-	pixelC est un entier
+	couleurVert  est un entier = RVB(0, 255, 0)
+	pixelA       est un entier
+	pixelB       est un entier
+	pixelC       est un entier
 
 	// Polyligne de 4 segments (5 points) : forme en escalier
 	// Points : (10,10) → (30,30) → (50,30) → (70,50) → (90,70)
@@ -29,11 +29,11 @@ PROCEDURE PUBLIQUE scenario_polyligne_quatre_segments()
 FIN
 
 PROCEDURE PUBLIQUE scenario_polyligne_tableau_plat()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurRouge est un entier = RVB(255, 0, 0)
-	pixelSommet est un entier
-	tabCoords est un tableau de entiers
+	img          est un Image
+	couleurBlanc est un entier             = RVB(255, 255, 255)
+	couleurRouge est un entier             = RVB(255, 0, 0)
+	pixelSommet  est un entier
+	tabCoords    est un tableau de entiers
 
 	// Polyligne via tableau plat [x1, y1, x2, y2, ..., xn, yn]
 	// Points : (10,80), (50,20), (90,80) — forme en V inversé
@@ -50,11 +50,11 @@ PROCEDURE PUBLIQUE scenario_polyligne_tableau_plat()
 FIN
 
 PROCEDURE PUBLIQUE scenario_polyligne_couleur_explicite()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurBleu est un entier = RVB(0, 0, 255)
-	pixelA est un entier
-	pixelB est un entier
+	couleurBleu  est un entier = RVB(0, 0, 255)
+	pixelA       est un entier
+	pixelB       est un entier
 
 	// Polyligne avec couleur spécifiée en dernier argument (pas de dStylo)
 	// Points : (10,10), (40,20), (70,50), (20,70)
@@ -70,10 +70,10 @@ PROCEDURE PUBLIQUE scenario_polyligne_couleur_explicite()
 FIN
 
 PROCEDURE PUBLIQUE scenario_polyligne_sans_dDebutDessin()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
+	img            est un Image
+	couleurBlanc   est un entier = RVB(255, 255, 255)
 	couleurMagenta est un entier = RVB(255, 0, 255)
-	pixelSommet est un entier
+	pixelSommet    est un entier
 
 	// Polyligne directe sans dDébutDessin : image spécifiée en 1er argument
 	// Points : (5,30), (30,10), (55,50)
@@ -90,10 +90,10 @@ FIN
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PRIVÉE scenario_edge_deux_points_ligne_simple()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurCyan est un entier = RVB(0, 255, 255)
-	pixelDiag est un entier
+	couleurCyan  est un entier = RVB(0, 255, 255)
+	pixelDiag    est un entier
 
 	// Polyligne minimum : 2 points (1 segment) → équivalent à dLigne
 	img = dCréeImage(100, 100, couleurBlanc)
@@ -108,12 +108,12 @@ PROCEDURE PRIVÉE scenario_edge_deux_points_ligne_simple()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_nombreux_points()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
+	img           est un Image
+	couleurBlanc  est un entier = RVB(255, 255, 255)
 	couleurOrange est un entier = RVB(255, 165, 0)
-	pixelA est un entier
-	pixelB est un entier
-	pixelC est un entier
+	pixelA        est un entier
+	pixelB        est un entier
+	pixelC        est un entier
 
 	// Polyligne avec nombreux points (30 points = 29 segments)
 	// Forme en zigzag horizontal — sommets alternant y=10 et y=30
@@ -131,10 +131,10 @@ PROCEDURE PRIVÉE scenario_edge_nombreux_points()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_points_superposes()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
 	couleurJaune est un entier = RVB(255, 255, 0)
-	pixelDiag est un entier
+	pixelDiag    est un entier
 
 	// Polyligne avec points superposés (segments de longueur 0)
 	// 3 points : (20,20), (20,20), (60,60) → 1 segment nul + 1 segment diagonal
@@ -150,11 +150,11 @@ PROCEDURE PRIVÉE scenario_edge_points_superposes()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_tableau_vide()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurVert est un entier = RVB(0, 255, 0)
-	pixelCentre est un entier
-	tabCoords est un tableau de entiers
+	img          est un Image
+	couleurBlanc est un entier             = RVB(255, 255, 255)
+	couleurVert  est un entier             = RVB(0, 255, 0)
+	pixelCentre  est un entier
+	tabCoords    est un tableau de entiers
 
 	// Tableau vide (0 coordonnées) : polyligne non traçable, image reste blanche
 	tabCoords = []
@@ -170,17 +170,17 @@ PROCEDURE PRIVÉE scenario_edge_tableau_vide()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_points_hors_image()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurNoir est un entier = RVB(0, 0, 0)
-	pixelCentre est un entier
+	couleurNoir  est un entier = RVB(0, 0, 0)
+	pixelCentre  est un entier
 
 	// Polyligne dont tous les points sont hors de la bbox de l'image
 	// Image 50x50, polyligne entièrement dans [-50, 0] (hors bbox)
 	img = dCréeImage(50, 50, couleurBlanc)
 	dDébutDessin(img)
 	dStylo(couleurNoir, 0, 2)
-	dPolyligne(img, 3,-10,-10,-30,-20,-50,-30)
+	dPolyligne(img, 3, -10, -10, -30, -20, -50, -30)
 	dFinDessin(img)
 
 	// Polyligne hors image : rien visible, centre reste blanc

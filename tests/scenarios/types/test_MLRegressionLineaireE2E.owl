@@ -10,17 +10,17 @@
 // forme close retrouve la droite exactement, coefficient de
 // détermination très proche de 1.
 PROCEDURE PUBLIQUE scenario_pipeline_csv_regression()
-	csvX est une chaîne = "1.0" + CRLF + "2.0" + CRLF + "3.0" + CRLF + "4.0" + CRLF + "5.0" + CRLF + "6.0"
+	csvX est une chaîne  = "1.0" + CRLF + "2.0" + CRLF + "3.0" + CRLF + "4.0" + CRLF + "5.0" + CRLF + "6.0"
 	matX est une Matrice = CSVVersMatrice(csvX, ";", Faux)
 
-	csvY est une chaîne = "7.0" + CRLF + "12.0" + CRLF + "17.0" + CRLF + "22.0" + CRLF + "27.0" + CRLF + "32.0"
+	csvY est une chaîne  = "7.0" + CRLF + "12.0" + CRLF + "17.0" + CRLF + "22.0" + CRLF + "27.0" + CRLF + "32.0"
 	matY est une Matrice = CSVVersMatrice(csvY, ";", Faux)
-	y est un Tenseur = Tenseur(matY)
+	y    est un Tenseur  = Tenseur(matY)
 
 	reg est une MLRégressionLinéaire
 	reg.Entraîne(matX, y)
 
 	preds est un Tenseur = reg.Prédit(matX)
-	r2 est un réel = CoefficientDétermination(preds, y)
+	r2    est un réel    = CoefficientDétermination(preds, y)
 	dbgVérifieVrai(r2 > 0.999999, "droite exacte sans bruit (y=5x+2) : R² proche de 1, forme close exacte")
 FIN

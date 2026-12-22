@@ -100,7 +100,7 @@ FIN
 // Tokenisation whitespace uniquement : "chat!" = 1 jeton "chat!", "chat" = 1 jeton "chat".
 // ratio("chat!", "chat") : LCS="chat" (4), indel=5+4-8=1, total=9, ratio=1-1/9=8/9.
 PROCEDURE PRIVÉE scenario_texte_similarite_jetons_tries_ponctuation_non_strippee()
-	sim est un réel = TexteSimilaritéJetonsTriés("chat!", "chat")
+	sim     est un réel = TexteSimilaritéJetonsTriés("chat!", "chat")
 	attendu est un réel = 8.0 / 9.0
 
 	dbgVérifieÉgalitéRéel(sim, attendu, "ponctuation non strippée, ratio global 8/9", 0.0001)
@@ -113,7 +113,7 @@ FIN
 // "chat" → ["chat"] → "chat".
 // ratio("chat chat", "chat") : LCS="chat" (4), indel=9+4-8=5, total=13, ratio=1-5/13=8/13.
 PROCEDURE PRIVÉE scenario_texte_similarite_jetons_tries_jetons_dupliques()
-	sim est un réel = TexteSimilaritéJetonsTriés("chat chat", "chat")
+	sim     est un réel = TexteSimilaritéJetonsTriés("chat chat", "chat")
 	attendu est un réel = 8.0 / 13.0
 
 	dbgVérifieÉgalitéRéel(sim, attendu, "duplication non dédupliquée, ratio 8/13", 0.0001)

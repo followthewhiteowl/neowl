@@ -26,13 +26,13 @@ PROCEDURE PUBLIQUE scenario_infere_egale_bit_a_bit_forward_bas_niveau()
 	tb2 est un Tenseur = mon.Biais(2)
 
 	matX est une Matrice = [[1.0,-1.0, 2.0], [0.0, 2.0,-1.0], [3.0, 0.5,-2.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 
 	// Chemin bas niveau : graphe autograd construit normalement (hors .Infère).
-	th1 est un Tenseur = tX.ProduitMatriciel(tW1)
-	th1b est un Tenseur = th1 + tb1
-	ta1 est un Tenseur = th1b.ReLU()
-	th2 est un Tenseur = ta1.ProduitMatriciel(tW2)
+	th1     est un Tenseur = tX.ProduitMatriciel(tW1)
+	th1b    est un Tenseur = th1 + tb1
+	ta1     est un Tenseur = th1b.ReLU()
+	th2     est un Tenseur = ta1.ProduitMatriciel(tW2)
 	tManuel est un Tenseur = th2 + tb2
 
 	// Chemin .Infère : forward SANS gradient.
@@ -60,18 +60,18 @@ PROCEDURE PUBLIQUE scenario_sans_gradient_relache_apres_infere()
 	mon.AjouteCoucheDense(3, 2)
 
 	matX est une Matrice = [[1.0,-1.0, 2.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[0.5,-0.5]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	// Une inférence AVANT le calcul autograd : arme puis désarme le mode.
 	sortie est un Tenseur = mon.Infère(tX)
 	dbgVérifieEgalité(sortie..Valeur..Lignes, 1, "L'inférence préalable produit bien une sortie")
 
 	// Calcul autograd bas niveau après l'inférence : le graphe DOIT se construire.
-	tW est un Tenseur = mon.Poids(1)
-	th est un Tenseur = tX.ProduitMatriciel(tW)
-	thb est un Tenseur = th + mon.Biais(1)
+	tW     est un Tenseur = mon.Poids(1)
+	th     est un Tenseur = tX.ProduitMatriciel(tW)
+	thb    est un Tenseur = th + mon.Biais(1)
 	tperte est un Tenseur = thb.ErreurQuadratique(tY)
 	tperte.Rétropropage()
 	tWapres est un Tenseur = tW.DescenteGradient(0.1)
@@ -100,13 +100,13 @@ PROCEDURE PUBLIQUE scenario_entraine_fonctionne_apres_infere()
 	mon.AjouteCoucheDense(3, 2)
 
 	matX est une Matrice = [[1.0,-1.0, 2.0], [0.0, 2.0, 1.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[1.0, 0.0], [0.0, 1.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	// Deux inférences successives avant l'entraînement.
-	i1 est un Tenseur = mon.Infère(tX)
-	i2 est un Tenseur = mon.Infère(tX)
+	i1 est un Tenseur  = mon.Infère(tX)
+	i2 est un Tenseur  = mon.Infère(tX)
 	v1 est une Matrice = i1..Valeur
 	v2 est une Matrice = i2..Valeur
 	dbgVérifieEgalité(v1[1][1], v2[1][1], "Deux inférences successives : sorties identiques (forward pur)")
@@ -126,13 +126,13 @@ PROCEDURE PUBLIQUE scenario_entraine_fonctionne_apres_infere()
 	dbgVérifieVrai(Abs(wApres - wAvant) > 0.0000001, ".Entraîne après des inférences construit bien le graphe et met à jour les poids")
 
 	// Une inférence APRÈS l'entraînement égale encore le forward bas niveau.
-	tW1 est un Tenseur = mon.Poids(1)
-	tb1 est un Tenseur = mon.Biais(1)
-	thM est un Tenseur = tX.ProduitMatriciel(tW1)
-	tManuel est un Tenseur = thM + tb1
-	tInfere est un Tenseur = mon.Infère(tX)
-	vm est une Matrice = tManuel..Valeur
-	vi est une Matrice = tInfere..Valeur
+	tW1     est un Tenseur  = mon.Poids(1)
+	tb1     est un Tenseur  = mon.Biais(1)
+	thM     est un Tenseur  = tX.ProduitMatriciel(tW1)
+	tManuel est un Tenseur  = thM + tb1
+	tInfere est un Tenseur  = mon.Infère(tX)
+	vm      est une Matrice = tManuel..Valeur
+	vi      est une Matrice = tInfere..Valeur
 	POUR iLigne = 1 À 2
 		POUR iCol = 1 À 2
 			dbgVérifieEgalité(vi[iLigne][iCol], vm[iLigne][iCol], "Inférence post-entraînement = forward bas niveau AU BIT PRÈS")
@@ -152,16 +152,16 @@ PROCEDURE PUBLIQUE scenario_echantillon_1d_parite_exacte()
 	tW1 est un Tenseur = mon.Poids(1)
 	tb1 est un Tenseur = mon.Biais(1)
 
-	x est un Tenseur = Tenseur([1.0, 2.0,-1.0, 0.5])
+	x est un Tenseur = Tenseur([1.0, 2.0, -1.0, 0.5])
 
 	// Manuel en 2D (1×in) puis lecture ligne 1, comme la promotion interne.
-	matX est une Matrice = [[1.0, 2.0,-1.0, 0.5]]
-	tX est un Tenseur = Tenseur(matX)
-	thb est un Tenseur = tX.ProduitMatriciel(tW1) + tb1
-	tManuel est un Tenseur = thb.ReLU()
+	matX      est une Matrice = [[1.0, 2.0,-1.0, 0.5]]
+	tX        est un Tenseur  = Tenseur(matX)
+	thb       est un Tenseur  = tX.ProduitMatriciel(tW1) + tb1
+	tManuel   est un Tenseur  = thb.ReLU()
 	valManuel est une Matrice = tManuel..Valeur
 
-	sortie est un Tenseur = mon.Infère(x)
+	sortie    est un Tenseur = mon.Infère(x)
 	valInfere est un Vecteur = sortie..Valeur
 
 	dbgVérifieEgalité(valInfere..Taille, 3, "Échantillon 1D -> sortie 1D de taille 3")

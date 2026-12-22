@@ -1,0 +1,12 @@
+// Compile-error : cycle de membres-objets tous non-nullable entre deux
+// classes (A a un membre B, B a un membre A, aucun des deux <nullable>).
+// Construction genuinely infinie detectee a la compilation sur le graphe
+// des membres-objets.
+//  — .expected.json provisoire (feature pas encore implementee,
+// --check ne renvoie aucune erreur aujourd'hui) — a regenerer post-impl.
+
+// Doit echouer a la compile : cycle XzMailleA <-> XzMailleB, aucun cote nullable
+XzMailleA est une Classe
+PUBLIC
+	oAutre est un XzMailleB
+FIN

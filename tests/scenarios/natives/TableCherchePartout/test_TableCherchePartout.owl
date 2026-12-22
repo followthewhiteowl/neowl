@@ -28,7 +28,7 @@ PROCEDURE PUBLIQUE scenario_tableCherchePartout_non_trouve_rend_moins_un()
 	Ouvre(FEN_TableCherchePartout)
 
 	iTrouve est un entier = TableCherchePartout(TAB_Produits, "Bottes")
-	dbgVérifieEgalité(iTrouve,-1, "aucune colonne ne correspond : -1")
+	dbgVérifieEgalité(iTrouve, -1, "aucune colonne ne correspond : -1")
 
 	Ferme(FEN_TableCherchePartout)
 FIN
@@ -68,7 +68,7 @@ FIN
 PROCEDURE PRIVÉE scenario_edge_tableCherchePartout_rechercheDefaut_egale_contient()
 	Ouvre(FEN_TableCherchePartout)
 
-	iDefaut est un entier = TableCherchePartout(TAB_Produits, "emis", rechercheDéfaut)
+	iDefaut   est un entier = TableCherchePartout(TAB_Produits, "emis", rechercheDéfaut)
 	iContient est un entier = TableCherchePartout(TAB_Produits, "emis", rechercheContient)
 	dbgVérifieEgalité(iDefaut, iContient, "rechercheDéfaut se comporte comme rechercheContient (canon)")
 
@@ -80,7 +80,7 @@ PROCEDURE PRIVÉE scenario_edge_tableCherchePartout_identique_stricte_rejette_pa
 	Ouvre(FEN_TableCherchePartout)
 
 	iTrouve est un entier = TableCherchePartout(TAB_Produits, "Che", rechercheIdentique)
-	dbgVérifieEgalité(iTrouve,-1, "recherche identique stricte : 'Che' ne matche aucune valeur complète")
+	dbgVérifieEgalité(iTrouve, -1, "recherche identique stricte : 'Che' ne matche aucune valeur complète")
 
 	Ferme(FEN_TableCherchePartout)
 FIN
@@ -90,7 +90,7 @@ PROCEDURE PRIVÉE scenario_edge_tableCherchePartout_ligne_depart_hors_plage_rend
 	Ouvre(FEN_TableCherchePartout)
 
 	iTrouve est un entier = TableCherchePartout(TAB_Produits, "Chemise", rechercheIdentique, 10)
-	dbgVérifieEgalité(iTrouve,-1, "ligne de départ au-delà du nombre de lignes : -1")
+	dbgVérifieEgalité(iTrouve, -1, "ligne de départ au-delà du nombre de lignes : -1")
 
 	Ferme(FEN_TableCherchePartout)
 FIN

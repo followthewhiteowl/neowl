@@ -18,7 +18,7 @@ FIN
 // TexteSimilaritéPartielle slide "chat" (4 chars) sur "le chat noir" (12 chars),
 // trouve "chat" exact → 1.0 (meilleur score partiel > score global).
 PROCEDURE scenario_texte_similarite_partielle_vs_globale()
-	simGlobale est un réel = TexteSimilarité("chat", "le chat noir")
+	simGlobale   est un réel = TexteSimilarité("chat", "le chat noir")
 	simPartielle est un réel = TexteSimilaritéPartielle("chat", "le chat noir")
 
 	dbgVérifieVrai(simPartielle > simGlobale, "partielle trouve match exact > global")

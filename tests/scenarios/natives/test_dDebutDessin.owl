@@ -6,11 +6,11 @@
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PUBLIQUE scenario_nominal_effacer_defaut()
-	img est un Image
-	couleurRouge est un entier = RVB(255, 0, 0)
-	couleurVert est un entier = RVB(0, 255, 0)
-	pixelCentre est un entier
-	res est un booléen
+	img          est un Image
+	couleurRouge est un entier  = RVB(255, 0, 0)
+	couleurVert  est un entier  = RVB(0, 255, 0)
+	pixelCentre  est un entier
+	res          est un booléen
 
 	// Créer une image rouge, puis spécifier CouleurRemplissage = vert
 	img = dCréeImage(50, 50, couleurRouge)
@@ -31,10 +31,10 @@ PROCEDURE PUBLIQUE scenario_nominal_effacer_defaut()
 FIN
 
 PROCEDURE PUBLIQUE scenario_option_sans_effacer()
-	img est un Image
-	couleurRouge est un entier = RVB(255, 0, 0)
-	pixelCentre est un entier
-	res est un booléen
+	img          est un Image
+	couleurRouge est un entier  = RVB(255, 0, 0)
+	pixelCentre  est un entier
+	res          est un booléen
 
 	// Créer une image rouge initiale
 	img = dCréeImage(50, 50, couleurRouge)
@@ -52,9 +52,9 @@ PROCEDURE PUBLIQUE scenario_option_sans_effacer()
 FIN
 
 PROCEDURE PUBLIQUE scenario_option_avec_opacite()
-	img est un Image
-	couleurNoir est un entier = RVB(0, 0, 0)
-	res est un booléen
+	img         est un Image
+	couleurNoir est un entier  = RVB(0, 0, 0)
+	res         est un booléen
 
 	// Créer une image noire (sera effacée au dDébutDessin)
 	img = dCréeImage(30, 30, couleurNoir)
@@ -70,11 +70,11 @@ PROCEDURE PUBLIQUE scenario_option_avec_opacite()
 FIN
 
 PROCEDURE PUBLIQUE scenario_session_sequentielle()
-	img est un Image
-	couleurVert est un entier = RVB(0, 255, 0)
-	couleurBleu est un entier = RVB(0, 0, 255)
+	img         est un Image
+	couleurVert est un entier  = RVB(0, 255, 0)
+	couleurBleu est un entier  = RVB(0, 0, 255)
 	pixelCentre est un entier
-	res est un booléen
+	res         est un booléen
 
 	// Créer une image verte
 	img = dCréeImage(40, 40, couleurVert)
@@ -101,7 +101,7 @@ FIN
 
 PROCEDURE PUBLIQUE scenario_image_invalide()
 	imgInvalide est un Image
-	res est un booléen
+	res         est un booléen
 
 	// Image invalide (pas initialisée)
 	dbgVérifieEgalité(imgInvalide..Valide, Faux, "image invalide au depart")
@@ -121,14 +121,14 @@ FIN
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PRIVÉE scenario_edge_sessions_imbriquees()
-	img1 est un Image
-	img2 est un Image
-	couleurRouge est un entier = RVB(255, 0, 0)
-	couleurBleu est un entier = RVB(0, 0, 255)
+	img1         est un Image
+	img2         est un Image
+	couleurRouge est un entier  = RVB(255, 0, 0)
+	couleurBleu  est un entier  = RVB(0, 0, 255)
 	pixelCentre1 est un entier
 	pixelCentre2 est un entier
-	res1 est un booléen
-	res2 est un booléen
+	res1         est un booléen
+	res2         est un booléen
 
 	// Créer deux images distinctes
 	img1 = dCréeImage(20, 20, couleurRouge)
@@ -156,10 +156,10 @@ PROCEDURE PRIVÉE scenario_edge_sessions_imbriquees()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_option_zero()
-	img est un Image
-	couleurVert est un entier = RVB(0, 255, 0)
+	img         est un Image
+	couleurVert est un entier  = RVB(0, 255, 0)
 	pixelCentre est un entier
-	res est un booléen
+	res         est un booléen
 
 	// Créer une image verte
 	img = dCréeImage(25, 25, couleurVert)

@@ -4,7 +4,7 @@
 
 // Cas nominal : Lundi, date sous forme de variable date.
 PROCEDURE scenario_lundi()
-	d est une date = ChaîneVersDate("20260101") // 1er janvier 2026 est un jeudi
+	d est une date   = ChaîneVersDate("20260101") // 1er janvier 2026 est un jeudi
 	j est une chaîne = DateVersJourEnLettre(d)
 	dbgVérifieEgalité(j, "Jeudi", "1er janvier 2026 est un jeudi")
 FIN

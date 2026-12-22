@@ -19,7 +19,7 @@ PROCEDURE avantChaqueTest()
 	// Corps en Buffer : c'est la forme que restitue l'envoi réseau réel pour
 	// un corps de réponse. La native doit décoder aussi bien un Buffer qu'une
 	// chaîne, sans quoi la réponse revient null.
-	rep..Contenu             = ChaîneVersBuffer(`{"Account":"123456789012","Arn":"arn:aws:iam::123456789012:user/Alice","UserId":"AIDACKCEVSQ6C2EXAMPLE"}`)
+	rep..Contenu = ChaîneVersBuffer(`{"Account":"123456789012","Arn":"arn:aws:iam::123456789012:user/Alice","UserId":"AIDACKCEVSQ6C2EXAMPLE"}`)
 
 	mockHttp = MockCrée(HTTPEnvoie).Quand().Retourne(rep).Active()
 FIN
@@ -41,7 +41,7 @@ PROCEDURE scenario_appel_sts_getcalleridentity()
 	repSts est un httpRéponse
 	repSts..CodeEtat = 200
 	repSts..Contenu  = ChaîneVersBuffer(`<GetCallerIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><GetCallerIdentityResult><Arn>arn:aws:iam::123456789012:user/Alice</Arn><UserId>AIDACKCEVSQ6C2EXAMPLE</UserId><Account>123456789012</Account></GetCallerIdentityResult><ResponseMetadata><RequestId>r1</RequestId></ResponseMetadata></GetCallerIdentityResponse>`)
-	mockHttp = MockCrée(HTTPEnvoie).Quand().Retourne(repSts).Active()
+	mockHttp         = MockCrée(HTTPEnvoie).Quand().Retourne(repSts).Active()
 
 	sess est une AWSSession
 	sess..Région     = "us-east-1"
@@ -49,7 +49,7 @@ PROCEDURE scenario_appel_sts_getcalleridentity()
 	sess..CléSecrète = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
 
 	corps est un JSON = ChaîneVersJSON("{}")
-	rep est un JSON = AWSRequête(sess, awsSTS, awsSTSGetCallerIdentity, corps)
+	rep   est un JSON = AWSRequête(sess, awsSTS, awsSTSGetCallerIdentity, corps)
 
 	dbgVérifieEgalité(rep.GetCallerIdentityResponse.GetCallerIdentityResult.Account, "123456789012", "compte AWS restitué depuis la réponse XML STS décodée")
 	dbgVérifieVrai(MockVérifieAppelé(mockHttp, 1), "AWSRequête délègue exactement une fois à HTTPEnvoie")
@@ -65,7 +65,7 @@ PROCEDURE scenario_action_chaine_libre()
 	sess..CléSecrète = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
 
 	corps est un JSON = ChaîneVersJSON(`{"TableName":"Clients","Key":{"id":{"S":"42"}}}`)
-	rep est un JSON = AWSRequête(sess, awsDynamoDB, "GetItem", corps)
+	rep   est un JSON = AWSRequête(sess, awsDynamoDB, "GetItem", corps)
 
 	dbgVérifieEgalité(rep.Account, "123456789012", "réponse mockée restituée telle quelle")
 	dbgVérifieVrai(MockVérifieAppelé(mockHttp, 1), "action en repli chaîne libre délègue tout de même à HTTPEnvoie")
@@ -80,7 +80,7 @@ PROCEDURE scenario_appel_avec_jeton_session()
 	repSts est un httpRéponse
 	repSts..CodeEtat = 200
 	repSts..Contenu  = ChaîneVersBuffer(`<GetCallerIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><GetCallerIdentityResult><Arn>arn:aws:iam::123456789012:user/Alice</Arn><UserId>AIDACKCEVSQ6C2EXAMPLE</UserId><Account>123456789012</Account></GetCallerIdentityResult><ResponseMetadata><RequestId>r1</RequestId></ResponseMetadata></GetCallerIdentityResponse>`)
-	mockHttp = MockCrée(HTTPEnvoie).Quand().Retourne(repSts).Active()
+	mockHttp         = MockCrée(HTTPEnvoie).Quand().Retourne(repSts).Active()
 
 	sess est une AWSSession
 	sess..Région     = "us-east-1"
@@ -89,7 +89,7 @@ PROCEDURE scenario_appel_avec_jeton_session()
 	sess..Jeton      = "AQoDYXdzEJr...EXAMPLETOKEN"
 
 	corps est un JSON = ChaîneVersJSON("{}")
-	rep est un JSON = AWSRequête(sess, awsSTS, awsSTSGetCallerIdentity, corps)
+	rep   est un JSON = AWSRequête(sess, awsSTS, awsSTSGetCallerIdentity, corps)
 
 	dbgVérifieEgalité(rep.GetCallerIdentityResponse.GetCallerIdentityResult.Account, "123456789012", "réponse XML STS restituée malgré la présence d'un jeton de session")
 FIN
@@ -102,7 +102,7 @@ PROCEDURE scenario_protocole_query_decode()
 	repXml est un httpRéponse
 	repXml..CodeEtat = 200
 	repXml..Contenu  = ChaîneVersBuffer(`<ListUsersResponse xmlns="https://iam.amazonaws.com/doc/2010-05-08/"><ListUsersResult><IsTruncated>false</IsTruncated><Users><member><UserName>alice</UserName></member></Users></ListUsersResult><ResponseMetadata><RequestId>r2</RequestId></ResponseMetadata></ListUsersResponse>`)
-	mockHttp = MockCrée(HTTPEnvoie).Quand().Retourne(repXml).Active()
+	mockHttp         = MockCrée(HTTPEnvoie).Quand().Retourne(repXml).Active()
 
 	sess est une AWSSession
 	sess..Région     = "us-east-1"
@@ -110,10 +110,47 @@ PROCEDURE scenario_protocole_query_decode()
 	sess..CléSecrète = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
 
 	corps est un JSON = ChaîneVersJSON("{}")
-	rep est un JSON = AWSRequête(sess, awsIAM, "ListUsers", corps)
+	rep   est un JSON = AWSRequête(sess, awsIAM, "ListUsers", corps)
 
 	dbgVérifieEgalité(rep.ListUsersResponse.ListUsersResult.IsTruncated, "false", "élément à texte seul de la réponse query XML décodé en valeur JSON")
 	dbgVérifieVrai(MockVérifieAppelé(mockHttp, 1), "AWSRequête query délègue exactement une fois à HTTPEnvoie")
+FIN
+
+
+// Timeouts hérités de la session (couche 1) : posés sur l'AWSSession, ils se
+// retrouvent sur la requête effectivement remise à HTTPEnvoie. Sans eux (cas
+// nu), la requête porte le plancher canon de 20000 ms sur les deux champs.
+PROCEDURE scenario_timeouts_herites_de_la_session()
+	sess est une AWSSession
+	sess..Région           = "us-east-1"
+	sess..CléAccès         = "AKIAIOSFODNN7EXAMPLE"
+	sess..CléSecrète       = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+	sess..TimeoutConnexion = 8000
+	sess..DuréeNonRéponse  = 95000
+
+	corps est un JSON = ChaîneVersJSON("{}")
+	AWSRequête(sess, awsSTS, awsSTSGetCallerIdentity, corps)
+
+	req est un httpRequête = MockDernierArgument(mockHttp, 1)
+	dbgVérifieEgalité(req..TimeoutConnexion, 8000, "TimeoutConnexion de la session transmis à la requête")
+	dbgVérifieEgalité(req..DuréeNonRéponse, 95000, "DuréeNonRéponse de la session transmise à la requête")
+FIN
+
+
+// Défaut effectif (couche 1) : une session nue (aucun timeout posé) produit
+// une requête qui porte malgré tout le plancher canon de 20000 ms.
+PROCEDURE scenario_defaut_effectif_sans_timeout_session()
+	sess est une AWSSession
+	sess..Région     = "us-east-1"
+	sess..CléAccès   = "AKIAIOSFODNN7EXAMPLE"
+	sess..CléSecrète = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+
+	corps est un JSON = ChaîneVersJSON("{}")
+	AWSRequête(sess, awsSTS, awsSTSGetCallerIdentity, corps)
+
+	req est un httpRequête = MockDernierArgument(mockHttp, 1)
+	dbgVérifieEgalité(req..TimeoutConnexion, 20000, "défaut effectif : 20000 ms (plancher du gabarit, session nue)")
+	dbgVérifieEgalité(req..DuréeNonRéponse, 20000, "défaut effectif : 20000 ms (plancher du gabarit, session nue)")
 FIN
 
 
@@ -424,7 +461,7 @@ PROCEDURE scenario_protocole_rest_xml_decode()
 	repXml..DescriptionCodeEtat = "OK"
 	repXml..ContentType         = "application/xml"
 	repXml..Contenu             = ChaîneVersBuffer(`<Result><Item>a</Item><Item>b</Item><Name>x</Name></Result>`)
-	mockHttp = MockCrée(HTTPEnvoie).Quand().Retourne(repXml).Active()
+	mockHttp                    = MockCrée(HTTPEnvoie).Quand().Retourne(repXml).Active()
 
 	sess est une AWSSession
 	sess..Région     = "us-east-1"
@@ -432,7 +469,7 @@ PROCEDURE scenario_protocole_rest_xml_decode()
 	sess..CléSecrète = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
 
 	corps est un JSON = ChaîneVersJSON("{}")
-	rep est un JSON = AWSRequête(sess, awsRoute53, awsRoute53ListHostedZones, corps)
+	rep   est un JSON = AWSRequête(sess, awsRoute53, awsRoute53ListHostedZones, corps)
 
 	dbgVérifieEgalité(rep.Result.Name, "x", "élément à texte seul décodé en valeur JSON")
 	dbgVérifieEgalité(rep.Result.Item[1], "a", "premier élément répété décodé en entrée de tableau JSON")
@@ -448,7 +485,7 @@ PROCEDURE scenario_protocole_rest_xml_cadrage()
 	repXml est un httpRéponse
 	repXml..CodeEtat = 200
 	repXml..Contenu  = ChaîneVersBuffer(`<Result><Name>x</Name></Result>`)
-	mockHttp = MockCrée(HTTPEnvoie).Quand().Retourne(repXml).Active()
+	mockHttp         = MockCrée(HTTPEnvoie).Quand().Retourne(repXml).Active()
 
 	sess est une AWSSession
 	sess..Région     = "us-east-1"
@@ -481,7 +518,7 @@ PROCEDURE scenario_rest_xml_ecriture_serialise_corps()
 	repXml est un httpRéponse
 	repXml..CodeEtat = 200
 	repXml..Contenu  = ChaîneVersBuffer(`<PutBucketTaggingResponse/>`)
-	mockHttp = MockCrée(HTTPEnvoie).Quand().Retourne(repXml).Active()
+	mockHttp         = MockCrée(HTTPEnvoie).Quand().Retourne(repXml).Active()
 
 	sess est une AWSSession
 	sess..Région     = "us-east-1"
@@ -491,8 +528,8 @@ PROCEDURE scenario_rest_xml_ecriture_serialise_corps()
 	corps est un JSON = ChaîneVersJSON(`{"Bucket":"mon-seau","Tagging":{"TagSet":[{"Key":"env","Value":"prod"},{"Key":"team","Value":"core"}]}}`)
 	AWSRequête(sess, awsS3, awsS3PutBucketTagging, corps)
 
-	req est un httpRequête = MockDernierArgument(mockHttp, 1)
-	sCorps est une chaîne = req..Contenu
+	req    est un httpRequête = MockDernierArgument(mockHttp, 1)
+	sCorps est une chaîne     = req..Contenu
 
 	dbgVérifieEgalité(req..ContentType, "application/xml", "Content-Type rest-xml pour l'écriture")
 	dbgVérifieVrai(CommencePar(sCorps, `<Tagging xmlns="http://s3.amazonaws.com/doc/2006-03-01/">`), "racine = membre payload (Tagging) porteur de l'espace de noms par défaut")
@@ -513,7 +550,7 @@ PROCEDURE scenario_rest_xml_lecture_corps_vide()
 	repXml est un httpRéponse
 	repXml..CodeEtat = 200
 	repXml..Contenu  = ChaîneVersBuffer(`<Tagging><TagSet/></Tagging>`)
-	mockHttp = MockCrée(HTTPEnvoie).Quand().Retourne(repXml).Active()
+	mockHttp         = MockCrée(HTTPEnvoie).Quand().Retourne(repXml).Active()
 
 	sess est une AWSSession
 	sess..Région     = "us-east-1"
@@ -535,7 +572,7 @@ PROCEDURE scenario_rest_xml_put_methode_et_sous_ressource()
 	repXml est un httpRéponse
 	repXml..CodeEtat = 200
 	repXml..Contenu  = ChaîneVersBuffer(`<PutBucketTaggingResponse/>`)
-	mockHttp = MockCrée(HTTPEnvoie).Quand().Retourne(repXml).Active()
+	mockHttp         = MockCrée(HTTPEnvoie).Quand().Retourne(repXml).Active()
 
 	sess est une AWSSession
 	sess..Région     = "us-east-1"
@@ -557,7 +594,7 @@ PROCEDURE scenario_rest_xml_delete_methode()
 	repXml est un httpRéponse
 	repXml..CodeEtat = 200
 	repXml..Contenu  = ChaîneVersBuffer(`<Response/>`)
-	mockHttp = MockCrée(HTTPEnvoie).Quand().Retourne(repXml).Active()
+	mockHttp         = MockCrée(HTTPEnvoie).Quand().Retourne(repXml).Active()
 
 	sess est une AWSSession
 	sess..Région     = "us-east-1"
@@ -578,7 +615,7 @@ PROCEDURE scenario_rest_xml_get_methode()
 	repXml est un httpRéponse
 	repXml..CodeEtat = 200
 	repXml..Contenu  = ChaîneVersBuffer(`<ListAllMyBucketsResult><Buckets/></ListAllMyBucketsResult>`)
-	mockHttp = MockCrée(HTTPEnvoie).Quand().Retourne(repXml).Active()
+	mockHttp         = MockCrée(HTTPEnvoie).Quand().Retourne(repXml).Active()
 
 	sess est une AWSSession
 	sess..Région     = "us-east-1"
@@ -601,7 +638,7 @@ PROCEDURE scenario_rest_xml_ecriture_content_md5_present()
 	repXml est un httpRéponse
 	repXml..CodeEtat = 200
 	repXml..Contenu  = ChaîneVersBuffer(`<PutBucketTaggingResponse/>`)
-	mockHttp = MockCrée(HTTPEnvoie).Quand().Retourne(repXml).Active()
+	mockHttp         = MockCrée(HTTPEnvoie).Quand().Retourne(repXml).Active()
 
 	sess est une AWSSession
 	sess..Région     = "us-east-1"
@@ -623,7 +660,7 @@ PROCEDURE scenario_rest_xml_lecture_pas_de_content_md5()
 	repXml est un httpRéponse
 	repXml..CodeEtat = 200
 	repXml..Contenu  = ChaîneVersBuffer(`<Tagging><TagSet/></Tagging>`)
-	mockHttp = MockCrée(HTTPEnvoie).Quand().Retourne(repXml).Active()
+	mockHttp         = MockCrée(HTTPEnvoie).Quand().Retourne(repXml).Active()
 
 	sess est une AWSSession
 	sess..Région     = "us-east-1"
@@ -646,7 +683,7 @@ PROCEDURE scenario_rest_xml_ecriture_blob_base64()
 	repXml est un httpRéponse
 	repXml..CodeEtat = 200
 	repXml..Contenu  = ChaîneVersBuffer(`<CreateFunctionResult/>`)
-	mockHttp = MockCrée(HTTPEnvoie).Quand().Retourne(repXml).Active()
+	mockHttp         = MockCrée(HTTPEnvoie).Quand().Retourne(repXml).Active()
 
 	sess est une AWSSession
 	sess..Région     = "us-east-1"
@@ -656,8 +693,8 @@ PROCEDURE scenario_rest_xml_ecriture_blob_base64()
 	corps est un JSON = ChaîneVersJSON(`{"Name":"maFonction","FunctionCode":"hello"}`)
 	AWSRequête(sess, awsCloudFront, awsCloudFrontCreateFunction, corps)
 
-	req est un httpRequête = MockDernierArgument(mockHttp, 1)
-	sCorps est une chaîne = req..Contenu
+	req    est un httpRequête = MockDernierArgument(mockHttp, 1)
+	sCorps est une chaîne     = req..Contenu
 
 	dbgVérifieVrai(Contient(sCorps, "<FunctionCode>aGVsbG8=</FunctionCode>"), "membre blob sérialisé en base64 dans le corps XML")
 	dbgVérifieEgalité(Contient(sCorps, "<FunctionCode>hello</FunctionCode>"), Faux, "le blob n'est pas émis en texte brut")
@@ -673,7 +710,7 @@ PROCEDURE scenario_rest_xml_ecriture_blob_vide()
 	repXml est un httpRéponse
 	repXml..CodeEtat = 200
 	repXml..Contenu  = ChaîneVersBuffer(`<CreateFunctionResult/>`)
-	mockHttp = MockCrée(HTTPEnvoie).Quand().Retourne(repXml).Active()
+	mockHttp         = MockCrée(HTTPEnvoie).Quand().Retourne(repXml).Active()
 
 	sess est une AWSSession
 	sess..Région     = "us-east-1"
@@ -683,8 +720,8 @@ PROCEDURE scenario_rest_xml_ecriture_blob_vide()
 	corps est un JSON = ChaîneVersJSON(`{"Name":"maFonction","FunctionCode":""}`)
 	AWSRequête(sess, awsCloudFront, awsCloudFrontCreateFunction, corps)
 
-	req est un httpRequête = MockDernierArgument(mockHttp, 1)
-	sCorps est une chaîne = req..Contenu
+	req    est un httpRequête = MockDernierArgument(mockHttp, 1)
+	sCorps est une chaîne     = req..Contenu
 
 	dbgVérifieVrai(Contient(sCorps, "<FunctionCode></FunctionCode>"), "blob vide sérialisé en élément vide, sans mémoire non initialisée")
 	dbgVérifieVrai(Contient(sCorps, "<Name>maFonction</Name>"), "scalaire ordinaire du même corps reste en texte brut")
@@ -721,8 +758,8 @@ PROCEDURE scenario_service_global_scope_signature_us_east_1()
 	corps est un JSON = ChaîneVersJSON("{}")
 	AWSRequête(sess, awsIAM, "ListRoles", corps)
 
-	req est un httpRequête = MockDernierArgument(mockHttp, 1)
-	sAutorisation est une chaîne = req..Entête["Authorization"]
+	req           est un httpRequête = MockDernierArgument(mockHttp, 1)
+	sAutorisation est une chaîne     = req..Entête["Authorization"]
 	dbgVérifieVrai(Contient(sAutorisation, "/us-east-1/iam/aws4_request"), "portée de signature forcée sur us-east-1 pour un service global")
 	dbgVérifieFaux(Contient(sAutorisation, "/eu-central-1/"), "la région de session n'apparaît pas dans la portée de signature d'un service global")
 FIN
@@ -883,7 +920,7 @@ PROCEDURE scenario_rest_xml_liste_un_element_decode_tableau()
 	sess..CléSecrète = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
 
 	corps est un JSON = ChaîneVersJSON(`{"Bucket":"mon-seau"}`)
-	rep est un JSON = AWSRequête(sess, awsS3, awsS3GetBucketTagging, corps)
+	rep   est un JSON = AWSRequête(sess, awsS3, awsS3GetBucketTagging, corps)
 
 	dbgVérifieEgalité(JSONVersChaîne(rep.Tagging.TagSet, psdMinifie), `[{"Key":"env","Value":"prod"}]`, "TagSet à un seul Tag décode en tableau direct, pas en objet-conteneur")
 FIN
@@ -905,7 +942,7 @@ PROCEDURE scenario_rest_xml_liste_deux_elements_decode_tableau()
 	sess..CléSecrète = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
 
 	corps est un JSON = ChaîneVersJSON(`{"Bucket":"mon-seau"}`)
-	rep est un JSON = AWSRequête(sess, awsS3, awsS3GetBucketTagging, corps)
+	rep   est un JSON = AWSRequête(sess, awsS3, awsS3GetBucketTagging, corps)
 
 	dbgVérifieEgalité(JSONVersChaîne(rep.Tagging.TagSet, psdMinifie), `[{"Key":"env","Value":"prod"},{"Key":"team","Value":"core"}]`, "TagSet à deux Tag décode en tableau direct à 2 éléments")
 FIN
@@ -929,7 +966,7 @@ PROCEDURE scenario_query_liste_un_element_decode_tableau()
 	sess..CléSecrète = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
 
 	corps est un JSON = ChaîneVersJSON("{}")
-	rep est un JSON = AWSRequête(sess, awsIAM, "ListUsers", corps)
+	rep   est un JSON = AWSRequête(sess, awsIAM, "ListUsers", corps)
 
 	dbgVérifieEgalité(JSONVersChaîne(rep.ListUsersResponse.ListUsersResult.Users, psdMinifie), `[{"UserName":"alice"}]`, "Users à un seul membre décode en tableau direct (forme boto3), pas en objet-conteneur")
 FIN
@@ -951,7 +988,7 @@ PROCEDURE scenario_query_liste_vide_decode_tableau_vide()
 	sess..CléSecrète = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
 
 	corps est un JSON = ChaîneVersJSON("{}")
-	rep est un JSON = AWSRequête(sess, awsIAM, "ListUsers", corps)
+	rep   est un JSON = AWSRequête(sess, awsIAM, "ListUsers", corps)
 
 	dbgVérifieEgalité(JSONVersChaîne(rep.ListUsersResponse.ListUsersResult.Users, psdMinifie), `[]`, "Users vide décode en tableau direct vide, pas en chaîne vide ni null")
 FIN

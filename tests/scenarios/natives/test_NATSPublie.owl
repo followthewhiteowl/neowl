@@ -14,8 +14,8 @@ PROCEDURE PUBLIQUE scenario_publication_sans_connexion()
 
 	ErreurRAZ()
 	bRetour est un booléen = NATSPublie(sess, "owl.notifications", msg)
-	bErr est un booléen = ErreurDétectée
-	sCode est une chaîne = ErreurInfo(errCode)
+	bErr    est un booléen = ErreurDétectée
+	sCode   est une chaîne = ErreurInfo(errCode)
 	dbgVérifieFaux(bRetour, "publication sans connexion renvoie Faux")
 	dbgVérifieVrai(bErr, "publication sans connexion pose une erreur")
 	dbgVérifieEgalité(sCode, "E_NATIVE_NATS_PUBLISH_FAILURE", "code d'erreur dédié à la publication")
@@ -28,13 +28,13 @@ FIN
 // doit précéder le contrôle de connexion vivante (parité AMQP/MQTT/STOMP).
 PROCEDURE PUBLIQUE scenario_sujet_type_invalide()
 	sess est un natsConnexion
-	msg est un natsMessage
+	msg  est un natsMessage
 	msg..Corps = "bonjour"
 
 	ErreurRAZ()
 	bRetour est un booléen = NATSPublie(sess, 42, msg)
-	bErr est un booléen = ErreurDétectée
-	sCode est une chaîne = ErreurInfo(errCode)
+	bErr    est un booléen = ErreurDétectée
+	sCode   est une chaîne = ErreurInfo(errCode)
 	dbgVérifieFaux(bRetour, "sujet d'un type invalide renvoie Faux")
 	dbgVérifieVrai(bErr, "sujet d'un type invalide pose une erreur")
 	dbgVérifieEgalité(sCode, "E_NATIVE_ARG_TYPE_MISMATCH", "l'erreur est bien un type d'argument invalide")
@@ -49,8 +49,8 @@ PROCEDURE PUBLIQUE scenario_message_type_invalide()
 
 	ErreurRAZ()
 	bRetour est un booléen = NATSPublie(sess, "owl.notifications", "corps-brut-refuse")
-	bErr est un booléen = ErreurDétectée
-	sCode est une chaîne = ErreurInfo(errCode)
+	bErr    est un booléen = ErreurDétectée
+	sCode   est une chaîne = ErreurInfo(errCode)
 	dbgVérifieFaux(bRetour, "message d'un type invalide renvoie Faux")
 	dbgVérifieVrai(bErr, "message d'un type invalide pose une erreur")
 	dbgVérifieEgalité(sCode, "E_NATIVE_ARG_TYPE_MISMATCH", "l'erreur est bien un type d'argument invalide")

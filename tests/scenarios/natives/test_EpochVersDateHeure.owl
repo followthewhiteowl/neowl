@@ -22,12 +22,12 @@ PROCEDURE PUBLIQUE scenario_limite_basse_negatif()
 	dh est une dateheure = EpochVersDateHeure(-86400)
 	dbgVérifieVrai(DateHeureValide(dh), "Epoch negatif -86400 produit dateheure valide")
 	epoch est un entier = DateHeureVersEpoch(dh)
-	dbgVérifieEgalité(epoch,-86400, "Aller-retour epoch negatif preserve la valeur")
+	dbgVérifieEgalité(epoch, -86400, "Aller-retour epoch negatif preserve la valeur")
 
 	// Epoch juste avant zero
 	dh    = EpochVersDateHeure(-60)
 	epoch = DateHeureVersEpoch(dh)
-	dbgVérifieEgalité(epoch,-60, "Aller-retour epoch -60 preserve la valeur")
+	dbgVérifieEgalité(epoch, -60, "Aller-retour epoch -60 preserve la valeur")
 FIN
 
 
@@ -56,8 +56,8 @@ PROCEDURE PUBLIQUE scenario_roundtrip_coherence()
 	// pour plusieurs valeurs representatives
 
 	// Y2K
-	dh est une dateheure = EpochVersDateHeure(946684800)
-	epoch est un entier = DateHeureVersEpoch(dh)
+	dh    est une dateheure = EpochVersDateHeure(946684800)
+	epoch est un entier     = DateHeureVersEpoch(dh)
 	dbgVérifieEgalité(epoch, 946684800, "Aller-retour epoch Y2K 2000-01-01")
 
 	// Date recente 2025
@@ -74,8 +74,8 @@ FIN
 
 PROCEDURE PRIVÉE scenario_edge_epoch_invalide()
 	// Epoch extremement negatif (avant limites calendrier)
-	dh est une dateheure = EpochVersDateHeure(-62167219200)
-	bValide est un booléen = DateHeureValide(dh)
+	dh      est une dateheure = EpochVersDateHeure(-62167219200)
+	bValide est un booléen    = DateHeureValide(dh)
 	dbgVérifieVrai(bValide, "Epoch tres negatif produit dateheure valide ou sentinel")
 
 	// Epoch extremement positif (tres loin dans le futur)

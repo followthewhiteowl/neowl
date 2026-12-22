@@ -1,0 +1,182 @@
+// @sujet : AgendaSelectPlus, AgendaSelectMoins, AgendaListeRendezVous,
+// OrganizerSelectPlus, OrganizerSelectMinus
+// @résumé : sélectionne un rendez-vous d'un champ Agenda par son identité
+// (AgendaSelectPlus), le désélectionne (AgendaSelectMoins), et relit l'état de
+// sélection via la forme dédiée de AgendaListeRendezVous (constante
+// agRdvSélectionné). Regroupées dans un seul fichier car indissociables : il
+// n'existe pas d'autre moyen headless de vérifier l'effet de SelectPlus/Moins
+// que de relire via cette forme de AgendaListeRendezVous.
+//
+// Ressources DSL : FEN_Agenda.owl (FR) et FEN_AgendaEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_agendaSelectPlus_selectionne_le_rdv_par_identite()
+	Ouvre(FEN_Agenda)
+
+	rdvCible est un RendezVous
+	rdvCible..Titre     = "À sélectionner"
+	rdvCible..DateDébut = "20260615100000"
+	rdvCible..DateFin   = "20260615110000"
+	idCible est une chaîne = AgendaAjouteRendezVous(AGD_Principal, rdvCible)
+
+	rdvAutre est un RendezVous
+	rdvAutre..Titre     = "Autre"
+	rdvAutre..DateDébut = "20260615120000"
+	rdvAutre..DateFin   = "20260615130000"
+	AgendaAjouteRendezVous(AGD_Principal, rdvAutre)
+
+	AgendaSelectPlus(AGD_Principal, idCible)
+
+	tabSel est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, agRdvSélectionné)
+	dbgVérifieEgalité(tabSel..Occurrence, 1, "un seul rendez-vous sélectionné après AgendaSelectPlus")
+	dbgVérifieEgalité(tabSel[1]..Titre, "À sélectionner", "le rendez-vous sélectionné est bien celui visé par l'identité")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Désélectionner sans préciser d'identité vide la sélection courante.
+PROCEDURE PUBLIQUE scenario_agendaSelectMoins_vide_la_selection_courante()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre     = "Temporairement sélectionné"
+	rdv..DateDébut = "20260615100000"
+	rdv..DateFin   = "20260615110000"
+	id est une chaîne = AgendaAjouteRendezVous(AGD_Principal, rdv)
+
+	AgendaSelectPlus(AGD_Principal, id)
+	AgendaSelectMoins(AGD_Principal)
+
+	tabSel est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, agRdvSélectionné)
+	dbgVérifieEgalité(tabSel..Occurrence, 0, "AgendaSelectMoins sans identité vide la sélection courante")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Forme anglaise : OrganizerSelectPlus / OrganizerSelectMinus mirrorent le
+// même comportement (relu via la constante partagée agRdvSélectionné, la
+// forme anglaise de cette constante n'étant pas encore enregistrée).
+PROCEDURE PUBLIQUE scenario_organizerSelectPlusMinus_bilingue()
+	Ouvre(FEN_AgendaEN)
+
+	appt est an Appointment
+	appt..Title     = "Status update"
+	appt..StartDate = "20260618090000"
+	appt..EndDate   = "20260618093000"
+	id est une chaîne = OrganizerAddAppointment(AGD_EN, appt)
+
+	OrganizerSelectPlus(AGD_EN, id)
+	tabSel est un tableau de Appointment = OrganizerListAppointment(AGD_EN, agRdvSélectionné)
+	dbgCheckEqual(tabSel..Count, 1, "OrganizerSelectPlus mirrors AgendaSelectPlus")
+
+	OrganizerSelectMinus(AGD_EN)
+	tabSel2 est un tableau de Appointment = OrganizerListAppointment(AGD_EN, agRdvSélectionné)
+	dbgCheckEqual(tabSel2..Count, 0, "OrganizerSelectMinus mirrors AgendaSelectMoins")
+
+	Ferme(FEN_AgendaEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Sélectionner par une identité jamais attribuée ne sélectionne rien et ne
+// plante pas.
+PROCEDURE PRIVÉE scenario_edge_agendaSelectPlus_identite_inconnue_ne_selectionne_rien()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre     = "Présent"
+	rdv..DateDébut = "20260615100000"
+	rdv..DateFin   = "20260615110000"
+	AgendaAjouteRendezVous(AGD_Principal, rdv)
+
+	AgendaSelectPlus(AGD_Principal, "identite-inconnue")
+
+	tabSel est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, agRdvSélectionné)
+	dbgVérifieEgalité(tabSel..Occurrence, 0, "une identité inconnue ne sélectionne aucun rendez-vous")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Sélectionner un second rendez-vous remplace la sélection précédente (le
+// champ Agenda n'a qu'un seul rendez-vous sélectionné à la fois, cf. forme
+// singulière du résultat de AgendaListeRendezVous(champ, agRdvSélectionné)).
+PROCEDURE PRIVÉE scenario_edge_agendaSelectPlus_reselection_remplace_la_precedente()
+	Ouvre(FEN_Agenda)
+
+	rdvA est un RendezVous
+	rdvA..Titre     = "Premier"
+	rdvA..DateDébut = "20260615100000"
+	rdvA..DateFin   = "20260615110000"
+	idA est une chaîne = AgendaAjouteRendezVous(AGD_Principal, rdvA)
+
+	rdvB est un RendezVous
+	rdvB..Titre     = "Second"
+	rdvB..DateDébut = "20260615120000"
+	rdvB..DateFin   = "20260615130000"
+	idB est une chaîne = AgendaAjouteRendezVous(AGD_Principal, rdvB)
+
+	AgendaSelectPlus(AGD_Principal, idA)
+	AgendaSelectPlus(AGD_Principal, idB)
+
+	tabSel est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, agRdvSélectionné)
+	dbgVérifieEgalité(tabSel..Occurrence, 1, "une seule sélection à la fois : la seconde remplace la première")
+	dbgVérifieEgalité(tabSel[1]..Titre, "Second", "le rendez-vous sélectionné est le dernier visé par AgendaSelectPlus")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Désélectionner avec une identité qui ne correspond pas au rendez-vous
+// actuellement sélectionné est sans effet (la sélection en cours reste).
+PROCEDURE PRIVÉE scenario_edge_agendaSelectMoins_identite_non_correspondante_sans_effet()
+	Ouvre(FEN_Agenda)
+
+	rdvA est un RendezVous
+	rdvA..Titre     = "Sélectionné"
+	rdvA..DateDébut = "20260615100000"
+	rdvA..DateFin   = "20260615110000"
+	idA est une chaîne = AgendaAjouteRendezVous(AGD_Principal, rdvA)
+
+	rdvB est un RendezVous
+	rdvB..Titre     = "Jamais sélectionné"
+	rdvB..DateDébut = "20260615120000"
+	rdvB..DateFin   = "20260615130000"
+	idB est une chaîne = AgendaAjouteRendezVous(AGD_Principal, rdvB)
+
+	AgendaSelectPlus(AGD_Principal, idA)
+	AgendaSelectMoins(AGD_Principal, idB)
+
+	tabSel est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, agRdvSélectionné)
+	dbgVérifieEgalité(tabSel..Occurrence, 1, "une identité ne correspondant pas à la sélection courante n'a aucun effet")
+	dbgVérifieEgalité(tabSel[1]..Titre, "Sélectionné", "la sélection d'origine reste inchangée")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Désélectionner alors qu'aucun rendez-vous n'est sélectionné ne plante pas.
+PROCEDURE PRIVÉE scenario_edge_agendaSelectMoins_sans_selection_prealable_sans_effet()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre     = "Jamais sélectionné"
+	rdv..DateDébut = "20260615100000"
+	rdv..DateFin   = "20260615110000"
+	AgendaAjouteRendezVous(AGD_Principal, rdv)
+
+	AgendaSelectMoins(AGD_Principal)
+
+	tabSel est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, agRdvSélectionné)
+	dbgVérifieEgalité(tabSel..Occurrence, 0, "désélectionner sans sélection préalable ne plante pas et ne sélectionne rien")
+
+	Ferme(FEN_Agenda)
+FIN

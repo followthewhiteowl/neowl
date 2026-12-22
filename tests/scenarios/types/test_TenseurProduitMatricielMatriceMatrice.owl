@@ -10,10 +10,10 @@
 PROCEDURE PUBLIQUE scenario_forward_matmul_2x3_3x2()
 	matA est une Matrice = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
 	matB est une Matrice = [[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]]
-	tA est un Tenseur = Tenseur(matA)
-	tB est un Tenseur = Tenseur(matB)
+	tA   est un Tenseur  = Tenseur(matA)
+	tB   est un Tenseur  = Tenseur(matB)
 
-	tC est un Tenseur = tA.ProduitMatriciel(tB)
+	tC   est un Tenseur  = tA.ProduitMatriciel(tB)
 	valC est une Matrice = tC..Valeur
 	dbgVérifieEgalité(valC..Lignes, 2, "C garde le nombre de lignes de A : 2")
 	dbgVérifieEgalité(valC..Colonnes, 2, "C garde le nombre de colonnes de B : 2")
@@ -31,10 +31,10 @@ FIN
 PROCEDURE PUBLIQUE scenario_forward_matmul_3x2_2x3()
 	matA est une Matrice = [[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]]
 	matB est une Matrice = [[2.0, 3.0, 1.0], [4.0, 5.0, 6.0]]
-	tA est un Tenseur = Tenseur(matA)
-	tB est un Tenseur = Tenseur(matB)
+	tA   est un Tenseur  = Tenseur(matA)
+	tB   est un Tenseur  = Tenseur(matB)
 
-	tC est un Tenseur = tA.ProduitMatriciel(tB)
+	tC   est un Tenseur  = tA.ProduitMatriciel(tB)
 	valC est une Matrice = tC..Valeur
 	dbgVérifieEgalité(valC..Lignes, 3, "C garde le nombre de lignes de A : 3")
 	dbgVérifieEgalité(valC..Colonnes, 3, "C garde le nombre de colonnes de B : 3")
@@ -60,10 +60,10 @@ FIN
 PROCEDURE PUBLIQUE scenario_backward_matmul_formes_et_valeurs()
 	matA est une Matrice = [[1.0, 2.0], [3.0, 4.0]]
 	matB est une Matrice = [[1.0, 0.0], [1.0, 1.0]]
-	tA est un Tenseur = Tenseur(matA)
-	tB est un Tenseur = Tenseur(matB)
+	tA   est un Tenseur  = Tenseur(matA)
+	tB   est un Tenseur  = Tenseur(matB)
 
-	tC est un Tenseur = tA.ProduitMatriciel(tB)
+	tC   est un Tenseur  = tA.ProduitMatriciel(tB)
 	valC est une Matrice = tC..Valeur
 	dbgVérifieEgalité(valC[1][1], 3.0, "C[1][1] = 1*1+2*1 = 3")
 	dbgVérifieEgalité(valC[1][2], 2.0, "C[1][2] = 1*0+2*1 = 2")
@@ -97,10 +97,10 @@ FIN
 PROCEDURE PRIVÉE scenario_edge_matmul_1x3_3x1_degenere_matrice()
 	matA est une Matrice = [[1.0, 2.0, 3.0]]
 	matB est une Matrice = [[1.0], [1.0], [1.0]]
-	tA est un Tenseur = Tenseur(matA)
-	tB est un Tenseur = Tenseur(matB)
+	tA   est un Tenseur  = Tenseur(matA)
+	tB   est un Tenseur  = Tenseur(matB)
 
-	tC est un Tenseur = tA.ProduitMatriciel(tB)
+	tC   est un Tenseur  = tA.ProduitMatriciel(tB)
 	valC est une Matrice = tC..Valeur
 	dbgVérifieEgalité(valC..Lignes, 1, "Résultat 1x3 @ 3x1 reste 2D : 1 ligne")
 	dbgVérifieEgalité(valC..Colonnes, 1, "Résultat 1x3 @ 3x1 reste 2D : 1 colonne")
@@ -127,15 +127,15 @@ FIN
 PROCEDURE PRIVÉE scenario_edge_matmul_valeurs_negatives()
 	matA est une Matrice = [[-1.0, 2.0], [3.0, -4.0]]
 	matB est une Matrice = [[1.0, -1.0], [-2.0, 1.0]]
-	tA est un Tenseur = Tenseur(matA)
-	tB est un Tenseur = Tenseur(matB)
+	tA   est un Tenseur  = Tenseur(matA)
+	tB   est un Tenseur  = Tenseur(matB)
 
-	tC est un Tenseur = tA.ProduitMatriciel(tB)
+	tC   est un Tenseur  = tA.ProduitMatriciel(tB)
 	valC est une Matrice = tC..Valeur
-	dbgVérifieEgalité(valC[1][1],-5.0, "-1*1 + 2*(-2) = -5")
+	dbgVérifieEgalité(valC[1][1], -5.0, "-1*1 + 2*(-2) = -5")
 	dbgVérifieEgalité(valC[1][2], 3.0, "-1*(-1) + 2*1 = 3")
 	dbgVérifieEgalité(valC[2][1], 11.0, "3*1 + (-4)*(-2) = 11")
-	dbgVérifieEgalité(valC[2][2],-7.0, "3*(-1) + (-4)*1 = -7")
+	dbgVérifieEgalité(valC[2][2], -7.0, "3*(-1) + (-4)*1 = -7")
 FIN
 
 
@@ -158,10 +158,10 @@ FIN
 PROCEDURE PUBLIQUE scenario_backward_matmul_non_carre_2x3_3x4()
 	matA est une Matrice = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
 	matB est une Matrice = [[1.0, 0.0, 1.0, 2.0], [0.0, 1.0, 1.0, 0.0], [1.0, 1.0, 0.0, 1.0]]
-	tA est un Tenseur = Tenseur(matA)
-	tB est un Tenseur = Tenseur(matB)
+	tA   est un Tenseur  = Tenseur(matA)
+	tB   est un Tenseur  = Tenseur(matB)
 
-	tC est un Tenseur = tA.ProduitMatriciel(tB)
+	tC   est un Tenseur  = tA.ProduitMatriciel(tB)
 	valC est une Matrice = tC..Valeur
 	dbgVérifieEgalité(valC..Lignes, 2, "C garde le nombre de lignes de A : 2")
 	dbgVérifieEgalité(valC..Colonnes, 4, "C garde le nombre de colonnes de B : 4")

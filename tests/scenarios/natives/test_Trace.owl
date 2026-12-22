@@ -15,7 +15,7 @@ FIN
 // séparant par un espace dans l'ordre d'apparition.
 PROCEDURE scenario_arguments_multiples()
 	sNom est une chaîne = "Alice"
-	nAge est un entier = 30
+	nAge est un entier  = 30
 	Trace("Utilisateur :", sNom, "âge :", nAge)
 	dbgVérifieEgalité(sNom, "Alice")
 	dbgVérifieEgalité(nAge, 30)
@@ -25,7 +25,7 @@ FIN
 // Instrumentation typique : inspecter une variable intermédiaire au
 // milieu d'un calcul sans interrompre le flux du programme.
 PROCEDURE scenario_inspection_calcul()
-	nBase est un entier = 7
+	nBase    est un entier = 7
 	nFacteur est un entier = 6
 	Trace("base =", nBase, "facteur =", nFacteur)
 	nProduit est un entier = nBase * nFacteur

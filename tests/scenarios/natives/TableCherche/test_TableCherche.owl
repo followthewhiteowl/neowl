@@ -27,7 +27,7 @@ PROCEDURE PUBLIQUE scenario_tableCherche_non_trouve_rend_moins_un()
 	Ouvre(FEN_TableCherche)
 
 	iTrouve est un entier = TableCherche(TAB_Produits.COL_Produit, "Bottes")
-	dbgVérifieEgalité(iTrouve,-1, "aucune ligne ne correspond : -1")
+	dbgVérifieEgalité(iTrouve, -1, "aucune ligne ne correspond : -1")
 
 	Ferme(FEN_TableCherche)
 FIN
@@ -66,7 +66,7 @@ FIN
 PROCEDURE PRIVÉE scenario_edge_tableCherche_rechercheDefaut_egale_identique()
 	Ouvre(FEN_TableCherche)
 
-	iDefaut est un entier = TableCherche(TAB_Produits.COL_Produit, "Pantalon", rechercheDéfaut)
+	iDefaut    est un entier = TableCherche(TAB_Produits.COL_Produit, "Pantalon", rechercheDéfaut)
 	iIdentique est un entier = TableCherche(TAB_Produits.COL_Produit, "Pantalon", rechercheIdentique)
 	dbgVérifieEgalité(iDefaut, iIdentique, "rechercheDéfaut se comporte comme rechercheIdentique (canon)")
 
@@ -89,7 +89,7 @@ PROCEDURE PRIVÉE scenario_edge_tableCherche_ligne_depart_hors_plage_rend_moins_
 	Ouvre(FEN_TableCherche)
 
 	iTrouve est un entier = TableCherche(TAB_Produits.COL_Produit, "Chemise", rechercheIdentique, 10)
-	dbgVérifieEgalité(iTrouve,-1, "ligne de départ au-delà du nombre de lignes : -1")
+	dbgVérifieEgalité(iTrouve, -1, "ligne de départ au-delà du nombre de lignes : -1")
 
 	Ferme(FEN_TableCherche)
 FIN

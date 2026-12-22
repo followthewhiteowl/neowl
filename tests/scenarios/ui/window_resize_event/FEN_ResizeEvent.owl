@@ -20,8 +20,8 @@ FEN_ResizeEvent est une Fenêtre
 		FIN
 	FIN
 
-	nResizeCount est un entier = 0
-	nDerniereWidth est un entier = 0
+	nResizeCount    est un entier = 0
+	nDerniereWidth  est un entier = 0
 	nDerniereHeight est un entier = 0
 
 	PROCEDURE surChangementTaille(largeur est un entier, hauteur est un entier)

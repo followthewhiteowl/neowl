@@ -18,8 +18,8 @@ PROCEDURE PUBLIQUE scenario_abonnement_sans_connexion()
 
 	ErreurRAZ()
 	bRetour est un booléen = STOMPAbonne(sess, "/queue/notifications", reception_message)
-	bErr est un booléen = ErreurDétectée
-	sCode est une chaîne = ErreurInfo(errCode)
+	bErr    est un booléen = ErreurDétectée
+	sCode   est une chaîne = ErreurInfo(errCode)
 	dbgVérifieFaux(bRetour, "abonnement sans connexion renvoie Faux")
 	dbgVérifieVrai(bErr, "abonnement sans connexion pose une erreur")
 	dbgVérifieEgalité(sCode, "E_NATIVE_STOMP_SUBSCRIBE_FAILURE", "code d'erreur dédié à l'abonnement")
@@ -35,8 +35,8 @@ PROCEDURE PUBLIQUE scenario_destination_type_invalide()
 
 	ErreurRAZ()
 	bRetour est un booléen = STOMPAbonne(sess, 42, reception_message)
-	bErr est un booléen = ErreurDétectée
-	sCode est une chaîne = ErreurInfo(errCode)
+	bErr    est un booléen = ErreurDétectée
+	sCode   est une chaîne = ErreurInfo(errCode)
 	dbgVérifieFaux(bRetour, "destination d'un type invalide renvoie Faux")
 	dbgVérifieVrai(bErr, "destination d'un type invalide pose une erreur")
 	dbgVérifieEgalité(sCode, "E_NATIVE_ARG_TYPE_MISMATCH", "l'erreur est bien un type d'argument invalide")
@@ -51,8 +51,8 @@ PROCEDURE PUBLIQUE scenario_procedure_type_invalide()
 
 	ErreurRAZ()
 	bRetour est un booléen = STOMPAbonne(sess, "/queue/notifications", 42)
-	bErr est un booléen = ErreurDétectée
-	sCode est une chaîne = ErreurInfo(errCode)
+	bErr    est un booléen = ErreurDétectée
+	sCode   est une chaîne = ErreurInfo(errCode)
 	dbgVérifieFaux(bRetour, "procédure non appelable renvoie Faux")
 	dbgVérifieVrai(bErr, "procédure non appelable pose une erreur")
 	dbgVérifieEgalité(sCode, "E_NATIVE_ARG_TYPE_MISMATCH", "l'erreur est bien un type d'argument invalide")

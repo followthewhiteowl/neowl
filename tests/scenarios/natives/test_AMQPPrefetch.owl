@@ -7,7 +7,7 @@
 PROCEDURE PUBLIQUE scenario_prefetch_connexion_non_ouverte()
 	cnx est un amqpConnection
 	ErreurRAZ()
-	bOk est un booléen = AMQPPrefetch(cnx, 1)
+	bOk  est un booléen = AMQPPrefetch(cnx, 1)
 	bErr est un booléen = ErreurDétectée
 	dbgVérifieFaux(bOk, "AMQPPrefetch renvoie Faux sur une connexion non ouverte")
 	dbgVérifieVrai(bErr, "une erreur est posée sur une connexion non ouverte")
@@ -20,8 +20,8 @@ FIN
 PROCEDURE PUBLIQUE scenario_prefetch_nombre_type_invalide()
 	cnx est un amqpConnection
 	ErreurRAZ()
-	bOk est un booléen = AMQPPrefetch(cnx, "pas-un-entier")
-	bErr est un booléen = ErreurDétectée
+	bOk   est un booléen = AMQPPrefetch(cnx, "pas-un-entier")
+	bErr  est un booléen = ErreurDétectée
 	sCode est une chaîne = ErreurInfo(errCode)
 	dbgVérifieFaux(bOk, "AMQPPrefetch refuse un nombre qui n'est pas un entier")
 	dbgVérifieVrai(bErr, "une erreur est posée sur un nombre de mauvais type")

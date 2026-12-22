@@ -1,0 +1,53 @@
+// @sujet : Val
+// @résumé : Convertit une valeur en numérique. Une chaîne est analysée (préfixe
+// numérique) ; une valeur déjà numérique (entier, réel, numérique, monétaire)
+// est renvoyée telle quelle, type préservé.
+
+// Cas A : argument déjà entier — renvoyé tel quel, pas de remise à zéro.
+PROCEDURE PUBLIQUE scenario_val_entier()
+	dbgVérifieEgalité(Val(12), 12, "Val(12) entier renvoie 12")
+	n est un entier = -7
+	dbgVérifieEgalité(Val(n), -7, "Val(entier négatif) renvoie la valeur")
+FIN
+
+
+// Cas B : argument déjà réel — valeur et fraction préservées.
+PROCEDURE PUBLIQUE scenario_val_reel()
+	dbgVérifieEgalité(Val(10.29), 10.29, "Val(10.29) réel renvoie 10.29")
+	r est un réel = 3.5
+	dbgVérifieEgalité(Val(r), 3.5, "Val(réel) renvoie la valeur")
+FIN
+
+
+// Cas C : argument numérique — valeur ET type numérique préservés (TypeVar 14).
+PROCEDURE PUBLIQUE scenario_val_numerique()
+	nNum est un numérique = 10.29
+	dbgVérifieEgalité(Val(nNum), 0n10.29, "Val(numérique 10.29) renvoie 10.29")
+	dbgVérifieEgalité(TypeVar(Val(nNum)), 14, "Val(numérique) préserve le type numérique")
+FIN
+
+
+// Cas D : argument monétaire — valeur préservée.
+PROCEDURE PUBLIQUE scenario_val_monetaire()
+	mMon est un monétaire = 0m10.29
+	dbgVérifieEgalité(Val(mMon), 0m10.29, "Val(monétaire 10.29) renvoie 10.29")
+FIN
+
+
+// Cas E : non-régression du parsing chaîne (comportement canon inchangé).
+PROCEDURE PUBLIQUE scenario_val_chaine_non_regression()
+	dbgVérifieEgalité(Val("143"), 143, `Val("143") entier = 143`)
+	dbgVérifieEgalité(Val("1.67"), 1.67, `Val("1.67") réel = 1.67`)
+	dbgVérifieEgalité(Val("10.29"), 10.29, `Val("10.29") réel = 10.29`)
+	dbgVérifieEgalité(Val("ABC"), 0, `Val("ABC") non numérique = 0`)
+	dbgVérifieEgalité(Val("3plus2"), 3, `Val("3plus2") préfixe numérique = 3`)
+	dbgVérifieEgalité(Val("1D2"), 100, `Val("1D2") exposant Fortran = 100`)
+	dbgVérifieEgalité(Val("2.5e-2"), 0.025, `Val("2.5e-2") exposant = 0.025`)
+FIN
+
+
+// Cas F : booléen — non numérique, renvoie 0 (choix documenté, non couvert par
+// la coercion nombre).
+PROCEDURE PUBLIQUE scenario_val_booleen()
+	dbgVérifieEgalité(Val(Vrai), 0, "Val(Vrai) booléen non numérique = 0")
+FIN

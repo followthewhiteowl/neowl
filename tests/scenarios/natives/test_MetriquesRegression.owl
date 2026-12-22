@@ -20,7 +20,7 @@
 //   carrés = [4, 0, 4] -> somme 8 -> MSE = 8/3 ≈ 2.6666667
 //   abs    = [2, 0, 2] -> somme 4 -> MAE = 4/3 ≈ 1.3333333
 PROCEDURE PUBLIQUE scenario_mse_mae_ecarts_main_calcules()
-	preds est un Tenseur = Tenseur([2.0, 4.0, 6.0])
+	preds  est un Tenseur = Tenseur([2.0, 4.0, 6.0])
 	cibles est un Tenseur = Tenseur([0.0, 4.0, 4.0])
 
 	mse est un réel = ErreurQuadratiqueMoyenne(preds, cibles)
@@ -35,7 +35,7 @@ FIN
 // Prédictions parfaites : tous les écarts sont nuls -> MSE = MAE = 0.0
 // exactement.
 PROCEDURE PUBLIQUE scenario_mse_mae_predictions_parfaites()
-	preds est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0])
+	preds  est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0])
 	cibles est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0])
 
 	dbgVérifieEgalité(ErreurQuadratiqueMoyenne(preds, cibles), 0.0, "prédictions parfaites -> MSE = 0.0")
@@ -46,9 +46,9 @@ FIN
 // R² = 1 quand les prédictions égalent exactement les cibles : le résidu
 // SS_res est nul, quel que soit SS_tot (ici non nul).
 PROCEDURE PUBLIQUE scenario_r2_predictions_parfaites_vaut_un()
-	preds est un Tenseur = Tenseur([1.0, 2.0, 3.0])
+	preds  est un Tenseur = Tenseur([1.0, 2.0, 3.0])
 	cibles est un Tenseur = Tenseur([1.0, 2.0, 3.0])
-	r2 est un réel = CoefficientDétermination(preds, cibles)
+	r2     est un réel    = CoefficientDétermination(preds, cibles)
 	dbgVérifieEgalité(r2, 1.0, "préd = cible sur toute la ligne -> R² = 1.0")
 FIN
 
@@ -60,9 +60,9 @@ FIN
 //   SS_res = (1-2)²+(2-2)²+(3-2)² = 1+0+1 = 2
 //   SS_tot = (1-2)²+(2-2)²+(3-2)² = 2 (même somme, préd = moyenne partout)
 PROCEDURE PUBLIQUE scenario_r2_predictions_moyenne_vaut_zero()
-	preds est un Tenseur = Tenseur([2.0, 2.0, 2.0])
+	preds  est un Tenseur = Tenseur([2.0, 2.0, 2.0])
 	cibles est un Tenseur = Tenseur([1.0, 2.0, 3.0])
-	r2 est un réel = CoefficientDétermination(preds, cibles)
+	r2     est un réel    = CoefficientDétermination(preds, cibles)
 	dbgVérifieEgalité(r2, 0.0, "préd = moyenne(cible) partout -> R² = 0.0")
 FIN
 
@@ -75,9 +75,9 @@ FIN
 //   SS_tot = 5.0
 //   R² = 1 - 1.0/5.0 = 0.8
 PROCEDURE PUBLIQUE scenario_r2_cas_intermediaire_main_calcule()
-	preds est un Tenseur = Tenseur([1.5, 2.5, 2.5, 4.5])
+	preds  est un Tenseur = Tenseur([1.5, 2.5, 2.5, 4.5])
 	cibles est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0])
-	r2 est un réel = CoefficientDétermination(preds, cibles)
+	r2     est un réel    = CoefficientDétermination(preds, cibles)
 	dbgVérifieÉgalitéRéel(r2, 0.8, "SS_res=1.0, SS_tot=5.0 -> R² = 1 - 1/5 = 0.8", 0.0000001)
 FIN
 
@@ -86,9 +86,9 @@ FIN
 // -> R² rend 0.0 exactement, jamais NaN ni infini, même si les prédictions
 // sont loin des cibles.
 PROCEDURE PUBLIQUE scenario_r2_variance_cible_nulle_convention_zero()
-	preds est un Tenseur = Tenseur([1.0, 2.0, 3.0])
+	preds  est un Tenseur = Tenseur([1.0, 2.0, 3.0])
 	cibles est un Tenseur = Tenseur([5.0, 5.0, 5.0])
-	r2 est un réel = CoefficientDétermination(preds, cibles)
+	r2     est un réel    = CoefficientDétermination(preds, cibles)
 	dbgVérifieEgalité(r2, 0.0, "cibles toutes égales (SS_tot=0) -> convention R² = 0.0, pas NaN")
 FIN
 
@@ -96,7 +96,7 @@ FIN
 // Formes anglaises MeanSquaredError / MeanAbsoluteError / RSquared : même
 // calcul que leurs équivalents français.
 PROCEDURE PUBLIQUE scenario_formes_anglaises()
-	preds est un Tenseur = Tenseur([2.0, 4.0, 6.0])
+	preds  est un Tenseur = Tenseur([2.0, 4.0, 6.0])
 	cibles est un Tenseur = Tenseur([0.0, 4.0, 4.0])
 
 	mse est un réel = MeanSquaredError(preds, cibles)
@@ -104,9 +104,9 @@ PROCEDURE PUBLIQUE scenario_formes_anglaises()
 	dbgVérifieÉgalitéRéel(mse, 2.6666667, "MeanSquaredError = ErreurQuadratiqueMoyenne", 0.0000001)
 	dbgVérifieÉgalitéRéel(mae, 1.3333333, "MeanAbsoluteError = ErreurAbsolueMoyenne", 0.0000001)
 
-	predsParfait est un Tenseur = Tenseur([1.0, 2.0, 3.0])
+	predsParfait  est un Tenseur = Tenseur([1.0, 2.0, 3.0])
 	ciblesParfait est un Tenseur = Tenseur([1.0, 2.0, 3.0])
-	r2 est un réel = RSquared(predsParfait, ciblesParfait)
+	r2            est un réel    = RSquared(predsParfait, ciblesParfait)
 	dbgVérifieEgalité(r2, 1.0, "RSquared = CoefficientDétermination")
 FIN
 
@@ -120,25 +120,25 @@ FIN
 // instruction (la sentinelle d'erreur fraîche ne survit qu'à un OP_CALL).
 PROCEDURE PRIVÉE scenario_edge_mse_tailles_incoherentes()
 	ErreurRAZ()
-	preds est un Tenseur = Tenseur([1.0, 2.0, 3.0])
+	preds  est un Tenseur = Tenseur([1.0, 2.0, 3.0])
 	cibles est un Tenseur = Tenseur([1.0, 2.0])
-	mse est un réel = ErreurQuadratiqueMoyenne(preds, cibles)
+	mse    est un réel    = ErreurQuadratiqueMoyenne(preds, cibles)
 	dbgVérifieVrai(ErreurDétectée, "MSE : tailles incohérentes -> ErreurDétectée")
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_mae_tailles_incoherentes()
 	ErreurRAZ()
-	preds est un Tenseur = Tenseur([1.0, 2.0, 3.0])
+	preds  est un Tenseur = Tenseur([1.0, 2.0, 3.0])
 	cibles est un Tenseur = Tenseur([1.0, 2.0])
-	mae est un réel = ErreurAbsolueMoyenne(preds, cibles)
+	mae    est un réel    = ErreurAbsolueMoyenne(preds, cibles)
 	dbgVérifieVrai(ErreurDétectée, "MAE : tailles incohérentes -> ErreurDétectée")
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_r2_tailles_incoherentes()
 	ErreurRAZ()
-	preds est un Tenseur = Tenseur([1.0, 2.0, 3.0])
+	preds  est un Tenseur = Tenseur([1.0, 2.0, 3.0])
 	cibles est un Tenseur = Tenseur([1.0, 2.0])
-	r2 est un réel = CoefficientDétermination(preds, cibles)
+	r2     est un réel    = CoefficientDétermination(preds, cibles)
 	dbgVérifieVrai(ErreurDétectée, "R² : tailles incohérentes -> ErreurDétectée")
 FIN
 
@@ -151,8 +151,8 @@ FIN
 //   SS_tot = 2 (comme ci-dessus)
 //   R² = 1 - 194/2 = 1 - 97 = -96
 PROCEDURE PRIVÉE scenario_edge_r2_negatif_pire_que_moyenne()
-	preds est un Tenseur = Tenseur([10.0, 10.0, 10.0])
+	preds  est un Tenseur = Tenseur([10.0, 10.0, 10.0])
 	cibles est un Tenseur = Tenseur([1.0, 2.0, 3.0])
-	r2 est un réel = CoefficientDétermination(preds, cibles)
-	dbgVérifieÉgalitéRéel(r2,-96.0, "prédiction bien pire que la moyenne -> R² négatif, pas clampé à 0", 0.0000001)
+	r2     est un réel    = CoefficientDétermination(preds, cibles)
+	dbgVérifieÉgalitéRéel(r2, -96.0, "prédiction bien pire que la moyenne -> R² négatif, pas clampé à 0", 0.0000001)
 FIN

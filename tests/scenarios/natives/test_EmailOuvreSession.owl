@@ -11,7 +11,7 @@ PROCEDURE PUBLIQUE scenario_eos_serveur_injoignable()
 	session..Port           = 9
 	EmailChangeTimeOut(session, 2000)
 
-	ok est un booléen = EmailOuvreSession(session)
+	ok      est un booléen = EmailOuvreSession(session)
 	bErreur est un booléen = ErreurDétectée
 	dbgVérifieFaux(ok, "EmailOuvreSession renvoie Faux quand le serveur est injoignable")
 	dbgVérifieVrai(bErreur, "une erreur est détectée quand le serveur est injoignable")

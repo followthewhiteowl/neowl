@@ -4,6 +4,14 @@
 [submodule "vendor/qpdf"]
 	path = vendor/qpdf
 	url = https://github.com/qpdf/qpdf.git
+	# OWL applique un patch local minime (vendor/patches/qpdf/*.patch, re-pose
+	# par scripts/apply_vendor_patches.sh apres chaque submodule update) : le
+	# correctif CMake dereference ${CMAKE_SIZEOF_VOID_P} pour les CMake recents.
+	# On ne peut pas committer dans le submodule (commit local non fetchable
+	# depuis l'upstream pinne). On ignore le dirty du working-tree patche pour
+	# ne pas polluer git status du repo racine (meme logique que zlib ci-dessous,
+	# cf ). La version du submodule (qpdf v12.3.2) reste suivie normalement.
+	ignore = dirty
 [submodule "vendor/zlib"]
 	path = vendor/zlib
 	url = https://github.com/madler/zlib.git

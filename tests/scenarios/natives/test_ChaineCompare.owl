@@ -4,7 +4,7 @@
 // Comparaison normale — respecte casse et accents
 PROCEDURE PUBLIQUE scenario_comparaison_normale()
 	r1 est un entier = ChaîneCompare("apple", "banana")
-	dbgVérifieEgalité(r1,-1, "apple < banana")
+	dbgVérifieEgalité(r1, -1, "apple < banana")
 
 	r2 est un entier = ChaîneCompare("zebra", "apple")
 	dbgVérifieEgalité(r2, 1, "zebra > apple")
@@ -19,7 +19,7 @@ PROCEDURE PUBLIQUE scenario_sans_casse()
 	dbgVérifieEgalité(r1, 0, "casse ignoree")
 
 	r2 est un entier = ChaîneCompare("Apple", "banana", ccSansCasse)
-	dbgVérifieEgalité(r2,-1, "apple < banana malgre majuscule")
+	dbgVérifieEgalité(r2, -1, "apple < banana malgre majuscule")
 FIN
 
 // Comparaison insensible aux accents — les caractères accentués sont normalisés
@@ -34,14 +34,14 @@ FIN
 // Combinaison d'options — ignore casse ET accents simultanément
 PROCEDURE PUBLIQUE scenario_options_combinees()
 	optsCombo est un entier = ccSansCasse + ccSansAccent
-	r1 est un entier = ChaîneCompare("CAFÉ", "cafe", optsCombo)
+	r1        est un entier = ChaîneCompare("CAFÉ", "cafe", optsCombo)
 	dbgVérifieEgalité(r1, 0, "casse + accent ignores")
 FIN
 
 // Comparaison numérique intelligente — trie fichier2.txt avant fichier10.txt
 PROCEDURE PUBLIQUE scenario_respecte_numerique()
 	r1 est un entier = ChaîneCompare("fichier2.txt", "fichier10.txt", ccRespecteNumérique)
-	dbgVérifieEgalité(r1,-1, "2 < 10 numériquement")
+	dbgVérifieEgalité(r1, -1, "2 < 10 numériquement")
 
 	// Sans ccRespecteNumérique, ordre lexicographique strict "10" < "2"
 	r2 est un entier = ChaîneCompare("fichier2.txt", "fichier10.txt", ccNormal)
@@ -54,7 +54,7 @@ PROCEDURE PRIVÉE scenario_vide_et_espaces()
 	dbgVérifieEgalité(r1, 0, "vides identiques")
 
 	r2 est un entier = ChaîneCompare("", "a")
-	dbgVérifieEgalité(r2,-1, "vide < non-vide")
+	dbgVérifieEgalité(r2, -1, "vide < non-vide")
 
 	r3 est un entier = ChaîneCompare("  ", "", ccSansEspace)
 	dbgVérifieEgalité(r3, 0, "espaces ignores")

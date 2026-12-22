@@ -5,23 +5,23 @@
 // Cas canonique : compression par défaut (gzip niveau 6).
 // La chaîne répétitive se compresse significativement.
 PROCEDURE scenario_compression_defaut()
-	sTexte est une chaîne = "Hello world. Hello world. Hello world. Hello world."
-	bCompresse est un buffer = Compresse(sTexte)
+	sTexte     est une chaîne = "Hello world. Hello world. Hello world. Hello world."
+	bCompresse est un buffer  = Compresse(sTexte)
 	dbgVérifieVrai(Taille(bCompresse) > 0, "Compresse produit un buffer non vide")
 	dbgVérifieVrai(Taille(bCompresse) < Taille(sTexte), "Compression réduit la taille")
 
 	// Vérification round-trip : décompression restaure la chaîne d'origine.
-	bDecompresse est un buffer = Décompresse(bCompresse)
-	sRestauree est une chaîne = BufferVersChaîne(bDecompresse)
+	bDecompresse est un buffer  = Décompresse(bCompresse)
+	sRestauree   est une chaîne = BufferVersChaîne(bDecompresse)
 	dbgVérifieEgalité(sRestauree, sTexte, "Round-trip compression/décompression")
 FIN
 
 
 // Compression de données UTF-8 multi-octets : accents, caractères spéciaux.
 PROCEDURE scenario_utf8_multibytes()
-	sSource est une chaîne = "Données éàüç日本 répétées éàüç日本 éàüç日本"
-	bComp est un buffer = Compresse(sSource)
-	bDec est un buffer = Décompresse(bComp)
+	sSource   est une chaîne = "Données éàüç日本 répétées éàüç日本 éàüç日本"
+	bComp     est un buffer  = Compresse(sSource)
+	bDec      est un buffer  = Décompresse(bComp)
 	sRecupere est une chaîne = BufferVersChaîne(bDec)
 	dbgVérifieEgalité(sRecupere, sSource, "Round-trip UTF-8")
 FIN
@@ -50,9 +50,9 @@ FIN
 // d'archive sans pénalité de compression sur données déjà compressées.
 PROCEDURE scenario_compresse_aucun()
 	sOriginal est une chaîne = "xyz"
-	bStore est un buffer = Compresse(sOriginal, compresseAucun)
-	bRestau est un buffer = Décompresse(bStore, compresseAucun)
-	sRestau est une chaîne = BufferVersChaîne(bRestau)
+	bStore    est un buffer  = Compresse(sOriginal, compresseAucun)
+	bRestau   est un buffer  = Décompresse(bStore, compresseAucun)
+	sRestau   est une chaîne = BufferVersChaîne(bRestau)
 	dbgVérifieEgalité(sRestau, sOriginal, "compresseAucun passthrough OK")
 FIN
 
@@ -61,8 +61,8 @@ FIN
 // fait pas LZW stricto sensu, mais la constante est disponible pour compatibilité).
 PROCEDURE scenario_compresse_lzw()
 	sSource est une chaîne = "test"
-	bComp est un buffer = Compresse(sSource, compresseLZW)
-	bDec est un buffer = Décompresse(bComp, compresseLZW)
+	bComp   est un buffer  = Compresse(sSource, compresseLZW)
+	bDec    est un buffer  = Décompresse(bComp, compresseLZW)
 	sRestau est une chaîne = BufferVersChaîne(bDec)
 	dbgVérifieEgalité(sRestau, sSource, "compresseLZW roundtrip OK")
 FIN
@@ -83,7 +83,7 @@ FIN
 // Cas limite : données très répétitives. Ratio de compression élevé.
 PROCEDURE PRIVÉE scenario_repetitif_fort_ratio()
 	sLongue est une chaîne = Répète("X", 1000)
-	bComp est un buffer = Compresse(sLongue, compresseGZIP, 9)
+	bComp   est un buffer  = Compresse(sLongue, compresseGZIP, 9)
 
 	// Ratio attendu : au moins 10x. On vérifie que le compressé est bien < 100 bytes.
 	dbgVérifieVrai(Taille(bComp) < 100, "Compression très répétitive < 100 octets")
@@ -121,8 +121,8 @@ FIN
 // plus que le niveau 0 (store gzip). Garantit que 9 n'est pas ignoré.
 PROCEDURE scenario_niveau_court_vs_niveau_zero()
 	sTexte est une chaîne = Répète("ABCD", 500)
-	bNiv9 est un buffer = Compresse(sTexte, 9)
-	bNiv0 est un buffer = Compresse(sTexte, compresseGZIP, 0)
+	bNiv9  est un buffer  = Compresse(sTexte, 9)
+	bNiv0  est un buffer  = Compresse(sTexte, compresseGZIP, 0)
 	dbgVérifieVrai(Taille(bNiv9) < Taille(bNiv0), "Compresse(data, 9) applique un niveau de compression réel")
 FIN
 
@@ -131,7 +131,7 @@ FIN
 // produit du deflate brut, SANS enveloppe gzip (premier octet != 0x1F).
 PROCEDURE scenario_type_nomme_non_regresse()
 	sTexte est une chaîne = Répète("payload ", 30)
-	bLzw est un buffer = Compresse(sTexte, compresseLZW)
+	bLzw   est un buffer  = Compresse(sTexte, compresseLZW)
 	dbgVérifieVrai(bLzw[[1]] <> 31, "compresseLZW ne pose pas d'en-tête gzip")
 	sRestau est une chaîne = BufferVersChaîne(Décompresse(bLzw, compresseLZW))
 	dbgVérifieEgalité(sRestau, sTexte, "Round-trip compresseLZW")
@@ -143,7 +143,7 @@ FIN
 PROCEDURE PRIVÉE scenario_donnees_non_compressibles()
 	// Simulation de données "aléatoires" : chaque caractère est différent.
 	sAleatoire est une chaîne = "abcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()_+-=[]{}|;:,.<>?/~`"
-	bComp est un buffer = Compresse(sAleatoire)
+	bComp      est un buffer  = Compresse(sAleatoire)
 
 	// On ne peut pas gagner grand-chose : le compressé sera proche de l'original.
 	// Vérification : ratio < 2 (overhead gzip inclus), round-trip OK.

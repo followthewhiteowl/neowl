@@ -5,14 +5,14 @@
 // Cas canonique : calcul de l'âge depuis une naissance passée jusqu'à aujourd'hui.
 // La native calcule la durée écoulée et encode le résultat au format AAAAMMJJ.
 PROCEDURE scenario_naissance_passee_aujourd_hui()
-	naissance est une date = ChaîneVersDate("19800512")
-	aujourdhui est une date = DateDuJour()
+	naissance  est une date   = ChaîneVersDate("19800512")
+	aujourdhui est une date   = DateDuJour()
 	ageCalcule est une chaîne = Age(naissance, aujourdhui)
 	// Vérifie que l'âge est encodé au format AAAAMMJJ (8 chiffres).
 	dbgVérifieEgalité(Taille(ageCalcule), 8, "format AAAAMMJJ = 8 caractères")
 	// Vérifie que la partie année est cohérente (>= 40 ans si on est après 2020).
 	anneesStr est une chaîne = Gauche(ageCalcule, 4)
-	annees est un entier = ChaîneVersEntier(anneesStr)
+	annees    est un entier  = ChaîneVersEntier(anneesStr)
 	dbgVérifieVrai(annees >= 40, "années écoulées >= 40 pour naissance 1980")
 FIN
 
@@ -20,8 +20,8 @@ FIN
 // Calcul de l'âge à une date de calcul explicite (pas aujourd'hui).
 // Permet de vérifier l'âge qu'aurait une personne à une date donnée du passé ou du futur.
 PROCEDURE scenario_calcul_date_explicite()
-	naissance est une date = ChaîneVersDate("19800512")
-	calcul est une date = ChaîneVersDate("20260512")
+	naissance  est une date   = ChaîneVersDate("19800512")
+	calcul     est une date   = ChaîneVersDate("20260512")
 	ageCalcule est une chaîne = Age(naissance, calcul)
 	// Le 12 mai 2026, une personne née le 12 mai 1980 a exactement 46 ans, 0 mois, 0 jours.
 	dbgVérifieEgalité(ageCalcule, "00460000", "46 ans exactement le jour de l'anniversaire")
@@ -30,7 +30,7 @@ FIN
 
 // Même jour : calcul à la date de naissance (anniversaire zéro).
 PROCEDURE scenario_meme_jour_zero()
-	naissance est une date = ChaîneVersDate("20260512")
+	naissance  est une date   = ChaîneVersDate("20260512")
 	ageCalcule est une chaîne = Age(naissance, naissance)
 	dbgVérifieEgalité(ageCalcule, "00000000", "âge nul si naissance = calcul")
 FIN
@@ -54,8 +54,8 @@ FIN
 // Cas limite : calcul avant naissance (date future comme naissance).
 // L'âge n'est pas calculable, la native renvoie une chaîne vide.
 PROCEDURE scenario_naissance_future_vide()
-	naissance est une date = ChaîneVersDate("20300512")
-	calcul est une date = ChaîneVersDate("20260512")
+	naissance  est une date   = ChaîneVersDate("20300512")
+	calcul     est une date   = ChaîneVersDate("20260512")
 	ageCalcule est une chaîne = Age(naissance, calcul)
 	dbgVérifieEgalité(ageCalcule, "", "naissance future retourne chaîne vide")
 FIN
@@ -64,8 +64,8 @@ FIN
 // Calcul incluant années, mois et jours non nuls.
 // Vérifie que les 3 composantes (AAAA, MM, JJ) sont correctement encodées.
 PROCEDURE scenario_annees_mois_jours_non_nuls()
-	naissance est une date = ChaîneVersDate("19800512")
-	calcul est une date = ChaîneVersDate("20261118")
+	naissance  est une date   = ChaîneVersDate("19800512")
+	calcul     est une date   = ChaîneVersDate("20261118")
 	ageCalcule est une chaîne = Age(naissance, calcul)
 	// Du 12 mai 1980 au 18 novembre 2026 : 46 ans, 6 mois, 6 jours.
 	dbgVérifieEgalité(ageCalcule, "00460606", "46 ans 6 mois 6 jours encodés correctement")

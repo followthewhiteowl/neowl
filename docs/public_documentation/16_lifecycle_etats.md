@@ -146,6 +146,14 @@ FIN
 > et **prime** sur l'expression `PROPRIETES` : quand les deux coexistent sur le
 > même contrôle, la valeur affectée par code l'emporte.
 
+### Bandes de rupture
+
+Au-delà des six sous-blocs canoniques, un État peut déclarer des **bandes de
+rupture** — `DébutDeRupture` et `FinDeRupture` — pour regrouper des
+enregistrements consécutifs et encadrer chaque groupe (titre, sous-total).
+Elles se déclarent à plat, comme les autres sous-blocs, et portent un nom de
+rupture. Mécanique détaillée en §6bis.
+
 ---
 
 ## 3. Imprimer un État
@@ -219,7 +227,7 @@ qui tient sur une seule page :
 12. PROCEDURE Fermeture
 ```
 
-Cinq points à noter :
+Six points à noter :
 
 - **`Lecture` est appelé avant `Filtre`**, dans l'ordre indiqué.
 - **Les hooks `Lecture` et `Filtre` sont des slots 1×**. Aucune boucle
@@ -239,6 +247,11 @@ Cinq points à noter :
   s'étale donc sur plusieurs pages sans aucun `iSautePage` manuel. Les
   bandes structurelles (`HautDePage`/`BasDePage`/`EnTêteDocument`/
   `FinDeDocument`) ne déclenchent jamais ce saut.
+- **Les ruptures s'évaluent avant chaque rendu du `Corps`**. Si l'État
+  déclare des bandes de rupture (§6bis), leur hook `ValeurDeRupture` est
+  évalué juste avant chaque rendu du `Corps` ; un changement intercale la
+  `FinDeRupture` du groupe sortant puis la `DébutDeRupture` du groupe entrant,
+  autour du `Corps`.
 
 ---
 
@@ -264,10 +277,22 @@ de la séquence ci-dessus :
 
 Pour produire un rapport à N lignes, le dev gère sa propre boucle dans
 `Lecture` (ou ailleurs), et appelle `iImprimeBloc("nom_du_bloc")` à
-chaque tour. La cible peut être :
+chaque tour. La cible est résolue par **nom de bande utilisateur** ou, à
+défaut, par **nom de genre canon**. Elle peut donc être :
 
-- Un sous-bloc canon (`Corps`, `EnTêteDocument`, ...) — réimprimé
+- Un sous-bloc canon désigné par son genre (`"Corps"`/`"Body"`,
+  `"EnTêteDocument"`/`"DocumentHeader"`, ...) — réimprimé, quel que soit le
+  nom utilisateur de la bande (une bande `ligne est un Corps` répond à
+  `iImprimeBloc("Corps")`)
+- N'importe quelle bande désignée par son nom utilisateur exact
+  (`iImprimeBloc("ligne")`) — prioritaire sur la résolution par genre
 - Un bloc `Itération` nommé — imprimé à la demande
+
+Le match exact par nom utilisateur est toujours tenté en premier. La
+résolution par genre canon ne concerne que les bandes « uniques » de l'État
+(`Corps`, `EnTêteDocument`, `HautDePage`, `BasDePage`, `FinDeDocument`) :
+les bandes de rupture et les blocs `Itération`, qui peuvent coexister en
+plusieurs exemplaires, restent accessibles par leur nom seul.
 
 ```owl
 nLigneCourante est un entier = 0
@@ -294,6 +319,115 @@ conditionnels.
 
 `iImprimeBloc` appelé hors d'un État en cours d'impression renvoie
 `Faux` et ne fait rien.
+
+---
+
+## 6bis. Bandes de rupture
+
+Une **rupture** regroupe des enregistrements consécutifs partageant une même
+clé — une ville, une catégorie, un mois — et encadre chaque groupe de bandes
+dédiées. Deux bandes supplémentaires, déclarées à plat dans le body comme les
+autres sous-blocs :
+
+| Bande | Genre | Rôle |
+|---|---|---|
+| `DébutDeRupture` | un | Imprimée **avant** le premier `Corps` d'un groupe — titre de groupe |
+| `FinDeRupture` | une | Imprimée **après** le dernier `Corps` d'un groupe — sous-total |
+
+Chaque bande porte un **nom de rupture** (littéral chaîne) qui suit sa
+déclaration :
+
+```owl
+debVille est un DébutDeRupture "Ville"
+finVille est une FinDeRupture "Ville"
+```
+
+Les bandes ne sont **pas imbriquées lexicalement** : elles sont déclarées
+côte à côte, sœurs du `Corps`. C'est le runtime qui les place autour du
+`Corps` au moment du rendu.
+
+### Déclencher la rupture : le hook `ValeurDeRupture`
+
+Une rupture est pilotée **par code**, via une procédure réservée portée par
+la bande `DébutDeRupture` (ou par la `FinDeRupture` si aucun début n'est
+déclaré) :
+
+```owl
+PROCEDURE ValeurDeRupture() : booléen
+```
+
+Elle renvoie `Vrai` pour déclencher une rupture à l'enregistrement courant :
+le dev compare lui-même sa clé courante à la précédente et renvoie `Vrai` au
+changement. Le moteur évalue ce hook **avant chaque rendu du `Corps`** — aussi
+bien chaque `iImprimeBloc("...")` ciblant le `Corps` que le rendu automatique
+final (cf. §4). Sur `Vrai`, il imprime la `FinDeRupture` du groupe qui se
+termine, puis la `DébutDeRupture` du groupe qui commence. À `iFinImprime`, les
+`FinDeRupture` encore en attente se vident.
+
+### Combien de bandes, et appariement
+
+- **Au moins une** des deux bandes par rupture ; la paire n'est pas imposée.
+  Un `DébutDeRupture` seul donne un titre de groupe sans sous-total ; une
+  `FinDeRupture` seule donne un sous-total sans titre.
+- Les deux bandes d'une même rupture **s'apparient par leur nom** : `"Ville"`
+  d'un côté retrouve `"Ville"` de l'autre.
+
+### Imbrication : l'ordre de déclaration
+
+Un État peut porter plusieurs ruptures. L'**ordre de déclaration** fixe
+l'imbrication : la **première déclarée est la plus externe**. Quand une
+rupture externe change, le runtime **ferme** d'abord les ruptures internes
+(du plus interne vers le plus externe), puis les **rouvre** (du plus externe
+vers le plus interne).
+
+### Erreurs de compilation
+
+- Une rupture sans aucun hook `ValeurDeRupture()` est refusée : le moteur ne
+  saurait pas quand la déclencher.
+- Un hook `ValeurDeRupture()` qui ne renvoie pas un booléen est refusé.
+
+### Exemple : un état groupé par ville
+
+```owl
+ETAT_Ventes est un État
+    sVilleCourante est une chaîne = ""
+    sVillePrec     est une chaîne = ""
+    sArticle       est une chaîne = ""
+
+    titreVille est un DébutDeRupture "Ville"
+        PROCEDURE ValeurDeRupture() : booléen
+            RENVOYER sVilleCourante <> sVillePrec
+        FIN
+        Trace("=== Ville : " + sVilleCourante + " ===")
+        sVillePrec = sVilleCourante
+    FIN
+
+    ligne est un Corps
+        Trace("  " + sArticle)
+    FIN
+
+    sousTotal est une FinDeRupture "Ville"
+        Trace("--- Fin du groupe " + sVillePrec + " ---")
+    FIN
+
+    PROCEDURE Lecture()
+        sVilleCourante = "Paris"
+        sArticle = "Stylo"
+        iImprimeBloc("ligne")
+        sArticle = "Cahier"
+        iImprimeBloc("ligne")
+
+        sVilleCourante = "Lyon"
+        sArticle = "Gomme"
+        iImprimeBloc("ligne")
+    FIN
+FIN
+```
+
+À chaque `iImprimeBloc("ligne")`, `ValeurDeRupture` compare la ville courante
+à la précédente. Au changement, la `FinDeRupture` du groupe sortant puis la
+`DébutDeRupture` du groupe entrant s'intercalent autour du `Corps`. Le dernier
+groupe est refermé par sa `FinDeRupture` à `iFinImprime`.
 
 ---
 
@@ -370,6 +504,9 @@ correspondantes **au début de la séquence** (étape 1), avant
 | `Sécable` | booléen | Peut être coupé entre deux pages |
 | `SautDePageApresBloc` | booléen | Saut de page automatique après ce bloc |
 
+Les bandes de rupture (`DébutDeRupture`, `FinDeRupture`, cf. §6bis) acceptent
+les mêmes propriétés de sous-bloc.
+
 ---
 
 ## 10. Différences principales avec Fenêtre
@@ -427,6 +564,9 @@ son appelant.
   `iFinImprime()`.
 - **Bloc `Corps` absent** → erreur compile. C'est le seul sous-bloc
   obligatoire.
+- **Rupture sans hook `ValeurDeRupture`** → erreur compile. Chaque rupture
+  doit déclarer comment se déclencher (sur le `DébutDeRupture`, ou à défaut
+  sur la `FinDeRupture`). Un hook qui ne renvoie pas un booléen est refusé.
 - **Variables top-level body**. Elles sont **portées par l'État**
   (pas globales du programme) et initialisées à la **1re impression**
   uniquement ; leur valeur **persiste** ensuite d'une impression à la

@@ -19,8 +19,8 @@ PROCEDURE PUBLIQUE scenario_standardise_un_canal()
 
 	dbgVérifieEgalité(sortie..Valeur[1][1][1][1], -1.0, "(0-1)/1 = -1")
 	dbgVérifieEgalité(sortie..Valeur[1][1][1][2], -1.0, "(0-1)/1 = -1")
-	dbgVérifieEgalité(sortie..Valeur[2][1][1][1],  1.0, "(2-1)/1 = 1")
-	dbgVérifieEgalité(sortie..Valeur[2][1][1][2],  1.0, "(2-1)/1 = 1")
+	dbgVérifieEgalité(sortie..Valeur[2][1][1][1], 1.0, "(2-1)/1 = 1")
+	dbgVérifieEgalité(sortie..Valeur[2][1][1][2], 1.0, "(2-1)/1 = 1")
 FIN
 
 
@@ -37,9 +37,9 @@ PROCEDURE PUBLIQUE scenario_standardise_par_canal_independant()
 	sortie est un Tenseur = entrée.Standardise(0.0)
 
 	dbgVérifieEgalité(sortie..Valeur[1][1][1][1], -1.0, "canal 0 : (10-15)/5 = -1")
-	dbgVérifieEgalité(sortie..Valeur[2][1][1][1],  1.0, "canal 0 : (20-15)/5 = 1")
+	dbgVérifieEgalité(sortie..Valeur[2][1][1][1], 1.0, "canal 0 : (20-15)/5 = 1")
 	dbgVérifieEgalité(sortie..Valeur[1][2][1][1], -1.0, "canal 1 : (0-2)/2 = -1")
-	dbgVérifieEgalité(sortie..Valeur[2][2][1][1],  1.0, "canal 1 : (4-2)/2 = 1")
+	dbgVérifieEgalité(sortie..Valeur[2][2][1][1], 1.0, "canal 1 : (4-2)/2 = 1")
 FIN
 
 
@@ -49,7 +49,7 @@ PROCEDURE PUBLIQUE scenario_forme_native_egale_methode()
 	entrée est un Tenseur = Tenseur([0.0, 0.0, 2.0, 2.0]).Redimensionne([2, 1, 1, 2])
 
 	sortieMéthode est un Tenseur = entrée.Standardise(0.0)
-	sortieNative est un Tenseur = TenseurStandardise(entrée, 0.0)
+	sortieNative  est un Tenseur = TenseurStandardise(entrée, 0.0)
 
 	dbgVérifieEgalité(sortieNative..Valeur[1][1][1][1], sortieMéthode..Valeur[1][1][1][1], "native et méthode : même cellule [1][1][1][1]")
 	dbgVérifieEgalité(sortieNative..Valeur[2][1][1][2], sortieMéthode..Valeur[2][1][1][2], "native et méthode : même cellule [2][1][1][2]")
@@ -62,7 +62,7 @@ PROCEDURE PUBLIQUE scenario_forme_anglaise()
 	entrée est un Tenseur = Tenseur([0.0, 0.0, 2.0, 2.0]).Redimensionne([2, 1, 1, 2])
 	sortie est un Tenseur = entrée.Standardize(0.0)
 	dbgVérifieEgalité(sortie..Valeur[1][1][1][1], -1.0, "Standardize (EN) : (0-1)/1 = -1")
-	dbgVérifieEgalité(sortie..Valeur[2][1][1][1],  1.0, "Standardize (EN) : (2-1)/1 = 1")
+	dbgVérifieEgalité(sortie..Valeur[2][1][1][1], 1.0, "Standardize (EN) : (2-1)/1 = 1")
 FIN
 
 
@@ -74,5 +74,5 @@ PROCEDURE PUBLIQUE scenario_epsilon_par_defaut()
 	entrée est un Tenseur = Tenseur([0.0, 0.0, 2.0, 2.0]).Redimensionne([2, 1, 1, 2])
 	sortie est un Tenseur = entrée.Standardise()
 	dbgVérifieÉgalitéRéel(sortie..Valeur[1][1][1][1], -0.999995, "epsilon défaut 1e-5 : -1/racine(1.00001)", 0.000001)
-	dbgVérifieÉgalitéRéel(sortie..Valeur[2][1][1][1],  0.999995, "epsilon défaut 1e-5 : 1/racine(1.00001)", 0.000001)
+	dbgVérifieÉgalitéRéel(sortie..Valeur[2][1][1][1], 0.999995, "epsilon défaut 1e-5 : 1/racine(1.00001)", 0.000001)
 FIN

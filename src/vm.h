@@ -113,6 +113,15 @@ typedef struct {
     int  exit_code;
     bool capture_exit_code;
 
+    /*  — compteur de sortie console observable produite par le
+     * programme pendant un run (Trace / ConsoleEcrit / ConsoleErreur). Sert au
+     * hint de point de demarrage projet : ne guider que si le
+     * lancement n'a RIEN produit d'observable. Combine a next_instance_id (une
+     * fenetre ouverte compte aussi comme observable). Non reset entre fichiers
+     * de test — sans objet la (le hint ne vit que sur un vrai lancement projet,
+     * pas dans owl test). */
+    long console_output_count;
+
     /*  : stack runtime des fenetres ouvertes (multi-instance).
      * Push a Ouvre/OuvreFille/OuvreSoeur, pop a Ferme. Le top = fenetre
      * "courante" qui resout les ObjUiControlRef ambigus (cf decisions

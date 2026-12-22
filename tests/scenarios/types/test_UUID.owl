@@ -7,8 +7,8 @@
 // 17e caractère hex dans {8,9,a,b} (variant). Vérification complète pour
 // servir de référence à la lecture.
 PROCEDURE scenario_donne_uuid_format_v4()
-	id est un UUID = DonneUUID()
-	s est une chaîne = id.VersChaîne()
+	id est un UUID    = DonneUUID()
+	s  est une chaîne = id.VersChaîne()
 	dbgVérifieEgalité(Taille(s), 36, "DonneUUID() retourne 36 caractères")
 	dbgVérifieVrai(
 	RegexVérifie(s, "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"),
@@ -24,10 +24,10 @@ FIN
 // par date dans l'ordre lexicographique — idéal comme clé primaire BDD
 // ou identifiant de log.
 PROCEDURE scenario_donne_uuid_v7_sortable_lexico()
-	id1 est un UUID = DonneUUID(uuidV7)
-	id2 est un UUID = DonneUUID(uuidV7)
-	s1 est une chaîne = id1.VersChaîne()
-	s2 est une chaîne = id2.VersChaîne()
+	id1 est un UUID    = DonneUUID(uuidV7)
+	id2 est un UUID    = DonneUUID(uuidV7)
+	s1  est une chaîne = id1.VersChaîne()
+	s2  est une chaîne = id2.VersChaîne()
 	dbgVérifieVrai(
 	RegexVérifie(s1, "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"),
 	"DonneUUID(uuidV7) respecte le format UUID v7 RFC 9562"
@@ -43,9 +43,9 @@ FIN
 // URL ou clé compacte) et uuidFormatAccolades (38 chars, format legacy
 // Microsoft `{...}` attendu par certaines API).
 PROCEDURE scenario_vers_chaine_trois_formats()
-	id est un UUID = DonneUUID()
-	sStandard est une chaîne = id.VersChaîne(uuidFormatStandard)
-	sCompact est une chaîne = id.VersChaîne(uuidFormatCompact)
+	id         est un UUID    = DonneUUID()
+	sStandard  est une chaîne = id.VersChaîne(uuidFormatStandard)
+	sCompact   est une chaîne = id.VersChaîne(uuidFormatCompact)
 	sAccolades est une chaîne = id.VersChaîne(uuidFormatAccolades)
 	dbgVérifieEgalité(Taille(sStandard), 36, "Format standard = 36 caractères")
 	dbgVérifieEgalité(Taille(sCompact), 32, "Format compact = 32 caractères hex pur")
@@ -63,7 +63,7 @@ FIN
 // identique au caractère près.
 PROCEDURE scenario_coercion_chaine_vers_uuid()
 	sSource est une chaîne = "31aad81b-0a3f-47ad-ab1a-5935d7c34cde"
-	id est un UUID = sSource
+	id      est un UUID    = sSource
 	dbgVérifieEgalité(id.VersChaîne(), sSource,
 	"Coercion chaîne → UUID puis .VersChaîne() : round-trip exact")
 FIN
@@ -99,9 +99,9 @@ FIN
 // désignent la même valeur : retirer les accolades et les tirets de
 // l'un donne exactement l'autre. Round-trip de cohérence inter-formats.
 PROCEDURE PRIVÉE scenario_coherence_inter_formats()
-	id est un UUID = DonneUUID()
+	id         est un UUID    = DonneUUID()
 	sAccolades est une chaîne = id.VersChaîne(uuidFormatAccolades)
-	sCompact est une chaîne = id.VersChaîne(uuidFormatCompact)
+	sCompact   est une chaîne = id.VersChaîne(uuidFormatCompact)
 	// Reconstruction : enlève `{`, `}` et tirets du format accolades
 	sNormalise est une chaîne = Remplace(Remplace(Remplace(sAccolades, "{", ""), "}", ""), "-", "")
 	dbgVérifieEgalité(sNormalise, sCompact,
@@ -137,8 +137,8 @@ FIN
 PROCEDURE PRIVÉE scenario_round_trip_trois_formats()
 	idOriginal est un UUID = DonneUUID()
 
-	idViaStandard est un UUID = idOriginal.VersChaîne(uuidFormatStandard)
-	idViaCompact est un UUID = idOriginal.VersChaîne(uuidFormatCompact)
+	idViaStandard  est un UUID = idOriginal.VersChaîne(uuidFormatStandard)
+	idViaCompact   est un UUID = idOriginal.VersChaîne(uuidFormatCompact)
 	idViaAccolades est un UUID = idOriginal.VersChaîne(uuidFormatAccolades)
 
 	dbgVérifieEgalité(idViaStandard.VersChaîne(), idOriginal.VersChaîne(),
@@ -155,8 +155,8 @@ FIN
 // v7 → `7`. Aucun autre caractère ne diffère structurellement entre les
 // deux versions vues à travers la sérialisation standard.
 PROCEDURE PRIVÉE scenario_v4_vs_v7_marker_version()
-	id4 est un UUID = DonneUUID(uuidV4)
-	id7 est un UUID = DonneUUID(uuidV7)
+	id4      est un UUID    = DonneUUID(uuidV4)
+	id7      est un UUID    = DonneUUID(uuidV7)
 	cMarker4 est une chaîne = Milieu(id4.VersChaîne(), 15, 1)
 	cMarker7 est une chaîne = Milieu(id7.VersChaîne(), 15, 1)
 	dbgVérifieEgalité(cMarker4, "4", "DonneUUID(uuidV4) : marker version = '4' au caractère 15")
@@ -167,10 +167,10 @@ FIN
 // DonneUUID() sans argument équivaut à DonneUUID(uuidV4) — uuidV4 est
 // la valeur par défaut de l'enum uuidVersion.
 PROCEDURE PRIVÉE scenario_donne_uuid_defaut_egal_v4()
-	idDefaut est un UUID = DonneUUID()
+	idDefaut    est un UUID = DonneUUID()
 	idExplicite est un UUID = DonneUUID(uuidV4)
 	// On vérifie la forme — pas l'égalité de contenu (les bytes random diffèrent).
-	sDefaut est une chaîne = idDefaut.VersChaîne()
+	sDefaut    est une chaîne = idDefaut.VersChaîne()
 	sExplicite est une chaîne = idExplicite.VersChaîne()
 	dbgVérifieEgalité(Milieu(sDefaut, 15, 1), "4",
 	"DonneUUID() sans arg : marker version = '4' (défaut = uuidV4)")

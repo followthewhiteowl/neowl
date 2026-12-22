@@ -14,7 +14,7 @@ FIN
 // exception par ErreurPropage, et la zone protégée la rattrape avec le
 // message d'origine intact.
 PROCEDURE scenario_soft_error_promue_en_exception_rattrapee()
-	bRattrapee est un booléen = Faux
+	bRattrapee       est un booléen = Faux
 	sMessageRattrape est une chaîne = ""
 
 	ErreurDéclenche(7, "Quota de requêtes dépassé.")
@@ -77,7 +77,7 @@ FIN
 // ne fait RIEN — ni exception, ni effet de bord. Le flux continue normalement
 // après l'appel, et le bloc FAIRE n'est jamais atteint.
 PROCEDURE PRIVÉE scenario_sans_erreur_active_ne_leve_aucune_exception()
-	bCatchAtteint est un booléen = Faux
+	bCatchAtteint      est un booléen = Faux
 	bApresAppelAtteint est un booléen = Faux
 
 	QUAND EXCEPTION DANS

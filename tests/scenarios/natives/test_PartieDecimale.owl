@@ -8,33 +8,33 @@
 
 // Cas A : signe préservé sur réel — positif et négatif.
 PROCEDURE PUBLIQUE scenario_signe_reel()
-	rpos est un réel = 3.75
-	rneg est un réel = -3.75
+	rpos   est un réel = 3.75
+	rneg   est un réel = -3.75
 	rpetit est un réel = -0.25
 	dbgVérifieEgalité(PartieDécimale(rpos), 0.75, "PartieDécimale(3.75r) = 0.75")
-	dbgVérifieEgalité(PartieDécimale(rneg),-0.75, "PartieDécimale(-3.75r) = -0.75 (signe préservé)")
-	dbgVérifieEgalité(PartieDécimale(rpetit),-0.25, "PartieDécimale(-0.25r) = -0.25")
+	dbgVérifieEgalité(PartieDécimale(rneg), -0.75, "PartieDécimale(-3.75r) = -0.75 (signe préservé)")
+	dbgVérifieEgalité(PartieDécimale(rpetit), -0.25, "PartieDécimale(-0.25r) = -0.25")
 FIN
 
 
 // Cas B : signe préservé sur numérique — même convention que le réel.
 // Le numérique a une représentation décimale exacte ; le signe doit suivre.
 PROCEDURE PUBLIQUE scenario_signe_numerique()
-	npos est un numérique = 3.75
-	nneg est un numérique = -3.75
+	npos   est un numérique = 3.75
+	nneg   est un numérique = -3.75
 	npetit est un numérique = -0.25
 	dbgVérifieEgalité(PartieDécimale(npos), 0.75, "PartieDécimale(3.75n) = 0.75")
-	dbgVérifieEgalité(PartieDécimale(nneg),-0.75, "PartieDécimale(-3.75n) = -0.75 (signe préservé)")
-	dbgVérifieEgalité(PartieDécimale(npetit),-0.25, "PartieDécimale(-0.25n) = -0.25")
+	dbgVérifieEgalité(PartieDécimale(nneg), -0.75, "PartieDécimale(-3.75n) = -0.75 (signe préservé)")
+	dbgVérifieEgalité(PartieDécimale(npetit), -0.25, "PartieDécimale(-0.25n) = -0.25")
 FIN
 
 
 // Cas C : identité x = Tronque(x) + PartieDécimale(x) sur un négatif.
 // C'est la conséquence directe de la convention signée : la somme reconstruit x.
 PROCEDURE PUBLIQUE scenario_identite_tronque()
-	x est un réel = -3.75
+	x           est un réel = -3.75
 	reconstruit est un réel = Tronque(x) + PartieDécimale(x)
-	dbgVérifieEgalité(reconstruit,-3.75, "Tronque(-3.75) + PartieDécimale(-3.75) = -3.75")
+	dbgVérifieEgalité(reconstruit, -3.75, "Tronque(-3.75) + PartieDécimale(-3.75) = -3.75")
 FIN
 
 

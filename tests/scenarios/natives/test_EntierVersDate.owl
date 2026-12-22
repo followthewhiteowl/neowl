@@ -67,20 +67,20 @@ PROCEDURE PUBLIQUE scenario_coherence_dateversEntier()
 	// EntierVersDate et DateVersEntier sont inverses
 
 	entier1 est un entier = 36525 // 01/01/1900
-	d1 est une date = EntierVersDate(entier1)
+	d1      est une date  = EntierVersDate(entier1)
 	retour1 est un entier = DateVersEntier(d1)
 	dbgVérifieEgalité(retour1, 36525, "Coherence inverse 01/01/1900")
 
 	entier2 est un entier = 73049 // 01/01/2000
-	d2 est une date = EntierVersDate(entier2)
+	d2      est une date  = EntierVersDate(entier2)
 	retour2 est un entier = DateVersEntier(d2)
 	dbgVérifieEgalité(retour2, 73049, "Coherence inverse 01/01/2000")
 
 	// Coherence avec extraction composante
-	entier3 est un entier = 73773 // 25/12/2001
-	sAnnee est une chaîne = EntierVersDate(entier3, "A")
-	sMois est une chaîne = EntierVersDate(entier3, "M")
-	sJour est une chaîne = EntierVersDate(entier3, "J")
+	entier3     est un entier  = 73773 // 25/12/2001
+	sAnnee      est une chaîne = EntierVersDate(entier3, "A")
+	sMois       est une chaîne = EntierVersDate(entier3, "M")
+	sJour       est une chaîne = EntierVersDate(entier3, "J")
 	sChaineDate est une chaîne = sAnnee + sMois + sJour
 	dbgVérifieEgalité(sChaineDate, "20011225", "Composantes A/M/J reforment date AAAAMMJJ")
 FIN
@@ -124,19 +124,19 @@ PROCEDURE PRIVÉE scenario_edge_annee_bissextile()
 	// 73049 = 01/01/2000, +59 = 29/02/2000
 
 	entier1 est un entier = 73049 + 59
-	d1 est une date = EntierVersDate(entier1)
+	d1      est une date  = EntierVersDate(entier1)
 	dbgVérifieEgalité(d1..Année, 2000, "Jour 60 de 2000 → 29/02/2000 (année)")
 	dbgVérifieEgalité(d1..Mois, 2, "Jour 60 de 2000 → 29/02/2000 (mois)")
 	dbgVérifieEgalité(d1..Jour, 29, "Jour 60 de 2000 → 29/02/2000 (jour)")
 
 	// Annee 1800 non-bissextile (divisible par 100 mais pas par 400)
 	entier2 est un entier = 1 + 58 // 59e jour de 1800
-	d2 est une date = EntierVersDate(entier2)
+	d2      est une date  = EntierVersDate(entier2)
 	dbgVérifieEgalité(d2..Mois, 2, "Jour 59 de 1800 → 28/02/1800 (mois)")
 	dbgVérifieEgalité(d2..Jour, 28, "Jour 59 de 1800 → 28/02/1800 (jour)")
 
 	entier3 est un entier = 1 + 59 // 60e jour de 1800
-	d3 est une date = EntierVersDate(entier3)
+	d3      est une date  = EntierVersDate(entier3)
 	dbgVérifieEgalité(d3..Mois, 3, "Jour 60 de 1800 → 01/03/1800 (pas de 29/02 en 1800)")
 	dbgVérifieEgalité(d3..Jour, 1, "Jour 60 de 1800 → 01/03/1800 (jour)")
 FIN
@@ -147,21 +147,21 @@ PROCEDURE PRIVÉE scenario_edge_format_invalide()
 
 	ErreurRAZ()
 	sInvalide1 est une chaîne = EntierVersDate(1, "X")
-	bErr1 est un booléen = ErreurDétectée
+	bErr1      est un booléen = ErreurDétectée
 	dbgVérifieVrai(bErr1, "Format 'X' invalide pose ErreurDétectée")
 	dbgVérifieEgalité(sInvalide1, "", "Format 'X' invalide → chaîne vide")
 
 	// Format multi-char (len != 1) : pose erreur et retourne ""
 	ErreurRAZ()
 	sInvalide2 est une chaîne = EntierVersDate(1, "AB")
-	bErr2 est un booléen = ErreurDétectée
+	bErr2      est un booléen = ErreurDétectée
 	dbgVérifieVrai(bErr2, "Format 'AB' multi-char pose ErreurDétectée")
 	dbgVérifieEgalité(sInvalide2, "", "Format 'AB' multi-char → chaîne vide")
 
 	// Format chaîne vide explicite : pose erreur et retourne ""
 	ErreurRAZ()
 	sInvalide3 est une chaîne = EntierVersDate(1, "")
-	bErr3 est un booléen = ErreurDétectée
+	bErr3      est un booléen = ErreurDétectée
 	dbgVérifieVrai(bErr3, "Format vide pose ErreurDétectée")
 	dbgVérifieEgalité(sInvalide3, "", "Format vide → chaîne vide")
 FIN
@@ -171,17 +171,17 @@ PROCEDURE PRIVÉE scenario_edge_entiers_extremes()
 	// Calcul inverse depuis DateVersEntier pour eviter approximations fausses
 
 	// 31/12/9999 : calculer nb jours depuis 1800
-	d1 est une date = "99991231"
+	d1        est une date  = "99991231"
 	entierMax est un entier = DateVersEntier(d1)
-	dMax est une date = EntierVersDate(entierMax)
+	dMax      est une date  = EntierVersDate(entierMax)
 	dbgVérifieEgalité(dMax..Année, 9999, "Entier max coherent avec DateVersEntier → année 9999")
 	dbgVérifieEgalité(dMax..Mois, 12, "Entier max coherent avec DateVersEntier → mois 12")
 	dbgVérifieEgalité(dMax..Jour, 31, "Entier max coherent avec DateVersEntier → jour 31")
 
 	// 01/01/0001 : calculer nb jours depuis 1800 (negatif)
-	d2 est une date = "00010101"
+	d2        est une date  = "00010101"
 	entierMin est un entier = DateVersEntier(d2)
-	dMin est une date = EntierVersDate(entierMin)
+	dMin      est une date  = EntierVersDate(entierMin)
 	dbgVérifieEgalité(dMin..Année, 1, "Entier min coherent avec DateVersEntier → année 1")
 	dbgVérifieEgalité(dMin..Mois, 1, "Entier min coherent avec DateVersEntier → mois 1")
 	dbgVérifieEgalité(dMin..Jour, 1, "Entier min coherent avec DateVersEntier → jour 1")

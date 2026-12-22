@@ -243,12 +243,21 @@ Unicode NVARCHAR…) — see `14_sql_connecteurs.md` for each backend.
 |---|---|---|
 | `integer` | `INTEGER` | int64 |
 | `real` | `REAL` | double |
+| `numeric` | `TEXT` | exact decimal (character representation, no binary drift) |
+| `currency` | `TEXT` | exact decimal |
 | `string` | `TEXT` | UTF-8 |
 | `boolean` | `INTEGER` | 0 or 1 |
 | `Buffer` | `BLOB` | binary bytes |
 | `Null` | `NULL` | direct |
 | `Date`/`Time`/`DateTime` | ❌ | convert manually via `.ToString()` |
 | `array`, others | ❌ | explicit error |
+
+`numeric` and `currency` values are bound through their exact decimal
+representation, never through an intermediate `real`: `10.29` stays
+`10.29`, with none of the float's binary approximation. On network
+backends (`sqlPostgres`, `sqlMySQL`, `sqlODBC`), that decimal is sent to
+the server, which casts it to `NUMERIC`/`DECIMAL`; no intermediate
+rounding. This is the recommended choice for monetary amounts.
 
 ### Read (SQLite → OWL)
 
@@ -259,6 +268,23 @@ Unicode NVARCHAR…) — see `14_sql_connecteurs.md` for each backend.
 | `TEXT` | `string` (UTF-8) |
 | `BLOB` | `Buffer` |
 | `NULL` | `Null` |
+
+### Reading decimal columns (network backends)
+
+Backends that expose a distinct native decimal type read their `numeric`
+/ `decimal` columns back as `numeric` (exact decimal), not as `string`.
+Reading is thus symmetric with binding (see the *Bind* table above): a
+value written as `numeric` reads back as `numeric`, with no binary drift
+and no manual conversion.
+
+| SQL column | OWL type returned |
+|---|---|
+| `numeric` / `decimal` | `numeric` (exact) |
+| `integer` / `bigint` / `smallint` | `integer` |
+| `real` / `double precision` | `real` |
+
+SQLite has no distinct decimal storage class: such a column maps to
+`TEXT` there (see the SQLite table above).
 
 ---
 

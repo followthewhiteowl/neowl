@@ -1,0 +1,75 @@
+// @sujet : fInsèreTexteAuDébut
+// @résumé : Insère un texte en tête d'un fichier sans écraser le contenu déjà présent : tout l'ancien contenu est décalé après le texte inséré. Le fichier est créé s'il n'existe pas. Le texte est écrit en UTF-8 (octets), un préfixe accentué décale correctement la suite. Retourne Vrai en cas de succès.
+
+
+// Cas A : fichier inexistant — fInsèreTexteAuDébut le crée avec le texte fourni.
+PROCEDURE PUBLIQUE scenario_fitd_creation_fichier_inexistant()
+	chemin est une chaîne = "_tmp_fitd_2722_A.txt"
+	fSupprime(chemin)
+	ok est un booléen = fInsèreTexteAuDébut(chemin, "bonjour")
+	dbgVérifieVrai(ok, "fInsèreTexteAuDébut sur fichier inexistant retourne Vrai et le crée")
+	sLu est une chaîne = fChargeTexte(chemin)
+	dbgVérifieEgalité(sLu, "bonjour", "contenu relu identique au texte inséré")
+	fSupprime(chemin)
+FIN
+
+
+// Cas B : fichier existant — le texte est inséré EN TÊTE, l'ancien contenu suit intact.
+PROCEDURE PUBLIQUE scenario_fitd_insertion_en_tete()
+	chemin est une chaîne = "_tmp_fitd_2722_B.txt"
+	fSupprime(chemin)
+	fSauveTexte(chemin, "monde")
+	ok est un booléen = fInsèreTexteAuDébut(chemin, "bonjour ")
+	dbgVérifieVrai(ok, "fInsèreTexteAuDébut retourne Vrai")
+	sLu est une chaîne = fChargeTexte(chemin)
+	dbgVérifieEgalité(sLu, "bonjour monde", "le préfixe précède l'ancien contenu resté intact")
+	fSupprime(chemin)
+FIN
+
+
+// Cas C : insertions successives — la dernière insérée se retrouve en tête (empilement).
+PROCEDURE PUBLIQUE scenario_fitd_insertions_successives()
+	chemin est une chaîne = "_tmp_fitd_2722_C.txt"
+	fSupprime(chemin)
+	ok1 est un booléen = fInsèreTexteAuDébut(chemin, "C")
+	dbgVérifieVrai(ok1, "première insertion retourne Vrai")
+	ok2 est un booléen = fInsèreTexteAuDébut(chemin, "B")
+	dbgVérifieVrai(ok2, "deuxième insertion retourne Vrai")
+	ok3 est un booléen = fInsèreTexteAuDébut(chemin, "A")
+	dbgVérifieVrai(ok3, "troisième insertion retourne Vrai")
+	sLu est une chaîne = fChargeTexte(chemin)
+	dbgVérifieEgalité(sLu, "ABC", "chaque insertion se place devant la précédente")
+	fSupprime(chemin)
+FIN
+
+
+// Cas D : préfixe accentué UTF-8 — le décalage préserve tous les octets, préfixe + contenu.
+PROCEDURE PUBLIQUE scenario_fitd_prefixe_utf8()
+	chemin est une chaîne = "_tmp_fitd_2722_D.txt"
+	fSupprime(chemin)
+	fSauveTexte(chemin, "monde")
+	ok est un booléen = fInsèreTexteAuDébut(chemin, "héllo ")
+	dbgVérifieVrai(ok, "insertion d'un préfixe accentué retourne Vrai")
+	buf est un buffer = fChargeBuffer(chemin)
+	// "héllo " = h é(2o) l l o espace = 7 octets ; "monde" = 5 octets => 12.
+	dbgVérifieEgalité(Taille(buf), 12, "octets = préfixe accentué (7) + ancien contenu (5)")
+	// é en UTF-8 = 0xC3 0xA9 (195, 169) en positions 2 et 3.
+	dbgVérifieEgalité(BufferLitOctet(buf, 2), 195, "premier octet de é (195 = 0xC3)")
+	dbgVérifieEgalité(BufferLitOctet(buf, 3), 169, "second octet de é (169 = 0xA9)")
+	sLu est une chaîne = fChargeTexte(chemin)
+	dbgVérifieEgalité(sLu, "héllo monde", "préfixe accentué relu devant l'ancien contenu intact")
+	fSupprime(chemin)
+FIN
+
+
+// Cas limite : insertion d'un texte vide — le contenu existant reste inchangé.
+PROCEDURE PRIVÉE scenario_fitd_edge_texte_vide()
+	chemin est une chaîne = "_tmp_fitd_2722_Z.txt"
+	fSupprime(chemin)
+	fSauveTexte(chemin, "intact")
+	ok est un booléen = fInsèreTexteAuDébut(chemin, "")
+	dbgVérifieVrai(ok, "insertion d'un texte vide retourne Vrai sans erreur")
+	sLu est une chaîne = fChargeTexte(chemin)
+	dbgVérifieEgalité(sLu, "intact", "le contenu reste inchangé après insertion d'un texte vide")
+	fSupprime(chemin)
+FIN

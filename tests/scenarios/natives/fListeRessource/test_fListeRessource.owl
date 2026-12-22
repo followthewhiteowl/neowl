@@ -1,0 +1,38 @@
+// @sujet : fListeRessource
+// @résumé : Énumère les noms des ressources déclarées dans le projet.
+
+// Cas nominal : le projet voisin déclare deux ressources. La liste rendue
+// contient exactement ces deux noms de fichier.
+PROCEDURE PUBLIQUE scenario_nominal_deux_ressources()
+	noms est un tableau de chaînes = fListeRessource()
+	dbgVérifieEgalité(Taille(noms), 2, "Deux ressources déclarées dans ce projet")
+
+	bAlpha est un booléen = Faux
+	bBeta  est un booléen = Faux
+	POUR TOUT nom DE noms
+		SI nom = "alpha.txt" ALORS
+			bAlpha = Vrai
+		FIN
+		SI nom = "beta.txt" ALORS
+			bBeta = Vrai
+		FIN
+	FIN
+	dbgVérifieVrai(bAlpha, "alpha.txt figure dans la liste")
+	dbgVérifieVrai(bBeta, "beta.txt figure dans la liste")
+FIN
+
+// Forme anglaise bilingue : même résultat.
+PROCEDURE PUBLIQUE scenario_forme_anglaise()
+	nomsFR est un tableau de chaînes = fListeRessource()
+	nomsEN est un tableau de chaînes = fListResource()
+	dbgVérifieEgalité(Taille(nomsEN), Taille(nomsFR), "fListResource rend autant d'éléments que fListeRessource")
+FIN
+
+// Chaque nom listé est effectivement chargeable (cohérence liste <-> charge).
+PROCEDURE PRIVÉE scenario_edge_noms_chargeables()
+	noms est un tableau de chaînes = fListeRessource()
+	POUR TOUT nom DE noms
+		contenu est un buffer = fChargeRessource(nom)
+		dbgVérifieVrai(Taille(contenu) > 0, "chaque nom listé se charge avec un contenu non vide")
+	FIN
+FIN

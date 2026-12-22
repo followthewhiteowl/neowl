@@ -206,12 +206,28 @@ void owl_pdf_image(OwlPdfDoc* doc, const char* image_path_utf8,
                     double x1, double y1, double x2, double y2,
                     int mode, double zoom_pct);
 
+/* Variante "Image en memoire" de owl_pdf_image : dessine directement depuis
+ * un buffer RGBA8 top-down (R,G,B,A par pixel, stride w*4 — layout interne
+ * du type Image OWL, cf owl_image_pixels), sans aller-retour disque. Le
+ * buffer appartient a l'appelant (copie en interne). Memes regles de
+ * placement (mode / zoom_pct) que owl_pdf_image. */
+void owl_pdf_image_mem(OwlPdfDoc* doc, const unsigned char* rgba, int w, int h,
+                        double x1, double y1, double x2, double y2,
+                        int mode, double zoom_pct);
+
 /* Variante "partie d'image" (canon syntaxe 3) : dessine la sous-zone
  * (sx1,sy1)-(sx2,sy2) de l'image dans le rect cible (x1,y1)-(x2,y2). */
 void owl_pdf_image_part(OwlPdfDoc* doc, const char* image_path_utf8,
                          double x1, double y1, double x2, double y2,
                          double sx1, double sy1, double sx2, double sy2,
                          int mode);
+
+/* Variante "Image en memoire" de owl_pdf_image_part (meme buffer RGBA8). */
+void owl_pdf_image_part_mem(OwlPdfDoc* doc, const unsigned char* rgba,
+                             int w, int h,
+                             double x1, double y1, double x2, double y2,
+                             double sx1, double sy1, double sx2, double sy2,
+                             int mode);
 
 /* Fond d'Etat pre-imprime : dessine l'image etiree sur toute la page physique
  * (origine [0,0], hors marges, dimensions page_w_mm x page_h_mm). A appeler

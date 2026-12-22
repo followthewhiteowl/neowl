@@ -8,8 +8,8 @@
 PROCEDURE PUBLIQUE scenario_publie_rejette_ancienne_forme_chaine()
 	cnx est un amqpConnection
 	ErreurRAZ()
-	bOk est un booléen = AMQPPublie(cnx, "mon-echange", "ma-cle", "corps-brut-ancienne-forme")
-	bErr est un booléen = ErreurDétectée
+	bOk   est un booléen = AMQPPublie(cnx, "mon-echange", "ma-cle", "corps-brut-ancienne-forme")
+	bErr  est un booléen = ErreurDétectée
 	sCode est une chaîne = ErreurInfo(errCode)
 	dbgVérifieFaux(bOk, "AMQPPublie refuse un corps chaîne brute en 4e argument")
 	dbgVérifieVrai(bErr, "une erreur est posée sur l'ancienne forme (chaîne)")
@@ -21,9 +21,9 @@ FIN
 PROCEDURE PUBLIQUE scenario_publie_rejette_ancienne_forme_buffer()
 	cnx est un amqpConnection
 	ErreurRAZ()
-	buf est un buffer = BufferVide(4)
-	bOk est un booléen = AMQPPublie(cnx, "mon-echange", "ma-cle", buf)
-	bErr est un booléen = ErreurDétectée
+	buf   est un buffer  = BufferVide(4)
+	bOk   est un booléen = AMQPPublie(cnx, "mon-echange", "ma-cle", buf)
+	bErr  est un booléen = ErreurDétectée
 	sCode est une chaîne = ErreurInfo(errCode)
 	dbgVérifieFaux(bOk, "AMQPPublie refuse un corps Buffer brut en 4e argument")
 	dbgVérifieVrai(bErr, "une erreur est posée sur l'ancienne forme (Buffer)")

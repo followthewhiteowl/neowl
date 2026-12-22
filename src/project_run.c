@@ -327,6 +327,14 @@ static InterpretResult project_run_ex(Project* project, bool runTeardown,
         SymbolTable* symbols = symtable_create();
         prescan_file(symbols, project->files[entry].source, entry);
 
+        /*  — parite --check : hydrate l'arite des constructeurs (+ chaine
+         * super) pour que le check d'arite des membres-objets au compile voie les
+         * constructeurs, et le graphe des membres-objets non-nullable pour la
+         * detection de cycle (jouee apres compile, plus bas). Tables deja a zero
+         * en amont (vm_init / compiler_reset_poo_state). */
+        compiler_hydrate_constructor_arity_from_symbols(symbols);
+        compiler_hydrate_object_members_from_symbols(symbols);
+
         bool entryIsProjet = is_projet_marker_name(project->files[entry].name);
         if (project->isProjectMode && entryIsProjet) {
             compiler_projet_boot_langue_reset();
@@ -337,6 +345,15 @@ static InterpretResult project_run_ex(Project* project, bool runTeardown,
             symbols,
             entry);
         if (fn == NULL) {
+            symtable_destroy(symbols);
+            return INTERPRET_COMPILE_ERROR;
+        }
+        /*  — cycle de membres-objets tous non-nullable (construction
+         * genuinement infinie) : erreur compile, meme garantie qu'en --check. Le
+         * compile ayant reussi (fn != NULL), aucun membre a constructeur requis
+         * n'a ete rencontre : le graphe ne porte que des membres auto-instancies,
+         * donc pas de faux positif. */
+        if (!compiler_validate_object_member_acyclicity(-1)) {
             symtable_destroy(symbols);
             return INTERPRET_COMPILE_ERROR;
         }
@@ -434,6 +451,15 @@ static InterpretResult project_run_ex(Project* project, bool runTeardown,
         symtable_destroy(symbols);
         return INTERPRET_COMPILE_ERROR;
     }
+
+    /*  — parite --check (cross-fichier) : hydrate l'arite des
+     * constructeurs (+ chaine super) AVANT les compiles de phase 1 pour que le
+     * check d'arite des membres-objets voie les constructeurs declares dans un
+     * autre fichier, et le graphe des membres-objets non-nullable (la detection
+     * de cycle tourne apres compile de tout le perimetre, cf. plus bas). Tables
+     * deja a zero en amont (vm_init / compiler_reset_poo_state). */
+    compiler_hydrate_constructor_arity_from_symbols(symbols);
+    compiler_hydrate_object_members_from_symbols(symbols);
 
     InterpretResult result = INTERPRET_OK;
 
@@ -666,6 +692,17 @@ static InterpretResult project_run_ex(Project* project, bool runTeardown,
         return INTERPRET_COMPILE_ERROR;
     }
 
+    /*  — cycle de membres-objets tous non-nullable, apres compile de
+     * TOUT le perimetre (phase 1 complete). Comme les compiles ont reussi, aucun
+     * membre a constructeur requis n'a survecu : le graphe ne porte que des
+     * membres auto-instancies. Avant le portail compileOnly => attrape aussi en
+     * `owl build`. */
+    if (!compiler_validate_object_member_acyclicity(-1)) {
+        while (rootCount-- > 0) vm_pop();
+        symtable_destroy(symbols);
+        return INTERPRET_COMPILE_ERROR;
+    }
+
     /* Portail de compile : tout compile de phase 1 est fait. On
      * saute la phase 2 (corps imperatifs) et le teardown — on ne veut PAS
      * executer le programme, juste prouver qu'il compile. */
@@ -765,9 +802,18 @@ static InterpretResult project_run_ex(Project* project, bool runTeardown,
      * ferme AVANT le teardown, pour que Fermeture() (qui porte le code de sortie
      * du projet) tourne EN DERNIER. owl test / serve / build ne passent pas ici
      * (runTeardown=false). La designation est un const char* du chunk (ObjString
-     * GC) -> copie en buffer local AVANT owl_run_startup_window (qui alloue). */
+     * GC) -> copie en buffer local AVANT owl_run_startup_window (qui alloue).
+     *
+     *  — gate `projetIdx == entry` : la FenetreDemarrage ne s'ouvre que
+     * pour un lancement PROJET reel (entree = projet.owl : `owl <dossier>` /
+     * `owl projet.owl` / Ctrl+F9, et l'exe owl-build). Un lancement FICHIER
+     * (`owl <FEN>`, le F9 de l'editeur ; entree = la FEN, pas projet.owl) ouvre
+     * deja la fenetre via le GO-mode auto-open (main.c, go_local_postrun) :
+     * tirer EN PLUS la FenetreDemarrage du projet.owl voisin l'ouvrait deux fois
+     * (ouvre #1, l'utilisateur ferme, ouvre #2). Le GO-mode est le seul
+     * mecanisme en mode fichier ; la metadonnee projet reste au mode projet. */
     if (result == INTERPRET_OK && project->isProjectMode && runTeardown
-        && projetIdx >= 0) {
+        && projetIdx >= 0 && projetIdx == entry) {
         const char* sw = compiler_projet_designated_startup_window();
         if (sw != NULL && sw[0] != '\0') {
             char swName[128];
@@ -1146,6 +1192,13 @@ int build_project(const char* dir, const char* outputName,
     int    capMountCount  = 0;
     char** capMountPrefix = NULL;
     char** capMountRoot   = NULL;
+    /*  — ressources projet declarees (nom de fichier + chemin relatif),
+     * capturees dans le MEME portail. Niveau PROJET : non gardees par
+     * declaresService (l'embarquement vaut pour tout exe produit, GUI/console/
+     * serveur). Lues depuis les globals compile avant compiler_reset_poo_state. */
+    int    capResCount    = 0;
+    char** capResName     = NULL;
+    char** capResRelpath  = NULL;
     {
         /* project_discover laisse entryIndex=-1 ; le programme = le top-level de
          * projet.owl (meme choix que le bundle genere, _entryIndex). */
@@ -1173,6 +1226,23 @@ int build_project(const char* dir, const char* outputName,
                     capMountPrefix[capMountCount] = safe_strdup(m->urlPrefix);
                     capMountRoot[capMountCount]   = safe_strdup(m->rootDir);
                     capMountCount++;
+                }
+            }
+        }
+        /*  — capture les ressources projet tant que les globals compile
+         * sont vivants (compiler_reset_poo_state ci-dessous les remet a zero). */
+        {
+            int rc = compiler_projet_ressources_count();
+            if (rc > 0) {
+                capResName    = (char**)malloc(sizeof(char*) * (size_t)rc);
+                capResRelpath = (char**)malloc(sizeof(char*) * (size_t)rc);
+                for (int ri = 0; ri < rc; ri++) {
+                    const char* nm = compiler_projet_ressources_name(ri);
+                    const char* pp = compiler_projet_ressources_path(ri);
+                    if (nm == NULL || pp == NULL) continue;
+                    capResName[capResCount]    = safe_strdup(nm);
+                    capResRelpath[capResCount] = safe_strdup(pp);
+                    capResCount++;
                 }
             }
         }
@@ -1365,6 +1435,101 @@ int build_project(const char* dir, const char* outputName,
     for (int mi = 0; mi < capMountCount; mi++) { free(capMountPrefix[mi]); free(capMountRoot[mi]); }
     free(capMountPrefix); free(capMountRoot);
 
+    /*  LOT 2 — ressources projet embarquees (TOUT exe produit, pas
+     * seulement serveur). Un _rblob_N deflate par ressource declaree + une table
+     * _project_resources[] (nom de fichier, blob, tailles) enregistree au
+     * demarrage via owl_resource_embedded_add. Chemin PARALLELE aux assets HTTP :
+     * cle = nom de fichier (cle canon des natives *Ressource). La table est
+     * toujours emise (sentinelle) pour que le helper compile meme sans ressource.
+     * Le contenu est lu sur disque relativement a la frontiere projet (`dir`). */
+    {
+        StaticAssetEmit rem;
+        memset(&rem, 0, sizeof(rem));
+        rem.out = out;
+        for (int ri = 0; ri < capResCount && !rem.error; ri++) {
+            char diskPath[2048];
+            snprintf(diskPath, sizeof(diskPath), "%s/%s", dir, capResRelpath[ri]);
+            FILE* rf = owl_fopen(diskPath, "rb");
+            if (rf == NULL) {
+                fprintf(stderr, owl_error_render_lang_is_en()
+                    ? "owl build: cannot read declared resource '%s'\n"
+                    : "owl build: lecture de la ressource declaree '%s' impossible\n",
+                    diskPath);
+                rem.error = 1; break;
+            }
+            if (fseek(rf, 0, SEEK_END) != 0) { fclose(rf); rem.error = 1; break; }
+            long sz = ftell(rf);
+            if (sz < 0) { fclose(rf); rem.error = 1; break; }
+            rewind(rf);
+            size_t origLen = (size_t)sz;
+            unsigned char* data = (unsigned char*)malloc(origLen > 0 ? origLen : 1);
+            if (data == NULL) { fclose(rf); rem.error = 1; break; }
+            size_t rd = fread(data, 1, origLen, rf);
+            int ferr = ferror(rf);
+            fclose(rf);
+            if (ferr) { free(data); rem.error = 1; break; }
+            origLen = rd;
+
+            fprintf(out, "static const unsigned char _rblob_%d[] = {", rem.idx);
+            size_t compLen = 0;
+            if (origLen > 0) {
+                mz_uint flags = tdefl_create_comp_flags_from_zip_params(9, -15, 0);
+                void* comp = tdefl_compress_mem_to_heap(data, origLen, &compLen, flags);
+                if (comp == NULL) { free(data); rem.error = 1; break; }
+                const unsigned char* cp = (const unsigned char*)comp;
+                for (size_t b = 0; b < compLen; b++) {
+                    if (b % 20 == 0) fprintf(out, "\n    ");
+                    fprintf(out, "%u,", (unsigned)cp[b]);
+                }
+                free(comp);
+            } else {
+                /* Ressource vide : blob sentinelle, jamais inflate (origLen=0). */
+                fprintf(out, " 0");
+            }
+            fprintf(out, "\n};\n");
+            free(data);
+
+            static_rows_append(&rem, "    { ");
+            static_rows_append_cstr(&rem, capResName[ri]);
+            char num[128];
+            snprintf(num, sizeof(num), ", _rblob_%d, %zu, %zu },\n",
+                     rem.idx, compLen, origLen);
+            static_rows_append(&rem, num);
+            rem.idx++;
+        }
+        if (rem.error) {
+            fprintf(stderr, owl_error_render_lang_is_en()
+                    ? "owl build: failed to embed project resources\n"
+                    : "owl build: echec de l'embarquement des ressources projet\n");
+            free(rem.rows);
+            for (int ri = 0; ri < capResCount; ri++) { free(capResName[ri]); free(capResRelpath[ri]); }
+            free(capResName); free(capResRelpath);
+            fclose(out);
+            project_free(&project);
+            return 65;
+        }
+        fprintf(out,
+            "static const struct { const char* nom; const unsigned char* blob;"
+            " unsigned compLen; unsigned origLen; }"
+            " _project_resources[] = {\n%s    { 0, 0, 0, 0 }\n};\n",
+            rem.rows ? rem.rows : "");
+        fprintf(out, "static const int _project_resource_count = %d;\n\n", rem.idx);
+        /* Helper d'enregistrement au demarrage (appele par le main genere). */
+        fprintf(out,
+            "extern void owl_resource_embedded_add(const char* nom,\n"
+            "    const unsigned char* deflated, unsigned compLen, unsigned origLen);\n"
+            "static void _register_project_resources(void) {\n"
+            "    for (int i = 0; i < _project_resource_count; i++) {\n"
+            "        owl_resource_embedded_add(_project_resources[i].nom,\n"
+            "            _project_resources[i].blob,\n"
+            "            _project_resources[i].compLen, _project_resources[i].origLen);\n"
+            "    }\n"
+            "}\n\n");
+        free(rem.rows);
+    }
+    for (int ri = 0; ri < capResCount; ri++) { free(capResName[ri]); free(capResRelpath[ri]); }
+    free(capResName); free(capResRelpath);
+
     /* tinfl est fourni par miniz, deja linke dans tout exe produit (natives de
      * compression). On forward-declare le seul symbole requis plutot que
      * d'inclure miniz.h, absent de include/owl (ou compile le bundle). */
@@ -1531,6 +1696,7 @@ int build_project(const char* dir, const char* outputName,
              * mono-exe). Enregistres APRES la compile de montage (qui a peuple les
              * montages disque) et AVANT l'acceptation des connexions. */
             "    _register_static_assets();\n"
+            "    _register_project_resources();\n"
             "    owl_tcp_server_installe_arret();\n"
             "    if (!owl_serve_demarre(m, 0, stdout)) {\n"
             "        fprintf(stderr, \"owl: server start failed\\n\");\n"
@@ -1561,6 +1727,7 @@ int build_project(const char* dir, const char* outputName,
             "    owl_startup_set_cli_args(argc - 1, argv + 1);\n"
             "    owl_force_utf8_console();\n"
             "    vm_init();\n"
+            "    _register_project_resources();\n"
             "    Project project;\n"
             "    project_init(&project);\n"
             "    project.rootDir = strdup(\".\");\n"

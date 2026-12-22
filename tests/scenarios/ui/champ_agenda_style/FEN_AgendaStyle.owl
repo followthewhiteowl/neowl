@@ -1,0 +1,19 @@
+// Fenêtre voisine — ressource pour test_champ_agenda_style.owl.
+
+FEN_AgendaStyle est une Fenêtre
+	PROPRIETES
+		Titre       = "Agenda stylé"
+		Disposition = dispLibre
+		Largeur     = 640
+		Hauteur     = 460
+	FIN
+
+	AGE_Style est un Champ Agenda
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 600
+			Hauteur = 400
+		FIN
+	FIN
+FIN

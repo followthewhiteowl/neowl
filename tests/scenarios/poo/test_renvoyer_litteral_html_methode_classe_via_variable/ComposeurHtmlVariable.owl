@@ -1,0 +1,9 @@
+// Classe dont une méthode renvoie un littéral composé en passant par une
+// variable intermédiaire typée (contournement du bug du littéral direct).
+ComposeurHtmlVariable est une Classe
+PUBLIC
+	PROCEDURE RenvoieViaVariable() : HtmlNœud
+		oNoeud est un HtmlNœud = {Balise = "p", Enfants = ["x"]}
+		RENVOYER oNoeud
+	FIN
+FIN

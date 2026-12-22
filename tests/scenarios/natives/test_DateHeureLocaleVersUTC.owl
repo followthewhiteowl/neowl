@@ -1,5 +1,6 @@
 // @sujet : DateHeureLocaleVersUTC
 // @resume : Convertit une dateheure locale en temps universel (UTC), et inversement via DateHeureUTCVersLocale, selon le fuseau et l'horaire d'ete/hiver du poste
+// fmt-check: skip — ce test prouve l'insensibilité casse/accent au runtime ; ses identifiants sont volontairement non-canon, les canoniser effacerait l'intention du test (Règle 2).
 
 // Les assertions sont ecrites pour rester valides quel que soit le fuseau du
 // poste (y compris UTC). On s'appuie sur des proprietes independantes du

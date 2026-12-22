@@ -29,16 +29,22 @@ QT6_INSTALL="${OWL_QT6_INSTALL:-$ROOT/_local/host_tools/qt6}"
 # Nettoyer le PATH des entries Windows /mnt/c/* qui polluent cmake/ldd.
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$HOME/bin"
 
+# --- CMake pinne (vendor/cmake via setup_cmake.sh, cf ) ------------
+# Uniformise la toolchain host (cf les builds zig/clang21). OWL_CMAKE override.
+CMAKE="${OWL_CMAKE:-$(bash "$ROOT/scripts/setup_cmake.sh" --print-bin)}"
+[ -x "$CMAKE" ] || { echo "ERROR: cmake pinne introuvable ($CMAKE)" >&2; exit 2; }
+export OWL_CMAKE="$CMAKE"
+
 [[ -x "$APPIMAGETOOL" ]] || { echo "ERROR: appimagetool not found at $APPIMAGETOOL" >&2; exit 2; }
 [[ -x "$LINUXDEPLOY"  ]] || { echo "ERROR: linuxdeploy not found at $LINUXDEPLOY"   >&2; exit 2; }
 [[ -d "$QT6_INSTALL"  ]] || { echo "ERROR: Qt6 not built at $QT6_INSTALL (run make qt6 or set OWL_QT6_INSTALL)" >&2; exit 2; }
 
 echo "==> Build owl (Release) si necessaire"
 if [[ ! -x "$ROOT/build_owl/owl" ]]; then
-    cmake -S "$ROOT" -B "$ROOT/build_owl" -GNinja \
+    "$CMAKE" -S "$ROOT" -B "$ROOT/build_owl" -GNinja \
         -DCMAKE_BUILD_TYPE=Release \
         -DOWL_QT6_INSTALL="$QT6_INSTALL"
-    cmake --build "$ROOT/build_owl" --target owl
+    "$CMAKE" --build "$ROOT/build_owl" --target owl
 fi
 
 # Preparer AppDir from scratch

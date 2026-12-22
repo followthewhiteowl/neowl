@@ -6,7 +6,7 @@
 PROCEDURE PUBLIQUE scenario_rejette_connexion_non_ouverte()
 	cnx est un amqpConnection
 	ErreurRAZ()
-	bOk est un booléen = AMQPRejette(cnx, 1, Vrai)
+	bOk  est un booléen = AMQPRejette(cnx, 1, Vrai)
 	bErr est un booléen = ErreurDétectée
 	dbgVérifieFaux(bOk, "AMQPRejette renvoie Faux sur une connexion non ouverte")
 	dbgVérifieVrai(bErr, "une erreur est posée sur une connexion non ouverte")
@@ -19,8 +19,8 @@ FIN
 PROCEDURE PUBLIQUE scenario_rejette_tag_type_invalide()
 	cnx est un amqpConnection
 	ErreurRAZ()
-	bOk est un booléen = AMQPRejette(cnx, "pas-un-entier", Vrai)
-	bErr est un booléen = ErreurDétectée
+	bOk   est un booléen = AMQPRejette(cnx, "pas-un-entier", Vrai)
+	bErr  est un booléen = ErreurDétectée
 	sCode est une chaîne = ErreurInfo(errCode)
 	dbgVérifieFaux(bOk, "AMQPRejette refuse un tag qui n'est pas un entier")
 	dbgVérifieVrai(bErr, "une erreur est posée sur un tag de mauvais type")

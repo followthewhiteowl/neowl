@@ -1,0 +1,30 @@
+// Fenêtre voisine — ressource pour test_champ_agenda_premier_jour_montage.owl.
+//
+// Le Champ Agenda fixe son premier jour de semaine sur DIMANCHE via la
+// propriété déclarative Num1erJourDeLaSemaine. En vue semaine, la première
+// colonne de la grille doit alors démarrer au dimanche de la semaine ancrée,
+// et non au lundi (défaut).
+
+FEN_AgendaPremierJour est une Fenêtre
+	PROPRIETES
+		Titre       = "Agenda premier jour dimanche"
+		Disposition = dispLibre
+		Largeur     = 640
+		Hauteur     = 460
+	FIN
+
+	AGE_Dimanche est un Champ Agenda
+		PROPRIETES
+			X                     = 10
+			Y                     = 10
+			Largeur               = 600
+			Hauteur               = 400
+			Num1erJourDeLaSemaine = jourDimanche
+		FIN
+	FIN
+
+	// 2026-06-17 est un mercredi ; le dimanche de sa semaine est le 2026-06-14
+	// (le lundi serait le 2026-06-15, cf. défaut).
+	AgendaChangeMode(AGE_Dimanche, agzSemaine)
+	AgendaPosition(AGE_Dimanche, "20260617")
+FIN

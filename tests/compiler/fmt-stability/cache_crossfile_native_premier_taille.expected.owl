@@ -1,0 +1,11 @@
+// Appel natif standalone, hors de tout fichier voisin. Verrou de non
+// contamination d'un cache de resolution eventuel : ce fichier est
+// execute dans le meme processus que le fichier
+// cache_crossfile_voisin_apres_taille_val.owl (ordre d'enumeration du
+// dossier non garanti), mais chacun doit resoudre ses propres identifiants
+// independamment de ce que l'autre a deja resolu.
+
+PROCEDURE TestAppelNatifTaillePremier()
+	n est un entier = Taille("bonjour")
+	Trace(n)
+FIN

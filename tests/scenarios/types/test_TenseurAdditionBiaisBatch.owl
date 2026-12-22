@@ -9,10 +9,10 @@
 // main : [[1,2],[3,4]] + [10,20] = [[11,22],[13,24]]
 PROCEDURE PUBLIQUE scenario_broadcast_biais_forward()
 	matX est une Matrice = [[1.0, 2.0], [3.0, 4.0]]
-	tX est un Tenseur = Tenseur(matX)
-	tb est un Tenseur = Tenseur([10.0, 20.0])
+	tX   est un Tenseur  = Tenseur(matX)
+	tb   est un Tenseur  = Tenseur([10.0, 20.0])
 
-	tY est un Tenseur = tX + tb
+	tY   est un Tenseur  = tX + tb
 	valY est une Matrice = tY..Valeur
 	dbgVérifieEgalité(valY..Lignes, 2, "Y garde la forme de X : 2 lignes")
 	dbgVérifieEgalité(valY..Colonnes, 2, "Y garde la forme de X : 2 colonnes")
@@ -28,8 +28,8 @@ FIN
 // biais est la somme colonne par colonne sur les 2 lignes : [1+1, 1+1] = [2, 2].
 PROCEDURE PUBLIQUE scenario_broadcast_biais_backward()
 	matX est une Matrice = [[1.0, 2.0], [3.0, 4.0]]
-	tX est un Tenseur = Tenseur(matX)
-	tb est un Tenseur = Tenseur([10.0, 20.0])
+	tX   est un Tenseur  = Tenseur(matX)
+	tb   est un Tenseur  = Tenseur([10.0, 20.0])
 
 	tY est un Tenseur = tX + tb
 	tY.Rétropropage()
@@ -54,15 +54,15 @@ FIN
 // dSortie (amorce) = [[1,1],[1,1],[1,1]] -> gradB = [1+1+1, 1+1+1] = [3, 3]
 PROCEDURE PUBLIQUE scenario_broadcast_biais_backward_lot_taille_3()
 	matX est une Matrice = [[1.0, 0.0], [0.0, 1.0], [2.0, 2.0]]
-	tX est un Tenseur = Tenseur(matX)
-	tb est un Tenseur = Tenseur([5.0,-5.0])
+	tX   est un Tenseur  = Tenseur(matX)
+	tb   est un Tenseur  = Tenseur([5.0, -5.0])
 
-	tY est un Tenseur = tX + tb
+	tY   est un Tenseur  = tX + tb
 	valY est une Matrice = tY..Valeur
 	dbgVérifieEgalité(valY[1][1], 6.0, "1 + 5 = 6")
-	dbgVérifieEgalité(valY[2][2],-4.0, "1 + (-5) = -4")
+	dbgVérifieEgalité(valY[2][2], -4.0, "1 + (-5) = -4")
 	dbgVérifieEgalité(valY[3][1], 7.0, "2 + 5 = 7")
-	dbgVérifieEgalité(valY[3][2],-3.0, "2 + (-5) = -3")
+	dbgVérifieEgalité(valY[3][2], -3.0, "2 + (-5) = -3")
 
 	tY.Rétropropage()
 
@@ -92,10 +92,10 @@ FIN
 // dSortie amorce = [[1],[1]] -> gradB = [1+1] = [2]
 PROCEDURE PRIVÉE scenario_edge_biais_une_seule_feature()
 	matX est une Matrice = [[2.0], [5.0]]
-	tX est un Tenseur = Tenseur(matX)
-	tb est un Tenseur = Tenseur([10.0])
+	tX   est un Tenseur  = Tenseur(matX)
+	tb   est un Tenseur  = Tenseur([10.0])
 
-	tY est un Tenseur = tX + tb
+	tY   est un Tenseur  = tX + tb
 	valY est une Matrice = tY..Valeur
 	dbgVérifieEgalité(valY[1][1], 12.0, "2 + 10 = 12")
 	dbgVérifieEgalité(valY[2][1], 15.0, "5 + 10 = 15")

@@ -20,12 +20,12 @@ FIN
 
 // Assigner une procédure sans paramètre par référence directe.
 PROCEDURE scenario_procedure_ref_directe()
-	PROCEDURE ActionSimple()
-	FIN
-	t est un Timer
-	t..Procédure = ActionSimple
-	bErr est un booléen = ErreurDétectée
-	dbgVérifieFaux(bErr, "Proc sans params : pas d'erreur à l'assignation")
+PROCEDURE ActionSimple()
+FIN
+t est un Timer
+t..Procédure = ActionSimple
+bErr est un booléen = ErreurDétectée
+dbgVérifieFaux(bErr, "Proc sans params : pas d'erreur à l'assignation")
 FIN
 
 
@@ -47,40 +47,40 @@ FIN
 // TimerDémarre(t) et t.Démarre() sont deux formes équivalentes.
 // Après Démarre, ..Actif passe à Vrai. Après Arrête, ..Actif repasse Faux.
 PROCEDURE scenario_demarre_arrete_dualite()
-	PROCEDURE Tick()
-	FIN
-	t est un Timer
-	t..Intervalle = 100
-	t..Procédure  = Tick
+PROCEDURE Tick()
+FIN
+t est un Timer
+t..Intervalle = 100
+t..Procédure  = Tick
 
-	// Forme native classique
-	TimerDémarre(t)
-	dbgVérifieVrai(t..Actif, "TimerDémarre(t) -> ..Actif = Vrai")
-	TimerArrête(t)
-	dbgVérifieFaux(t..Actif, "TimerArrête(t) -> ..Actif = Faux")
+// Forme native classique
+TimerDémarre(t)
+dbgVérifieVrai(t..Actif, "TimerDémarre(t) -> ..Actif = Vrai")
+TimerArrête(t)
+dbgVérifieFaux(t..Actif, "TimerArrête(t) -> ..Actif = Faux")
 
-	// Forme méthode préfixe
-	t.Démarre()
-	dbgVérifieVrai(t..Actif, "t.Démarre() -> ..Actif = Vrai")
-	t.Arrête()
-	dbgVérifieFaux(t..Actif, "t.Arrête() -> ..Actif = Faux")
+// Forme méthode préfixe
+t.Démarre()
+dbgVérifieVrai(t..Actif, "t.Démarre() -> ..Actif = Vrai")
+t.Arrête()
+dbgVérifieFaux(t..Actif, "t.Arrête() -> ..Actif = Faux")
 FIN
 
 
 // Formes alias anglais : TimerStart / TimerStop et ..Interval / ..Active.
 PROCEDURE scenario_alias_anglais()
-	PROCEDURE Tick()
-	FIN
-	t est un Timer
-	t..Interval = 200
-	dbgVérifieEgalité(t..Interval, 200, "alias ..Interval = ..Intervalle")
-	t..Procédure = Tick
-	bErr est un booléen = ErreurDétectée
-	dbgVérifieFaux(bErr, "alias ..Procedure = ..Procédure, pas d'erreur")
-	TimerStart(t)
-	dbgVérifieVrai(t..Active, "TimerStart -> alias ..Active = Vrai")
-	TimerStop(t)
-	dbgVérifieFaux(t..Active, "TimerStop -> alias ..Active = Faux")
+PROCEDURE Tick()
+FIN
+t est un Timer
+t..Interval = 200
+dbgVérifieEgalité(t..Interval, 200, "alias ..Interval = ..Intervalle")
+t..Procédure = Tick
+bErr est un booléen = ErreurDétectée
+dbgVérifieFaux(bErr, "alias ..Procedure = ..Procédure, pas d'erreur")
+TimerStart(t)
+dbgVérifieVrai(t..Active, "TimerStart -> alias ..Active = Vrai")
+TimerStop(t)
+dbgVérifieFaux(t..Active, "TimerStop -> alias ..Active = Faux")
 FIN
 
 

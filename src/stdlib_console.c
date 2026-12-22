@@ -61,12 +61,14 @@ static void print_value_to(FILE* f, Value v) {
 static Value fn_console_ecrit(int argCount, Value* args) {
     for (int i = 0; i < argCount; i++) print_value_to(stdout, args[i]);
     fflush(stdout);
+    vm.console_output_count++;  /*  : sortie observable */
     return NIL_VAL;
 }
 
 static Value fn_console_erreur(int argCount, Value* args) {
     for (int i = 0; i < argCount; i++) print_value_to(stderr, args[i]);
     fflush(stderr);
+    vm.console_output_count++;  /*  : sortie observable */
     return NIL_VAL;
 }
 

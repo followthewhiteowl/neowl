@@ -6,9 +6,9 @@
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PUBLIQUE scenario_effacement_couleur_explicite()
-	img est une Image
-	couleurRouge est un entier
-	couleurBleu est un entier
+	img              est une Image
+	couleurRouge     est un entier
+	couleurBleu      est un entier
 	couleurDominante est un entier
 
 	couleurRouge = RVB(255, 0, 0)
@@ -26,9 +26,9 @@ PROCEDURE PUBLIQUE scenario_effacement_couleur_explicite()
 FIN
 
 PROCEDURE PUBLIQUE scenario_effacement_sans_couleur_utilise_remplissage()
-	img est une Image
-	couleurRouge est un entier
-	couleurVert est un entier
+	img              est une Image
+	couleurRouge     est un entier
+	couleurVert      est un entier
 	couleurDominante est un entier
 
 	couleurRouge = RVB(255, 0, 0)
@@ -47,11 +47,11 @@ PROCEDURE PUBLIQUE scenario_effacement_sans_couleur_utilise_remplissage()
 FIN
 
 PROCEDURE PUBLIQUE scenario_effacement_dans_session_dessin()
-	img est une Image
-	couleurRouge est un entier
-	couleurBleu est un entier
+	img              est une Image
+	couleurRouge     est un entier
+	couleurBleu      est un entier
 	couleurDominante est un entier
-	res est un booléen
+	res              est un booléen
 
 	couleurRouge = RVB(255, 0, 0)
 	couleurBleu  = RVB(0, 0, 255)
@@ -75,11 +75,11 @@ PROCEDURE PUBLIQUE scenario_effacement_dans_session_dessin()
 FIN
 
 PROCEDURE PUBLIQUE scenario_effacement_images_multiples()
-	img1 est une Image
-	img2 est une Image
-	couleurRouge est un entier
-	couleurVert est un entier
-	couleurBleu est un entier
+	img1              est une Image
+	img2              est une Image
+	couleurRouge      est un entier
+	couleurVert       est un entier
+	couleurBleu       est un entier
 	couleurDominante1 est un entier
 	couleurDominante2 est un entier
 
@@ -108,8 +108,8 @@ FIN
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PRIVÉE scenario_edge_effacement_noir()
-	img est une Image
-	couleurRouge est un entier
+	img              est une Image
+	couleurRouge     est un entier
 	couleurDominante est un entier
 
 	couleurRouge = RVB(255, 0, 0)
@@ -123,8 +123,8 @@ PROCEDURE PRIVÉE scenario_edge_effacement_noir()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_effacement_blanc()
-	img est une Image
-	couleurNoir est un entier
+	img              est une Image
+	couleurNoir      est un entier
 	couleurDominante est un entier
 
 	couleurNoir = RVB(0, 0, 0)
@@ -138,8 +138,8 @@ PROCEDURE PRIVÉE scenario_edge_effacement_blanc()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_effacement_couleur_personnalisee()
-	img est une Image
-	couleurCyan est un entier
+	img              est une Image
+	couleurCyan      est un entier
 	couleurDominante est un entier
 
 	couleurCyan = RVB(0, 255, 255)
@@ -153,8 +153,8 @@ PROCEDURE PRIVÉE scenario_edge_effacement_couleur_personnalisee()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_effacement_image_1x1()
-	img est une Image
-	couleurVert est un entier
+	img              est une Image
+	couleurVert      est un entier
 	couleurDominante est un entier
 
 	couleurVert = RVB(0, 255, 0)
@@ -168,10 +168,10 @@ PROCEDURE PRIVÉE scenario_edge_effacement_image_1x1()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_effacement_successifs()
-	img est une Image
-	couleurRouge est un entier
-	couleurVert est un entier
-	couleurBleu est un entier
+	img              est une Image
+	couleurRouge     est un entier
+	couleurVert      est un entier
+	couleurBleu      est un entier
 	couleurDominante est un entier
 
 	couleurRouge = RVB(255, 0, 0)

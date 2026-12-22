@@ -425,6 +425,7 @@ Value owl_mssql_cell_to_owl(const OwlMssqlColumn* col, const OwlMssqlCell* cell)
         /* === Strings === */
         case 0xE7:   /* NVARCHAR (UCS-2 LE) */
         case 0xEF:   /* NCHAR */
+        case 0x63:   /* NTEXT (UCS-2 LE) */
         {
             /* Buffer scratch : 3 octets UTF-8 max par char UCS-2 BMP. */
             size_t out_cap = len * 3 / 2 + 4;
@@ -437,20 +438,18 @@ Value owl_mssql_cell_to_owl(const OwlMssqlColumn* col, const OwlMssqlCell* cell)
         }
         case 0xA7:   /* BIGVARCHAR (single-byte avec collation) */
         case 0xAF:   /* BIGCHAR */
-            /* V1 : on traite les bytes comme ASCII/UTF-8 brut. Pas de mapping
+        case 0x23:   /* TEXT (single-byte avec collation) */
+            /* On traite les bytes comme ASCII/UTF-8 brut. Pas de mapping
              * windows-1252 -> UTF-8. Pour des donnees ASCII pures (cas le plus
-             * frequent) c'est fonctionnel. Mapping complet en V2. */
+             * frequent) c'est fonctionnel. */
             return OBJ_VAL(obj_copy_string((const char*)p, (int)len));
 
         /* === Binary === */
         case 0xA5:   /* BIGVARBINARY */
         case 0xAD:   /* BIGBINARY */
+        case 0x22:   /* IMAGE */
             return OBJ_VAL(obj_new_buffer(p, (int)len));
 
-        /* === Non supportes V1 === */
-        case 0x22:   /* IMAGE */
-        case 0x23:   /* TEXT */
-        case 0x63:   /* NTEXT */
         default:
             return NIL_VAL;
     }

@@ -155,6 +155,8 @@ bool chunk_opcode_shape(uint8_t op, OpcodeShape* out) {
         case OP_IS_CLASS:
         case OP_CLASS_DECLARE_INTERFACE:
             SHAPE(1, 0);
+        case OP_AUTO_MEMBER:
+            SHAPE(2, 0);                      /* fieldName const + className const */
         case OP_INVOKE: case OP_INVOKE_SAFE: case OP_INVOKE_SUPER:
             SHAPE(1, 1);                      /* nameConst + argCount */
         case OP_INVOKE_DIRECT:

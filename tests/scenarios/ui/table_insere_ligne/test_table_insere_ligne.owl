@@ -84,7 +84,7 @@ PROCEDURE PUBLIQUE scenario_indice_moins_un_sans_selection()
 	amorce()
 
 	// Aucune ligne n'est sélectionnée : -1 retombe sur "à la fin".
-	TableInsèreLigne(TABLE_Articles,-1, "W", "Whisky")
+	TableInsèreLigne(TABLE_Articles, -1, "W", "Whisky")
 
 	dbgVérifieEgalité(TableOccurrence(TABLE_Articles), 4,
 	"indice -1 sans sélection : insertion à la fin")

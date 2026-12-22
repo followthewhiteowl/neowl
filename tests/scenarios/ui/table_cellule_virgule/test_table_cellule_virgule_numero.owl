@@ -16,7 +16,7 @@ CST_BLANC est un entier = RVB(255, 255, 255)
 PROCEDURE PUBLIQUE scenario_virgule_numero_ecriture_couleur_fond()
 	OuvreSoeur(FEN_CelluleVirgule)
 
-	nLigne est un entier = 1
+	nLigne          est un entier  = 1
 	bLeveeException est un booléen = Faux
 
 	QUAND EXCEPTION DANS
@@ -39,7 +39,7 @@ FIN
 PROCEDURE PUBLIQUE scenario_virgule_numero_ecriture_couleur_texte()
 	OuvreSoeur(FEN_CelluleVirgule)
 
-	nLigne est un entier = 2
+	nLigne          est un entier  = 2
 	bLeveeException est un booléen = Faux
 
 	QUAND EXCEPTION DANS
@@ -66,7 +66,7 @@ PROCEDURE PUBLIQUE scenario_virgule_numero_lecture_couleur_fond()
 	TABLE_Lot[nLigne][2]..CouleurFond = CST_ROUGE
 
 	bLeveeException est un booléen = Faux
-	nCouleurLue est un entier = 0
+	nCouleurLue     est un entier  = 0
 
 	QUAND EXCEPTION DANS
 		nCouleurLue = TABLE_Lot[nLigne, 2]..CouleurFond

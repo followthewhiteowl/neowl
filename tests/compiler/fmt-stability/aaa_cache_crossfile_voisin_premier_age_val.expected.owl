@@ -1,0 +1,17 @@
+// Champs utilisateur homonymes de fonctions natives, en minuscules, places
+// alphabetiquement AVANT le fichier qui effectue l'appel natif
+// correspondant (zzz_cache_crossfile_native_apres_age_val.owl), pour
+// couvrir l'ordre d'enumeration inverse de la paire voisine. Verrou de non
+// contamination d'un cache de resolution eventuel.
+
+MaFicheAge est une Structure
+	age est une chaîne
+	val est un entier
+FIN
+
+PROCEDURE TestChampsUtilisateurAvantAppelNatif()
+	f est une MaFicheAge
+	f.age = "1980-05-15"
+	f.val = 7
+	Trace(f.age, f.val)
+FIN

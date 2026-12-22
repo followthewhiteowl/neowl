@@ -1,0 +1,94 @@
+// @sujet : AgendaChangeMode, AgendaMode, OrganizerChangeMode, OrganizerMode
+// @résumé : bascule la plage temporelle affichée par un champ Agenda puis la
+// relit — round-trip des cinq modes canon (jour/semaine/semaine sur 5/mois/
+// nombre de jours personnalisé). Couvre aussi l'équivalence documentée entre
+// une semaine explicitement réduite à 5 jours et le mode semaine sur 5 dédié.
+//
+// Ressources DSL : FEN_Agenda.owl (FR) et FEN_AgendaEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_agendaChangeMode_bascule_jour_puis_mois()
+	Ouvre(FEN_Agenda)
+
+	AgendaChangeMode(AGD_Principal, agzJour)
+	dbgVérifieEgalité(AgendaMode(AGD_Principal), agzJour, "AgendaChangeMode bascule en mode jour, relu par AgendaMode")
+
+	AgendaChangeMode(AGD_Principal, agzMois)
+	dbgVérifieEgalité(AgendaMode(AGD_Principal), agzMois, "AgendaChangeMode bascule en mode mois, relu par AgendaMode")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_agendaChangeMode_semaine_nombre_de_jours_personnalise()
+	Ouvre(FEN_Agenda)
+
+	AgendaChangeMode(AGD_Principal, agzSemaine, 4)
+	dbgVérifieEgalité(AgendaMode(AGD_Principal), agzSemaine, "semaine à 4 jours reste en mode agzSemaine")
+
+	AgendaChangeMode(AGD_Principal, agzNbJourPersonnalisé, 10)
+	dbgVérifieEgalité(AgendaMode(AGD_Principal), agzNbJourPersonnalisé, "nombre de jours personnalisé relu tel que posé")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Documenté : AgendaChangeMode(agzSemaine, 5) et AgendaChangeMode(agzSemaineSur5)
+// sont équivalents, AgendaMode renvoie agzSemaineSur5 dans les deux cas.
+PROCEDURE PUBLIQUE scenario_agendaChangeMode_semaine_5_jours_equivaut_a_semaine_sur_5()
+	Ouvre(FEN_Agenda)
+
+	AgendaChangeMode(AGD_Principal, agzSemaine, 5)
+	dbgVérifieEgalité(AgendaMode(AGD_Principal), agzSemaineSur5, "semaine à 5 jours explicite renvoie agzSemaineSur5")
+
+	AgendaChangeMode(AGD_Principal, agzSemaineSur5)
+	dbgVérifieEgalité(AgendaMode(AGD_Principal), agzSemaineSur5, "semaine sur 5 dédiée renvoie aussi agzSemaineSur5")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Forme anglaise : OrganizerChangeMode/OrganizerMode mirrorent le même
+// comportement avec les constantes préfixées orgz (divergence de préfixe
+// FR/EN assumée au canon, cf. lot 1).
+PROCEDURE PUBLIQUE scenario_organizerChangeMode_bilingue()
+	Ouvre(FEN_AgendaEN)
+
+	OrganizerChangeMode(AGD_EN, orgzWeek)
+	dbgCheckEqual(OrganizerMode(AGD_EN), orgzWeek, "OrganizerChangeMode mirrors AgendaChangeMode")
+
+	OrganizerChangeMode(AGD_EN, orgzMonth)
+	dbgCheckEqual(OrganizerMode(AGD_EN), orgzMonth, "OrganizerMode reflects the newly set month view")
+
+	Ferme(FEN_AgendaEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Sans aucun appel à AgendaChangeMode, le champ a un mode par défaut
+// déterministe et lisible (pas de crash ni de valeur indéfinie).
+PROCEDURE PRIVÉE scenario_edge_agendaMode_defaut_sans_changemode()
+	Ouvre(FEN_Agenda)
+
+	dbgVérifieVrai(ErreurDétectée = Faux, "lire AgendaMode sans AgendaChangeMode préalable ne déclenche pas d'erreur")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Un nombre de jours n'a de sens que pour agzSemaine/agzNbJourPersonnalisé ;
+// le fournir avec agzJour est une erreur documentée.
+PROCEDURE PRIVÉE scenario_edge_agendaChangeMode_jour_avec_nombre_de_jours_erreur()
+	Ouvre(FEN_Agenda)
+
+	AgendaChangeMode(AGD_Principal, agzJour, 3)
+	dbgVérifieVrai(ErreurDétectée, "un nombre de jours fourni avec agzJour est rejeté")
+
+	Ferme(FEN_Agenda)
+FIN

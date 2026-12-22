@@ -1,0 +1,23 @@
+// Compile-time error (RED pré-implémentation — ) : le hook
+// ValeurDeRupture() d'une bande de rupture (DébutDeRupture / FinDeRupture)
+// est une procédure réservée typée booléen. Tout autre type de retour (ici
+// un tableau) doit être refusé à la compilation.
+//
+// Oracle aspirationnel : à la date de dépôt de cette fixture, le bloc
+// DébutDeRupture n'existe pas encore dans le compilateur, donc la sortie
+// réelle de --check aujourd'hui est une cascade d'erreurs "Type inconnu
+// 'DébutDeRupture'" sans rapport avec le message ci-dessous. Une fois la
+// bande implémentée, régénérer ce snapshot via --check pour verrouiller le
+// message canon définitif.
+ETAT_RuptureRetourNonBooleen est un État
+	debGroupe est un DébutDeRupture "Groupe"
+		PROCEDURE ValeurDeRupture() : booléen
+			tInvalide est un tableau d'entiers
+
+			RENVOYER tInvalide
+		FIN
+	FIN
+
+	corps est un Corps
+	FIN
+FIN

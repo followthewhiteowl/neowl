@@ -25,9 +25,9 @@ FIN
 // La méthode fluente .Sigmoïde() produit exactement le même résultat que
 // la native préfixée.
 PROCEDURE PUBLIQUE scenario_fluent_equivalent_natif()
-	m est une Matrice = [[1.0, -1.0]]
+	m          est une Matrice = [[1.0, -1.0]]
 	rViaFluent est une Matrice = m.Sigmoïde()
-	rViaNatif est une Matrice = MatriceSigmoïde(m)
+	rViaNatif  est une Matrice = MatriceSigmoïde(m)
 	dbgVérifieVrai(Abs(rViaFluent[1][1] - rViaNatif[1][1]) < 0.0001, "m.Sigmoïde()[1][1] == MatriceSigmoïde(m)[1][1]")
 	dbgVérifieVrai(Abs(rViaFluent[1][2] - rViaNatif[1][2]) < 0.0001, "m.Sigmoïde()[1][2] == MatriceSigmoïde(m)[1][2]")
 FIN
@@ -35,8 +35,8 @@ FIN
 
 // La forme anglaise MatrixSigmoid / .Sigmoid désigne la même opération.
 PROCEDURE PUBLIQUE scenario_formes_anglaises()
-	m est une Matrice = [[0.0]]
-	rNatifEN est une Matrice = MatrixSigmoid(m)
+	m         est une Matrice = [[0.0]]
+	rNatifEN  est une Matrice = MatrixSigmoid(m)
 	rFluentEN est une Matrice = m.Sigmoid()
 	dbgVérifieEgalité(rNatifEN[1][1], 0.5, "MatrixSigmoid([[0.0]])[1][1] = 0.5")
 	dbgVérifieEgalité(rFluentEN[1][1], 0.5, "m.Sigmoid()[1][1] = 0.5")

@@ -1,3 +1,4 @@
+// fmt-check: skip — ce test prouve l'insensibilité casse/accent au runtime ; ses identifiants sont volontairement non-canon, les canoniser effacerait l'intention du test (Règle 2).
 // @sujet : Methodes d'instance — appel accent-insensitive (invariant 2)
 // @resume : Une methode declaree avec accent (Crédite) ou sans (Credite) doit etre appelable indifferemment via les deux formes. La forme canonique stockee est la forme ASCII strippee — le compile site decl et le call site doivent strip de maniere symetrique. Couvre les 4 combinaisons decl-vs-call et la non-regression "methode reellement inconnue".
 

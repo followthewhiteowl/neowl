@@ -161,9 +161,15 @@ static void html_render_node(SB* out, ObjInstance* node) {
             sb_puts(out, " ");
             sb_putn(out, key->chars, (size_t)key->length);
             sb_puts(out, "=\"");
-            if (IS_STRING(val))
+            if (IS_STRING(val)) {
                 html_escape_attr(out, AS_CSTRING(val),
                                  (size_t)AS_STRING(val)->length);
+            } else if (IS_MULTILINGUE(val)) {
+                /* Valeur d'attribut multilingue : meme aplatissement langue
+                 * active que pour un enfant texte. */
+                ObjString* s = value_to_string(val);
+                html_escape_attr(out, s->chars, (size_t)s->length);
+            }
             sb_puts(out, "\"");
         }
     }
@@ -201,6 +207,17 @@ static void html_render_value(SB* out, Value v, bool raw) {
     }
     if (IS_INSTANCE(v)) {
         html_render_node(out, AS_INSTANCE(v));
+        return;
+    }
+    if (IS_MULTILINGUE(v)) {
+        /* Une chaineMultilingue posee directement en enfant s'aplatit vers la
+         * langue active, comme tout texte (value_to_string gere la resolution
+         * + fallback langue). Sans ca : rendu vide silencieux. */
+        ObjString* s = value_to_string(v);
+        if (raw)
+            sb_putn(out, s->chars, (size_t)s->length);
+        else
+            html_escape_text(out, s->chars, (size_t)s->length);
         return;
     }
     /* Null / autre : rien (un Enfants non pose ne rend pas de texte). */

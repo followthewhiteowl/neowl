@@ -26,7 +26,7 @@ FIN
 // HA_HMAC_SHA_256 : la variante HMAC nécessite une clé et diffère du hash simple.
 PROCEDURE PUBLIQUE scenario_hmac_sha256()
 	hSimple est une chaîne = HashChaîne(HA_SHA_256, "owl")
-	hMac est une chaîne = HashChaîne(HA_HMAC_SHA_256, "owl", "clé")
+	hMac    est une chaîne = HashChaîne(HA_HMAC_SHA_256, "owl", "clé")
 	dbgVérifieEgalité(Taille(hMac), 64, "HMAC-SHA-256 produit 64 caractères hexadécimaux")
 	dbgVérifieVrai(hSimple <> hMac, "HMAC-SHA-256 avec clé diffère du hash simple")
 FIN
@@ -34,7 +34,7 @@ FIN
 
 // HA_SHA3_256 et HA_BLAKE2B_256 : familles distinctes, empreintes non nulles.
 PROCEDURE PRIVÉE scenario_familles_sha3_blake2b()
-	hSha3 est une chaîne = HashChaîne(HA_SHA3_256, "owl")
+	hSha3  est une chaîne = HashChaîne(HA_SHA3_256, "owl")
 	hBlake est une chaîne = HashChaîne(HA_BLAKE2B_256, "owl")
 	dbgVérifieEgalité(Taille(hSha3), 64, "SHA-3-256 produit 64 caractères hexadécimaux")
 	dbgVérifieEgalité(Taille(hBlake), 64, "BLAKE2b-256 produit 64 caractères hexadécimaux")

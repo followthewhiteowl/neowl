@@ -6,14 +6,14 @@
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PUBLIQUE scenario_portion_quart_cercle_90_degres()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
 	couleurRouge est un entier = RVB(255, 0, 0)
-	couleurBleu est un entier = RVB(0, 0, 255)
-	pixelA est un entier
-	pixelB est un entier
-	pixelC est un entier
-	pixelD est un entier
+	couleurBleu  est un entier = RVB(0, 0, 255)
+	pixelA       est un entier
+	pixelB       est un entier
+	pixelC       est un entier
+	pixelD       est un entier
 
 	// Portion classique : secteur (90° vu en horaire) dans bbox 100x100
 	// Arc défini par bbox (10,10)-(90,90), départ (50,10) haut, arrivée (90,50) droite
@@ -32,14 +32,14 @@ PROCEDURE PUBLIQUE scenario_portion_quart_cercle_90_degres()
 FIN
 
 PROCEDURE PUBLIQUE scenario_portion_large_270_degres()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurVert est un entier = RVB(0, 255, 0)
+	img           est un Image
+	couleurBlanc  est un entier = RVB(255, 255, 255)
+	couleurVert   est un entier = RVB(0, 255, 0)
 	couleurOrange est un entier = RVB(255, 165, 0)
-	pixelA est un entier
-	pixelB est un entier
-	pixelC est un entier
-	pixelD est un entier
+	pixelA        est un entier
+	pixelB        est un entier
+	pixelC        est un entier
+	pixelD        est un entier
 
 	// Portion : départ droite (90,50), arrivée haut (50,10), bbox 100x100
 	// Sens trigonométrique (anti-horaire) couvre un quadrant ou les 3 autres
@@ -57,11 +57,11 @@ PROCEDURE PUBLIQUE scenario_portion_large_270_degres()
 FIN
 
 PROCEDURE PUBLIQUE scenario_portion_complete_360_degres()
-	img est un Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurCyan est un entier = RVB(0, 255, 255)
+	img            est un Image
+	couleurBlanc   est un entier = RVB(255, 255, 255)
+	couleurCyan    est un entier = RVB(0, 255, 255)
 	couleurMagenta est un entier = RVB(255, 0, 255)
-	pixelCentre est un entier
+	pixelCentre    est un entier
 
 	// Portion complète (360°) : départ = arrivée au même point (50,10)
 	// Doit se comporter comme dCercle (cercle plein), bbox 100x100
@@ -76,14 +76,14 @@ PROCEDURE PUBLIQUE scenario_portion_complete_360_degres()
 FIN
 
 PROCEDURE PUBLIQUE scenario_portion_avec_dStylo_contour_epais()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
 	couleurJaune est un entier = RVB(255, 255, 0)
-	couleurNoir est un entier = RVB(0, 0, 0)
-	pixelA est un entier
-	pixelB est un entier
-	pixelC est un entier
-	pixelD est un entier
+	couleurNoir  est un entier = RVB(0, 0, 0)
+	pixelA       est un entier
+	pixelB       est un entier
+	pixelC       est un entier
+	pixelD       est un entier
 
 	// Portion avec dStylo pour définir un contour épais (3 pixels)
 	// Demi-cercle, bbox 100x100, départ haut (50,10), arrivée bas (50,90)
@@ -106,7 +106,7 @@ FIN
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PRIVÉE scenario_edge_portion_zero_degre_arc_degenere()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
 	couleurRouge est un entier = RVB(255, 0, 0)
 
@@ -122,10 +122,10 @@ PROCEDURE PRIVÉE scenario_edge_portion_zero_degre_arc_degenere()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_portion_bbox_degeneree_largeur_nulle()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurVert est un entier = RVB(0, 255, 0)
-	pixelCentre est un entier
+	couleurVert  est un entier = RVB(0, 255, 0)
+	pixelCentre  est un entier
 
 	// Bbox dégénérée : largeur 0 (x1=x2=50) → portion non dessinable
 	// Image doit rester blanche (aucune portion tracée)
@@ -140,10 +140,10 @@ PROCEDURE PRIVÉE scenario_edge_portion_bbox_degeneree_largeur_nulle()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_portion_bbox_degeneree_hauteur_nulle()
-	img est un Image
+	img          est un Image
 	couleurBlanc est un entier = RVB(255, 255, 255)
-	couleurBleu est un entier = RVB(0, 0, 255)
-	pixelCentre est un entier
+	couleurBleu  est un entier = RVB(0, 0, 255)
+	pixelCentre  est un entier
 
 	// Bbox dégénérée : hauteur 0 (y1=y2=50) → portion non dessinable
 	// Image doit rester blanche (aucune portion tracée)

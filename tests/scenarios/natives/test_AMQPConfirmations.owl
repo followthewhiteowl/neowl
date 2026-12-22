@@ -7,7 +7,7 @@
 PROCEDURE PUBLIQUE scenario_confirmations_connexion_non_ouverte()
 	cnx est un amqpConnection
 	ErreurRAZ()
-	bOk est un booléen = AMQPConfirmations(cnx, Vrai)
+	bOk  est un booléen = AMQPConfirmations(cnx, Vrai)
 	bErr est un booléen = ErreurDétectée
 	dbgVérifieFaux(bOk, "AMQPConfirmations renvoie Faux sur une connexion non ouverte")
 	dbgVérifieVrai(bErr, "une erreur est posée sur une connexion non ouverte")
@@ -21,8 +21,8 @@ FIN
 PROCEDURE PUBLIQUE scenario_confirmations_actif_type_invalide()
 	cnx est un amqpConnection
 	ErreurRAZ()
-	bOk est un booléen = AMQPConfirmations(cnx, "pas-un-booléen")
-	bErr est un booléen = ErreurDétectée
+	bOk   est un booléen = AMQPConfirmations(cnx, "pas-un-booléen")
+	bErr  est un booléen = ErreurDétectée
 	sCode est une chaîne = ErreurInfo(errCode)
 	dbgVérifieFaux(bOk, "AMQPConfirmations refuse un drapeau qui n'est pas un booléen")
 	dbgVérifieVrai(bErr, "une erreur est posée sur un drapeau de mauvais type")
@@ -41,8 +41,8 @@ FIN
 PROCEDURE PUBLIQUE scenario_confirmations_desactivation_connexion_non_ouverte()
 	cnx est un amqpConnection
 	ErreurRAZ()
-	bOk est un booléen = AMQPConfirmations(cnx, Faux)
-	bErr est un booléen = ErreurDétectée
+	bOk   est un booléen = AMQPConfirmations(cnx, Faux)
+	bErr  est un booléen = ErreurDétectée
 	sCode est une chaîne = ErreurInfo(errCode)
 	dbgVérifieFaux(bOk, "AMQPConfirmations(Faux) renvoie Faux sur une connexion non ouverte")
 	dbgVérifieVrai(bErr, "une erreur est posée sur une connexion non ouverte")

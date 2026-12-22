@@ -6,8 +6,8 @@
 // d'itération est typée par inférence depuis le tableau (ici un entier).
 // Idiomatique pour appliquer un traitement uniforme à chaque élément.
 PROCEDURE scenario_parcours_tableau_basique()
-	tabNb est un tableau de entiers = [10, 20, 30]
-	nSomme est un entier = 0
+	tabNb  est un tableau de entiers = [10, 20, 30]
+	nSomme est un entier             = 0
 	POUR TOUT v DE tabNb
 		nSomme = nSomme + v
 	FIN
@@ -19,10 +19,10 @@ FIN
 // Le choix relève du style et du contexte de lecture
 // (« pour chaque élément », « pour tous les éléments »).
 PROCEDURE scenario_synonymes_tout_tous_chaque()
-	tabMots est un tableau de chaînes = ["alpha", "beta", "gamma"]
-	sConcatTout est une chaîne = ""
-	sConcatTous est une chaîne = ""
-	sConcatChaque est une chaîne = ""
+	tabMots       est un tableau de chaînes = ["alpha", "beta", "gamma"]
+	sConcatTout   est une chaîne            = ""
+	sConcatTous   est une chaîne            = ""
+	sConcatChaque est une chaîne            = ""
 
 	POUR TOUT s DE tabMots
 		sConcatTout = sConcatTout + s
@@ -46,7 +46,7 @@ FIN
 // lisibilité d'une boucle dont le sens importe au lecteur.
 PROCEDURE scenario_depuis_fin_parcours_inverse()
 	tabJours est un tableau de chaînes = ["lundi", "mardi", "mercredi"]
-	sOrdre est une chaîne = ""
+	sOrdre   est une chaîne            = ""
 	POUR TOUT j DE tabJours DepuisFin
 		sOrdre = sOrdre + j + "|"
 	FIN
@@ -60,7 +60,7 @@ FIN
 // CONTINUER FIN injecté en tête de body, sans avoir à l'écrire.
 PROCEDURE scenario_filtre_inline_avec()
 	tabTemperatures est un tableau de entiers = [12, 25, 18, 30, 22, 8]
-	nChaudes est un entier = 0
+	nChaudes        est un entier             = 0
 	POUR TOUT t DE tabTemperatures AVEC t > 20
 		nChaudes = nChaudes + 1
 	FIN
@@ -73,10 +73,10 @@ FIN
 // liste sérialisée (CSV inline, log à délimiteur, etc.). La variable
 // reçoit successivement chaque sous-chaîne entre séparateurs.
 PROCEDURE scenario_chaine_separee_par()
-	sListe est une chaîne = "rouge,vert,bleu"
-	nCouleurs est un entier = 0
+	sListe    est une chaîne = "rouge,vert,bleu"
+	nCouleurs est un entier  = 0
 	sDerniere est une chaîne = ""
-	POUR TOUTE chaîne sCouleur DE sListe SEPAREE par ","
+	POUR TOUTE chaîne sCouleur DE sListe SÉPARÉE PAR ","
 		nCouleurs = nCouleurs + 1
 		sDerniere = sCouleur
 	FIN
@@ -91,7 +91,7 @@ FIN
 // rapports d'erreur ou découpe contextuelle.
 PROCEDURE scenario_chaine_separee_trois_variables()
 	tabTraces est un tableau de chaînes
-	POUR TOUTE chaîne sc, nPos, nIdx DE "A.B.C" SEPAREE par "."
+	POUR TOUTE chaîne sc, nPos, nIdx DE "A.B.C" SÉPARÉE PAR "."
 		Ajoute(tabTraces, sc + "-" + nPos + "-" + nIdx)
 	FIN
 	dbgVérifieEgalité(tabTraces..Occurrence, 3, "Trois itérations sur A.B.C séparées par .")
@@ -105,7 +105,7 @@ FIN
 // variable reçoit l'index 1-based de chaque occurrence. Pratique pour
 // repérer tous les emplacements d'un délimiteur, d'un marqueur, etc.
 PROCEDURE scenario_position_occurrences()
-	sTexte est une chaîne = "a;b;c"
+	sTexte       est une chaîne            = "a;b;c"
 	tabPositions est un tableau de entiers
 	POUR TOUTE Position p DE ";" DANS sTexte
 		Ajoute(tabPositions, p)

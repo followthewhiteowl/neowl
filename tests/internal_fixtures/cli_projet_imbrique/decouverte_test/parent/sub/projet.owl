@@ -1,0 +1,7 @@
+// Frontière projet imbriquée — doit être une île isolée du
+// parent, jamais avalée par son scan récursif.
+AppSub est un Projet
+	PROPRIETES
+		Langues = [langueFrançais]
+	FIN
+FIN

@@ -25,9 +25,9 @@ FIN
 // La méthode fluente .Tanh() produit exactement le même résultat que la
 // native préfixée.
 PROCEDURE PUBLIQUE scenario_fluent_equivalent_natif()
-	m est une Matrice = [[1.0, -1.0]]
+	m          est une Matrice = [[1.0, -1.0]]
 	rViaFluent est une Matrice = m.Tanh()
-	rViaNatif est une Matrice = MatriceTanh(m)
+	rViaNatif  est une Matrice = MatriceTanh(m)
 	dbgVérifieVrai(Abs(rViaFluent[1][1] - rViaNatif[1][1]) < 0.0001, "m.Tanh()[1][1] == MatriceTanh(m)[1][1]")
 	dbgVérifieVrai(Abs(rViaFluent[1][2] - rViaNatif[1][2]) < 0.0001, "m.Tanh()[1][2] == MatriceTanh(m)[1][2]")
 FIN
@@ -36,8 +36,8 @@ FIN
 // Tanh est identique en français et en anglais : même nom de native et
 // même méthode fluente des deux côtés.
 PROCEDURE PUBLIQUE scenario_forme_identique_fr_en()
-	m est une Matrice = [[0.0]]
-	rNatif est une Matrice = MatriceTanh(m)
+	m       est une Matrice = [[0.0]]
+	rNatif  est une Matrice = MatriceTanh(m)
 	rFluent est une Matrice = m.Tanh()
 	dbgVérifieEgalité(rNatif[1][1], 0.0, "MatriceTanh([[0.0]])[1][1] = 0.0")
 	dbgVérifieEgalité(rFluent[1][1], 0.0, "m.Tanh()[1][1] = 0.0")

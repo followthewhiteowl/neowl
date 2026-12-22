@@ -5,7 +5,7 @@
 // Cas A : lecture d'un octet valide dans un buffer.
 PROCEDURE PUBLIQUE scenario_lecture_base()
 	buf est un buffer = "ABC"
-	n est un entier = BufferLitOctet(buf, 1)
+	n   est un entier = BufferLitOctet(buf, 1)
 	dbgVérifieEgalité(n, 65, "premier octet de 'ABC' = 65 (code ASCII de 'A')")
 FIN
 
@@ -13,7 +13,7 @@ FIN
 // Cas B : lecture du dernier octet d'un buffer.
 PROCEDURE PUBLIQUE scenario_lecture_dernier()
 	buf est un buffer = "ABC"
-	n est un entier = BufferLitOctet(buf, 3)
+	n   est un entier = BufferLitOctet(buf, 3)
 	dbgVérifieEgalité(n, 67, "troisième octet de 'ABC' = 67 (code ASCII de 'C')")
 FIN
 
@@ -21,8 +21,8 @@ FIN
 // Cas C : position hors buffer — erreur runtime.
 PROCEDURE PUBLIQUE scenario_position_hors_buffer()
 	ErreurRAZ()
-	buf est un buffer = "ABC"
-	n est un entier = BufferLitOctet(buf, 10)
+	buf  est un buffer  = "ABC"
+	n    est un entier  = BufferLitOctet(buf, 10)
 	bErr est un booléen = ErreurDétectée
 	dbgVérifieVrai(bErr, "position 10 hors buffer de 3 octets lève erreur")
 FIN
@@ -43,7 +43,7 @@ FIN
 // Cas E : forme EN (bilingue) — BufferReadByte.
 PROCEDURE PUBLIQUE scenario_bilingue_en()
 	buf est un buffer = "Z"
-	n est un entier = BufferReadByte(buf, 1)
+	n   est un entier = BufferReadByte(buf, 1)
 	dbgVérifieEgalité(n, 90, "BufferReadByte (EN) = 90 (code ASCII de 'Z')")
 FIN
 
@@ -51,7 +51,7 @@ FIN
 // Cas F : forme fluent FR — buf.LitOctet(position).
 PROCEDURE PUBLIQUE scenario_fluent_fr()
 	buf est un buffer = "A"
-	n est un entier = buf.LitOctet(1)
+	n   est un entier = buf.LitOctet(1)
 	dbgVérifieEgalité(n, 65, "fluent buf.LitOctet(1) = 65")
 FIN
 
@@ -59,7 +59,7 @@ FIN
 // Cas G : forme fluent EN — buf.ReadByte(position).
 PROCEDURE PUBLIQUE scenario_fluent_en()
 	buf est un buffer = "A"
-	n est un entier = buf.ReadByte(1)
+	n   est un entier = buf.ReadByte(1)
 	dbgVérifieEgalité(n, 65, "fluent buf.ReadByte(1) = 65")
 FIN
 
@@ -67,8 +67,8 @@ FIN
 // Edge case : position 0 (invalide, 1-based) — erreur runtime.
 PROCEDURE PRIVÉE scenario_edge_position_zero()
 	ErreurRAZ()
-	buf est un buffer = "ABC"
-	n est un entier = BufferLitOctet(buf, 0)
+	buf  est un buffer  = "ABC"
+	n    est un entier  = BufferLitOctet(buf, 0)
 	bErr est un booléen = ErreurDétectée
 	dbgVérifieVrai(bErr, "position 0 invalide (1-based) lève erreur")
 FIN
@@ -77,8 +77,8 @@ FIN
 // Edge case : position négative — erreur runtime.
 PROCEDURE PRIVÉE scenario_edge_position_negative()
 	ErreurRAZ()
-	buf est un buffer = "ABC"
-	n est un entier = BufferLitOctet(buf,-1)
+	buf  est un buffer  = "ABC"
+	n    est un entier  = BufferLitOctet(buf, -1)
 	bErr est un booléen = ErreurDétectée
 	dbgVérifieVrai(bErr, "position négative lève erreur")
 FIN
@@ -87,8 +87,8 @@ FIN
 // Edge case : buffer vide — toute position lève erreur.
 PROCEDURE PRIVÉE scenario_edge_buffer_vide()
 	ErreurRAZ()
-	buf est un buffer = ""
-	n est un entier = BufferLitOctet(buf, 1)
+	buf  est un buffer  = ""
+	n    est un entier  = BufferLitOctet(buf, 1)
 	bErr est un booléen = ErreurDétectée
 	dbgVérifieVrai(bErr, "lecture dans buffer vide lève erreur")
 FIN

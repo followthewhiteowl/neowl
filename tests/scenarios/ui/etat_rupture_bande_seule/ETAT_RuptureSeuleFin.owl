@@ -1,0 +1,39 @@
+// Etat voisin — ressource pour test_etat_rupture_bande_seule.owl.
+// Une rupture programmée peut n'exister que par sa bande FinDeRupture :
+// quand aucun DébutDeRupture n'est déclaré, le hook ValeurDeRupture est
+// porté par la bande FinDeRupture elle-même.
+
+ETAT_RuptureSeuleFin est un État
+	PROPRIETES
+		Format      = formatA4
+		Orientation = orientPortrait
+	FIN
+
+	sGroupePrec    est une chaîne = ""
+	sGroupeCourant est une chaîne = ""
+
+	ligne est un Corps
+		callback_bande("corps")
+	FIN
+
+	// La seule bande déclarée est Fin : la mise à jour de la valeur
+	// précédente ne peut donc pas être portée par son body (il ne s'exécute
+	// qu'à la fermeture d'un groupe, jamais à la toute première ouverture).
+	// Elle est faite depuis Lecture, juste après chaque rendu de Corps.
+	finGroupe est une FinDeRupture "Groupe"
+		PROCEDURE ValeurDeRupture() : booléen
+			RENVOYER sGroupeCourant <> sGroupePrec
+		FIN
+		callback_bande("fin_groupe:" + sGroupePrec)
+	FIN
+
+	PROCEDURE Lecture()
+		sGroupeCourant = "A"
+		iImprimeBloc("ligne")
+		sGroupePrec = sGroupeCourant
+
+		sGroupeCourant = "B"
+		iImprimeBloc("ligne")
+		sGroupePrec = sGroupeCourant
+	FIN
+FIN

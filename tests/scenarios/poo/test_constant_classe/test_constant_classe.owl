@@ -1,3 +1,4 @@
+// fmt-check: skip — ce test prouve l'insensibilité casse/accent au runtime ; ses identifiants sont volontairement non-canon, les canoniser effacerait l'intention du test (Règle 2).
 // @sujet : Constantes de classe — valeurs immuables accessibles sans instance
 // @resume : Une classe peut declarer des constantes via le bloc CONSTANT. Ces valeurs sont immuables, attachees a la classe (pas a une instance), accessibles via le nom de la classe (cClasse.CONSTANTE). Publiques par defaut.
 

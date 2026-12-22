@@ -1,0 +1,30 @@
+// Fenêtre voisine — ressource pour test_champ_agenda_style_montage.owl.
+//
+// Le styleAgenda est posé sur le Champ Agenda dans le TOP-LEVEL de la fenêtre,
+// AVANT que le widget n'existe : la surcharge ne vit alors que dans le modèle
+// du champ, et c'est au montage qu'elle doit être poussée vers le widget réel
+// (même mécanique que le sync mode/position de champ_agenda_sync_montage).
+
+FEN_AgendaStyleMontage est une Fenêtre
+	PROPRIETES
+		Titre       = "Agenda style monté"
+		Disposition = dispLibre
+		Largeur     = 640
+		Hauteur     = 460
+	FIN
+
+	AGE_StyleMontage est un Champ Agenda
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 600
+			Hauteur = 400
+		FIN
+	FIN
+
+	STY_Montage est un styleAgenda
+	STY_Montage..Entête..Hauteur          = 80
+	STY_Montage..Entête..LargeurGouttière = 70
+	STY_Montage..Carte..Arrondi           = 2
+	AGE_StyleMontage..Style               = STY_Montage
+FIN

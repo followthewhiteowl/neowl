@@ -1190,6 +1190,12 @@ typedef struct ObjClass {
     Table staticFields;      /*  : membres GLOBAL (un exemplaire
                               * par classe, accessible cClasse.nom sans
                               * instance — pas copies dans les instances). */
+    Table autoMembers;       /*  : membres-objets non-nullable a
+                              * constructeur par defaut. cle = nom du membre
+                              * (ObjString), valeur = nom de la classe a
+                              * instancier (ObjString). Construits a la
+                              * creation du porteur (avant le constructeur),
+                              * jamais copies tels quels dans les instances. */
     Table interfaces;        /*  : set des interfaces implementees par
                               * cette classe (cle = nom d'interface ObjString,
                               * valeur = NIL_VAL, juste un set). Peuplee par

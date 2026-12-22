@@ -1,0 +1,44 @@
+// @sujet : fRelativise
+// @résumé : Construit le chemin relatif d'un fichier par rapport à un répertoire de référence, par simple calcul sur les chaînes (aucun accès disque). Par défaut (frelTout) les remontées ".." sont autorisées quand le fichier est en dehors de la référence ; avec frelSousRépertoireUniquement le fichier doit être contenu sous la référence, sinon son chemin d'origine est renvoyé inchangé. Les séparateurs du résultat sont ici ramenés en style Unix pour une comparaison indépendante de la plateforme.
+
+
+// Cas A : fichier contenu sous la référence — préfixe "." et descente dans les sous-dossiers.
+PROCEDURE PUBLIQUE scenario_frel_sous_reference()
+	rel est une chaîne = fSéparateur(fRelativise("/projet/mod/sous/fichier.txt", "/projet/mod"), fSéparateurUnix)
+	dbgVérifieEgalité(rel, "./sous/fichier.txt", "le chemin descend depuis la référence avec un préfixe .")
+FIN
+
+
+// Cas B : fichier hors de la référence — remontées ".." puis redescente (mode par défaut frelTout).
+PROCEDURE PUBLIQUE scenario_frel_hors_reference_remonte()
+	rel est une chaîne = fSéparateur(fRelativise("/projet/modA/sous/fichier.txt", "/projet/modB"), fSéparateurUnix)
+	dbgVérifieEgalité(rel, "../modA/sous/fichier.txt", "une remontée .. puis redescente vers le fichier")
+FIN
+
+
+// Cas C : exemple canon avec lettre de lecteur — même disque, fichier sous la référence.
+PROCEDURE PUBLIQUE scenario_frel_lettre_lecteur()
+	rel est une chaîne = fSéparateur(fRelativise("c:\rep1\rep2\rep3\fichier.txt", "c:\rep1\rep2"), fSéparateurUnix)
+	dbgVérifieEgalité(rel, "./rep3/fichier.txt", "chemin relatif sous la référence sur le même disque")
+FIN
+
+
+// Cas D : mode frelSousRépertoireUniquement, fichier réellement contenu — chemin relatif construit.
+PROCEDURE PUBLIQUE scenario_frel_sous_rep_uniquement_ok()
+	rel est une chaîne = fSéparateur(fRelativise("/projet/mod/sous/fichier.txt", "/projet/mod", frelSousRépertoireUniquement), fSéparateurUnix)
+	dbgVérifieEgalité(rel, "./sous/fichier.txt", "fichier sous la référence : chemin relatif construit")
+FIN
+
+
+// Cas E : mode frelSousRépertoireUniquement, fichier HORS de la référence — chemin d'origine renvoyé inchangé.
+PROCEDURE PUBLIQUE scenario_frel_sous_rep_uniquement_echec()
+	rel est une chaîne = fSéparateur(fRelativise("/projet/modA/sous/fichier.txt", "/projet/modB", frelSousRépertoireUniquement), fSéparateurUnix)
+	dbgVérifieEgalité(rel, "/projet/modA/sous/fichier.txt", "hors référence en mode sous-répertoire : chemin d'origine inchangé")
+FIN
+
+
+// Cas limite : disques différents — le chemin relatif ne peut pas être construit, chemin d'origine renvoyé.
+PROCEDURE PRIVÉE scenario_frel_edge_disques_differents()
+	rel est une chaîne = fSéparateur(fRelativise("d:\a\b\fichier.txt", "c:\a"), fSéparateurUnix)
+	dbgVérifieEgalité(rel, "d:/a/b/fichier.txt", "disques distincts : aucun relatif possible, chemin d'origine")
+FIN

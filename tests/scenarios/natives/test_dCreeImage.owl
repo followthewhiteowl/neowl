@@ -6,7 +6,7 @@
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PUBLIQUE scenario_creation_nominal()
-	img est une Image
+	img          est une Image
 	couleurRouge est un entier
 
 	couleurRouge = RVB(255, 0, 0)
@@ -22,8 +22,8 @@ PROCEDURE PUBLIQUE scenario_creation_nominal()
 FIN
 
 PROCEDURE PUBLIQUE scenario_creation_couleur_fond()
-	img est une Image
-	couleurVert est un entier
+	img              est une Image
+	couleurVert      est un entier
 	couleurDominante est un entier
 
 	couleurVert = RVB(0, 255, 0)
@@ -67,7 +67,7 @@ PROCEDURE PRIVÉE scenario_edge_dimensions_minimales()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_couleur_par_defaut_blanc()
-	img est une Image
+	img              est une Image
 	couleurDominante est un entier
 
 	// Si on omet la couleur (défaut: Blanc selon registry), elle doit être Blanc
@@ -80,7 +80,7 @@ FIN
 
 PROCEDURE PRIVÉE scenario_edge_dimensions_asymetriques()
 	imgHorizontale est une Image
-	imgVerticale est une Image
+	imgVerticale   est une Image
 
 	// Créer des images très asymétriques (1x100, 100x1)
 	imgHorizontale = dCréeImage(100, 1, Noir)
@@ -93,7 +93,7 @@ PROCEDURE PRIVÉE scenario_edge_dimensions_asymetriques()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_couleur_noire()
-	img est une Image
+	img              est une Image
 	couleurDominante est un entier
 
 	// Créer une image avec fond noir explicite

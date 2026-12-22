@@ -16,9 +16,9 @@ FIN
 // La méthode fluente .ReLU() produit exactement le même résultat que la
 // native préfixée.
 PROCEDURE PUBLIQUE scenario_fluent_equivalent_natif()
-	v est un Vecteur = [-3.0, 5.0]
+	v          est un Vecteur = [-3.0, 5.0]
 	rViaFluent est un Vecteur = v.ReLU()
-	rViaNatif est un Vecteur = VecteurReLU(v)
+	rViaNatif  est un Vecteur = VecteurReLU(v)
 	dbgVérifieEgalité(rViaFluent[1], rViaNatif[1], "v.ReLU()[1] == VecteurReLU(v)[1]")
 	dbgVérifieEgalité(rViaFluent[2], rViaNatif[2], "v.ReLU()[2] == VecteurReLU(v)[2]")
 FIN
@@ -27,8 +27,8 @@ FIN
 // ReLU est identique en français et en anglais : même nom de native et
 // même méthode fluente des deux côtés.
 PROCEDURE PUBLIQUE scenario_forme_identique_fr_en()
-	v est un Vecteur = [-2.0, 4.0]
-	rNatif est un Vecteur = VecteurReLU(v)
+	v       est un Vecteur = [-2.0, 4.0]
+	rNatif  est un Vecteur = VecteurReLU(v)
 	rFluent est un Vecteur = v.ReLU()
 	dbgVérifieEgalité(rNatif[1], 0.0, "VecteurReLU(v)[1] = 0.0")
 	dbgVérifieEgalité(rFluent[2], 4.0, "v.ReLU()[2] = 4.0")
@@ -38,7 +38,7 @@ FIN
 // Sur un Vecteur entièrement négatif, ReLU produit un Vecteur de même
 // taille, entièrement nul.
 PROCEDURE PRIVÉE scenario_edge_tout_negatif()
-	v est un Vecteur = [-1.0,-5.0,-100.0]
+	v est un Vecteur = [-1.0, -5.0, -100.0]
 	r est un Vecteur = VecteurReLU(v)
 	dbgVérifieEgalité(r[1], 0.0, "ReLU(-1.0) = 0.0")
 	dbgVérifieEgalité(r[2], 0.0, "ReLU(-5.0) = 0.0")

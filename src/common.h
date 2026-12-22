@@ -16,10 +16,10 @@
 /* #define DEBUG_STRESS_GC */
 /* #define DEBUG_LOG_GC */
 
-#define OWL_VERSION "1.12.0"
-#define OWL_NEXT_VERSION "1.13.0"
+#define OWL_VERSION "1.13.0"
+#define OWL_NEXT_VERSION "1.14.0"
 #define OWL_VERSION_MAJOR 1
-#define OWL_VERSION_MINOR 12
+#define OWL_VERSION_MINOR 13
 
 /* Maximum number of local variables in a scope */
 #define UINT8_COUNT (UINT8_MAX + 1)

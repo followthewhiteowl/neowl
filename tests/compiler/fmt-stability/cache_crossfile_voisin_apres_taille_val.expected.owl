@@ -1,0 +1,19 @@
+// Champs utilisateur homonymes de fonctions natives, en minuscules, dans un
+// fichier distinct du corpus. Verrou de non contamination d'un cache de
+// resolution eventuel : si le fichier
+// cache_crossfile_native_premier_taille.owl a deja fait resoudre "taille"
+// vers la fonction native dans le meme processus, ces champs doivent quand
+// meme rester proteges a leur propre graphie, jamais forces vers la casse
+// native.
+
+MaFiche est une Structure
+	taille est un entier
+	val    est un entier
+FIN
+
+PROCEDURE TestChampsUtilisateurApresAppelNatif()
+	f est une MaFiche
+	f.taille = 180
+	f.val    = 3
+	Trace(f.taille, f.val)
+FIN

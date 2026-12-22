@@ -4,32 +4,32 @@
 
 // .Somme() additionne tous les éléments du Vecteur.
 PROCEDURE PUBLIQUE scenario_somme()
-	v est un Vecteur = [3.0, 1.0, 2.0]
-	nSomme est un réel = v.Somme()
+	v      est un Vecteur = [3.0, 1.0, 2.0]
+	nSomme est un réel    = v.Somme()
 	dbgVérifieEgalité(nSomme, 6.0, "3.0 + 1.0 + 2.0 = 6.0")
 FIN
 
 
 // .Moyenne() divise la somme des éléments par leur nombre.
 PROCEDURE PUBLIQUE scenario_moyenne()
-	v est un Vecteur = [3.0, 1.0, 2.0]
-	nMoyenne est un réel = v.Moyenne()
+	v        est un Vecteur = [3.0, 1.0, 2.0]
+	nMoyenne est un réel    = v.Moyenne()
 	dbgVérifieEgalité(nMoyenne, 2.0, "(3.0 + 1.0 + 2.0) / 3 = 2.0")
 FIN
 
 
 // .Min() renvoie la plus petite valeur du Vecteur.
 PROCEDURE PUBLIQUE scenario_min()
-	v est un Vecteur = [3.0, 1.0, 2.0]
-	nMin est un réel = v.Min()
+	v    est un Vecteur = [3.0, 1.0, 2.0]
+	nMin est un réel    = v.Min()
 	dbgVérifieEgalité(nMin, 1.0, "Min([3, 1, 2]) = 1.0")
 FIN
 
 
 // .Max() renvoie la plus grande valeur du Vecteur.
 PROCEDURE PUBLIQUE scenario_max()
-	v est un Vecteur = [3.0, 1.0, 2.0]
-	nMax est un réel = v.Max()
+	v    est un Vecteur = [3.0, 1.0, 2.0]
+	nMax est un réel    = v.Max()
 	dbgVérifieEgalité(nMax, 3.0, "Max([3, 1, 2]) = 3.0")
 FIN
 
@@ -37,8 +37,8 @@ FIN
 // .ArgMax() renvoie l'indice (base 1) de la plus grande valeur, pas la
 // valeur elle-même.
 PROCEDURE PUBLIQUE scenario_argmax_indice_base_un()
-	v est un Vecteur = [3.0, 1.0, 2.0]
-	nArgMax est un entier = v.ArgMax()
+	v       est un Vecteur = [3.0, 1.0, 2.0]
+	nArgMax est un entier  = v.ArgMax()
 	dbgVérifieEgalité(nArgMax, 1, "L'indice de la plus grande valeur (3.0) est 1")
 FIN
 
@@ -46,9 +46,9 @@ FIN
 // Les formes anglaises .Sum() / .Average() désignent les mêmes réductions
 // que .Somme() / .Moyenne().
 PROCEDURE PUBLIQUE scenario_formes_anglaises_somme_moyenne()
-	v est un Vecteur = [3.0, 1.0, 2.0]
-	nSumEN est un réel = v.Sum()
-	nAverageEN est un réel = v.Average()
+	v          est un Vecteur = [3.0, 1.0, 2.0]
+	nSumEN     est un réel    = v.Sum()
+	nAverageEN est un réel    = v.Average()
 	dbgVérifieEgalité(nSumEN, 6.0, "v.Sum() = 6.0")
 	dbgVérifieEgalité(nAverageEN, 2.0, "v.Average() = 2.0")
 FIN
@@ -65,8 +65,8 @@ FIN
 // L'indice renvoyé par .ArgMax() pointe la deuxième occurrence si le
 // maximum apparaît plusieurs fois : la première occurrence gagne.
 PROCEDURE PRIVÉE scenario_edge_argmax_premiere_occurrence_ex_aequo()
-	v est un Vecteur = [5.0, 9.0, 9.0, 2.0]
-	nArgMax est un entier = v.ArgMax()
+	v       est un Vecteur = [5.0, 9.0, 9.0, 2.0]
+	nArgMax est un entier  = v.ArgMax()
 	dbgVérifieEgalité(nArgMax, 2, "Premier maximum ex æquo (indice 2) gagne")
 FIN
 

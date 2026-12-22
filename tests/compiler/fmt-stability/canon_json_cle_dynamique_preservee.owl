@@ -1,0 +1,11 @@
+//  : une clé JSON dynamique (`doc.valeur`, `doc.val`) ne doit PAS être
+// canonisée contre le registry builtin, même si elle collisionne avec une
+// propriété (`..Valeur`) ou une méthode (`Val`) existante. Sur un JSON la
+// casse de la clé est observable (donnée sérialisée) : la canoniser corrompt
+// la sortie.
+
+doc est un JSON = ChaîneVersJSON("{}")
+doc.valeur = 9999.123456
+doc.val = 42
+
+sRes est une chaîne = JSONVersChaîne(doc, psdMinifie)

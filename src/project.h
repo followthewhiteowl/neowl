@@ -62,17 +62,28 @@ const char* project_get_overlay(Project* project, const char* path);
 void project_init(Project* project);
 
 /* Discover all .owl files in dir recursively. Returns false on error.
- * project_discover skips test/tests subdirs (for run mode).
- * project_discover_ex lets you control that behavior. */
+ * project_discover skips test/tests subdirs (for run mode) et EXCLUT les
+ * frontieres de projet imbriquees (un sous-dossier qui porte son propre
+ * projet.owl/project.owl est une ile isolee, jamais avalee par le parent —
+ * modele projet d').
+ * project_discover_ex est l'entree du RUNNER DE TEST : elle N'EXCLUT PAS les
+ * frontieres imbriquees car `owl test` doit TROUVER les tests sous un projet
+ * imbrique (chaque test s'executant ensuite dans le contexte de SA propre
+ * frontiere). Elle laisse en plus controler skipTestDirs. */
 bool project_discover(Project* project, const char* dir);
 bool project_discover_ex(Project* project, const char* dir, bool skipTestDirs);
 
-/* Variante avec controle de la recursion. recursive=false => seul le
- * dossier `dir` est scanne, les sous-dossiers sont ignores (modes
- * script / point d'entree d'). recursive=true equivaut a
- * project_discover_ex. */
+/* Variante complete. recursive=false => seul le dossier `dir` est scanne, les
+ * sous-dossiers sont ignores (modes script / point d'entree d').
+ * excludeNestedProjects=true => en mode recursif, tout sous-dossier qui est
+ * lui-meme une racine de projet (porte projet.owl/project.owl) est saute : il
+ * appartient a une frontiere distincte et ne doit pas saigner dans le parent
+ * (serve/run/--check/openapi/fmt). false => on descend malgre tout (decouverte
+ * de tests du runner, cf. project_discover_ex). La racine du scan (`dir` du
+ * 1er appel) n'est jamais testee — seuls les sous-dossiers rencontres le sont. */
 bool project_discover_scoped(Project* project, const char* dir,
-                             bool skipTestDirs, bool recursive);
+                             bool skipTestDirs, bool recursive,
+                             bool excludeNestedProjects);
 
 /* ================================================================
  * FRONTIERE DE PROJET

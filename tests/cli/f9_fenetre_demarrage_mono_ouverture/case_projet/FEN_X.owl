@@ -1,0 +1,13 @@
+// Même fenêtre que case_fichier_avec_projet, exercée cette fois en lancement
+// PROJET (`owl <dossier>`). La fenêtre de démarrage désignée par projet.owl
+// l'ouvre exactement une fois (comportement projet inchangé).
+FEN_X est une Fenêtre
+	PROPRIETES
+		Titre = "demarrage"
+	FIN
+
+	PROCEDURE FinInitialisation()
+		Trace("OUVERTURE_MARQUEUR")
+		Ferme()
+	FIN
+FIN

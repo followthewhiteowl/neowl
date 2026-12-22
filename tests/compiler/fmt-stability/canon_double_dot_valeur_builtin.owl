@@ -1,0 +1,9 @@
+// Non-régression  : la propriété double-dot `..Valeur` d'un type
+// composé builtin (Chrono) reste canonisée contre le registry, quelle que
+// soit la casse d'origine. Seul le membre SINGLE-dot d'une clé dynamique
+// (JSON) échappe au canon builtin — la propriété double-dot d'un type
+// composé n'est jamais une clé dynamique, elle doit rester canonisée.
+
+c est un Chrono
+ChronoDébut(c)
+n est un entier = c..valeur

@@ -1,0 +1,53 @@
+// @sujet : chaîneMultilingue posée en enfant / attribut direct d'un HtmlNœud
+// @résumé : Un chaîneMultilingue renvoyé directement en position enfant (ou en valeur d'attribut) d'un HtmlNœud doit s'aplatir vers la langue active au rendu, comme n'importe quel texte — jamais un rendu vide silencieux.
+
+PROCEDURE PRIVÉE libelléHtmlNoeudMultilingue() : chaîneMultilingue
+	RENVOYER {langueFrançais: "Bonjour", langueAllemand: "Hallo", langueItalien: "Ciao"}
+FIN
+
+// Enfant direct : la multilingue posée telle quelle dans le tableau Enfants
+// doit se résoudre à la langue active (français par défaut), pas rendre vide.
+PROCEDURE PUBLIQUE scenario_enfant_direct_resout_langue_active()
+	nœud est un HtmlNœud = {Balise = p, Enfants = [libelléHtmlNoeudMultilingue()]}
+	dbgVérifieEgalité(HtmlNœudVersChaîne(nœud), "<p>Bonjour</p>", "multilingue en enfant direct résolue à la langue active")
+FIN
+
+// Valeur d'attribut : même littéral, posé cette fois comme valeur de
+// Attributs. Doit se résoudre pareillement, pas disparaître de l'attribut.
+PROCEDURE PUBLIQUE scenario_valeur_attribut_resout_langue_active()
+	nœud est un HtmlNœud = {Balise = p, Attributs = {"title": libelléHtmlNoeudMultilingue()}}
+	dbgVérifieEgalité(HtmlNœudVersChaîne(nœud), `<p title="Bonjour"></p>`, "multilingue en valeur d'attribut résolue à la langue active")
+FIN
+
+// Témoin : contournement actuel (variable chaîne intermédiaire) reste vert
+// avant et après le fix — non-régression du chemin qui marche déjà.
+PROCEDURE PUBLIQUE scenario_temoin_variable_chaine_intermediaire_fonctionne()
+	s    est une chaîne  = libelléHtmlNoeudMultilingue()
+	nœud est un HtmlNœud = {Balise = p, Enfants = [s]}
+	dbgVérifieEgalité(HtmlNœudVersChaîne(nœud), "<p>Bonjour</p>", "via variable chaîne intermédiaire, le rendu est déjà correct")
+FIN
+
+// Multi-langue : fixer la langue active à l'allemand prouve que la
+// résolution attendue suit la langue COURANTE, pas un fallback FR figé.
+PROCEDURE PUBLIQUE scenario_enfant_direct_resout_langue_active_allemand()
+	Langue(langueAllemand)
+	nœud est un HtmlNœud = {Balise = p, Enfants = [libelléHtmlNoeudMultilingue()]}
+	dbgVérifieEgalité(HtmlNœudVersChaîne(nœud), "<p>Hallo</p>", "multilingue en enfant direct résolue à la langue active allemande")
+
+	Langue(langueFrançais) // restore
+FIN
+
+// Non-régression : un enfant chaîne simple (non multilingue) continue de
+// se rendre tel quel.
+PROCEDURE PUBLIQUE scenario_non_regression_enfant_chaine_simple()
+	nœud est un HtmlNœud = {Balise = p, Enfants = ["Bonjour"]}
+	dbgVérifieEgalité(HtmlNœudVersChaîne(nœud), "<p>Bonjour</p>", "enfant chaîne simple inchangé")
+FIN
+
+// Non-régression : un enfant HtmlNœud imbriqué continue de se rendre
+// tel quel, mélangé à du texte.
+PROCEDURE PUBLIQUE scenario_non_regression_enfant_noeud_imbrique()
+	nEnfant est un HtmlNœud = {Balise = b, Enfants = ["Alice"]}
+	nParent est un HtmlNœud = {Balise = p, Enfants = ["Bonjour ", nEnfant, " !"]}
+	dbgVérifieEgalité(HtmlNœudVersChaîne(nParent), "<p>Bonjour <b>Alice</b> !</p>", "enfant nœud imbriqué inchangé")
+FIN

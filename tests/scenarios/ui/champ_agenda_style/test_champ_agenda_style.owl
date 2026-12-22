@@ -1,0 +1,159 @@
+// @sujet : styleAgenda, Agenda..Style
+// @résumé : le descripteur styleAgenda personnalise l'apparence d'un Champ
+// Agenda via 5 sous-éléments — Grille, Entête, Carte, CarteSélectionnée et
+// Aperçu — posé par affectation à Agenda..Style.
+//
+// Ressource DSL : FEN_AgendaStyle.owl (voisin).
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_style_agenda_sous_elements_se_declarent_et_se_relisent()
+	STY_Agenda est un styleAgenda
+
+	STY_Agenda..Grille..CouleurGouttiere      = GrisClair
+	STY_Agenda..Grille..CouleurFond           = Blanc
+	STY_Agenda..Grille..CouleurHorsPlage      = GrisClair
+	STY_Agenda..Grille..DébutPlage            = 480
+	STY_Agenda..Grille..FinPlage              = 1080
+	STY_Agenda..Grille..CouleurTraitHeure     = GrisFoncé
+	STY_Agenda..Grille..CouleurTraitDemiHeure = GrisClair
+	STY_Agenda..Grille..CouleurTraitColonne   = GrisClair
+
+	STY_Agenda..Entête..CouleurJour           = GrisFoncé
+	STY_Agenda..Entête..CouleurDate           = Noir
+	STY_Agenda..Entête..CouleurFondAujourdhui = JauneClair
+	STY_Agenda..Entête..CouleurAujourdhui     = Bleu
+	STY_Agenda..Entête..Hauteur               = 72
+	STY_Agenda..Entête..LargeurGouttière      = 64
+	STY_Agenda..Entête..CouleurHeure          = GrisFoncé
+
+	STY_Agenda..Carte..CouleurFond       = Blanc
+	STY_Agenda..Carte..CouleurBordure    = GrisFoncé
+	STY_Agenda..Carte..Arrondi           = 10
+	STY_Agenda..Carte..CouleurAccent     = Bleu
+	STY_Agenda..Carte..CouleurTitre      = Noir
+	STY_Agenda..Carte..CouleurHeure      = GrisFoncé
+	STY_Agenda..Carte..PourcentageTeinte = 20
+
+	STY_Agenda..CarteSélectionnée..CouleurBordure = Rouge
+
+	STY_Agenda..Aperçu..CouleurFond    = BleuClair
+	STY_Agenda..Aperçu..CouleurBordure = Bleu
+	STY_Agenda..Aperçu..CouleurTexte   = Noir
+
+	dbgVérifieEgalité(STY_Agenda..Grille..CouleurGouttiere, GrisClair, "styleAgenda : Grille..CouleurGouttiere posée")
+	dbgVérifieEgalité(STY_Agenda..Grille..CouleurFond, Blanc, "styleAgenda : Grille..CouleurFond posée")
+	dbgVérifieEgalité(STY_Agenda..Grille..CouleurHorsPlage, GrisClair, "styleAgenda : Grille..CouleurHorsPlage posée")
+	dbgVérifieEgalité(STY_Agenda..Grille..DébutPlage, 480, "styleAgenda : Grille..DébutPlage posée")
+	dbgVérifieEgalité(STY_Agenda..Grille..FinPlage, 1080, "styleAgenda : Grille..FinPlage posée")
+	dbgVérifieEgalité(STY_Agenda..Grille..CouleurTraitHeure, GrisFoncé, "styleAgenda : Grille..CouleurTraitHeure posée")
+	dbgVérifieEgalité(STY_Agenda..Grille..CouleurTraitDemiHeure, GrisClair, "styleAgenda : Grille..CouleurTraitDemiHeure posée")
+	dbgVérifieEgalité(STY_Agenda..Grille..CouleurTraitColonne, GrisClair, "styleAgenda : Grille..CouleurTraitColonne posée")
+
+	dbgVérifieEgalité(STY_Agenda..Entête..CouleurJour, GrisFoncé, "styleAgenda : Entête..CouleurJour posée")
+	dbgVérifieEgalité(STY_Agenda..Entête..CouleurDate, Noir, "styleAgenda : Entête..CouleurDate posée")
+	dbgVérifieEgalité(STY_Agenda..Entête..CouleurFondAujourdhui, JauneClair, "styleAgenda : Entête..CouleurFondAujourdhui posée")
+	dbgVérifieEgalité(STY_Agenda..Entête..CouleurAujourdhui, Bleu, "styleAgenda : Entête..CouleurAujourdhui posée")
+	dbgVérifieEgalité(STY_Agenda..Entête..Hauteur, 72, "styleAgenda : Entête..Hauteur posée")
+	dbgVérifieEgalité(STY_Agenda..Entête..LargeurGouttière, 64, "styleAgenda : Entête..LargeurGouttière posée")
+	dbgVérifieEgalité(STY_Agenda..Entête..CouleurHeure, GrisFoncé, "styleAgenda : Entête..CouleurHeure posée")
+
+	dbgVérifieEgalité(STY_Agenda..Carte..CouleurFond, Blanc, "styleAgenda : Carte..CouleurFond posée")
+	dbgVérifieEgalité(STY_Agenda..Carte..CouleurBordure, GrisFoncé, "styleAgenda : Carte..CouleurBordure posée")
+	dbgVérifieEgalité(STY_Agenda..Carte..Arrondi, 10, "styleAgenda : Carte..Arrondi posée")
+	dbgVérifieEgalité(STY_Agenda..Carte..CouleurAccent, Bleu, "styleAgenda : Carte..CouleurAccent posée")
+	dbgVérifieEgalité(STY_Agenda..Carte..CouleurTitre, Noir, "styleAgenda : Carte..CouleurTitre posée")
+	dbgVérifieEgalité(STY_Agenda..Carte..CouleurHeure, GrisFoncé, "styleAgenda : Carte..CouleurHeure posée")
+	dbgVérifieEgalité(STY_Agenda..Carte..PourcentageTeinte, 20, "styleAgenda : Carte..PourcentageTeinte posée")
+
+	dbgVérifieEgalité(STY_Agenda..CarteSélectionnée..CouleurBordure, Rouge, "styleAgenda : CarteSélectionnée..CouleurBordure posée")
+
+	dbgVérifieEgalité(STY_Agenda..Aperçu..CouleurFond, BleuClair, "styleAgenda : Aperçu..CouleurFond posée")
+	dbgVérifieEgalité(STY_Agenda..Aperçu..CouleurBordure, Bleu, "styleAgenda : Aperçu..CouleurBordure posée")
+	dbgVérifieEgalité(STY_Agenda..Aperçu..CouleurTexte, Noir, "styleAgenda : Aperçu..CouleurTexte posée")
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_style_agenda_applique_au_champ_et_round_trip()
+	STY_Agenda est un styleAgenda
+	STY_Agenda..Carte..Arrondi = 10
+
+	Ouvre(FEN_AgendaStyle)
+	AGE_Style..Style = STY_Agenda
+	dbgVérifieVrai(Vrai, "styleAgenda appliqué à Agenda..Style sans crash")
+
+	AGE_Style..Style..Carte..Arrondi = 3
+	dbgVérifieEgalité(AGE_Style..Style..Carte..Arrondi, 3, "Agenda..Style..Carte..Arrondi round-trip")
+
+	AGE_Style..Style..Entête..Hauteur = 80
+	dbgVérifieEgalité(AGE_Style..Style..Entête..Hauteur, 80, "Agenda..Style..Entête..Hauteur round-trip")
+
+	AGE_Style..Style..CarteSélectionnée..CouleurBordure = Vert
+	dbgVérifieEgalité(AGE_Style..Style..CarteSélectionnée..CouleurBordure, Vert, "Agenda..Style..CarteSélectionnée..CouleurBordure round-trip")
+
+	Ferme(FEN_AgendaStyle)
+FIN
+
+
+// Formes EN : styleAgenda (type racine Agenda ⇄ Organizer, cf. Champ
+// Organizer), ses sous-éléments et leurs propriétés mirrorent leur alias
+// anglais.
+PROCEDURE PUBLIQUE scenario_style_agenda_bilingue()
+	styA est un organizerStyle
+
+	styA..Grid..GutterColor         = LightGray
+	styA..Grid..RangeStart          = 480
+	styA..Grid..RangeEnd            = 1080
+	styA..Header..DayColor          = DarkGray
+	styA..Header..Height            = 72
+	styA..Card..CornerRadius        = 10
+	styA..Card..AccentColor         = Blue
+	styA..SelectedCard..BorderColor = Red
+	styA..Preview..BackgroundColor  = LightBlue
+
+	dbgCheckEqual(styA..Grid..GutterColor, LightGray, "styleAgenda EN : Grid..GutterColor posée")
+	dbgCheckEqual(styA..Grid..RangeStart, 480, "styleAgenda EN : Grid..RangeStart posée")
+	dbgCheckEqual(styA..Grid..RangeEnd, 1080, "styleAgenda EN : Grid..RangeEnd posée")
+	dbgCheckEqual(styA..Header..DayColor, DarkGray, "styleAgenda EN : Header..DayColor posée")
+	dbgCheckEqual(styA..Header..Height, 72, "styleAgenda EN : Header..Height posée")
+	dbgCheckEqual(styA..Card..CornerRadius, 10, "styleAgenda EN : Card..CornerRadius posée")
+	dbgCheckEqual(styA..Card..AccentColor, Blue, "styleAgenda EN : Card..AccentColor posée")
+	dbgCheckEqual(styA..SelectedCard..BorderColor, Red, "styleAgenda EN : SelectedCard..BorderColor posée")
+	dbgCheckEqual(styA..Preview..BackgroundColor, LightBlue, "styleAgenda EN : Preview..BackgroundColor posée")
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Une instance fraîche, sans aucune propriété posée, ne doit pas crasher à la
+// lecture : chaque sous-élément reste accessible avec ses défauts.
+PROCEDURE PRIVÉE scenario_edge_style_agenda_instance_neuve_lecture_sans_crash()
+	STY_Neuf est un styleAgenda
+
+	dbgVérifieVrai(Vrai, "styleAgenda neuf : Grille accessible sans crash")
+	Trace(STY_Neuf..Grille..CouleurFond)
+	Trace(STY_Neuf..Entête..CouleurJour)
+	Trace(STY_Neuf..Carte..CouleurAccent)
+	Trace(STY_Neuf..CarteSélectionnée..CouleurBordure)
+	Trace(STY_Neuf..Aperçu..CouleurFond)
+	dbgVérifieVrai(Vrai, "styleAgenda neuf : tous les sous-éléments lus sans crash")
+FIN
+
+
+// Le round-trip CarteSélectionnée passe aussi par le champ, pas seulement
+// par le descripteur autonome.
+PROCEDURE PRIVÉE scenario_edge_style_agenda_carte_selectionnee_round_trip_sur_champ()
+	STY_Agenda est un styleAgenda
+
+	Ouvre(FEN_AgendaStyle)
+	AGE_Style..Style = STY_Agenda
+
+	AGE_Style..Style..CarteSélectionnée..CouleurBordure = JauneFoncé
+	dbgVérifieEgalité(AGE_Style..Style..CarteSélectionnée..CouleurBordure, JauneFoncé, "Agenda..Style..CarteSélectionnée..CouleurBordure round-trip")
+
+	Ferme(FEN_AgendaStyle)
+FIN

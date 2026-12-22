@@ -1,0 +1,27 @@
+// Fenêtre voisine — ressource de non-régression pour
+// test_champ_agenda_premier_jour_montage.owl.
+//
+// Aucun premier jour n'est posé : le défaut (LUNDI) doit être conservé. En vue
+// semaine, la première colonne démarre au lundi de la semaine ancrée.
+
+FEN_AgendaPremierJourDefaut est une Fenêtre
+	PROPRIETES
+		Titre       = "Agenda premier jour défaut"
+		Disposition = dispLibre
+		Largeur     = 640
+		Hauteur     = 460
+	FIN
+
+	AGE_Defaut est un Champ Agenda
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 600
+			Hauteur = 400
+		FIN
+	FIN
+
+	// 2026-06-17 est un mercredi ; le lundi de sa semaine est le 2026-06-15.
+	AgendaChangeMode(AGE_Defaut, agzSemaine)
+	AgendaPosition(AGE_Defaut, "20260617")
+FIN

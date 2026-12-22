@@ -33,6 +33,8 @@ typedef enum {
     OWL_ETAT_BLOCK_BASPAGE,     /* BasDePage      — chaque page */
     OWL_ETAT_BLOCK_FINDOC,      /* FinDeDocument  — 1x a la fin */
     OWL_ETAT_BLOCK_ITERATION,   /* Iteration      — bloc libre, appele via iImprimeBloc */
+    OWL_ETAT_BLOCK_DEBUT_RUPTURE, /* DebutDeRupture — ouverture d'un groupe de rupture programmee */
+    OWL_ETAT_BLOCK_FIN_RUPTURE,   /* FinDeRupture   — fermeture d'un groupe de rupture programmee */
 } OwlEtatBlockKind;
 
 /* Resolve "EnTeteDocument" / "Corps" / etc. -> kind. -1 si inconnu. */
@@ -65,6 +67,14 @@ typedef struct {
     bool*              controls_owned;
     int                control_count;
     int                control_capacity;
+    /*  — bandes de rupture programmee. rupture_name : nom de rupture
+     * (litteral chaine apres le genre de bande), NULL pour les blocs non-rupture.
+     * rupture_hook : procedure reservee ValeurDeRupture() : booleen portee par
+     * la bande (NULL si absente). Le moteur appelle ce hook avant chaque Corps
+     * pour decider d'une rupture. ObjFunction GC-managee, marquee par
+     * mark_etat_decl. */
+    char*              rupture_name;
+    ObjFunction*       rupture_hook;
     int                line;
 } OwlEtatBlockDecl;
 

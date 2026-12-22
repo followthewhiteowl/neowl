@@ -1,0 +1,11 @@
+// Ce fichier n'appelle que des fonctions natives, deja ecrites dans leur
+// forme canonique, en position d'appel. Le formateur ne doit RIEN y
+// changer — meme si un fichier voisin du meme projet declare, en
+// minuscules, des variables globales homonymes de ces memes fonctions.
+
+PROCEDURE TestAppelsNatifsCrossFichier()
+	n1 est un entier  = Taille("bonjour")
+	n2 est un entier  = Val("123")
+	s1 est une chaîne = Age("1980-05-15")
+	Trace(n1, n2, s1)
+FIN

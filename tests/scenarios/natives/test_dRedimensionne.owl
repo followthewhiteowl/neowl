@@ -6,9 +6,9 @@
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PUBLIQUE scenario_redimension_agrandissement_simple()
-	img est une Image
-	couleurRouge est un entier = RVB(255, 0, 0)
-	ok est un booléen
+	img          est une Image
+	couleurRouge est un entier  = RVB(255, 0, 0)
+	ok           est un booléen
 
 	// Créer une image 50x50 pixels, la redimensionner à 100x100 (zoom 2x)
 	img = dCréeImage(50, 50, couleurRouge)
@@ -20,9 +20,9 @@ PROCEDURE PUBLIQUE scenario_redimension_agrandissement_simple()
 FIN
 
 PROCEDURE PUBLIQUE scenario_redimension_reduction()
-	img est une Image
-	couleurVert est un entier = RVB(0, 255, 0)
-	ok est un booléen
+	img         est une Image
+	couleurVert est un entier  = RVB(0, 255, 0)
+	ok          est un booléen
 
 	// Créer une image 100x80 pixels, la réduire à 50x40 (réduction 0.5x)
 	img = dCréeImage(100, 80, couleurVert)
@@ -34,9 +34,9 @@ PROCEDURE PUBLIQUE scenario_redimension_reduction()
 FIN
 
 PROCEDURE PUBLIQUE scenario_redimension_no_op_dimensions_identiques()
-	img est une Image
-	couleurBleu est un entier = RVB(0, 0, 255)
-	ok est un booléen
+	img         est une Image
+	couleurBleu est un entier  = RVB(0, 0, 255)
+	ok          est un booléen
 
 	// Redimensionner à la même taille (no-op : 60x60 → 60x60)
 	img = dCréeImage(60, 60, couleurBleu)
@@ -48,9 +48,9 @@ PROCEDURE PUBLIQUE scenario_redimension_no_op_dimensions_identiques()
 FIN
 
 PROCEDURE PUBLIQUE scenario_redimension_options_drHomothetique_drHauteQualite()
-	img est une Image
-	couleurCyan est un entier = RVB(0, 255, 255)
-	ok est un booléen
+	img         est une Image
+	couleurCyan est un entier  = RVB(0, 255, 255)
+	ok          est un booléen
 
 	// Options : drHomothétique préserve proportions, drHauteQualité améliore rendu
 	// Combiner les deux pour réduction 150x100 → 60x60 (homothétique + interpolation bilinéaire)
@@ -67,9 +67,9 @@ FIN
 // ════════════════════════════════════════════════════════════════════════════════════
 
 PROCEDURE PRIVÉE scenario_edge_redimension_dimensions_zero()
-	img est une Image
-	couleurGris est un entier = RVB(128, 128, 128)
-	ok est un booléen
+	img         est une Image
+	couleurGris est un entier  = RVB(128, 128, 128)
+	ok          est un booléen
 
 	// Tenter de redimensionner à 0x0 (invalide)
 	img = dCréeImage(50, 50, couleurGris)
@@ -82,9 +82,9 @@ PROCEDURE PRIVÉE scenario_edge_redimension_dimensions_zero()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_redimension_dimension_zero_partielle()
-	img est une Image
-	couleurOrange est un entier = RVB(255, 165, 0)
-	ok est un booléen
+	img           est une Image
+	couleurOrange est un entier  = RVB(255, 165, 0)
+	ok            est un booléen
 
 	// Largeur 0 (invalide), hauteur valide → échec
 	img = dCréeImage(50, 50, couleurOrange)
@@ -99,7 +99,7 @@ FIN
 
 PROCEDURE PRIVÉE scenario_edge_image_non_initialisee()
 	imgInvalide est une Image
-	ok est un booléen
+	ok          est un booléen
 
 	// Tenter de redimensionner une image non initialisée (Valide = Faux)
 	ok = dRedimensionne(imgInvalide, 100, 100)
@@ -108,9 +108,9 @@ PROCEDURE PRIVÉE scenario_edge_image_non_initialisee()
 FIN
 
 PROCEDURE PRIVÉE scenario_edge_redimension_1x1_pixel()
-	img est une Image
-	couleurBlanc est un entier = RVB(255, 255, 255)
-	ok est un booléen
+	img          est une Image
+	couleurBlanc est un entier  = RVB(255, 255, 255)
+	ok           est un booléen
 
 	// Réduire image 100x100 à 1x1 pixel (cas limite minimal)
 	img = dCréeImage(100, 100, couleurBlanc)

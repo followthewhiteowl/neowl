@@ -56,18 +56,18 @@ PROCEDURE PUBLIQUE scenario_cosinus_deux_epoques_trajectoire_exacte()
 	mon.AjouteCoucheDense(1, 1)
 
 	valW0 est une Matrice = mon.Poids(1)..Valeur
-	valB0 est un Vecteur = mon.Biais(1)..Valeur
-	w0 est un réel = valW0[1][1]
-	b0 est un réel = valB0[1]
+	valB0 est un Vecteur  = mon.Biais(1)..Valeur
+	w0    est un réel     = valW0[1][1]
+	b0    est un réel     = valB0[1]
 
 	// Deux échantillons, un seul mini-lot par époque (lot plein = 2). Le
 	// modèle ne peut PAS ajuster une droite sur deux points en un pas : le
 	// gradient de l'époque 1 reste franc, ce qui rend le demi-pas cosinus
 	// distinguable d'un pas plein (garde anti-convergence-triviale).
 	matX est une Matrice = [[1.0], [2.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[2.0], [1.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	taux est un réel = 0.05
 
@@ -82,39 +82,39 @@ PROCEDURE PUBLIQUE scenario_cosinus_deux_epoques_trajectoire_exacte()
 	mon.Entraîne(tX, tY, opts)
 
 	// Époque 0 (taux plein) : forward manuel avec (w0, b0) pour g0.
-	matW0 est une Matrice = [[w0]]
-	vecB0 est un Vecteur = [b0]
-	tW0 est un Tenseur = Tenseur(matW0)
-	tb0 est un Tenseur = Tenseur(vecB0)
-	sortie0 est un Tenseur = tX.ProduitMatriciel(tW0)
-	sortie0b est un Tenseur = sortie0 + tb0
-	perte0 est un Tenseur = sortie0b.ErreurQuadratique(tY)
+	matW0    est une Matrice = [[w0]]
+	vecB0    est un Vecteur  = [b0]
+	tW0      est un Tenseur  = Tenseur(matW0)
+	tb0      est un Tenseur  = Tenseur(vecB0)
+	sortie0  est un Tenseur  = tX.ProduitMatriciel(tW0)
+	sortie0b est un Tenseur  = sortie0 + tb0
+	perte0   est un Tenseur  = sortie0b.ErreurQuadratique(tY)
 	perte0.Rétropropage()
 	g0w est un réel = tW0..Gradient[1][1]
 	g0b est un réel = tb0..Gradient[1]
 
 	lr0 est un réel = taux
-	w1 est un réel = w0 - lr0 * g0w
-	b1 est un réel = b0 - lr0 * g0b
+	w1  est un réel = w0 - lr0 * g0w
+	b1  est un réel = b0 - lr0 * g0b
 
 	// Époque 1 (demi-taux) : forward manuel avec (w1, b1) pour g1.
-	matW1 est une Matrice = [[w1]]
-	vecB1 est un Vecteur = [b1]
-	tW1 est un Tenseur = Tenseur(matW1)
-	tb1 est un Tenseur = Tenseur(vecB1)
-	sortie1 est un Tenseur = tX.ProduitMatriciel(tW1)
-	sortie1b est un Tenseur = sortie1 + tb1
-	perte1 est un Tenseur = sortie1b.ErreurQuadratique(tY)
+	matW1    est une Matrice = [[w1]]
+	vecB1    est un Vecteur  = [b1]
+	tW1      est un Tenseur  = Tenseur(matW1)
+	tb1      est un Tenseur  = Tenseur(vecB1)
+	sortie1  est un Tenseur  = tX.ProduitMatriciel(tW1)
+	sortie1b est un Tenseur  = sortie1 + tb1
+	perte1   est un Tenseur  = sortie1b.ErreurQuadratique(tY)
 	perte1.Rétropropage()
 	g1w est un réel = tW1..Gradient[1][1]
 	g1b est un réel = tb1..Gradient[1]
 
 	lr1 est un réel = taux * 0.5
-	w2 est un réel = w1 - lr1 * g1w
-	b2 est un réel = b1 - lr1 * g1b
+	w2  est un réel = w1 - lr1 * g1w
+	b2  est un réel = b1 - lr1 * g1b
 
 	valWfin est une Matrice = mon.Poids(1)..Valeur
-	valBfin est un Vecteur = mon.Biais(1)..Valeur
+	valBfin est un Vecteur  = mon.Biais(1)..Valeur
 
 	dbgVérifieVrai(Abs(valWfin[1][1] - w2) < 0.000001, "cosinus : poids final = trajectoire à taux décroissant (e0 plein, e1 demi)")
 	dbgVérifieVrai(Abs(valBfin[1] - b2) < 0.000001, "cosinus : biais final = trajectoire à taux décroissant")
@@ -134,26 +134,26 @@ PROCEDURE PUBLIQUE scenario_weight_decay_sgd_un_pas()
 	mon.AjouteCoucheDense(1, 1)
 
 	valW0 est une Matrice = mon.Poids(1)..Valeur
-	valB0 est un Vecteur = mon.Biais(1)..Valeur
-	w0 est un réel = valW0[1][1]
-	b0 est un réel = valB0[1]
+	valB0 est un Vecteur  = mon.Biais(1)..Valeur
+	w0    est un réel     = valW0[1][1]
+	b0    est un réel     = valB0[1]
 
 	matX est une Matrice = [[2.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[1.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
-	taux est un réel = 0.1
+	taux   est un réel = 0.1
 	lambda est un réel = 0.5
 
 	// Gradient brut par forward indépendant.
-	matW0 est une Matrice = [[w0]]
-	vecB0 est un Vecteur = [b0]
-	tW0 est un Tenseur = Tenseur(matW0)
-	tb0 est un Tenseur = Tenseur(vecB0)
-	sortie est un Tenseur = tX.ProduitMatriciel(tW0)
-	sortieb est un Tenseur = sortie + tb0
-	perte est un Tenseur = sortieb.ErreurQuadratique(tY)
+	matW0   est une Matrice = [[w0]]
+	vecB0   est un Vecteur  = [b0]
+	tW0     est un Tenseur  = Tenseur(matW0)
+	tb0     est un Tenseur  = Tenseur(vecB0)
+	sortie  est un Tenseur  = tX.ProduitMatriciel(tW0)
+	sortieb est un Tenseur  = sortie + tb0
+	perte   est un Tenseur  = sortieb.ErreurQuadratique(tY)
 	perte.Rétropropage()
 	gw est un réel = tW0..Gradient[1][1]
 	gb est un réel = tb0..Gradient[1]
@@ -172,7 +172,7 @@ PROCEDURE PUBLIQUE scenario_weight_decay_sgd_un_pas()
 	bAttendu est un réel = b0 - taux * (gb + lambda * b0)
 
 	valWfin est une Matrice = mon.Poids(1)..Valeur
-	valBfin est un Vecteur = mon.Biais(1)..Valeur
+	valBfin est un Vecteur  = mon.Biais(1)..Valeur
 
 	dbgVérifieVrai(Abs(valWfin[1][1] - wAttendu) < 0.000001, "SGD weight decay : w' = w − taux·(g + λ·w)")
 	dbgVérifieVrai(Abs(valBfin[1] - bAttendu) < 0.000001, "SGD weight decay : biais mis à jour avec le terme λ·b")
@@ -191,26 +191,26 @@ PROCEDURE PUBLIQUE scenario_weight_decay_adam_un_pas()
 	mon.AjouteCoucheDense(1, 1)
 
 	valW0 est une Matrice = mon.Poids(1)..Valeur
-	valB0 est un Vecteur = mon.Biais(1)..Valeur
-	w0 est un réel = valW0[1][1]
-	b0 est un réel = valB0[1]
+	valB0 est un Vecteur  = mon.Biais(1)..Valeur
+	w0    est un réel     = valW0[1][1]
+	b0    est un réel     = valB0[1]
 
 	matX est une Matrice = [[2.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[1.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
-	taux est un réel = 0.1
+	taux   est un réel = 0.1
 	lambda est un réel = 0.5
-	eps est un réel = 0.00000001
+	eps    est un réel = 0.00000001
 
-	matW0 est une Matrice = [[w0]]
-	vecB0 est un Vecteur = [b0]
-	tW0 est un Tenseur = Tenseur(matW0)
-	tb0 est un Tenseur = Tenseur(vecB0)
-	sortie est un Tenseur = tX.ProduitMatriciel(tW0)
-	sortieb est un Tenseur = sortie + tb0
-	perte est un Tenseur = sortieb.ErreurQuadratique(tY)
+	matW0   est une Matrice = [[w0]]
+	vecB0   est un Vecteur  = [b0]
+	tW0     est un Tenseur  = Tenseur(matW0)
+	tb0     est un Tenseur  = Tenseur(vecB0)
+	sortie  est un Tenseur  = tX.ProduitMatriciel(tW0)
+	sortieb est un Tenseur  = sortie + tb0
+	perte   est un Tenseur  = sortieb.ErreurQuadratique(tY)
 	perte.Rétropropage()
 	gw est un réel = tW0..Gradient[1][1]
 	gb est un réel = tb0..Gradient[1]
@@ -225,13 +225,13 @@ PROCEDURE PUBLIQUE scenario_weight_decay_adam_un_pas()
 
 	mon.Entraîne(tX, tY, opts)
 
-	geW est un réel = gw + lambda * w0
-	geB est un réel = gb + lambda * b0
+	geW      est un réel = gw + lambda * w0
+	geB      est un réel = gb + lambda * b0
 	wAttendu est un réel = w0 - taux * geW / (Abs(geW) + eps)
 	bAttendu est un réel = b0 - taux * geB / (Abs(geB) + eps)
 
 	valWfin est une Matrice = mon.Poids(1)..Valeur
-	valBfin est un Vecteur = mon.Biais(1)..Valeur
+	valBfin est un Vecteur  = mon.Biais(1)..Valeur
 
 	dbgVérifieVrai(Abs(valWfin[1][1] - wAttendu) < 0.000001, "Adam weight decay : ge = g + λ·w dans la formule Adam simplifiée")
 	dbgVérifieVrai(Abs(valBfin[1] - bAttendu) < 0.000001, "Adam weight decay : biais mis à jour avec ge = g + λ·b")
@@ -245,23 +245,23 @@ PROCEDURE PRIVÉE scenario_edge_weight_decay_zero_egale_sans()
 	mon.AjouteCoucheDense(1, 1)
 
 	valW0 est une Matrice = mon.Poids(1)..Valeur
-	w0 est un réel = valW0[1][1]
-	b0 est un réel = mon.Biais(1)..Valeur[1]
+	w0    est un réel     = valW0[1][1]
+	b0    est un réel     = mon.Biais(1)..Valeur[1]
 
 	matX est une Matrice = [[2.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 	matY est une Matrice = [[1.0]]
-	tY est un Tenseur = Tenseur(matY)
+	tY   est un Tenseur  = Tenseur(matY)
 
 	taux est un réel = 0.1
 
-	matW0 est une Matrice = [[w0]]
-	vecB0 est un Vecteur = [b0]
-	tW0 est un Tenseur = Tenseur(matW0)
-	tb0 est un Tenseur = Tenseur(vecB0)
-	sortie est un Tenseur = tX.ProduitMatriciel(tW0)
-	sortieb est un Tenseur = sortie + tb0
-	perte est un Tenseur = sortieb.ErreurQuadratique(tY)
+	matW0   est une Matrice = [[w0]]
+	vecB0   est un Vecteur  = [b0]
+	tW0     est un Tenseur  = Tenseur(matW0)
+	tb0     est un Tenseur  = Tenseur(vecB0)
+	sortie  est un Tenseur  = tX.ProduitMatriciel(tW0)
+	sortieb est un Tenseur  = sortie + tb0
+	perte   est un Tenseur  = sortieb.ErreurQuadratique(tY)
 	perte.Rétropropage()
 	gw est un réel = tW0..Gradient[1][1]
 
@@ -275,7 +275,7 @@ PROCEDURE PRIVÉE scenario_edge_weight_decay_zero_egale_sans()
 
 	mon.Entraîne(tX, tY, opts)
 
-	wAttendu est un réel = w0 - taux * gw
-	valWfin est une Matrice = mon.Poids(1)..Valeur
+	wAttendu est un réel     = w0 - taux * gw
+	valWfin  est une Matrice = mon.Poids(1)..Valeur
 	dbgVérifieVrai(Abs(valWfin[1][1] - wAttendu) < 0.000001, "λ=0 : mise à jour = w − taux·g (aucun terme L2)")
 FIN

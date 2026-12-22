@@ -1,0 +1,32 @@
+// Etat voisin — ressource pour test_etat_rupture_bande_seule.owl.
+// Une rupture programmée peut n'exister que par sa bande DébutDeRupture :
+// aucune FinDeRupture appariée n'est requise.
+
+ETAT_RuptureSeuleDebut est un État
+	PROPRIETES
+		Format      = formatA4
+		Orientation = orientPortrait
+	FIN
+
+	sGroupePrec    est une chaîne = ""
+	sGroupeCourant est une chaîne = ""
+
+	debGroupe est un DébutDeRupture "Groupe"
+		PROCEDURE ValeurDeRupture() : booléen
+			RENVOYER sGroupeCourant <> sGroupePrec
+		FIN
+		callback_bande("debut_groupe:" + sGroupeCourant)
+		sGroupePrec = sGroupeCourant
+	FIN
+
+	ligne est un Corps
+		callback_bande("corps")
+	FIN
+
+	PROCEDURE Lecture()
+		sGroupeCourant = "A"
+		iImprimeBloc("ligne")
+		sGroupeCourant = "B"
+		iImprimeBloc("ligne")
+	FIN
+FIN

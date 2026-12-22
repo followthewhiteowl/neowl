@@ -1,0 +1,21 @@
+// Compile-time error (RED pré-implémentation — ) : une bande
+// DébutDeRupture doit être déclarée AVANT le Corps qu'elle encadre. Ici
+// elle est déclarée APRÈS : l'imbrication autour du Corps est rompue, et
+// l'ordre d'émission devient silencieusement incohérent avec l'intention.
+//
+// Oracle aspirationnel : à la date de dépôt de cette fixture, l'ordre
+// lexical des bandes de rupture n'a aucune incidence compile-time (modèle
+// permissif) — la sortie réelle de --check aujourd'hui est "errors":[]
+// (compile OK, aucune erreur). Une fois la validation d'agencement
+// implémentée, régénérer ce snapshot via --check pour verrouiller le
+// message canon définitif.
+ETAT_RuptureDebutApresCorps est un État
+	corps est un Corps
+	FIN
+
+	debGroupe est un DébutDeRupture "Groupe"
+		PROCEDURE ValeurDeRupture() : booléen
+			RENVOYER Vrai
+		FIN
+	FIN
+FIN

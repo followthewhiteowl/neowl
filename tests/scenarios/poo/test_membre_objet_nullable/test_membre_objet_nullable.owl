@@ -1,0 +1,20 @@
+// @sujet : Classe — membre-objet <nullable>, pas d'auto-instanciation
+// @resume : Un membre-objet declare avec le marqueur <nullable> reste Null
+// a la construction du porteur (contrairement a un membre-objet
+// non-nullable qui s'auto-instancie). La construction explicite reste
+// possible ensuite.
+
+// Cas 1 : le membre nullable reste Null sans affectation explicite.
+PROCEDURE PUBLIQUE scenario_membre_objet_nullable_reste_null()
+	o est un XzBoite()
+
+	dbgVérifieVrai(o.GadgetEstNull(), "membre-objet <nullable> reste Null a la construction, pas d'auto-instanciation")
+FIN
+
+// Cas 2 : construction explicite ulterieure du membre nullable.
+PROCEDURE PUBLIQUE scenario_membre_objet_nullable_construction_explicite()
+	o est un XzBoite()
+	o.ConstruitGadget()
+
+	dbgVérifieEgalité(o.LitSerieGadget(), 7, "membre-objet <nullable> instanciable explicitement apres construction")
+FIN

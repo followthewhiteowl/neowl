@@ -1,13 +1,14 @@
+// fmt-check: skip — membres d'enum résolus en cross-fichier (cCompte.owl voisin) : la casse canon dépend du contexte du dossier, hors portée du gate intra-fichier. Déjà canon sous `owl fmt --check` (avec contexte).
 // Classe cCompte qui consomme l'enum Statut declaree dans Statut.owl
 cCompte est une Classe
 PUBLIC
 	eStatut est un Statut
-	
+
 	PROCEDURE Constructeur()
 		// Acces Enum.membre cross-fichier : bug actuel (compile error)
 		:eStatut = Statut.actif
 	FIN
-	
+
 	PROCEDURE Geler()
 		:eStatut = Statut.gele
 	FIN

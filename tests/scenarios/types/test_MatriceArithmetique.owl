@@ -5,8 +5,8 @@
 // Les opérateurs + - * / appliqués à deux Matrice de mêmes dimensions
 // opèrent élément par élément : le résultat est une nouvelle Matrice.
 PROCEDURE PUBLIQUE scenario_addition_element_par_element()
-	m1 est une Matrice = [[1.0, 2.0], [3.0, 4.0]]
-	m2 est une Matrice = [[5.0, 6.0], [7.0, 8.0]]
+	m1     est une Matrice = [[1.0, 2.0], [3.0, 4.0]]
+	m2     est une Matrice = [[5.0, 6.0], [7.0, 8.0]]
 	mSomme est une Matrice = m1 + m2
 	dbgVérifieEgalité(mSomme..Lignes, 2, "Addition élément-par-élément conserve le nombre de lignes")
 	dbgVérifieEgalité(mSomme..Colonnes, 2, "Addition élément-par-élément conserve le nombre de colonnes")
@@ -18,8 +18,8 @@ FIN
 
 
 PROCEDURE PUBLIQUE scenario_soustraction_element_par_element()
-	m1 est une Matrice = [[5.0, 6.0], [7.0, 8.0]]
-	m2 est une Matrice = [[1.0, 2.0], [3.0, 4.0]]
+	m1    est une Matrice = [[5.0, 6.0], [7.0, 8.0]]
+	m2    est une Matrice = [[1.0, 2.0], [3.0, 4.0]]
 	mDiff est une Matrice = m1 - m2
 	dbgVérifieEgalité(mDiff[1][1], 4.0, "5.0 - 1.0 = 4.0")
 	dbgVérifieEgalité(mDiff[1][2], 4.0, "6.0 - 2.0 = 4.0")
@@ -31,8 +31,8 @@ FIN
 // * est le produit élément-par-élément (Hadamard) — PAS le produit
 // matriciel, qui est une fonction nommée à part.
 PROCEDURE PUBLIQUE scenario_multiplication_element_par_element()
-	m1 est une Matrice = [[1.0, 2.0], [3.0, 4.0]]
-	m2 est une Matrice = [[5.0, 6.0], [7.0, 8.0]]
+	m1       est une Matrice = [[1.0, 2.0], [3.0, 4.0]]
+	m2       est une Matrice = [[5.0, 6.0], [7.0, 8.0]]
 	mProduit est une Matrice = m1 * m2
 	dbgVérifieEgalité(mProduit[1][1], 5.0, "1.0 * 5.0 = 5.0")
 	dbgVérifieEgalité(mProduit[1][2], 12.0, "2.0 * 6.0 = 12.0")
@@ -42,8 +42,8 @@ FIN
 
 
 PROCEDURE PUBLIQUE scenario_division_element_par_element()
-	m1 est une Matrice = [[4.0, 9.0], [6.0, 8.0]]
-	m2 est une Matrice = [[2.0, 3.0], [3.0, 2.0]]
+	m1        est une Matrice = [[4.0, 9.0], [6.0, 8.0]]
+	m2        est une Matrice = [[2.0, 3.0], [3.0, 2.0]]
 	mQuotient est une Matrice = m1 / m2
 	dbgVérifieEgalité(mQuotient[1][1], 2.0, "4.0 / 2.0 = 2.0")
 	dbgVérifieEgalité(mQuotient[1][2], 3.0, "9.0 / 3.0 = 3.0")
@@ -83,11 +83,11 @@ FIN
 // La négation unaire inverse le signe de chaque élément dans une nouvelle
 // Matrice.
 PROCEDURE PUBLIQUE scenario_negation_unaire()
-	m est une Matrice = [[1.0,-2.0], [3.0,-4.0]]
+	m    est une Matrice = [[1.0,-2.0], [3.0,-4.0]]
 	mNeg est une Matrice = -m
-	dbgVérifieEgalité(mNeg[1][1],-1.0, "-m : élément [1][1]")
+	dbgVérifieEgalité(mNeg[1][1], -1.0, "-m : élément [1][1]")
 	dbgVérifieEgalité(mNeg[1][2], 2.0, "-m : élément [1][2] (double négation)")
-	dbgVérifieEgalité(mNeg[2][1],-3.0, "-m : élément [2][1]")
+	dbgVérifieEgalité(mNeg[2][1], -3.0, "-m : élément [2][1]")
 	dbgVérifieEgalité(mNeg[2][2], 4.0, "-m : élément [2][2] (double négation)")
 FIN
 
@@ -98,20 +98,20 @@ PROCEDURE PUBLIQUE scenario_fluent_equivalent_operateurs()
 	m1 est une Matrice = [[1.0, 2.0], [3.0, 4.0]]
 	m2 est une Matrice = [[5.0, 6.0], [7.0, 8.0]]
 
-	mViaFluent est une Matrice = m1.Ajoute(m2)
+	mViaFluent    est une Matrice = m1.Ajoute(m2)
 	mViaOperateur est une Matrice = m1 + m2
 	dbgVérifieEgalité(mViaFluent[1][1], mViaOperateur[1][1], "m1.Ajoute(m2) == m1 + m2 : élément [1][1]")
 	dbgVérifieEgalité(mViaFluent[2][2], mViaOperateur[2][2], "m1.Ajoute(m2) == m1 + m2 : élément [2][2]")
 
-	mSoustraitFluent est une Matrice = m2.Soustrait(m1)
+	mSoustraitFluent    est une Matrice = m2.Soustrait(m1)
 	mSoustraitOperateur est une Matrice = m2 - m1
 	dbgVérifieEgalité(mSoustraitFluent[1][1], mSoustraitOperateur[1][1], "m2.Soustrait(m1) == m2 - m1")
 
-	mMultiplieFluent est une Matrice = m1.Multiplie(m2)
+	mMultiplieFluent    est une Matrice = m1.Multiplie(m2)
 	mMultiplieOperateur est une Matrice = m1 * m2
 	dbgVérifieEgalité(mMultiplieFluent[1][1], mMultiplieOperateur[1][1], "m1.Multiplie(m2) == m1 * m2")
 
-	mDiviseFluent est une Matrice = m2.Divise(m1)
+	mDiviseFluent    est une Matrice = m2.Divise(m1)
 	mDiviseOperateur est une Matrice = m2 / m1
 	dbgVérifieEgalité(mDiviseFluent[1][1], mDiviseOperateur[1][1], "m2.Divise(m1) == m2 / m1")
 FIN
@@ -157,8 +157,8 @@ FIN
 // Un opérande entier est coercé en réel avant l'opération, comme pour une
 // variable réelle affectée depuis un entier.
 PROCEDURE PUBLIQUE scenario_coercion_entier_vers_reel()
-	m est une Matrice = [[1.0, 2.0], [3.0, 4.0]]
-	nFacteur est un entier = 2
+	m          est une Matrice = [[1.0, 2.0], [3.0, 4.0]]
+	nFacteur   est un entier   = 2
 	mMulEntier est une Matrice = m * nFacteur
 	dbgVérifieEgalité(mMulEntier[1][1], 2.0, "m * entier(2) coercé en réel : élément [1][1]")
 	dbgVérifieEgalité(mMulEntier[2][2], 8.0, "m * entier(2) coercé en réel : élément [2][2]")
@@ -172,7 +172,7 @@ FIN
 // exactement comme la division scalaire réelle par zéro — pas de Inf/NaN
 // silencieux.
 PROCEDURE PUBLIQUE scenario_division_par_zero_leve_exception()
-	m1 est une Matrice = [[4.0, 5.0], [6.0, 7.0]]
+	m1        est une Matrice = [[4.0, 5.0], [6.0, 7.0]]
 	mAvecZero est une Matrice = [[2.0, 0.0], [3.0, 1.0]]
 
 	capturé est une chaîne = ""
@@ -189,9 +189,9 @@ FIN
 // Un débordement multiplicatif produit Inf en silence, comme la
 // multiplication scalaire réelle qui déborde.
 PROCEDURE PUBLIQUE scenario_overflow_multiplicatif_infini()
-	m est une Matrice = [[1e308, 1.0], [1.0, 1.0]]
+	m               est une Matrice = [[1e308, 1.0], [1.0, 1.0]]
 	mMultiplicateur est une Matrice = [[10.0, 1.0], [1.0, 1.0]]
-	mRésultat est une Matrice = m * mMultiplicateur
+	mRésultat       est une Matrice = m * mMultiplicateur
 	dbgVérifieVrai(mRésultat[1][1] > 1.7976931348623157e308, "1e308 * 10.0 déborde vers Inf, sans exception")
 	dbgVérifieEgalité(mRésultat[1][2], 1.0, "1.0 * 1.0 reste inchangé, pas de débordement")
 FIN
@@ -247,8 +247,8 @@ FIN
 
 
 PROCEDURE PRIVÉE scenario_edge_operande_tableau_variable_refuse()
-	m est une Matrice = [[1.0, 2.0], [3.0, 4.0]]
-	tArr est un tableau = [[10.0, 10.0], [10.0, 10.0]]
+	m    est une Matrice = [[1.0, 2.0], [3.0, 4.0]]
+	tArr est un tableau  = [[10.0, 10.0], [10.0, 10.0]]
 
 	capturé est une chaîne = ""
 	QUAND EXCEPTION DANS

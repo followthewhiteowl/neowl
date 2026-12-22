@@ -1,0 +1,11 @@
+//  — projet script légitime : le top-level fait réellement quelque
+// chose et AUCUNE instance démarrable (Fenêtre / ServiceREST) n'est déclarée.
+// Aucun hint ne doit être émis (ce n'est pas un projet web/lourd sans point de
+// démarrage, juste un script).
+AppScriptPur est un Projet
+	PROPRIETES
+		Langues = [langueFrançais]
+	FIN
+
+	Trace("travail du script effectué")
+FIN

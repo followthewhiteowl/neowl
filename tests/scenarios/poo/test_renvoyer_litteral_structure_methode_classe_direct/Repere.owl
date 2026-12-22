@@ -1,0 +1,7 @@
+// Structure maison (non liée au HTML) utilisée pour confirmer que le bug
+// touche tout littéral composé en RENVOYER méthode de classe, pas
+// uniquement les types HTML.
+Repere est une Structure
+	X est un réel
+	Y est un réel
+FIN

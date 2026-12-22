@@ -40,12 +40,12 @@ FIN
 // gradient-check par différences finies, indépendante du chemin de backward
 // qu'elle vérifie (patron test_TenseurConvolution2DGroupe.owl).
 PROCEDURE PRIVÉE perteAddMergeDeuxBranches(tW1 est un Tenseur, tb1 est un Tenseur, tW2 est un Tenseur, tb2 est un Tenseur) : réel
-	tX est un Tenseur = entréeGradientCheckBranches()
-	tY est un Tenseur = cibleGradientCheckBranches()
-	tF est un Tenseur = tX.ProduitMatriciel(tW1) + tb1
-	tG est un Tenseur = tX.ProduitMatriciel(tW2) + tb2
+	tX      est un Tenseur = entréeGradientCheckBranches()
+	tY      est un Tenseur = cibleGradientCheckBranches()
+	tF      est un Tenseur = tX.ProduitMatriciel(tW1) + tb1
+	tG      est un Tenseur = tX.ProduitMatriciel(tW2) + tb2
 	tSortie est un Tenseur = tF + tG
-	tPerte est un Tenseur = tSortie.ErreurQuadratique(tY)
+	tPerte  est un Tenseur = tSortie.ErreurQuadratique(tY)
 	RENVOYER tPerte..Valeur[1]
 FIN
 
@@ -83,16 +83,16 @@ PROCEDURE PUBLIQUE scenario_residuel_identite_via_branches_egal_calcul_manuel()
 	tW est un Tenseur = mon.Poids(1)
 	tb est un Tenseur = mon.Biais(1)
 
-	x est un Tenseur = Tenseur([1.0,-2.0])
-	matX est une Matrice = [[1.0, -2.0]]
-	tX est un Tenseur = Tenseur(matX)
-	tF est un Tenseur = tX.ProduitMatriciel(tW) + tb
-	tManuel est un Tenseur = tF + tX
+	x       est un Tenseur  = Tenseur([1.0, -2.0])
+	matX    est une Matrice = [[1.0, -2.0]]
+	tX      est un Tenseur  = Tenseur(matX)
+	tF      est un Tenseur  = tX.ProduitMatriciel(tW) + tb
+	tManuel est un Tenseur  = tF + tX
 
 	sortie est un Tenseur = mon.Infère(x)
 
 	valManuel est une Matrice = tManuel..Valeur
-	valSortie est un Vecteur = sortie..Valeur
+	valSortie est un Vecteur  = sortie..Valeur
 
 	dbgVérifieEgalité(valSortie..Taille, 2, "le résiduel identité via branches préserve les dimensions : sortie de taille 2 comme l'entrée")
 	POUR i = 1 À 2
@@ -113,10 +113,10 @@ PROCEDURE PUBLIQUE scenario_formes_anglaises_residuel_identite_via_branches()
 	tW is a Tensor = mon.Weights(1)
 	tb is a Tensor = mon.Bias(1)
 
-	x is a Tensor = Tensor([1.0,-2.0])
-	matX is a Matrix = [[1.0, -2.0]]
-	tX is a Tensor = Tensor(matX)
-	tF is a Tensor = tX.ProduitMatriciel(tW) + tb
+	x       is a Tensor = Tensor([1.0, -2.0])
+	matX    is a Matrix = [[1.0, -2.0]]
+	tX      is a Tensor = Tensor(matX)
+	tF      is a Tensor = tX.ProduitMatriciel(tW) + tb
 	tManuel is a Tensor = tF + tX
 
 	sortie is a Tensor = mon.Infer(x)
@@ -160,8 +160,8 @@ PROCEDURE PUBLIQUE scenario_residuel_projection_via_branches_egal_calcul_manuel(
 	mon.AjouteCoucheNormalisationLot(4)
 	mon.FusionneParAddition()
 
-	tWF est un Tenseur = mon.Poids(1)
-	tbF est un Tenseur = mon.Biais(1)
+	tWF    est un Tenseur = mon.Poids(1)
+	tbF    est un Tenseur = mon.Biais(1)
 	tWProj est un Tenseur = mon.Poids(2)
 	tbProj est un Tenseur = mon.Biais(2)
 
@@ -171,23 +171,23 @@ PROCEDURE PUBLIQUE scenario_residuel_projection_via_branches_egal_calcul_manuel(
 	FIN
 	entrée est un Tenseur = Tenseur(brut).Redimensionne([1, 2, 4, 4])
 
-	tF est un Tenseur = entrée.Convolution2D(tWF, 1, 1) + tbF
+	tF        est un Tenseur = entrée.Convolution2D(tWF, 1, 1) + tbF
 	tProjConv est un Tenseur = entrée.Convolution2D(tWProj, 1, 0) + tbProj
 
 	// Normalisation de lot toute neuve, en inférence : y = x / racine(1+eps),
 	// IDENTIQUE sur chaque élément (échelle 1, décalage 0, moyenne mobile 0,
 	// variance mobile 1).
-	epsilon est un réel = 0.00001
-	facteur est un réel = 1.0 / Racine(1.0 + epsilon)
+	epsilon    est un réel             = 0.00001
+	facteur    est un réel             = 1.0 / Racine(1.0 + epsilon)
 	arrFacteur est un tableau de réels
 	POUR k = 1 À 64
 		arrFacteur.Ajoute(facteur)
 	FIN
 	tFacteur est un Tenseur = Tenseur(arrFacteur).Redimensionne([1, 4, 4, 4])
-	tProj est un Tenseur = tProjConv * tFacteur
+	tProj    est un Tenseur = tProjConv * tFacteur
 
 	tManuel est un Tenseur = tF + tProj
-	sortie est un Tenseur = mon.Infère(entrée)
+	sortie  est un Tenseur = mon.Infère(entrée)
 
 	dbgVérifieVrai(Abs(sortie..Valeur[1][1][1][1] - tManuel..Valeur[1][1][1][1]) < 0.0000001, "résiduel à projection (raccourci conv1x1+normalisation de lot) via branches = F(x)+projection(x) calculé à la main, coin [1][1][1][1]")
 	dbgVérifieVrai(Abs(sortie..Valeur[1][4][4][4] - tManuel..Valeur[1][4][4][4]) < 0.0000001, "résiduel à projection via branches = F(x)+projection(x) calculé à la main, coin [1][4][4][4]")
@@ -241,23 +241,23 @@ PROCEDURE PUBLIQUE scenario_gradient_addmerge_deux_branches_verifie_par_differen
 	valW2avant est une Matrice = tW2avant..Valeur
 	valW2après est une Matrice = tW2après..Valeur
 
-	tauxApprentissage est un réel = 0.1
+	tauxApprentissage   est un réel = 0.1
 	dW1AnalytiqueViaSGD est un réel = (valW1avant[1][1] - valW1après[1][1]) / tauxApprentissage
 	dW2AnalytiqueViaSGD est un réel = (valW2avant[1][1] - valW2après[1][1]) / tauxApprentissage
 
 	eps est un réel = 0.0001
 
-	tW1plus est un Tenseur = tW1avant + tenseurUnSeulÉlément2x2(1, 1, eps)
-	tW1moins est un Tenseur = tW1avant + tenseurUnSeulÉlément2x2(1, 1,-eps)
-	perteW1Plus est un réel = perteAddMergeDeuxBranches(tW1plus, tb1avant, tW2avant, tb2avant)
-	perteW1Moins est un réel = perteAddMergeDeuxBranches(tW1moins, tb1avant, tW2avant, tb2avant)
-	dW1Findiff est un réel = (perteW1Plus - perteW1Moins) / (2 * eps)
+	tW1plus      est un Tenseur = tW1avant + tenseurUnSeulÉlément2x2(1, 1, eps)
+	tW1moins     est un Tenseur = tW1avant + tenseurUnSeulÉlément2x2(1, 1, -eps)
+	perteW1Plus  est un réel    = perteAddMergeDeuxBranches(tW1plus, tb1avant, tW2avant, tb2avant)
+	perteW1Moins est un réel    = perteAddMergeDeuxBranches(tW1moins, tb1avant, tW2avant, tb2avant)
+	dW1Findiff   est un réel    = (perteW1Plus - perteW1Moins) / (2 * eps)
 
-	tW2plus est un Tenseur = tW2avant + tenseurUnSeulÉlément2x2(1, 1, eps)
-	tW2moins est un Tenseur = tW2avant + tenseurUnSeulÉlément2x2(1, 1,-eps)
-	perteW2Plus est un réel = perteAddMergeDeuxBranches(tW1avant, tb1avant, tW2plus, tb2avant)
-	perteW2Moins est un réel = perteAddMergeDeuxBranches(tW1avant, tb1avant, tW2moins, tb2avant)
-	dW2Findiff est un réel = (perteW2Plus - perteW2Moins) / (2 * eps)
+	tW2plus      est un Tenseur = tW2avant + tenseurUnSeulÉlément2x2(1, 1, eps)
+	tW2moins     est un Tenseur = tW2avant + tenseurUnSeulÉlément2x2(1, 1, -eps)
+	perteW2Plus  est un réel    = perteAddMergeDeuxBranches(tW1avant, tb1avant, tW2plus, tb2avant)
+	perteW2Moins est un réel    = perteAddMergeDeuxBranches(tW1avant, tb1avant, tW2moins, tb2avant)
+	dW2Findiff   est un réel    = (perteW2Plus - perteW2Moins) / (2 * eps)
 
 	tolérance est un réel = 0.001
 	dbgVérifieVrai(Abs(dW1AnalytiqueViaSGD - dW1Findiff) < tolérance, "branche 1 (F) : le gradient qui traverse FusionneParAddition() est proche des différences finies indépendantes")
@@ -294,7 +294,7 @@ PROCEDURE PUBLIQUE scenario_import_onnx_bloc_residuel_projection_egal_oracle()
 		FIN
 		entrée est un Tenseur = Tenseur(brut).Redimensionne([1, 2, 8, 8])
 
-		sortie est un Tenseur = mon.Infère(entrée)
+		sortie        est un Tenseur = mon.Infère(entrée)
 		bInfereEchoue est un booléen = ErreurDétectée
 		dbgVérifieVrai(PAS bInfereEchoue, "l'inférence d'un bloc résiduel à projection réussit (le raccourci convolué est câblé, pas mélangé avec le chemin principal)")
 
@@ -329,7 +329,7 @@ PROCEDURE PUBLIQUE scenario_load_onnx_projection_residual_block_infer_egale_orac
 		FIN
 		input is a Tensor = Tensor(raw).Redimensionne([1, 2, 8, 8])
 
-		output is a Tensor = mon.Infer(input)
+		output       is a Tensor  = mon.Infer(input)
 		bInferFailed is a boolean = ErrorOccurred
 		dbgCheckTrue(PAS bInferFailed, "inferring a projection-shortcut residual block succeeds (the convolved shortcut is wired, not mixed with the main path)")
 
@@ -369,7 +369,7 @@ PROCEDURE PUBLIQUE scenario_non_regression_import_residuel_identite_egal_oracle(
 		FIN
 		entrée est un Tenseur = Tenseur(brut).Redimensionne([1, 2, 8, 8])
 
-		sortie est un Tenseur = mon.Infère(entrée)
+		sortie        est un Tenseur = mon.Infère(entrée)
 		bInfereEchoue est un booléen = ErreurDétectée
 		dbgVérifieVrai(PAS bInfereEchoue, "l'inférence du bloc résiduel identité continue de réussir")
 

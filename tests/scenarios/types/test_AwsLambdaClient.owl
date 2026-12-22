@@ -37,7 +37,7 @@ FIN
 PROCEDURE PRIVÉE chargeDeTest() : JSON
 	charge est un JSON
 	charge.action = "ping"
-	charge.valeur = 42
+	charge.Valeur = 42
 	RENVOYER charge
 FIN
 
@@ -102,6 +102,90 @@ PROCEDURE PUBLIQUE scenario_invoque_reponse_json_decodee()
 
 	dbgVérifieEgalité(reponse.statusCode, 200, "corps de réponse décodé en JSON (champ statusCode)")
 	dbgVérifieEgalité(reponse.resultat, "ok", "corps de réponse décodé en JSON (champ resultat)")
+FIN
+
+
+// Défauts canon : un AwsLambdaClient fraîchement déclaré porte les champs
+// de timeout à 0 (non posé) — le défaut effectif de 20 s est porté par le
+// gabarit de requête, pas par le client (cf. scenario_defaut_effectif_sur_requete).
+PROCEDURE PUBLIQUE scenario_timeouts_defauts_client()
+	l est un AwsLambdaClient
+	dbgVérifieEgalité(l..TimeoutConnexion, 0, "non posé par défaut (0), pas 20000")
+	dbgVérifieEgalité(l..DuréeNonRéponse, 0, "non posé par défaut (0), pas 20000")
+FIN
+
+
+// Défaut effectif : un client nu (aucun timeout posé, ni sur lui ni sur la
+// session) invoque malgré tout une requête qui porte le plancher canon de
+// 20000 ms sur les deux champs — le gabarit httpRequête fait plancher.
+PROCEDURE PUBLIQUE scenario_defaut_effectif_sur_requete()
+	l est un AwsLambdaClient
+	l..Session = sessionDeTest()
+
+	l.Invoque("ma-fonction", chargeDeTest())
+
+	req est un httpRequête = MockDernierArgument(mockHttp, 1)
+
+	dbgVérifieEgalité(req..TimeoutConnexion, 20000, "défaut effectif sur la requête : 20000 ms (plancher du gabarit)")
+	dbgVérifieEgalité(req..DuréeNonRéponse, 20000, "défaut effectif sur la requête : 20000 ms (plancher du gabarit)")
+FIN
+
+
+// Timeouts distincts : poser ..TimeoutConnexion et ..DuréeNonRéponse sur le
+// client les transmet, indépendamment l'un de l'autre, à la requête signée
+// réellement déléguée à HTTPEnvoie (pas de fusion des deux valeurs).
+PROCEDURE PUBLIQUE scenario_invoque_timeouts_distincts_proteges()
+	l est un AwsLambdaClient
+	l..Session          = sessionDeTest()
+	l..TimeoutConnexion = 5000
+	l..DuréeNonRéponse  = 120000
+
+	l.Invoque("ma-fonction", chargeDeTest())
+
+	req est un httpRequête = MockDernierArgument(mockHttp, 1)
+
+	dbgVérifieEgalité(req..TimeoutConnexion, 5000, "TimeoutConnexion du client transmis tel quel à la requête signée")
+	dbgVérifieEgalité(req..DuréeNonRéponse, 120000, "DuréeNonRéponse du client transmise telle quelle, distincte de TimeoutConnexion")
+FIN
+
+
+// Héritage session : les timeouts posés SEULEMENT sur l'AWSSession (rien sur
+// le client) se retrouvent sur la requête invoquée.
+PROCEDURE PUBLIQUE scenario_heritage_timeouts_depuis_session()
+	sess est une AWSSession = sessionDeTest()
+	sess..TimeoutConnexion = 7000
+	sess..DuréeNonRéponse  = 90000
+
+	l est un AwsLambdaClient
+	l..Session = sess
+
+	l.Invoque("ma-fonction", chargeDeTest())
+
+	req est un httpRequête = MockDernierArgument(mockHttp, 1)
+
+	dbgVérifieEgalité(req..TimeoutConnexion, 7000, "TimeoutConnexion hérité de la session, aucun timeout posé sur le client")
+	dbgVérifieEgalité(req..DuréeNonRéponse, 90000, "DuréeNonRéponse héritée de la session, aucun timeout posé sur le client")
+FIN
+
+
+// Précédence : un timeout posé à la fois sur le client et sur la session
+// (valeurs différentes) retient la valeur du CLIENT.
+PROCEDURE PUBLIQUE scenario_precedence_client_sur_session()
+	sess est une AWSSession = sessionDeTest()
+	sess..TimeoutConnexion = 7000
+	sess..DuréeNonRéponse  = 90000
+
+	l est un AwsLambdaClient
+	l..Session          = sess
+	l..TimeoutConnexion = 3000
+	l..DuréeNonRéponse  = 60000
+
+	l.Invoque("ma-fonction", chargeDeTest())
+
+	req est un httpRequête = MockDernierArgument(mockHttp, 1)
+
+	dbgVérifieEgalité(req..TimeoutConnexion, 3000, "champ client prioritaire sur le champ session")
+	dbgVérifieEgalité(req..DuréeNonRéponse, 60000, "champ client prioritaire sur le champ session")
 FIN
 
 

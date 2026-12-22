@@ -11,15 +11,15 @@
 //       = [[0.8, 2.0, 2.6], [3.4, 5.0, 4.8]]
 PROCEDURE PUBLIQUE scenario_descente_gradient_poids_2d()
 	matW est une Matrice = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
-	tW est un Tenseur = Tenseur(matW)
-	tx est un Tenseur = Tenseur([1.0, 0.0, 2.0])
+	tW   est un Tenseur  = Tenseur(matW)
+	tx   est un Tenseur  = Tenseur([1.0, 0.0, 2.0])
 
-	ty est un Tenseur = tW.ProduitMatriciel(tx)
+	ty     est un Tenseur = tW.ProduitMatriciel(tx)
 	tcible est un Tenseur = Tenseur([5.0, 10.0])
 	tperte est un Tenseur = ty.ErreurQuadratique(tcible)
 	tperte.Rétropropage()
 
-	tWmaj est un Tenseur = tW.DescenteGradient(0.1)
+	tWmaj   est un Tenseur  = tW.DescenteGradient(0.1)
 	valWmaj est une Matrice = tWmaj..Valeur
 	dbgVérifieEgalité(valWmaj[1][1], 0.8, "1 - 0.1*2 = 0.8")
 	dbgVérifieEgalité(valWmaj[1][2], 2.0, "2 - 0.1*0 = 2.0")
@@ -34,12 +34,12 @@ FIN
 // (tp=[2.0,0.0], cible=[1.0,0.0], gradient=[1.0,0.0]). Un pas à taux 0.1
 // donne biaisMaj = [2.0-0.1*1.0, 0.0-0.1*0.0] = [1.9, 0.0].
 PROCEDURE PUBLIQUE scenario_descente_gradient_biais_1d()
-	tb est un Tenseur = Tenseur([2.0, 0.0])
+	tb     est un Tenseur = Tenseur([2.0, 0.0])
 	tcible est un Tenseur = Tenseur([1.0, 0.0])
 	tperte est un Tenseur = tb.ErreurQuadratique(tcible)
 	tperte.Rétropropage()
 
-	tbmaj est un Tenseur = tb.DescenteGradient(0.1)
+	tbmaj   est un Tenseur = tb.DescenteGradient(0.1)
 	valBmaj est un Vecteur = tbmaj..Valeur
 	dbgVérifieEgalité(valBmaj[1], 1.9, "2.0 - 0.1*1.0 = 1.9")
 	dbgVérifieEgalité(valBmaj[2], 0.0, "0.0 - 0.1*0.0 = 0.0")
@@ -51,15 +51,15 @@ FIN
 // d'origine (qui n'est ni copié ni reporté).
 PROCEDURE PUBLIQUE scenario_feuille_fraiche_gradient_a_zero()
 	matW est une Matrice = [[1.0, 2.0], [3.0, 4.0]]
-	tW est un Tenseur = Tenseur(matW)
-	tx est un Tenseur = Tenseur([1.0, 1.0])
+	tW   est un Tenseur  = Tenseur(matW)
+	tx   est un Tenseur  = Tenseur([1.0, 1.0])
 
-	ty est un Tenseur = tW.ProduitMatriciel(tx)
+	ty     est un Tenseur = tW.ProduitMatriciel(tx)
 	tcible est un Tenseur = Tenseur([0.0, 0.0])
 	tperte est un Tenseur = ty.ErreurQuadratique(tcible)
 	tperte.Rétropropage()
 
-	tWmaj est un Tenseur = tW.DescenteGradient(0.01)
+	tWmaj    est un Tenseur  = tW.DescenteGradient(0.01)
 	gradWmaj est une Matrice = tWmaj..Gradient
 	dbgVérifieEgalité(gradWmaj[1][1], 0.0, "Feuille fraîche : gradient reparti à zéro")
 	dbgVérifieEgalité(gradWmaj[2][2], 0.0, "Feuille fraîche : gradient reparti à zéro")
@@ -81,18 +81,18 @@ FIN
 // d'accumulation entre les deux feuilles.
 PROCEDURE PUBLIQUE scenario_edge_pas_accumulation_entre_deux_passes()
 	matW est une Matrice = [[1.0, 2.0], [3.0, 4.0]]
-	tW est un Tenseur = Tenseur(matW)
-	tx1 est un Tenseur = Tenseur([1.0, 1.0])
+	tW   est un Tenseur  = Tenseur(matW)
+	tx1  est un Tenseur  = Tenseur([1.0, 1.0])
 
-	ty1 est un Tenseur = tW.ProduitMatriciel(tx1)
+	ty1     est un Tenseur = tW.ProduitMatriciel(tx1)
 	tcible1 est un Tenseur = Tenseur([0.0, 0.0])
 	tperte1 est un Tenseur = ty1.ErreurQuadratique(tcible1)
 	tperte1.Rétropropage()
 
 	tWmaj est un Tenseur = tW.DescenteGradient(0.01)
 
-	tx2 est un Tenseur = Tenseur([1.0, 0.0])
-	ty2 est un Tenseur = tWmaj.ProduitMatriciel(tx2)
+	tx2     est un Tenseur = Tenseur([1.0, 0.0])
+	ty2     est un Tenseur = tWmaj.ProduitMatriciel(tx2)
 	tcible2 est un Tenseur = Tenseur([1.0, 1.0])
 	tperte2 est un Tenseur = ty2.ErreurQuadratique(tcible2)
 	tperte2.Rétropropage()
@@ -108,12 +108,12 @@ FIN
 // Forme préfixée : TenseurDescenteGradient(poids, taux) calcule le même
 // résultat que poids.DescenteGradient(taux).
 PROCEDURE PUBLIQUE scenario_forme_prefixee()
-	tb est un Tenseur = Tenseur([2.0, 0.0])
+	tb     est un Tenseur = Tenseur([2.0, 0.0])
 	tcible est un Tenseur = Tenseur([1.0, 0.0])
 	tperte est un Tenseur = tb.ErreurQuadratique(tcible)
 	tperte.Rétropropage()
 
-	tbmaj est un Tenseur = TenseurDescenteGradient(tb, 0.1)
+	tbmaj   est un Tenseur = TenseurDescenteGradient(tb, 0.1)
 	valBmaj est un Vecteur = tbmaj..Valeur
 	dbgVérifieEgalité(valBmaj[1], 1.9, "Forme préfixée : 2.0 - 0.1*1.0 = 1.9")
 FIN
@@ -123,16 +123,16 @@ FIN
 // (préfixée) désignent la même opération que .DescenteGradient() /
 // TenseurDescenteGradient().
 PROCEDURE PRIVÉE scenario_edge_formes_anglaises()
-	tb is a Tensor = Tensor([2.0, 0.0])
+	tb     is a Tensor = Tensor([2.0, 0.0])
 	tcible is a Tensor = Tensor([1.0, 0.0])
 	tperte is a Tensor = tb.MeanSquaredError(tcible)
 	tperte.Backpropagate()
 
 	tbmajFluent is a Tensor = tb.GradientDescent(0.1)
-	valFluent is a Vector = tbmajFluent..Value
+	valFluent   is a Vector = tbmajFluent..Value
 	dbgVérifieEgalité(valFluent[1], 1.9, "GradientDescent (fluent, EN) : 2.0 - 0.1*1.0 = 1.9")
 
 	tbmajPrefixe is a Tensor = TensorGradientDescent(tb, 0.1)
-	valPrefixe is a Vector = tbmajPrefixe..Value
+	valPrefixe   is a Vector = tbmajPrefixe..Value
 	dbgVérifieEgalité(valPrefixe[1], 1.9, "TensorGradientDescent (préfixée, EN) : 2.0 - 0.1*1.0 = 1.9")
 FIN

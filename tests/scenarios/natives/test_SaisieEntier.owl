@@ -51,7 +51,7 @@ FIN
 PROCEDURE PRIVÉE scenario_valeur_negative()
 	__DebugSaisieInjecte(-5)
 	n est un entier = SaisieEntier("Variation ?", 0)
-	dbgVérifieEgalité(n,-5, "Une valeur négative injectée est restituée telle quelle")
+	dbgVérifieEgalité(n, -5, "Une valeur négative injectée est restituée telle quelle")
 FIN
 
 

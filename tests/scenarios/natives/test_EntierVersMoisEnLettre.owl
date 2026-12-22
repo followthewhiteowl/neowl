@@ -62,19 +62,19 @@ FIN
 PROCEDURE PUBLIQUE scenario_conversion_date_objet()
 	// La native accepte un objet date (type date) et extrait le mois
 
-	d1 est une date = "18000101"
+	d1    est une date   = "18000101"
 	mois1 est une chaîne = EntierVersMoisEnLettre(d1)
 	dbgVérifieEgalité(mois1, "Janvier", "Date objet 18000101 → Janvier")
 
-	d2 est une date = "18000601"
+	d2    est une date   = "18000601"
 	mois2 est une chaîne = EntierVersMoisEnLettre(d2)
 	dbgVérifieEgalité(mois2, "Juin", "Date objet 18000601 → Juin")
 
-	d3 est une date = "20251225"
+	d3    est une date   = "20251225"
 	mois3 est une chaîne = EntierVersMoisEnLettre(d3)
 	dbgVérifieEgalité(mois3, "Décembre", "Date objet 20251225 → Decembre")
 
-	d4 est une date = "20240229"
+	d4    est une date   = "20240229"
 	mois4 est une chaîne = EntierVersMoisEnLettre(d4)
 	dbgVérifieEgalité(mois4, "Février", "Date objet 20240229 (bissextile) → Fevrier")
 FIN
@@ -82,14 +82,14 @@ FIN
 PROCEDURE PUBLIQUE scenario_coherence_dateVersMoisEnLettre()
 	// EntierVersMoisEnLettre(date) et DateVersMoisEnLettre(date) sont equivalents
 
-	d1 est une date = "20250315"
+	d1        est une date   = "20250315"
 	resultat1 est une chaîne = EntierVersMoisEnLettre(d1)
-	attendu1 est une chaîne = DateVersMoisEnLettre(d1)
+	attendu1  est une chaîne = DateVersMoisEnLettre(d1)
 	dbgVérifieEgalité(resultat1, attendu1, "Coherence avec DateVersMoisEnLettre pour 20250315")
 
-	d2 est une date = "19991231"
+	d2        est une date   = "19991231"
 	resultat2 est une chaîne = EntierVersMoisEnLettre(d2)
-	attendu2 est une chaîne = DateVersMoisEnLettre(d2)
+	attendu2  est une chaîne = DateVersMoisEnLettre(d2)
 	dbgVérifieEgalité(resultat2, attendu2, "Coherence avec DateVersMoisEnLettre pour 19991231")
 FIN
 
@@ -121,13 +121,13 @@ PROCEDURE PRIVÉE scenario_edge_annee_bissextile()
 	// Annee bissextile : 29/02/2000 → Fevrier
 	// 73049 = 01/01/2000, +59 = 29/02/2000
 
-	entier1 est un entier = 73049 + 59
-	mois1 est une chaîne = EntierVersMoisEnLettre(entier1)
+	entier1 est un entier  = 73049 + 59
+	mois1   est une chaîne = EntierVersMoisEnLettre(entier1)
 	dbgVérifieEgalité(mois1, "Février", "Jour 60 de 2000 (29/02/2000) → Fevrier")
 
 	// 1800 non-bissextile : jour 60 = 01/03/1800 → Mars
-	entier2 est un entier = 1 + 59
-	mois2 est une chaîne = EntierVersMoisEnLettre(entier2)
+	entier2 est un entier  = 1 + 59
+	mois2   est une chaîne = EntierVersMoisEnLettre(entier2)
 	dbgVérifieEgalité(mois2, "Mars", "Jour 60 de 1800 (01/03/1800, non-bissextile) → Mars")
 FIN
 
@@ -136,14 +136,14 @@ PROCEDURE PRIVÉE scenario_edge_chaine_invalide()
 
 	ErreurRAZ()
 	sInvalide1 est une chaîne = EntierVersMoisEnLettre("abc")
-	bErr1 est un booléen = ErreurDétectée
+	bErr1      est un booléen = ErreurDétectée
 	dbgVérifieVrai(bErr1, "Chaine non-numerique 'abc' pose ErreurDetectee")
 	dbgVérifieNull(sInvalide1, "Chaine non-numerique 'abc' → Null")
 
 	// Chaine vide : pose erreur et retourne Null
 	ErreurRAZ()
 	sInvalide2 est une chaîne = EntierVersMoisEnLettre("")
-	bErr2 est un booléen = ErreurDétectée
+	bErr2      est un booléen = ErreurDétectée
 	dbgVérifieVrai(bErr2, "Chaine vide pose ErreurDetectee")
 	dbgVérifieNull(sInvalide2, "Chaine vide → Null")
 FIN
@@ -159,21 +159,21 @@ PROCEDURE PRIVÉE scenario_edge_entiers_extremes()
 	// Verifier que les mois restent coherents aux extremites
 
 	// 31/12/9999 → Decembre
-	d1 est une date = "99991231"
-	entierMax est un entier = DateVersEntier(d1)
-	moisMax est une chaîne = EntierVersMoisEnLettre(entierMax)
+	d1        est une date   = "99991231"
+	entierMax est un entier  = DateVersEntier(d1)
+	moisMax   est une chaîne = EntierVersMoisEnLettre(entierMax)
 	dbgVérifieEgalité(moisMax, "Décembre", "Entier max (31/12/9999) → Decembre")
 
 	// 01/01/0001 → entier negatif → Null (hors plage acceptee)
-	d2 est une date = "00010101"
-	entierMin est un entier = DateVersEntier(d2)
-	moisMin est une chaîne = EntierVersMoisEnLettre(entierMin)
+	d2        est une date   = "00010101"
+	entierMin est un entier  = DateVersEntier(d2)
+	moisMin   est une chaîne = EntierVersMoisEnLettre(entierMin)
 	dbgVérifieNull(moisMin, "Entier min (01/01/0001 negatif) → Null hors plage")
 
 	// Juin 9999 : coherence extremite haute
-	d3 est une date = "99990601"
-	entier3 est un entier = DateVersEntier(d3)
-	mois3 est une chaîne = EntierVersMoisEnLettre(entier3)
+	d3      est une date   = "99990601"
+	entier3 est un entier  = DateVersEntier(d3)
+	mois3   est une chaîne = EntierVersMoisEnLettre(entier3)
 	dbgVérifieEgalité(mois3, "Juin", "Juin 9999 → Juin")
 FIN
 
@@ -181,19 +181,19 @@ PROCEDURE PRIVÉE scenario_edge_coherence_numeroDeMoisVersLettre()
 	// EntierVersMoisEnLettre(entier_mois_X) = NuméroDeMoisVersLettre(X)
 	// Verification : premier jour de chaque mois
 
-	entier1 est un entier = 1 // 01/01/1800 → mois 1
-	mois1a est une chaîne = EntierVersMoisEnLettre(entier1)
-	mois1b est une chaîne = NuméroDeMoisVersLettre(1)
+	entier1 est un entier  = 1 // 01/01/1800 → mois 1
+	mois1a  est une chaîne = EntierVersMoisEnLettre(entier1)
+	mois1b  est une chaîne = NuméroDeMoisVersLettre(1)
 	dbgVérifieEgalité(mois1a, mois1b, "Coherence mois 1 (Janvier)")
 
-	entier6 est un entier = 152 // 01/06/1800 → mois 6
-	mois6a est une chaîne = EntierVersMoisEnLettre(entier6)
-	mois6b est une chaîne = NuméroDeMoisVersLettre(6)
+	entier6 est un entier  = 152 // 01/06/1800 → mois 6
+	mois6a  est une chaîne = EntierVersMoisEnLettre(entier6)
+	mois6b  est une chaîne = NuméroDeMoisVersLettre(6)
 	dbgVérifieEgalité(mois6a, mois6b, "Coherence mois 6 (Juin)")
 
-	entier12 est un entier = 335 // 01/12/1800 → mois 12
-	mois12a est une chaîne = EntierVersMoisEnLettre(entier12)
-	mois12b est une chaîne = NuméroDeMoisVersLettre(12)
+	entier12 est un entier  = 335 // 01/12/1800 → mois 12
+	mois12a  est une chaîne = EntierVersMoisEnLettre(entier12)
+	mois12b  est une chaîne = NuméroDeMoisVersLettre(12)
 	dbgVérifieEgalité(mois12a, mois12b, "Coherence mois 12 (Decembre)")
 FIN
 

@@ -18,10 +18,10 @@ FIN
 // en réel dès la construction, exactement comme une variable réelle
 // affectée depuis un entier.
 PROCEDURE PUBLIQUE scenario_coercion_entiers_vers_reel()
-	v est un Vecteur = [1, 2, 3]
-	r1 est un réel = v[1]
-	r2 est un réel = v[2]
-	r3 est un réel = v[3]
+	v  est un Vecteur = [1, 2, 3]
+	r1 est un réel    = v[1]
+	r2 est un réel    = v[2]
+	r3 est un réel    = v[3]
 	dbgVérifieEgalité(r1, 1.0, "Élément issu d'un littéral entier lu comme réel")
 	dbgVérifieEgalité(r2, 2.0, "Deuxième élément coercé en réel")
 	dbgVérifieEgalité(r3, 3.0, "Troisième élément coercé en réel")
@@ -59,7 +59,7 @@ FIN
 // TypeVar distingue un Vecteur de tout autre type de collection ou de
 // scalaire, et reste stable entre deux appels sur la même variable.
 PROCEDURE PUBLIQUE scenario_typevar_distinct_stable()
-	v est un Vecteur = [1.0, 2.0]
+	v      est un Vecteur          = [1.0, 2.0]
 	arrTab est un tableau de réels = [1.0, 2.0]
 
 	nTagAppel1 est un entier = TypeVar(v)

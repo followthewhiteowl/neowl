@@ -1,0 +1,10 @@
+// @sujet : HtmlNœudVersChaîne
+// @résumé : une méthode de classe doit pouvoir renvoyer un littéral composé directement, comme une procédure globale.
+
+// Cas nominal attendu : une méthode de classe renvoie un littéral composé
+// directement, sans passer par une variable intermédiaire typée.
+PROCEDURE PUBLIQUE scenario_renvoyer_litteral_direct_methode_classe()
+	oPage  est un ComposeurHtml()
+	sRendu est une chaîne         = HtmlNœudVersChaîne(oPage.RenvoieDirect())
+	dbgVérifieEgalité(sRendu, "<p>x</p>", "méthode de classe : RENVOYER littéral direct construit le bon HtmlNœud")
+FIN

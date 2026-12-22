@@ -8821,6 +8821,84 @@ static void test_hover_callback_sig_zero_param(void) {
     json_free(params);
 }
 
+/*  — hover sur `<var>..<membre>` d'un type composé, membre accentué.
+ * Le hover d'un membre NON callback doit afficher le type du membre (invariant
+ * 6.2 : accent- ET casse-insensible). Avant impl, la résolution var..membre ne
+ * couvrait que les champs callbackSig -> `aTravaux..DateDébut` ne renvoyait rien
+ * alors que `aTravaux..Titre` (non accentué) résolvait. RED attendu avant fix. */
+static void test_hover_composed_member_accent_insensitive(void) {
+    printf("\n[TEST] fix/2783 : hover membre composé accentué (RendezVous..DateDébut)\n");
+    lspServer.language[0] = '\0';
+
+    /* Membre accentué : forme canon telle que tapée. */
+    {
+        const char* src = "aTravaux est un RendezVous\naTravaux..DateD\xc3\xa9""but = \"\"\n";
+        setup_doc(URI, src);
+        JsonValue* p = make_hover_params(URI, 1, 14); /* dans 'DateDébut' */
+        JsonValue* r = handle_hover(p);
+        const char* v = hover_value(r);
+        ASSERT_HOVER_CONTAINS(v, "dateheure", "hover DateDébut -> type dateheure");
+        ASSERT_HOVER_CONTAINS(v, "Champ de", "hover DateDébut -> label Champ de");
+        json_free(r); json_free(p);
+    }
+
+    /* Accent-insensible : sans accent. */
+    {
+        const char* src = "aTravaux est un RendezVous\naTravaux..DateDebut = \"\"\n";
+        setup_doc(URI, src);
+        JsonValue* p = make_hover_params(URI, 1, 14);
+        JsonValue* r = handle_hover(p);
+        const char* v = hover_value(r);
+        ASSERT_HOVER_CONTAINS(v, "dateheure", "hover DateDebut (sans accent) -> dateheure");
+        json_free(r); json_free(p);
+    }
+
+    /* Casse-insensible : tout majuscule. */
+    {
+        const char* src = "aTravaux est un RendezVous\naTravaux..DATEDEBUT = \"\"\n";
+        setup_doc(URI, src);
+        JsonValue* p = make_hover_params(URI, 1, 14);
+        JsonValue* r = handle_hover(p);
+        const char* v = hover_value(r);
+        ASSERT_HOVER_CONTAINS(v, "dateheure", "hover DATEDEBUT -> dateheure");
+        json_free(r); json_free(p);
+    }
+
+    /* Casse + accent mêlés : minuscule accentuée. */
+    {
+        const char* src = "aTravaux est un RendezVous\naTravaux..dated\xc3\xa9""but = \"\"\n";
+        setup_doc(URI, src);
+        JsonValue* p = make_hover_params(URI, 1, 14);
+        JsonValue* r = handle_hover(p);
+        const char* v = hover_value(r);
+        ASSERT_HOVER_CONTAINS(v, "dateheure", "hover datedébut -> dateheure");
+        json_free(r); json_free(p);
+    }
+
+    /* Non-régression : membre non accentué (Titre) résout toujours. */
+    {
+        const char* src = "aTravaux est un RendezVous\naTravaux..Titre = \"\"\n";
+        setup_doc(URI, src);
+        JsonValue* p = make_hover_params(URI, 1, 11); /* dans 'Titre' */
+        JsonValue* r = handle_hover(p);
+        const char* v = hover_value(r);
+        ASSERT_HOVER_CONTAINS(v, "cha\xc3\xaene", "hover Titre -> type chaîne");
+        json_free(r); json_free(p);
+    }
+
+    /* Généralité : autre type composé, autre membre accentué
+     * (OptionsGénération..Température, type réel). */
+    {
+        const char* src = "opts est un OptionsG\xc3\xa9n\xc3\xa9ration\nopts..Temp\xc3\xa9rature = 0.5\n";
+        setup_doc(URI, src);
+        JsonValue* p = make_hover_params(URI, 1, 10); /* dans 'Température' */
+        JsonValue* r = handle_hover(p);
+        const char* v = hover_value(r);
+        ASSERT_HOVER_CONTAINS(v, "r\xc3\xa9""el", "hover Température (autre type) -> type réel");
+        json_free(r); json_free(p);
+    }
+}
+
 /* Non-régression : un champ NON callback (`opts..Température`, callbackSig NULL)
  * n'affiche AUCUNE ligne de signature (le hover retombe sur l'existant). */
 static void test_hover_non_callback_field_unchanged(void) {
@@ -18520,15 +18598,18 @@ static void resolve_owl_exe_path(char* outBuf, size_t bufSize) {
  * (deadlock de pipe sur le buffer fixe cote appelant, cf. lsp_handlers.c
  * `char output[8192]`), et pas une sortie tronquee.
  *
- * timeoutMs volontairement modeste (3000ms, pas les 15000ms de prod) pour
- * que le cas rouge echoue vite : au lieu d'attendre 15s pour constater le
- * deadlock, on le constate en ~3s.
+ * Cette garde est ANTI-DEADLOCK, pas une mesure de perf : un vrai deadlock
+ * de pipe hange indefiniment, donc n'importe quel budget fini le detecte.
+ * Le budget n'a donc pas a etre serre -- il doit juste etre > au temps de
+ * spawn+capture le pire. On le fixe genereux (30000 ms) pour rester robuste
+ * au spawn lent sans affaiblir la detection : un hang reel depasse toujours.
  *
- *  : sur cette machine, CreateProcessA bloque ~5015 ms sur ~1 lancement
- * sur 3 (scan a l'execution, reproduit sur un binaire de 30 Ko : environnemental,
- * pas propre a owl.exe). Le budget est desormais compte a partir du spawn cote
- * runner, donc ces 5 s ne le consomment plus ; le check lui-meme mesure 170-265 ms
- * pour cette fixture (41 fichiers), soit >10x de marge sous 3000 ms. */
+ * Historique env : le spawn (CreateProcessA sous Windows, fork/exec sur un
+ * mount 9p /mnt/c sous WSL) peut couter plusieurs secondes sous charge
+ * multi-process -- scan a l'execution, latence FS 9p. Le check lui-meme est
+ * sain (~1 s, 21849 octets, rc=0 en isolation) ; c'est la latence de spawn,
+ * non-deterministe (mesuree de 31 ms a 3124 ms sur /mnt/c sous charge), qui
+ * faisait flaker un budget serre de 3000 ms. Un budget genereux l'absorbe. */
 static void test_fix1245_check_bounded_large_output_no_deadlock(void) {
     printf("\n[TEST] fix/1245 : sortie --check volumineuse (>13000o) mais rapide -> pas de faux timeout\n");
 
@@ -18541,7 +18622,7 @@ static void test_fix1245_check_bounded_large_output_no_deadlock(void) {
     /* Buffer identique en taille a celui de lsp_handlers.c (le bug reel). */
     char output[8192];
     int outLen = 0;
-    const int timeoutMs = 3000;
+    const int timeoutMs = 30000;
     long long t0 = lsp_test_now_ms();
     LspRunStatus rs = lsp_run_check_bounded(exePath, fixtureDir, NULL,
                                             output, (int)sizeof(output),
@@ -20598,6 +20679,7 @@ int main(int argc, char** argv) {
     test_hover_callback_sig_en();
     test_hover_callback_sig_multi();
     test_hover_callback_sig_zero_param();
+    test_hover_composed_member_accent_insensitive();
     test_hover_non_callback_field_unchanged();
     test_hover_native_return_en();
     test_hover_native_return_fr_default();

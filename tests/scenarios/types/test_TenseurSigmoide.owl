@@ -38,7 +38,7 @@ FIN
 // négative. Tolérance nécessaire (saturation asymptotique, jamais
 // exactement atteinte).
 PROCEDURE PRIVÉE scenario_edge_saturation_valeurs_extremes()
-	ta est un Tenseur = Tenseur([50.0,-50.0])
+	ta est un Tenseur = Tenseur([50.0, -50.0])
 	tr est un Tenseur = ta.Sigmoïde()
 	tr.Rétropropage()
 	dbgVérifieVrai(Abs(tr..Valeur[1] - 1.0) < 0.0001, "Sigmoïde(50.0) proche de 1.0")

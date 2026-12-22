@@ -7,9 +7,9 @@
 // entièrement nulle.
 PROCEDURE PUBLIQUE scenario_tanh2d_zero_forward()
 	matX est une Matrice = [[0.0, 0.0], [0.0, 0.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 
-	tR est un Tenseur = tX.Tanh()
+	tR   est un Tenseur  = tX.Tanh()
 	valR est une Matrice = tR..Valeur
 	dbgVérifieEgalité(valR..Lignes, 2, "Tanh préserve la forme : 2 lignes")
 	dbgVérifieEgalité(valR..Colonnes, 2, "Tanh préserve la forme : 2 colonnes")
@@ -22,7 +22,7 @@ FIN
 // chaque case (amorce Rétropropage() à 1.0 partout).
 PROCEDURE PUBLIQUE scenario_tanh2d_zero_backward()
 	matX est une Matrice = [[0.0, 0.0], [0.0, 0.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 
 	tR est un Tenseur = tX.Tanh()
 	tR.Rétropropage()
@@ -40,7 +40,7 @@ FIN
 // (constantes reprises de test_TenseurTanh.owl, cas 1D).
 PROCEDURE PRIVÉE scenario_edge_tanh2d_valeur_non_nulle()
 	matX est une Matrice = [[1.0, 0.0], [0.0, 1.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 
 	tR est un Tenseur = tX.Tanh()
 	tR.Rétropropage()

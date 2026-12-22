@@ -1,0 +1,11 @@
+// Fenêtre compagnon déclarée mais jamais ouverte : sert ici uniquement à
+// rendre présente une instance démarrable, pour vérifier que la sortie
+// observable du top-level suffit à inhiber le hint.
+FEN_Outil est une Fenêtre
+	PROPRIETES
+		Titre       = "Outil"
+		Disposition = dispLibre
+		Largeur     = 200
+		Hauteur     = 100
+	FIN
+FIN

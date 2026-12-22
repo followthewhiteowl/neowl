@@ -83,7 +83,7 @@ FIN
 // Dépassement 24h : 25 heures = 9 000 000 centièmes. L'implémentation module implicitement
 // (division par 360 000 sans vérification borne supérieure). 25h → 1h en wrap-around.
 PROCEDURE PRIVÉE scenario_depassement_24h()
-	h est une heure = EntierVersHeure(9000000)
+	h             est une heure = EntierVersHeure(9000000)
 	nHeureObtenue est un entier = h..Heure
 	// 9 000 000 / 360 000 = 25 → division entière → 25 % 24 ou juste 25 selon implémentation.
 	// L'impl actuelle fait h = cs / 360000 PUIS modulo 360000 sur le reste (lignes 1907-1911).

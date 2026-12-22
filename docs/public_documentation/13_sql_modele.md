@@ -244,12 +244,21 @@ pour chaque backend.
 |---|---|---|
 | `entier` | `INTEGER` | int64 |
 | `réel` | `REAL` | double |
+| `numérique` | `TEXT` | décimal exact (représentation caractère, aucune dérive binaire) |
+| `monétaire` | `TEXT` | décimal exact |
 | `chaîne` | `TEXT` | UTF-8 |
 | `booléen` | `INTEGER` | 0 ou 1 |
 | `Buffer` | `BLOB` | bytes binaires |
 | `Null` | `NULL` | direct |
 | `Date`/`Heure`/`DateHeure` | ❌ | convertir manuellement via `.VersChaîne()` |
 | `tableau`, autres | ❌ | erreur explicite |
+
+Les types `numérique` et `monétaire` sont liés par leur représentation
+décimale exacte, jamais via un `réel` intermédiaire : la valeur `10.29`
+reste `10.29`, sans l'approximation binaire du flottant. Sur les backends
+réseau (`sqlPostgres`, `sqlMySQL`, `sqlODBC`), cette décimale est envoyée
+au serveur qui la convertit en `NUMERIC`/`DECIMAL` ; aucun arrondi
+intermédiaire. C'est le choix recommandé pour les montants.
 
 ### Read (SQLite → OWL)
 
@@ -260,6 +269,23 @@ pour chaque backend.
 | `TEXT` | `chaîne` (UTF-8) |
 | `BLOB` | `Buffer` |
 | `NULL` | `Null` |
+
+### Read des colonnes décimales (backends réseau)
+
+Les backends qui exposent un type décimal natif distinct relisent leurs
+colonnes `numeric` / `decimal` en `numérique` (décimal exact), pas en
+`chaîne`. La relecture est ainsi symétrique du binding (cf. table *Bind*
+ci-dessus) : une valeur écrite en `numérique` est relue en `numérique`,
+sans dérive binaire ni conversion manuelle.
+
+| Colonne SQL | Type OWL retourné |
+|---|---|
+| `numeric` / `decimal` | `numérique` (exact) |
+| `integer` / `bigint` / `smallint` | `entier` |
+| `real` / `double precision` | `réel` |
+
+SQLite n'a pas de classe de stockage décimale distincte : une telle
+colonne y relève de `TEXT` (voir la table SQLite ci-dessus).
 
 ---
 

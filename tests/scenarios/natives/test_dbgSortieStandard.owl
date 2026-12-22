@@ -16,8 +16,8 @@ FIN
 // séparant par un espace. Pratique pour afficher plusieurs variables
 // en un seul appel.
 PROCEDURE PUBLIQUE scenario_arguments_multiples()
-	sNom est une chaîne = "Bob"
-	nScore est un entier = 95
+	sNom   est une chaîne = "Bob"
+	nScore est un entier  = 95
 	dbgSortieStandard("Joueur :", sNom, "score :", nScore)
 	dbgVérifieEgalité(sNom, "Bob", "nom inchange")
 	dbgVérifieEgalité(nScore, 95, "score inchange")
@@ -28,8 +28,8 @@ FIN
 // chaînes, booléens). Chaque valeur est convertie automatiquement en
 // chaîne pour l'affichage.
 PROCEDURE PUBLIQUE scenario_types_mixtes()
-	nAge est un entier = 28
-	bActif est un booléen = Vrai
+	nAge    est un entier  = 28
+	bActif  est un booléen = Vrai
 	sStatut est une chaîne = "premium"
 	dbgSortieStandard("age :", nAge, "actif :", bActif, "statut :", sStatut)
 	dbgVérifieEgalité(nAge, 28, "age inchange")
@@ -50,7 +50,7 @@ FIN
 // Instrumentation typique : inspecter des variables intermédiaires
 // dans un calcul pour comprendre le flux d'exécution.
 PROCEDURE PUBLIQUE scenario_inspection_calcul()
-	nQuantite est un entier = 4
+	nQuantite     est un entier = 4
 	nPrixUnitaire est un entier = 25
 	dbgSortieStandard("quantite =", nQuantite, "prix unitaire =", nPrixUnitaire)
 	nTotal est un entier = nQuantite * nPrixUnitaire
@@ -81,8 +81,8 @@ FIN
 // correct des valeurs limites.
 PROCEDURE PRIVÉE scenario_edge_valeurs_limites()
 	nNegatif est un entier = -42
-	nZero est un entier = 0
+	nZero    est un entier = 0
 	dbgSortieStandard("negatif :", nNegatif, "zero :", nZero)
-	dbgVérifieEgalité(nNegatif,-42, "negatif preserve")
+	dbgVérifieEgalité(nNegatif, -42, "negatif preserve")
 	dbgVérifieEgalité(nZero, 0, "zero preserve")
 FIN

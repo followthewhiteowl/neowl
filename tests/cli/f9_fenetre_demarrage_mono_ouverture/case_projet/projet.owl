@@ -1,0 +1,9 @@
+// Lancement PROJET : la fenêtre de démarrage s'ouvre une fois au démarrage.
+MonApp est un Projet
+	PROPRIETES
+		Langues          = [langueFrançais]
+		FenetreDemarrage = FEN_X
+	FIN
+
+	TestModeHeadless(Faux)
+FIN

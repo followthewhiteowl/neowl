@@ -11,6 +11,20 @@ PROCEDURE scenario_creation_avec_defauts()
 	dbgVérifieEgalité(sess..CléSecrète, "")
 	dbgVérifieEgalité(sess..Jeton, "")
 	dbgVérifieEgalité(sess..Endpoint, "")
+	dbgVérifieEgalité(sess..TimeoutConnexion, 0, "non posé par défaut (0), pas 20000 : le plancher vit sur la requête, pas la session")
+	dbgVérifieEgalité(sess..DuréeNonRéponse, 0, "non posé par défaut (0), pas 20000 : le plancher vit sur la requête, pas la session")
+FIN
+
+
+// Les timeouts se posent et se relisent comme n'importe quelle propriété de
+// la session, indépendamment l'un de l'autre.
+PROCEDURE scenario_databinding_timeouts()
+	sess est une AWSSession
+	sess..TimeoutConnexion = 4000
+	sess..DuréeNonRéponse  = 45000
+
+	dbgVérifieEgalité(sess..TimeoutConnexion, 4000, "TimeoutConnexion relu tel qu'affecté")
+	dbgVérifieEgalité(sess..DuréeNonRéponse, 45000, "DuréeNonRéponse relue telle qu'affectée")
 FIN
 
 

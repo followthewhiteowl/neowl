@@ -72,12 +72,12 @@ FIN
 // ──────────────────────────────────────────────────────────────────────────
 PROCEDURE PRIVÉE scenario_edge_valeurs_extremes()
 	f est une file de entiers
-	Enfile(f,-2147483648) // INT32_MIN
+	Enfile(f, -2147483648) // INT32_MIN
 	Enfile(f, 0)
 	Enfile(f, 2147483647) // INT32_MAX
 
 	vMin est un entier = Défile(f)
-	dbgVérifieEgalité(vMin,-2147483648, "INT32_MIN défilé correctement")
+	dbgVérifieEgalité(vMin, -2147483648, "INT32_MIN défilé correctement")
 
 	vZero est un entier = Défile(f)
 	dbgVérifieEgalité(vZero, 0, "Zéro défilé correctement")

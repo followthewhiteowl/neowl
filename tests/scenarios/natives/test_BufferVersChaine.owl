@@ -5,16 +5,16 @@
 // Cas A : comportement par défaut (UTF-8) sans argument d'encodage.
 // Rétro-compatible avec les versions antérieures.
 PROCEDURE PUBLIQUE scenario_bvc_utf8_defaut_retrocompatible()
-	buf est un buffer = ChaîneVersBuffer("café")
-	s est une chaîne = BufferVersChaîne(buf)
+	buf est un buffer  = ChaîneVersBuffer("café")
+	s   est une chaîne = BufferVersChaîne(buf)
 	dbgVérifieEgalité(s, "café", "décodage UTF-8 par défaut restitue la chaîne d'origine")
 FIN
 
 
 // Cas B : argument encUTF8 explicite — résultat identique au défaut.
 PROCEDURE PUBLIQUE scenario_bvc_utf8_explicite()
-	buf est un buffer = ChaîneVersBuffer("café")
-	s est une chaîne = BufferVersChaîne(buf, encUTF8)
+	buf est un buffer  = ChaîneVersBuffer("café")
+	s   est une chaîne = BufferVersChaîne(buf, encUTF8)
 	dbgVérifieEgalité(s, "café", "décodage encUTF8 explicite identique au défaut")
 FIN
 
@@ -81,51 +81,51 @@ FIN
 
 // Cas I : round-trip Latin-1 — texte Europe occidentale sans perte.
 PROCEDURE PUBLIQUE scenario_bvc_roundtrip_latin1()
-	s0 est une chaîne = "àéîôûçñ"
-	buf est un buffer = ChaîneVersBuffer(s0, encLatin1)
-	s1 est une chaîne = BufferVersChaîne(buf, encLatin1)
+	s0  est une chaîne = "àéîôûçñ"
+	buf est un buffer  = ChaîneVersBuffer(s0, encLatin1)
+	s1  est une chaîne = BufferVersChaîne(buf, encLatin1)
 	dbgVérifieEgalité(s1, s0, "round-trip Latin-1 restitue le texte d'origine sans perte")
 FIN
 
 
 // Cas J : round-trip Windows-1252 — caractères spéciaux de la zone étendue.
 PROCEDURE PUBLIQUE scenario_bvc_roundtrip_windows1252()
-	s0 est une chaîne = "€œ"
-	buf est un buffer = ChaîneVersBuffer(s0, encWindows1252)
-	s1 est une chaîne = BufferVersChaîne(buf, encWindows1252)
+	s0  est une chaîne = "€œ"
+	buf est un buffer  = ChaîneVersBuffer(s0, encWindows1252)
+	s1  est une chaîne = BufferVersChaîne(buf, encWindows1252)
 	dbgVérifieEgalité(s1, s0, "round-trip Windows-1252 restitue €œ sans perte")
 FIN
 
 
 // Cas K : round-trip UTF-16LE.
 PROCEDURE PUBLIQUE scenario_bvc_roundtrip_utf16le()
-	s0 est une chaîne = "Aé"
-	buf est un buffer = ChaîneVersBuffer(s0, encUTF16LE)
-	s1 est une chaîne = BufferVersChaîne(buf, encUTF16LE)
+	s0  est une chaîne = "Aé"
+	buf est un buffer  = ChaîneVersBuffer(s0, encUTF16LE)
+	s1  est une chaîne = BufferVersChaîne(buf, encUTF16LE)
 	dbgVérifieEgalité(s1, s0, "round-trip UTF-16LE restitue la chaîne d'origine")
 FIN
 
 
 // Cas L : round-trip UTF-16BE.
 PROCEDURE PUBLIQUE scenario_bvc_roundtrip_utf16be()
-	s0 est une chaîne = "Aé"
-	buf est un buffer = ChaîneVersBuffer(s0, encUTF16BE)
-	s1 est une chaîne = BufferVersChaîne(buf, encUTF16BE)
+	s0  est une chaîne = "Aé"
+	buf est un buffer  = ChaîneVersBuffer(s0, encUTF16BE)
+	s1  est une chaîne = BufferVersChaîne(buf, encUTF16BE)
 	dbgVérifieEgalité(s1, s0, "round-trip UTF-16BE restitue la chaîne d'origine")
 FIN
 
 
 // Edge case : buffer vide en UTF-8 → chaîne vide.
 PROCEDURE PRIVÉE scenario_bvc_edge_buffer_vide_utf8()
-	buf est un buffer = ""
-	s est une chaîne = BufferVersChaîne(buf, encUTF8)
+	buf est un buffer  = ""
+	s   est une chaîne = BufferVersChaîne(buf, encUTF8)
 	dbgVérifieEgalité(s, "", "buffer vide en UTF-8 → chaîne vide")
 FIN
 
 
 // Edge case : buffer vide en Latin-1 → chaîne vide.
 PROCEDURE PRIVÉE scenario_bvc_edge_buffer_vide_latin1()
-	buf est un buffer = ""
-	s est une chaîne = BufferVersChaîne(buf, encLatin1)
+	buf est un buffer  = ""
+	s   est une chaîne = BufferVersChaîne(buf, encLatin1)
 	dbgVérifieEgalité(s, "", "buffer vide en Latin-1 → chaîne vide")
 FIN

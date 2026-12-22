@@ -502,6 +502,15 @@ static void trace_references(Obj* object) {
                     gc_mark_value(entry->value);
                 }
             }
+            /*  : mark auto-members (cle = nom membre, valeur = nom
+             * classe, deux ObjString). */
+            for (int i = 0; i < klass->autoMembers.capacity; i++) {
+                Entry* entry = &klass->autoMembers.entries[i];
+                if (entry->key != NULL) {
+                    gc_mark_object((Obj*)entry->key);
+                    gc_mark_value(entry->value);
+                }
+            }
             /*  : mark interfaces set (key = interface name string).
              * Values sont NIL_VAL donc rien a faire cote value. */
             for (int i = 0; i < klass->interfaces.capacity; i++) {
@@ -989,6 +998,10 @@ static void mark_etat_decl(const OwlEtatDecl* e) {
         mark_property_inits(b->properties, b->property_count);
         if (b->body != NULL) {
             gc_mark_object((Obj*)b->body);
+        }
+        /*  — hook ValeurDeRupture() porte par une bande de rupture. */
+        if (b->rupture_hook != NULL) {
+            gc_mark_object((Obj*)b->rupture_hook);
         }
         /* controls[] d'un bloc d'Etat = tableau de OwlControlDecl* (les
          * sous-champs du bloc : Libelle/Image/... avec leur propre code). */

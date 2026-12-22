@@ -1,0 +1,6 @@
+// Compagnon du projet imbriqué SUB.
+COL_Sub est une CollectionDeProcédures
+	PROCEDURE ProcSub()
+		RENVOYER "sub"
+	FIN
+FIN

@@ -26,7 +26,7 @@ PROCEDURE PUBLIQUE scenario_copie_table_format_texte_tabule()
 	dbgVérifieVrai(résultat, "TableVersPressePapier retourne Vrai")
 	dbgVérifieVrai(mVers.VerifieAppele(1), "VersPressePapier appelé 1 fois en interne")
 
-	texte est une chaîne = MockDernierArgument(mVers, 1)
+	texte   est une chaîne = MockDernierArgument(mVers, 1)
 	attendu est une chaîne = "Nom" + TAB + "Ville" + LF + "Alice" + TAB + "Paris" + LF + "Bob" + TAB + "Lyon"
 	dbgVérifieEgalité(texte, attendu, "texte copié : entêtes + lignes, colonnes séparées par tabulation, lignes par saut de ligne")
 
@@ -44,7 +44,7 @@ PROCEDURE PUBLIQUE scenario_forme_fluente_equivalente()
 	okFluent est un booléen = TBL_Copie.VersPressePapier()
 	dbgVérifieVrai(okFluent, "la forme fluente retourne Vrai")
 	texteFluent est une chaîne = MockDernierArgument(mVers, 1)
-	attendu est une chaîne = "Nom" + TAB + "Ville" + LF + "Alice" + TAB + "Paris" + LF + "Bob" + TAB + "Lyon"
+	attendu     est une chaîne = "Nom" + TAB + "Ville" + LF + "Alice" + TAB + "Paris" + LF + "Bob" + TAB + "Lyon"
 	dbgVérifieEgalité(texteFluent, attendu, "la forme fluente copie le même texte que la forme fonction")
 
 	Ferme(FEN_TableVersPressePapier)
@@ -60,7 +60,7 @@ PROCEDURE PUBLIQUE scenario_bilingue_tabletoclipboard()
 
 	ok est un booléen = TableToClipboard(TBL_Copie)
 	dbgVérifieVrai(ok, "TableToClipboard (forme anglaise) retourne Vrai")
-	texte est une chaîne = MockDernierArgument(mVers, 1)
+	texte   est une chaîne = MockDernierArgument(mVers, 1)
 	attendu est une chaîne = "Nom" + TAB + "Ville" + LF + "Alice" + TAB + "Paris" + LF + "Bob" + TAB + "Lyon"
 	dbgVérifieEgalité(texte, attendu, "TableToClipboard produit le même texte que TableVersPressePapier")
 

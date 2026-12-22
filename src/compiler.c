@@ -1604,6 +1604,80 @@ static int class_constructor_min_arity_inherited(const char* className,
     return -1;
 }
 
+/*  — graphe compile-time des membres-objets NON-nullable a
+ * constructeur par defaut (ceux qui s'auto-instancient). Une arete
+ * owner -> member (nom de classe). Un cycle ou TOUS les maillons sont
+ * non-nullable = construction genuinement infinie -> erreur compile. Un
+ * membre <nullable> casse le cycle et N'ENTRE PAS dans ce graphe (il reste
+ * Null). Accumule sur la duree d'un compile multi-fichier (comme
+ * g_class_super), reset par compiler_reset_poo_state. */
+typedef struct {
+    char owner[64];
+    int  ownerLen;
+    char member[64];
+    int  memberLen;
+    int  line;
+    int  column;
+    int  fileIndex;
+} ObjMemberEdge;
+#ifndef MAX_OBJ_MEMBER_EDGES
+#define MAX_OBJ_MEMBER_EDGES 512
+#endif
+static ObjMemberEdge g_obj_member_edge[MAX_OBJ_MEMBER_EDGES];
+static int g_obj_member_edge_count = 0;
+
+static void object_member_edge_register(const char* owner, int ownerLen,
+                                        const char* member, int memberLen,
+                                        int line, int column, int fileIndex) {
+    if (ownerLen <= 0 || memberLen <= 0) return;
+    /* Dedup (owner,member) : un fichier peut etre compile deux fois dans un
+     * meme check (cible puis compagnon). On privilegie une position ancree
+     * dans un fichier connu (fileIndex >= 0). */
+    for (int i = 0; i < g_obj_member_edge_count; i++) {
+        ObjMemberEdge* e = &g_obj_member_edge[i];
+        if (e->ownerLen == ownerLen && e->memberLen == memberLen &&
+            strncasecmp(e->owner, owner, (size_t)ownerLen) == 0 &&
+            strncasecmp(e->member, member, (size_t)memberLen) == 0) {
+            if (e->fileIndex < 0 && fileIndex >= 0) {
+                e->line = line; e->column = column; e->fileIndex = fileIndex;
+            }
+            return;
+        }
+    }
+    if (g_obj_member_edge_count >= MAX_OBJ_MEMBER_EDGES) {
+        error_capacity_exceeded("MAX_OBJ_MEMBER_EDGES", MAX_OBJ_MEMBER_EDGES);
+        return;
+    }
+    ObjMemberEdge* e = &g_obj_member_edge[g_obj_member_edge_count++];
+    int ol = ownerLen < 63 ? ownerLen : 63;
+    int ml = memberLen < 63 ? memberLen : 63;
+    memcpy(e->owner, owner, (size_t)ol); e->owner[ol] = '\0'; e->ownerLen = ol;
+    memcpy(e->member, member, (size_t)ml); e->member[ml] = '\0'; e->memberLen = ml;
+    e->line = line; e->column = column; e->fileIndex = fileIndex;
+}
+
+/* Vrai si `cur` atteint `target` en suivant les aretes owner->member. Borne de
+ * profondeur = nombre d'aretes : termine meme sur un cycle ne passant pas par
+ * target (sans table de visite — graphe minuscule). */
+static bool obj_member_reaches(const char* cur, int curLen,
+                               const char* target, int targetLen, int depth) {
+    if (depth > g_obj_member_edge_count) return false;
+    for (int i = 0; i < g_obj_member_edge_count; i++) {
+        ObjMemberEdge* e = &g_obj_member_edge[i];
+        if (e->ownerLen != curLen ||
+            strncasecmp(e->owner, cur, (size_t)curLen) != 0) continue;
+        if (e->memberLen == targetLen &&
+            strncasecmp(e->member, target, (size_t)targetLen) == 0) {
+            return true;
+        }
+        if (obj_member_reaches(e->member, e->memberLen,
+                               target, targetLen, depth + 1)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static int class_field_vis_find_index(const char* className, int classLen,
                                       const char* fieldName, int fieldLen) {
     for (int i = 0; i < g_class_field_vis_count; i++) {
@@ -1838,6 +1912,30 @@ void compiler_hydrate_constructor_arity_from_symbols(SymbolTable* t) {
         }
         int minArity = t->classMethods[i].sig.paramCount;
         class_constructor_arity_register(cn, (int)strlen(cn), minArity);
+    }
+}
+
+/*  : hydrate le graphe des membres-objets non-nullable
+ * (g_obj_member_edge) depuis le prescan. Cross-fichier par construction : en
+ * --check mode projet les compagnons ne sont QUE prescannes (pas compiles),
+ * donc l'arete retour d'un cycle A<->B ne peut venir que d'ici. On ne retient
+ * que les CHAMPS D'INSTANCE de classe (visibility >= 0) dont le type nomme une
+ * classe utilisateur et qui ne sont PAS <nullable> (un maillon nullable reste
+ * Null et casse legitimement le cycle). */
+void compiler_hydrate_object_members_from_symbols(SymbolTable* t) {
+    if (t == NULL) return;
+    for (int i = 0; i < t->memberCount; i++) {
+        ProjectMember* m = &t->members[i];
+        if (m->visibility < 0) continue;   /* struct/enum/global : hors scope */
+        if (m->nullable) continue;          /* maillon nullable : casse le cycle */
+        if (m->declType[0] == '\0') continue;
+        int dl = (int)strlen(m->declType);
+        bool ambig = false;
+        ProjectSymbol* sym = symtable_find(t, m->declType, dl, &ambig);
+        if (sym == NULL || sym->kind != SYM_CLASS) continue;
+        object_member_edge_register(m->ownerType, (int)strlen(m->ownerType),
+                                    m->declType, dl,
+                                    m->line, m->column, m->fileIndex);
     }
 }
 
@@ -2307,6 +2405,17 @@ static void compiler_reset_chain_type_tracker(void);
  * profondeur. */
 static void reset_indirection_chain_trackers(void);
 
+/*  — reset de la liste de ressources captures au PRESCAN (check
+ * compile-time du 1er arg litteral de fChargeRessource/fExtraitRessource).
+ * Definie a cote de ses statics ; forward-declaree ici pour l'appeler depuis
+ * compiler_reset_poo_state (frontiere de compilation independante). */
+static void check_ressources_prescan_reset(void);
+
+/*  — helpers du check compile-time des litteraux de ressource, utilises
+ * dans call() (bien avant leur definition a cote des statics de ressources). */
+static bool check_ressource_literal_is_declared(const char* name);
+static void check_ressource_decode_literal(Token tok, char* out, int cap);
+
 /*  — lookup de l'index build-once nom->type d'element `tableau de
  * <Struct>`. Definition plus bas, a cote du builder (meme schema que l'index
  * nom->type declare). Declare ici car appele par
@@ -2343,6 +2452,7 @@ void compiler_reset_poo_state(void) {
     g_pending_colon_refs_count    = 0;
     g_class_globale_methods_count = 0;
     g_class_constructor_arity_count = 0;
+    g_obj_member_edge_count       = 0;  /*  */
     active_type_params_clear();
     /*  — tables compile-time non-POO qui debordent cross-fichier. */
     user_procs_reset();
@@ -2382,6 +2492,13 @@ void compiler_reset_poo_state(void) {
      * (g_last_var_token / g_last_field_name), residuels d'une compilation
      * precedente. Fermeture de symetrie (cf. forward decl plus haut). */
     reset_indirection_chain_trackers();
+    /*  — liste de ressources prescannee : vidée a la frontiere de
+     * compilation. En mode projet elle est repeuplee par
+     * compiler_projet_ressources_prescan_collect avant le compile de chaque
+     * fichier ; en compile single-file (hors projet) elle reste vide, donc tout
+     * litteral de ressource est non declare (correct : pas de projet = pas de
+     * ressources). */
+    check_ressources_prescan_reset();
 }
 
 static void interface_method_register(const char* ifaceName, int ifaceLen,
@@ -3062,6 +3179,22 @@ static bool type_name_is_structure(const char* name, int length) {
         bool ambig = false;
         ProjectSymbol* sym = symtable_find(projectSymbols, name, length, &ambig);
         if (sym != NULL) return sym->kind == SYM_STRUCT;
+    }
+    return false;
+}
+
+/*  — vrai si `name` nomme une CLASSE utilisateur. Miroir de
+ * type_name_is_structure : priorite au kind local (knownUserTypes), repli sur
+ * la table de symboles projet (SYM_CLASS) pour les classes voisines. */
+static bool type_name_is_class(const char* name, int length) {
+    int idx = user_type_index(name, length);
+    if (idx >= 0 && knownUserTypes[idx].kind != OWL_USER_TYPE_UNKNOWN) {
+        return knownUserTypes[idx].kind == OWL_USER_TYPE_CLASSE;
+    }
+    if (projectSymbols != NULL) {
+        bool ambig = false;
+        ProjectSymbol* sym = symtable_find(projectSymbols, name, length, &ambig);
+        if (sym != NULL) return sym->kind == SYM_CLASS;
     }
     return false;
 }
@@ -12194,6 +12327,36 @@ static void call(bool canAssign) {
         def = owl_registry_find(fnName);
     }
 
+    /*  ( §4) — durcissement des cles de ressource en chaine :
+     * un 1er argument LITTERAL de fChargeRessource/fExtraitRessource doit nommer
+     * une ressource declaree dans le champ Ressources du projet. Verifie contre
+     * la liste PRESCANNEE (peuplee avant tout compile, cf.
+     * compiler_projet_ressources_prescan_collect), donc correct meme en
+     * `owl --check` ou le call-site compile avant le bloc Projet. Un argument
+     * DYNAMIQUE (concatenation, variable, nom issu de fListeRessource) n'est PAS
+     * verifie ici (le fail-loud runtime s'en charge) : on ne traite que le cas
+     * d'un TOKEN_STRING unique suivi directement de `)` ou `,`. parser.current
+     * pointe le 1er argument (le `(` vient d'etre consomme comme infix). */
+    if (def && def->canonical &&
+        (strcmp(def->canonical, "fChargeRessource") == 0 ||
+         strcmp(def->canonical, "fExtraitRessource") == 0) &&
+        parser.current.type == TOKEN_STRING) {
+        Scanner peek = parser.scanner;
+        Token after = scanner_scan_token(&peek);
+        while (after.type == TOKEN_NEWLINE) after = scanner_scan_token(&peek);
+        if (after.type == TOKEN_RIGHT_PAREN || after.type == TOKEN_COMMA) {
+            char name[512];
+            check_ressource_decode_literal(parser.current, name, sizeof(name));
+            if (name[0] != '\0' && !check_ressource_literal_is_declared(name)) {
+                owl_emit_error_at(&parser.current,
+                                  E_SEM_RESSOURCE_LITTERAL_NON_DECLAREE,
+                                  "name", name, NULL);
+                /* On ne return PAS : laisser le parse des args continuer pour
+                 * eviter une cascade syntaxique. */
+            }
+        }
+    }
+
     /*  — garde compile-time #2 : capture le site iImprimeEtat(IDENT).
      * Valide post-compile (compiler_validate_etat_inheritance) qu'un ModeleEtat
      * n'est pas imprime nu. parser.current pointe le 1er argument (le `(` vient
@@ -15873,6 +16036,21 @@ static void this_field(bool canAssign) {
         emit_const_op(OP_STRUCT_SET, name);
     } else {
         emit_const_op(OP_STRUCT_GET, name);
+        /*  — lecture d'un membre `:membre` : le receveur du `.`/`..`
+         * qui suit est la VALEUR du membre (une instance), pas un nom de
+         * classe. this_field ne posait aucun tracker de chaine : g_last_var_token
+         * restait perime sur un identifiant d'instruction anterieure (typiquement
+         * un `XzHelper()` compile dans le Constructeur). La detection super-call
+         * by-name voyait alors ce nom de classe perime et captait a
+         * tort `:membre.M()`, le routant vers un appel d'ancetre statique au lieu
+         * d'un dispatch d'instance. On vide les trackers : receiverTok devient
+         * vide -> le garde `receiverTok.length > 0` du super-call ne declenche
+         * plus, l'appel passe par OP_INVOKE normal (dispatch sur l'instance
+         * contenue dans le membre). */
+        g_last_var_token.start = NULL;
+        g_last_var_token.length = 0;
+        g_last_field_type[0] = '\0';
+        g_last_field_type_len = 0;
     }
 }
 
@@ -20910,6 +21088,17 @@ static int  g_projet_langues_seen_count = 0;
 static char g_projet_polices[PROJET_POLICES_MAX][PROJET_POLICE_PATH_MAX];
 static int  g_projet_polices_count = 0;
 
+/*  — ressources declarees dans le champ Ressources/Resources du bloc
+ * Projet, capturees au compile (relatives a la frontiere projet). Chaque entree
+ * garde le chemin tel qu'ecrit (_path) ET son basename (_name, cle d'acces
+ * canon-alignee). Meme cycle de vie que les metas : reset par
+ * compiler_projet_boot_langue_reset, lu par les natives *Ressource au runtime. */
+#define PROJET_RESSOURCES_MAX     128
+#define PROJET_RESSOURCE_PATH_MAX 512
+static char g_projet_ressources_path[PROJET_RESSOURCES_MAX][PROJET_RESSOURCE_PATH_MAX];
+static char g_projet_ressources_name[PROJET_RESSOURCES_MAX][PROJET_RESSOURCE_PATH_MAX];
+static int  g_projet_ressources_count = 0;
+
 void compiler_projet_boot_langue_reset(void) {
     g_projet_boot_langue[0] = '\0';
     g_projet_boot_langue_set = false;
@@ -20921,6 +21110,7 @@ void compiler_projet_boot_langue_reset(void) {
     g_projet_meta_langues_field[0] = '\0';
     g_projet_meta_langues_count   = 0;
     g_projet_polices_count        = 0;  /*  */
+    g_projet_ressources_count     = 0;  /*  */
     g_projet_globals_count        = 0;  /*  */
     /*  — reset capture FormatNombre. */
     g_projet_fnb_set          = false;
@@ -20970,6 +21160,80 @@ int compiler_projet_polices_count(void) {
 const char* compiler_projet_polices_path(int index) {
     if (index < 0 || index >= g_projet_polices_count) return NULL;
     return g_projet_polices[index];
+}
+
+/*  — ressources declarees dans le champ Ressources/Resources du bloc
+ * Projet (ordre de declaration). _path = chemin relatif tel qu'ecrit ; _name =
+ * basename (cle d'acces). NULL hors plage. */
+int compiler_projet_ressources_count(void) {
+    return g_projet_ressources_count;
+}
+
+const char* compiler_projet_ressources_path(int index) {
+    if (index < 0 || index >= g_projet_ressources_count) return NULL;
+    return g_projet_ressources_path[index];
+}
+
+const char* compiler_projet_ressources_name(int index) {
+    if (index < 0 || index >= g_projet_ressources_count) return NULL;
+    return g_projet_ressources_name[index];
+}
+
+/*  — basenames des ressources captures au PRESCAN cross-fichier
+ * (symbols->ressources[]), copies ici pour le check compile-time du 1er arg
+ * litteral de fChargeRessource/fExtraitRessource. Liste DISTINCTE de
+ * g_projet_ressources_name (capture au PARSE de projet.owl, consommee au
+ * RUNTIME) : la liste prescannee est peuplee AVANT tout compile, donc disponible
+ * quand un compagnon compile avant projet.owl (flux `owl --check` mono + dossier,
+ * ou le call-site est compile sans que le bloc Projet l'ait encore ete). */
+static char g_check_ressource_name[PRESCAN_MAX_RESSOURCES][128];
+static int  g_check_ressource_count = 0;
+
+static void check_ressources_prescan_reset(void) {
+    g_check_ressource_count = 0;
+}
+
+/* Reset+refill idempotent (la table symbols est la meme pour tous les fichiers
+ * d'un projet), appele a cote de compiler_projet_windows_collect dans
+ * compile_in_project(_split). */
+void compiler_projet_ressources_prescan_collect(const SymbolTable* symbols) {
+    g_check_ressource_count = 0;
+    if (symbols == NULL) return;
+    for (int i = 0; i < symbols->ressourceCount && i < PRESCAN_MAX_RESSOURCES; i++) {
+        const char* n = symbols->ressources[i];
+        size_t len = strlen(n);
+        if (len >= sizeof(g_check_ressource_name[0])) len = sizeof(g_check_ressource_name[0]) - 1;
+        memcpy(g_check_ressource_name[g_check_ressource_count], n, len);
+        g_check_ressource_name[g_check_ressource_count][len] = '\0';
+        g_check_ressource_count++;
+    }
+}
+
+/*  — le nom de fichier `name` est-il une ressource declaree (liste
+ * prescannee) ? Comparaison exacte, miroir de ressource_resolve_path au runtime
+ * (la cle d'acces canon est le nom de fichier, pas un chemin). */
+static bool check_ressource_literal_is_declared(const char* name) {
+    for (int i = 0; i < g_check_ressource_count; i++)
+        if (strcmp(g_check_ressource_name[i], name) == 0) return true;
+    return false;
+}
+
+/*  — contenu decode d'un litteral chaine `"..."` (TOKEN_STRING : start
+ * sur le `"` ouvrant, length guillemets inclus) dans out (NUL-termine, tronque a
+ * cap-1). Colle les guillemets doubles `""` -> `"` (meme convention que le
+ * scanner/const-folder, cf. prescan_string_literal_decode cote prescan). */
+static void check_ressource_decode_literal(Token tok, char* out, int cap) {
+    int w = 0;
+    if (cap <= 0) return;
+    if (tok.length >= 2) {
+        const char* p   = tok.start + 1;
+        const char* end = tok.start + tok.length - 1;
+        while (p < end && w < cap - 1) {
+            if (*p == '"' && (p + 1) < end && p[1] == '"') { out[w++] = '"'; p += 2; continue; }
+            out[w++] = *p++;
+        }
+    }
+    out[w] = '\0';
 }
 
 /*  — lecture seule de l'identifiant du bloc Projet. Meme fenetre de
@@ -22192,6 +22456,18 @@ void compiler_projet_meta_materialize(void) {
     inst_field_set_value(inst, "Polices", OBJ_VAL(polices));
     vm_pop();  /* polices */
 
+    /*  — Ressources : tableau des chemins declares (vide si aucun),
+     * meme traitement que Polices. Permet la cascade MonApp..Ressources. */
+    ObjArray* ressources = obj_new_array();
+    vm_push(OBJ_VAL(ressources));
+    for (int i = 0; i < g_projet_ressources_count; i++) {
+        ObjString* p = obj_copy_string(g_projet_ressources_path[i],
+                                       (int)strlen(g_projet_ressources_path[i]));
+        obj_array_push(ressources, OBJ_VAL(p));
+    }
+    inst_field_set_value(inst, "Ressources", OBJ_VAL(ressources));
+    vm_pop();  /* ressources */
+
     obj_globals_set(g_projet_meta_ident, OBJ_VAL(inst));
     vm_pop();  /* inst */
 }
@@ -22479,6 +22755,99 @@ static void projet_emit_polices_value(Token fieldTok) {
     } else {
         /* Forme scalaire nue rejetee (meme break-net que Langues). */
         owl_emit_error_at(&fieldTok, E_SEM_PROJET_POLICES_SCALAIRE, NULL);
+        condition_expression();  /* consomme la RHS + laisse une valeur */
+        return;
+    }
+    emit_bytes(OP_ARRAY_PACK, (uint8_t)count);
+}
+
+/*  — basename d'un chemin de ressource (apres le dernier '/' ou '\').
+ * Pointe dans la chaine source (pas de copie). La cle d'acces canon-alignee
+ * d'une ressource est son nom de fichier, pas son chemin complet. */
+static const char* projet_ressource_basename(const char* path) {
+    const char* base = path;
+    for (const char* p = path; *p != '\0'; p++) {
+        if (*p == '/' || *p == '\\') base = p + 1;
+    }
+    return base;
+}
+
+/*  — memorise une ressource (chemin tel qu'ecrit, relatif a la
+ * frontiere projet) + son basename (cle d'acces). Retourne false si le basename
+ * entre en collision avec une ressource deja declaree (deux chemins differents,
+ * meme nom de fichier) : le caller emet alors l'erreur avec le token. Troncature
+ * silencieuse si > buffer. */
+static bool projet_ressources_capture(const char* path) {
+    const char* base = projet_ressource_basename(path);
+    for (int i = 0; i < g_projet_ressources_count; i++) {
+        if (strcmp(g_projet_ressources_name[i], base) == 0) return false;
+    }
+    if (g_projet_ressources_count >= PROJET_RESSOURCES_MAX) return true;
+    char* slotPath = g_projet_ressources_path[g_projet_ressources_count];
+    char* slotName = g_projet_ressources_name[g_projet_ressources_count];
+    size_t np = strlen(path);
+    if (np >= PROJET_RESSOURCE_PATH_MAX) np = PROJET_RESSOURCE_PATH_MAX - 1;
+    memcpy(slotPath, path, np);
+    slotPath[np] = '\0';
+    size_t nb = strlen(base);
+    if (nb >= PROJET_RESSOURCE_PATH_MAX) nb = PROJET_RESSOURCE_PATH_MAX - 1;
+    memcpy(slotName, base, nb);
+    slotName[nb] = '\0';
+    g_projet_ressources_count++;
+    return true;
+}
+
+/*  — parse la RHS du champ Ressources/Resources du bloc Projet : liste
+ * de chemins de fichier (chaines), relatifs a la frontiere projet. Capture
+ * chaque chemin + son basename (cle d'acces canon) pour les natives *Ressource,
+ * ET emet un tableau runtime de chaines (les chemins) pour l'OP_STRUCT_SET du
+ * caller (introspection MonApp..Ressources). Seule forme acceptee = litteral
+ * liste ["...", ...] ; un element non-chaine, la forme scalaire nue, ou deux
+ * chemins au meme nom de fichier (collision) sont rejetes (break-net). Laisse
+ * exactement un tableau sur la pile. */
+static void projet_emit_ressources_value(Token fieldTok) {
+    int count = 0;
+    if (check(TOKEN_LEFT_BRACKET)) {
+        advance_token();  /* consume '[' */
+        while (!check(TOKEN_RIGHT_BRACKET) && !check(TOKEN_EOF)) {
+            Token   elemTok = parser.current;
+            Scanner vScan   = parser.scanner;
+            Token   vCur    = parser.current, vPrev = parser.previous;
+            bool    vNl     = crossedNewline;
+            Value   v;
+            if (window_try_parse_const_literal(&v) && IS_STRING(v)
+                    && AS_STRING(v)->length > 0) {
+                if (!projet_ressources_capture(AS_STRING(v)->chars)) {
+                    owl_emit_error_at(&elemTok, E_SEM_PROJET_RESSOURCES_COLLISION,
+                                      "name",
+                                      projet_ressource_basename(AS_STRING(v)->chars),
+                                      NULL);
+                }
+                emit_constant(v);
+            } else {
+                /* Rollback (le const-folder a pu consommer partiellement) puis
+                 * rejet : le champ n'accepte que des chemins entre guillemets. */
+                parser.scanner  = vScan;
+                parser.current  = vCur;
+                parser.previous = vPrev;
+                crossedNewline  = vNl;
+                owl_emit_error_at(&elemTok, E_SEM_PROJET_RESSOURCES_NON_CHAINE, NULL);
+                /* Consomme l'element fautif pour eviter une boucle infinie. */
+                if (!check(TOKEN_COMMA) && !check(TOKEN_RIGHT_BRACKET)
+                        && !check(TOKEN_EOF)) {
+                    advance_token();
+                }
+                emit_constant(NIL_VAL);  /* equilibre OP_ARRAY_PACK */
+            }
+            count++;
+            if (count >= PROJET_RESSOURCES_MAX) break;
+            if (check(TOKEN_COMMA)) { advance_token(); continue; }
+            break;
+        }
+        consume(TOKEN_RIGHT_BRACKET, E_SYNTAX_EXP_RBRACKET_RESSOURCES);
+    } else {
+        /* Forme scalaire nue rejetee (meme break-net que Polices/Langues). */
+        owl_emit_error_at(&fieldTok, E_SEM_PROJET_RESSOURCES_SCALAIRE, NULL);
         condition_expression();  /* consomme la RHS + laisse une valeur */
         return;
     }
@@ -27354,6 +27723,14 @@ static void var_declaration_after_est(Token varName) {
              * FIN du bloc si les deux sont renseignes. */
             bool fenetreDemarrageSeen = false;
             bool webserviceDemarrageSeen = false;
+            /*  — reset de la capture Ressources a l'ENTREE du bloc
+             * Projet, pour que chaque compile soit auto-contenu : sans ca, la
+             * detection de collision de basename happe une ressource laissee par
+             * un projet.owl compile juste avant dans le meme process (fuite
+             * cross-fixture du self-test compile-error, cross-projet du runner).
+             * Miroir de g_projet_langues_seen_count (reset dans
+             * projet_emit_langues_value). */
+            g_projet_ressources_count = 0;
             /* Body : <prop> = <expr> (les métadonnées projet sont des
              * scalaires plats + le champ liste Langues). */
             while (!check(TOKEN_FIN) && !check(TOKEN_EOF)) {
@@ -27395,6 +27772,14 @@ static void var_declaration_after_est(Token varName) {
                          && strncasecmp(varTok.start, "Polices", 7) == 0)
                      || (varTok.length == 5
                          && strncasecmp(varTok.start, "Fonts", 5) == 0);
+
+                /*  — champ Ressources / Resources : liste de chemins de
+                 * fichier (chaines), voie dediee (miroir de Polices). Bilingue,
+                 * accent-insensible. */
+                bool isRessources = (varTok.length == 10
+                         && strncasecmp(varTok.start, "Ressources", 10) == 0)
+                     || (varTok.length == 9
+                         && strncasecmp(varTok.start, "Resources", 9) == 0);
 
                 /*  — champ Theme : reference typee vers une instance
                  * `est un Theme` (voie dediee, le const-folder rejetterait une
@@ -27457,6 +27842,8 @@ static void var_declaration_after_est(Token varName) {
                     projet_emit_langues_value(varTok);
                 } else if (isPolices) {
                     projet_emit_polices_value(varTok);
+                } else if (isRessources) {
+                    projet_emit_ressources_value(varTok);
                 } else if (isTheme) {
                     projet_emit_theme_value(varTok);
                 } else if (isFenetreDemarrage) {
@@ -30264,7 +30651,8 @@ static void compile_inline_class_method(InlineMethodKind kind,
                  * side-table de type (contrairement aux variables) : on pose le
                  * type-parametre sur le slot local pour que resolve_var_struct_type
                  * le rende comme type statique du receveur (dot -> restriction). */
-                if (sigParamCount < MAX_METHOD_PARAMS && current->localCount > 0 &&
+                if (sigParamCount < MAX_METHOD_PARAMS && /* capacity-ok: borne d'ecriture, le refus MAX_METHOD_PARAMS est pose plus haut */
+                    current->localCount > 0 &&
                     is_active_type_param(sigParamTypes[sigParamCount],
                                          (int)strlen(sigParamTypes[sigParamCount]))) {
                     Local* lc = &current->locals[current->localCount - 1];
@@ -30337,6 +30725,18 @@ static void compile_inline_class_method(InlineMethodKind kind,
                     ? parser.current.length : 31;
             memcpy(sigReturnType, parser.current.start, n);
             sigReturnType[n] = '\0';
+        }
+        /*  — cable le type de retour COMPOSE (identifiant : HtmlNœud,
+         * une Structure maison…) dans current->returnType, exactement comme le
+         * chemin procedure globale (cf. le meme memcpy dans la declaration de
+         * procedure). C'est ce champ que le statement RENVOYER consulte pour
+         * cibler un litteral `RENVOYER {...}` ; sans ca la methode de classe
+         * refusait « sans type cible ». Les types primitifs sont des mots-cles,
+         * pas des identifiants : pas de litteral d'accolade, on ne cable pas. */
+        if (check(TOKEN_IDENTIFIER)) {
+            int rtn = parser.current.length < 31 ? parser.current.length : 31;
+            memcpy(current->returnType, parser.current.start, (size_t)rtn);
+            current->returnType[rtn] = '\0';
         }
         skip_type_spec();
     }
@@ -31181,6 +31581,18 @@ static void class_declaration(Token className) {
                         fieldTypeTok.type == TOKEN_IDENTIFIER &&
                         type_name_is_structure(fieldTypeTok.start,
                                                fieldTypeTok.length);
+                    /*  : membre-objet type par une CLASSE utilisateur.
+                     * Auto-instancie a la construction du porteur s'il est
+                     * non-nullable et que la classe a un constructeur par defaut
+                     * (parite locaux + champs Structure). Nullable -> reste Null.
+                     * Constructeur a arg requis -> erreur compile. La decision
+                     * est prise plus bas, apres lecture du marqueur <nullable>. */
+                    bool fieldIsUserClass =
+                        !fieldIsAssoc && !fieldIsArray && !fieldIsUserStruct &&
+                        fieldTypeTok.type == TOKEN_IDENTIFIER &&
+                        type_name_is_class(fieldTypeTok.start,
+                                           fieldTypeTok.length);
+                    bool fieldIsNullable = false;
                     /*  : membre dont le type est le type-parametre de la
                      * classe (`v_contenu est un T`). Memorise pour que `:v_contenu`
                      * soit reconnu comme valeur de type T (restriction d'ops). */
@@ -31193,6 +31605,10 @@ static void class_declaration(Token className) {
                                               fieldTypeTok.length);
                     }
                     if (!fieldIsAssoc) skip_type_spec();
+                    /*  — marqueur de nullabilite en suffixe court
+                     * (`oFoo est un cFoo?`). Le `<nullable>` long est detecte
+                     * dans le bloc d'attributs ci-dessous. */
+                    if (match_token(TOKEN_QUESTION)) fieldIsNullable = true;
                     /*  — attribut <Sérialise=...> inline sur un membre
                      * de CLASSE, parité avec les structures. Le corps de classe
                      * ne réifie pas ses champs dans knownUserTypes,
@@ -31211,6 +31627,13 @@ static void class_declaration(Token className) {
                             if (check(TOKEN_IDENTIFIER)) {
                                 Token attr = parser.current;
                                 advance_token();
+                                /*  — <nullable> sur un membre-objet :
+                                 * pas d'auto-instanciation (reste Null), casse
+                                 * les cycles de references entre classes. */
+                                if (attr.length == 8 &&
+                                    strncasecmp(attr.start, "nullable", 8) == 0) {
+                                    fieldIsNullable = true;
+                                }
                                 bool isSerialise =
                                     (attr.length == 10 && strncmp(attr.start,
                                         "S\xc3\xa9" "rialise", 10) == 0) ||
@@ -31302,6 +31725,44 @@ static void class_declaration(Token className) {
                                              fieldTypeTok.length, typeNameConst);
                         emit_bytes(OP_CALL, 1);
                         emit_const_op(OP_ENUM_VALUE, fieldNameConst);
+                    } else if (fieldIsUserClass && !fieldIsNullable) {
+                        /*  — membre-objet non-nullable type par une
+                         * classe utilisateur. Parite stricte avec `oFoo est un
+                         * cFoo` en variable locale :
+                         *   - constructeur par defaut (0 arg requis, ou aucun
+                         *     constructeur declare -> minArity -1) : auto-
+                         *     instanciation a la construction du porteur, via
+                         *     OP_AUTO_MEMBER (resolu par nom au runtime pour
+                         *     tolerer l'ordre inter-fichiers).
+                         *   - constructeur a argument requis : erreur compile,
+                         *     meme message que les locaux (construire
+                         *     explicitement). */
+                        int minArity = class_constructor_min_arity_inherited(
+                            fieldTypeTok.start, fieldTypeTok.length);
+                        if (minArity <= 0) {
+                            ConstIdx idxs[2];
+                            idxs[0] = fieldNameConst;
+                            idxs[1] = identifier_constant(&fieldTypeTok);
+                            emit_const_op_n(OP_AUTO_MEMBER, idxs, 2, NULL, 0);
+                            /* Le graphe de cycle est construit cross-fichier
+                             * depuis le prescan (compiler_hydrate_object_members_
+                             * from_symbols) : en --check mode projet les
+                             * compagnons ne sont que prescannes, pas compiles,
+                             * donc l'arete retour ne peut pas venir d'ici. */
+                        } else {
+                            char nameZ[128];
+                            int nz = fieldTypeTok.length < (int)sizeof(nameZ) - 1
+                                     ? fieldTypeTok.length : (int)sizeof(nameZ) - 1;
+                            memcpy(nameZ, fieldTypeTok.start, (size_t)nz);
+                            nameZ[nz] = '\0';
+                            char arityZ[16];
+                            snprintf(arityZ, sizeof(arityZ), "%d", minArity);
+                            owl_emit_error_at(&fieldTypeTok,
+                                              E_SEM_INSTANCE_NEEDS_ARGS,
+                                              "name", nameZ,
+                                              "arity", arityZ,
+                                              NULL);
+                        }
                     }
                 }
             } else {
@@ -39468,6 +39929,148 @@ static void etat_compile_block_user_proc(OwlEtatDecl* decl) {
     parser.panicMode = false;
 }
 
+/*  — le prochain token apres PROCEDURE/FONCTION est-il le nom reserve
+ * du hook de rupture ? Deux graphies canon : ValeurDeRupture (FR) / BreakValue
+ * (EN), paralleles de DebutDeRupture/BreakHeader et FinDeRupture/BreakFooter.
+ * Comparaison casse + accents ignores via dsl_proc_name_eq (invariant 2+3).
+ * Peek non destructif (snapshot/restore complet du parser). */
+static bool etat_peek_proc_is_valeurderupture(void) {
+    Scanner savedSc = parser.scanner;
+    Token   savedCur = parser.current;
+    Token   savedPrev = parser.previous;
+    bool    savedXNL = crossedNewline;
+    advance_token(); /* consume PROCEDURE/FONCTION */
+    bool ok = check(TOKEN_IDENTIFIER) &&
+              (dsl_proc_name_eq(parser.current.start, parser.current.length,
+                                "ValeurDeRupture", 15) ||
+               dsl_proc_name_eq(parser.current.start, parser.current.length,
+                                "BreakValue", 10));
+    parser.scanner  = savedSc;
+    parser.current  = savedCur;
+    parser.previous = savedPrev;
+    crossedNewline  = savedXNL;
+    return ok;
+}
+
+/*  — decrit un type declare non-booleen pour le message d'erreur du
+ * hook. Couvre le tableau (avec son type d'element) et les primitifs ; repli
+ * generique pour tout type non modelise. */
+static void rupture_type_desc(int declType, int elemType, char* out, size_t cap) {
+    if (declType == TOKEN_TABLEAU) {
+        const char* plural = NULL;
+        switch (elemType) {
+            case TOKEN_ENTIER:    plural = "d'entiers";     break;
+            case TOKEN_REEL:      plural = "de r\xc3\xa9""els"; break;        /* réels */
+            case TOKEN_MONETAIRE: plural = "de mon\xc3\xa9taires"; break;     /* monétaires */
+            case TOKEN_NUMERIQUE: plural = "de num\xc3\xa9riques"; break;     /* numériques */
+            case TOKEN_CHAINE:    plural = "de cha\xc3\xaenes"; break;        /* chaînes */
+            case TOKEN_CARACTERE: plural = "de caract\xc3\xa8res"; break;     /* caractères */
+            case TOKEN_BOOLEEN:   plural = "de bool\xc3\xa9""ens"; break;     /* booléens */
+            case TOKEN_DATE:      plural = "de dates";      break;
+            default: break;
+        }
+        if (plural) snprintf(out, cap, "un tableau %s", plural);
+        else        snprintf(out, cap, "un tableau");
+        return;
+    }
+    const char* base;
+    switch (declType) {
+        case TOKEN_ENTIER:    base = "un entier"; break;
+        case TOKEN_REEL:      base = "un r\xc3\xa9""el"; break;          /* réel */
+        case TOKEN_MONETAIRE: base = "un mon\xc3\xa9taire"; break;       /* monétaire */
+        case TOKEN_NUMERIQUE: base = "un num\xc3\xa9rique"; break;       /* numérique */
+        case TOKEN_CHAINE:    base = "une cha\xc3\xaene"; break;         /* chaîne */
+        case TOKEN_CARACTERE: base = "un caract\xc3\xa8re"; break;       /* caractère */
+        case TOKEN_DATE:      base = "une date"; break;
+        case TOKEN_HEURE:     base = "une heure"; break;
+        case TOKEN_DATEHEURE: base = "une dateheure"; break;
+        case TOKEN_DUREE:     base = "une dur\xc3\xa9""e"; break;        /* durée */
+        case TOKEN_BUFFER:    base = "un buffer"; break;
+        case TOKEN_JSON_KW:   base = "un JSON"; break;
+        case TOKEN_UUID:      base = "un UUID"; break;
+        default:              base = "une valeur non bool\xc3\xa9""enne"; break; /* booléenne */
+    }
+    snprintf(out, cap, "%s", base);
+}
+
+/*  — au point d'un RENVOYER dans le hook ValeurDeRupture(), verifie
+ * que l'expression renvoyee est compatible booleen. Peek non destructif : on
+ * ne traite que le cas "RENVOYER <variable>" dont le type declare est connu et
+ * non-booleen (les expressions composees — comparaisons, OU/ET — produisent un
+ * booleen et sont acceptees). Restaure le parser ensuite ; declaration()
+ * recompile normalement le statement. */
+static void rupture_hook_check_return(const char* ruptureName) {
+    Scanner savedSc = parser.scanner;
+    Token   savedCur = parser.current;
+    Token   savedPrev = parser.previous;
+    bool    savedXNL = crossedNewline;
+    advance_token(); /* consume RENVOYER/RETOUR */
+    if (check(TOKEN_IDENTIFIER)) {
+        Token id = parser.current;
+        advance_token();
+        /* Variable NUE renvoyee (rien d'autre sur la ligne) : son type declare
+         * fait foi. Un operateur a la suite (`<>`, `OU`...) => expression,
+         * acceptee. */
+        if (check(TOKEN_NEWLINE) || check(TOKEN_FIN) || check(TOKEN_EOF)) {
+            int dt = resolve_var_declared_type(id.start, id.length);
+            if (dt != TOKEN_EOF && dt != TOKEN_BOOLEEN) {
+                int et = resolve_var_array_elem_type(id.start, id.length);
+                char desc[96];
+                rupture_type_desc(dt, et, desc, sizeof desc);
+                owl_emit_error_at(&id, E_SEM_ETAT_RUPTURE_HOOK_NOT_BOOL,
+                                  "name", ruptureName, "type", desc, NULL);
+            }
+        }
+    }
+    parser.scanner  = savedSc;
+    parser.current  = savedCur;
+    parser.previous = savedPrev;
+    crossedNewline  = savedXNL;
+}
+
+/*  — compile le hook reserve `ValeurDeRupture() : booleen` d'une bande
+ * de rupture. Stocke l'ObjFunction sur b->rupture_hook ; le moteur l'appelle
+ * avant chaque Corps. Le reste du body de la bande (code + controles) est
+ * compile par etat_compile_block_body comme pour toute autre bande. */
+static void etat_compile_rupture_hook(OwlEtatDecl* decl, OwlEtatBlockDecl* b) {
+    advance_token(); /* consume PROCEDURE/FONCTION */
+    Token nameTok = parser.current;
+    advance_token(); /* consume ValeurDeRupture */
+    const char* ruptureName = (b && b->rupture_name) ? b->rupture_name : "";
+
+    if (!match_token(TOKEN_LEFT_PAREN)) {
+        owl_emit_error_at(&nameTok, E_SYNTAX_EXPECTED_LPAREN_AFTER_PROC_NAME);
+        return;
+    }
+    consume(TOKEN_RIGHT_PAREN, E_SYNTAX_EXP_RPAREN_PARAMS);
+
+    Compiler hcompiler;
+    init_compiler(&hcompiler, TYPE_FUNCTION);
+    begin_scope();
+    char fnNameBuf[200];
+    snprintf(fnNameBuf, sizeof(fnNameBuf), "__etat_%s_rupture_%s",
+             decl ? decl->name : "?", ruptureName);
+    current->function->name = obj_copy_string(fnNameBuf, (int)strlen(fnNameBuf));
+
+    /* Annotation `: booleen` (consommee ; le retour est verifie sur chaque
+     * RENVOYER ci-dessous). */
+    if (is_return_type_colon() || (check(TOKEN_COLON) && !crossedNewline)) {
+        advance_token(); /* consume ':' */
+        skip_type_spec();
+    }
+
+    while (!check(TOKEN_FIN) && !check(TOKEN_EOF)) {
+        if (check(TOKEN_RENVOYER) || check(TOKEN_RETOUR)) {
+            rupture_hook_check_return(ruptureName);
+        }
+        declaration();
+    }
+    consume(TOKEN_FIN, E_SYNTAX_EXP_FIN_PROCEDURE);
+    ObjFunction* fn = end_compiler();
+    if (b) b->rupture_hook = fn;
+    parser.panicMode = false;
+}
+
 /* Compile le body d'un sub-bloc Etat. Reconnait deux types de constructions :
  *   1. 'IDENT est un Libellé ... FIN' -> declaration WYSIWYG, ajoutee dans
  *      b->controls. Imprimee au runtime par iImprimeEtat.
@@ -39492,7 +40095,15 @@ static ObjFunction* etat_compile_block_body(OwlEtatDecl* decl,
          * declaration() (qui declencherait le masking sur le slot pre-reserve
          * par la pre-passe). */
         if (check(TOKEN_PROCEDURE) || check(TOKEN_FONCTION)) {
-            etat_compile_block_user_proc(decl);
+            /*  — ValeurDeRupture() sur une bande de rupture = hook
+             * reserve, porte par la bande (pas une PROCEDURE helper ordinaire). */
+            if (b && (b->kind == OWL_ETAT_BLOCK_DEBUT_RUPTURE ||
+                      b->kind == OWL_ETAT_BLOCK_FIN_RUPTURE) &&
+                etat_peek_proc_is_valeurderupture()) {
+                etat_compile_rupture_hook(decl, b);
+            } else {
+                etat_compile_block_user_proc(decl);
+            }
             continue;
         }
         /* Detection 'IDENT est un Libellé' -> declaration WYSIWYG. */
@@ -39772,8 +40383,15 @@ static void etat_parse_subblock(OwlEtatDecl* decl, Token nameTok,
      * differents (pour que iImprimeBloc("nom") puisse les distinguer). */
     bool dup = false;
     bool dupIsCanon = false;
+    /*  — les bandes de rupture, comme Iteration, ne sont PAS uniques :
+     * un etat porte autant de ruptures que voulu (chacune 0/1 Début + 0/1 Fin),
+     * donc plusieurs DébutDeRupture / FinDeRupture coexistent (noms de bloc
+     * distincts, apparies par nom de rupture). Exemptees du check canon-unique. */
+    bool kindIsMultiple = (kind == OWL_ETAT_BLOCK_ITERATION ||
+                           kind == OWL_ETAT_BLOCK_DEBUT_RUPTURE ||
+                           kind == OWL_ETAT_BLOCK_FIN_RUPTURE);
     if (decl) {
-        if (kind != OWL_ETAT_BLOCK_ITERATION &&
+        if (!kindIsMultiple &&
             owl_etat_decl_find_canon_block(decl, kind) != NULL) {
             dupIsCanon = true;
             dup = true;
@@ -39797,6 +40415,24 @@ static void etat_parse_subblock(OwlEtatDecl* decl, Token nameTok,
     }
 
     OwlEtatBlockDecl* b = decl ? owl_etat_decl_add_block(decl, kind, nameBuf, line) : NULL;
+
+    /*  — bande de rupture : le genre est suivi d'un litteral chaine
+     * donnant le NOM DE RUPTURE (`debVille est un DébutDeRupture "Ville"`). Ce
+     * nom apparie les bandes Début/Fin d'une meme rupture. */
+    if (kind == OWL_ETAT_BLOCK_DEBUT_RUPTURE || kind == OWL_ETAT_BLOCK_FIN_RUPTURE) {
+        if (check(TOKEN_STRING)) {
+            ObjString* rn = string_literal_value_from_token(parser.current);
+            if (b && rn) {
+                b->rupture_name = (char*)malloc((size_t)rn->length + 1);
+                memcpy(b->rupture_name, rn->chars, (size_t)rn->length);
+                b->rupture_name[rn->length] = '\0';
+            }
+            advance_token(); /* consume "<nom de rupture>" */
+        } else {
+            owl_emit_error_at(&parser.current, E_SEM_ETAT_RUPTURE_NAME_REQUIRED,
+                              "kind", blockKindName, NULL);
+        }
+    }
 
     /* Eat NEWLINE après l'entête. */
     while (check(TOKEN_NEWLINE)) advance_token();
@@ -40203,6 +40839,23 @@ int compiler_collect_active_etat_chain_files(SymbolTable* symbols,
     }
     #undef ETAT_CHAIN_MAX_NAMES
     return outCount;
+}
+
+/*  — une rupture est « a deux bandes » si elle possede a la fois un
+ * DébutDeRupture et un FinDeRupture portant le meme nom. Seules ces ruptures
+ * participent a l'imbrication (une bande seule n'a qu'une frontiere, rien a
+ * croiser). */
+static bool etat_rupture_is_two_band(const OwlEtatDecl* decl, const char* rn) {
+    bool hasDebut = false, hasFin = false;
+    for (int i = 0; i < decl->block_count; i++) {
+        const OwlEtatBlockDecl* b = &decl->blocks[i];
+        if (b->kind != OWL_ETAT_BLOCK_DEBUT_RUPTURE &&
+            b->kind != OWL_ETAT_BLOCK_FIN_RUPTURE) continue;
+        if (strcmp(b->rupture_name ? b->rupture_name : "", rn) != 0) continue;
+        if (b->kind == OWL_ETAT_BLOCK_DEBUT_RUPTURE) hasDebut = true;
+        else hasFin = true;
+    }
+    return hasDebut && hasFin;
 }
 
 /* Parse: ETA_X est un Etat ... FIN. Le caller a deja consomme 'IDENT est un Etat'. */
@@ -40790,6 +41443,117 @@ static void etat_declaration(Token etatName, int line, bool is_template) {
         owl_emit_error_at(&etatName, E_SEM_ETAT_BODY_NEEDS_CORPS,
                           "name", decl->name,
                           NULL);
+    }
+
+    /*  — appariement des bandes de rupture : chaque rupture (groupe de
+     * bandes partageant le meme nom) doit porter EXACTEMENT un hook
+     * ValeurDeRupture() (sur le Début si present, sinon sur la Fin). Une rupture
+     * dont AUCUNE bande ne declare le hook est orpheline : le moteur ne saurait
+     * quand la declencher. On ne signale chaque rupture qu'une fois (a sa
+     * premiere bande declaree). */
+    if (!mixed && decl != NULL) {
+        for (int i = 0; i < decl->block_count; i++) {
+            const OwlEtatBlockDecl* bi = &decl->blocks[i];
+            if (bi->kind != OWL_ETAT_BLOCK_DEBUT_RUPTURE &&
+                bi->kind != OWL_ETAT_BLOCK_FIN_RUPTURE) continue;
+            const char* rn = bi->rupture_name ? bi->rupture_name : "";
+            bool seen = false;
+            for (int j = 0; j < i; j++) {
+                const OwlEtatBlockDecl* bj = &decl->blocks[j];
+                if ((bj->kind == OWL_ETAT_BLOCK_DEBUT_RUPTURE ||
+                     bj->kind == OWL_ETAT_BLOCK_FIN_RUPTURE) &&
+                    strcmp(bj->rupture_name ? bj->rupture_name : "", rn) == 0) {
+                    seen = true; break;
+                }
+            }
+            if (seen) continue;
+            bool hasHook = false;
+            for (int j = 0; j < decl->block_count; j++) {
+                const OwlEtatBlockDecl* bj = &decl->blocks[j];
+                if ((bj->kind == OWL_ETAT_BLOCK_DEBUT_RUPTURE ||
+                     bj->kind == OWL_ETAT_BLOCK_FIN_RUPTURE) &&
+                    strcmp(bj->rupture_name ? bj->rupture_name : "", rn) == 0 &&
+                    bj->rupture_hook != NULL) {
+                    hasHook = true; break;
+                }
+            }
+            if (!hasHook) {
+                Token t;
+                t.type = TOKEN_IDENTIFIER;
+                t.start = rn;
+                t.length = (int)strlen(rn);
+                t.line = bi->line;
+                t.column = 1;
+                owl_emit_error_at(&t, E_SEM_ETAT_RUPTURE_ORPHANED,
+                                  "name", rn, NULL);
+            }
+        }
+    }
+
+    /*  — agencement bien imbrique des bandes de rupture autour du
+     * Corps, a la maniere de parentheses. Pivot = le bloc Corps :
+     *  - un DébutDeRupture doit etre declare AVANT le Corps ;
+     *  - un FinDeRupture doit etre declare APRÈS le Corps ;
+     *  - les ruptures a deux bandes doivent s'emboiter en LIFO (celle qui
+     *    ouvre en premier ferme en dernier) — un croisement est rejete.
+     * Une bande seule (Début-seul avant le Corps, ou Fin-seule apres) est
+     * valide : n'ayant qu'une frontiere, elle ne participe pas a la pile
+     * d'imbrication ( etat_rupture_bande_seule). */
+    if (!mixed && decl != NULL) {
+        int corpsIndex = -1;
+        for (int i = 0; i < decl->block_count; i++) {
+            if (decl->blocks[i].kind == OWL_ETAT_BLOCK_CORPS) { corpsIndex = i; break; }
+        }
+        if (corpsIndex >= 0 && decl->block_count > 0) {
+            /* Pile LIFO des Débuts de ruptures a deux bandes en attente de leur
+             * Fin (bornee par le nombre de blocs). */
+            const char** stack = (const char**)malloc(sizeof(char*) * (size_t)decl->block_count);
+            int sp = 0;
+            for (int i = 0; i < decl->block_count; i++) {
+                const OwlEtatBlockDecl* b = &decl->blocks[i];
+                if (b->kind != OWL_ETAT_BLOCK_DEBUT_RUPTURE &&
+                    b->kind != OWL_ETAT_BLOCK_FIN_RUPTURE) continue;
+                const char* rn = b->rupture_name ? b->rupture_name : "";
+                Token t;
+                t.type = TOKEN_IDENTIFIER;
+                t.start = rn;
+                t.length = (int)strlen(rn);
+                t.line = b->line;
+                t.column = 1;
+                if (b->kind == OWL_ETAT_BLOCK_DEBUT_RUPTURE) {
+                    if (i > corpsIndex) {
+                        owl_emit_error_at(&t, E_SEM_ETAT_RUPTURE_DEBUT_AFTER_CORPS,
+                                          "name", rn, NULL);
+                    } else if (etat_rupture_is_two_band(decl, rn)) {
+                        stack[sp++] = rn;
+                    }
+                } else { /* FIN_RUPTURE */
+                    if (i < corpsIndex) {
+                        owl_emit_error_at(&t, E_SEM_ETAT_RUPTURE_FIN_BEFORE_DEBUT,
+                                          "name", rn, NULL);
+                    } else if (etat_rupture_is_two_band(decl, rn)) {
+                        if (sp > 0 && strcmp(stack[sp - 1], rn) == 0) {
+                            sp--; /* fermeture bien imbriquee */
+                        } else if (sp > 0) {
+                            /* La Fin ferme trop tot : rn s'ouvre avant le sommet
+                             * mais se referme avant lui -> croisement. */
+                            owl_emit_error_at(&t, E_SEM_ETAT_RUPTURE_CROSSED,
+                                              "name", rn, "other", stack[sp - 1], NULL);
+                            /* Retire rn de la pile (ou qu'il soit) pour ne pas
+                             * cascader sur les Fins suivantes. */
+                            for (int k = sp - 1; k >= 0; k--) {
+                                if (strcmp(stack[k], rn) == 0) {
+                                    for (int m = k; m < sp - 1; m++) stack[m] = stack[m + 1];
+                                    sp--;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            free(stack);
+        }
     }
 
     /* Finalize le compiler Ouverture (code top-level de l'Etat = decls
@@ -44725,6 +45489,54 @@ static void validate_struct_acyclicity(void) {
     }
 }
 
+/*  — refuse un cycle de membres-objets tous non-nullable (construction
+ * genuinement infinie). Opere sur le graphe g_obj_member_edge hydrate depuis le
+ * prescan (cross-fichier) : a appeler APRES compile de la cible. Un seul
+ * diagnostic, ancre sur une arete du cycle declaree dans `targetFileIndex` pour
+ * que l'erreur rejoigne le rapport de la cible. Un cycle legitime (un maillon
+ * <nullable>) n'apparait pas dans ce graphe : rien a signaler. */
+bool compiler_validate_object_member_acyclicity(int targetFileIndex) {
+    for (int i = 0; i < g_obj_member_edge_count; i++) {
+        ObjMemberEdge* e = &g_obj_member_edge[i];
+        if (!obj_member_reaches(e->member, e->memberLen,
+                                e->owner, e->ownerLen, 0)) {
+            continue;  /* arete e pas sur un cycle */
+        }
+        /* Cycle via e. En mode --check (targetFileIndex >= 0) le diagnostic doit
+         * tomber dans le rapport de la cible : on l'ancre sur une arete du cycle
+         * declaree dans ce fichier. En mode run/test (targetFileIndex < 0) il n'y
+         * a pas de scope fichier -- toute arete cyclique abonde le programme, on
+         * ancre directement sur e. */
+        ObjMemberEdge* anchor = NULL;
+        if (targetFileIndex < 0 || e->fileIndex == targetFileIndex) {
+            anchor = e;
+        } else {
+            for (int j = 0; j < g_obj_member_edge_count; j++) {
+                ObjMemberEdge* c = &g_obj_member_edge[j];
+                if (c->fileIndex != targetFileIndex) continue;
+                if (obj_member_reaches(c->member, c->memberLen,
+                                       c->owner, c->ownerLen, 0)) {
+                    anchor = c;
+                    break;
+                }
+            }
+        }
+        if (anchor == NULL) return true;  /* cycle hors du fichier controle : rapporte ailleurs */
+        Token synth;
+        synth.type   = TOKEN_IDENTIFIER;
+        synth.start  = anchor->member;
+        synth.length = anchor->memberLen;
+        synth.line   = anchor->line;
+        synth.column = anchor->column;
+        parser.panicMode = false;  /* emettre meme apres une cascade */
+        owl_emit_error_at(&synth, E_SEM_OBJECT_MEMBER_CYCLE,
+                          "a", anchor->owner,
+                          "b", anchor->member, NULL);
+        return false;
+    }
+    return true;
+}
+
 static ObjFunction* compile_impl(const char* source, bool asFunction) {
     init_rules();
     user_types_reset_all();  /*  */
@@ -45005,6 +45817,10 @@ ObjFunction* compile_in_project(const char* source, const char* filename,
 
     /*  — capture des fenetres declarees du projet pour ElementsDe. */
     compiler_projet_windows_collect(symbols);
+    /*  — ressources prescannees pour le check compile-time du 1er arg
+     * litteral de fChargeRessource/fExtraitRessource (disponibles avant le
+     * compile de ce fichier, meme si projet.owl compile apres). */
+    compiler_projet_ressources_prescan_collect(symbols);
 
     /* Pre-populate from project symbol table so the compiler can recognize
      * cross-file class constructors AND cross-file type references. */
@@ -45266,6 +46082,8 @@ bool compile_in_project_split(const char* source, const char* filename,
 
     /*  — capture des fenetres declarees du projet pour ElementsDe. */
     compiler_projet_windows_collect(symbols);
+    /*  — ressources prescannees (check compile-time 1er arg litteral). */
+    compiler_projet_ressources_prescan_collect(symbols);
 
     /* Pre-populate depuis le symtable projet (types cross-fichier). */
     if (symbols != NULL) {

@@ -18,7 +18,7 @@ PROCEDURE PUBLIQUE scenario_condition_vraie_simple()
 
 	// Le compteur d'échecs ne doit pas avoir bougé
 	nbEchecsApres est un entier = dbgBilanTest()
-	deltaEchecs est un entier = nbEchecsApres - nbEchecsAvant
+	deltaEchecs   est un entier = nbEchecsApres - nbEchecsAvant
 
 	dbgVérifieEgalité(deltaEchecs, 0, "Aucun echec pour condition vraie")
 FIN
@@ -65,7 +65,7 @@ FIN
 PROCEDURE PRIVÉE scenario_edge_chaines_vides()
 	// Cas limites sur chaînes vides
 
-	sVide est une chaîne = ""
+	sVide      est une chaîne = ""
 	sAutreVide est une chaîne = ""
 
 	// Vérifier qu'une chaîne vide est égale à une autre chaîne vide
@@ -106,7 +106,7 @@ PROCEDURE PRIVÉE scenario_edge_alias_fr_en()
 
 	// Aucun échec supplémentaire
 	nbEchecsApres est un entier = dbgBilanTest()
-	deltaEchecs est un entier = nbEchecsApres - nbEchecsAvant
+	deltaEchecs   est un entier = nbEchecsApres - nbEchecsAvant
 
 	dbgVérifieEgalité(deltaEchecs, 0, "Alias FR/EN coherents")
 FIN

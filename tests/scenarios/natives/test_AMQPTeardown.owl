@@ -8,7 +8,7 @@
 PROCEDURE PUBLIQUE scenario_supprime_queue_connexion_non_ouverte()
 	cnx est un amqpConnection
 	ErreurRAZ()
-	bOk est un booléen = AMQPSupprimeQueue(cnx, "q-non-ouverte")
+	bOk  est un booléen = AMQPSupprimeQueue(cnx, "q-non-ouverte")
 	bErr est un booléen = ErreurDétectée
 	dbgVérifieFaux(bOk, "AMQPSupprimeQueue renvoie Faux sur une connexion non ouverte")
 	dbgVérifieVrai(bErr, "une erreur est posée sur une connexion non ouverte")
@@ -20,8 +20,8 @@ FIN
 PROCEDURE PUBLIQUE scenario_supprime_queue_nom_type_invalide()
 	cnx est un amqpConnection
 	ErreurRAZ()
-	bOk est un booléen = AMQPSupprimeQueue(cnx, 42)
-	bErr est un booléen = ErreurDétectée
+	bOk   est un booléen = AMQPSupprimeQueue(cnx, 42)
+	bErr  est un booléen = ErreurDétectée
 	sCode est une chaîne = ErreurInfo(errCode)
 	dbgVérifieFaux(bOk, "AMQPSupprimeQueue refuse un nom qui n'est pas une chaîne")
 	dbgVérifieVrai(bErr, "une erreur est posée sur un nom de mauvais type")
@@ -37,9 +37,9 @@ FIN
 PROCEDURE PUBLIQUE scenario_purge_queue_connexion_non_ouverte()
 	cnx est un amqpConnection
 	ErreurRAZ()
-	nPurge est un entier = AMQPPurgeQueue(cnx, "q-non-ouverte")
-	bErr est un booléen = ErreurDétectée
-	nAttenduEchec est un entier = -1
+	nPurge        est un entier  = AMQPPurgeQueue(cnx, "q-non-ouverte")
+	bErr          est un booléen = ErreurDétectée
+	nAttenduEchec est un entier  = -1
 	dbgVérifieEgalité(nPurge, nAttenduEchec, "AMQPPurgeQueue renvoie -1 sur une connexion non ouverte")
 	dbgVérifieVrai(bErr, "une erreur est posée sur une connexion non ouverte")
 FIN
@@ -50,10 +50,10 @@ FIN
 PROCEDURE PUBLIQUE scenario_purge_queue_nom_type_invalide()
 	cnx est un amqpConnection
 	ErreurRAZ()
-	nPurge est un entier = AMQPPurgeQueue(cnx, 42)
-	bErr est un booléen = ErreurDétectée
-	sCode est une chaîne = ErreurInfo(errCode)
-	nAttenduEchec est un entier = -1
+	nPurge        est un entier  = AMQPPurgeQueue(cnx, 42)
+	bErr          est un booléen = ErreurDétectée
+	sCode         est une chaîne = ErreurInfo(errCode)
+	nAttenduEchec est un entier  = -1
 	dbgVérifieEgalité(nPurge, nAttenduEchec, "AMQPPurgeQueue renvoie -1 quand le nom n'est pas une chaîne")
 	dbgVérifieVrai(bErr, "une erreur est posée sur un nom de mauvais type")
 	dbgVérifieEgalité(sCode, "E_NATIVE_ARG_TYPE_MISMATCH", "l'erreur est bien un type d'argument invalide")
@@ -66,7 +66,7 @@ FIN
 PROCEDURE PUBLIQUE scenario_delie_connexion_non_ouverte()
 	cnx est un amqpConnection
 	ErreurRAZ()
-	bOk est un booléen = AMQPDélie(cnx, "q-non-ouverte", "x-non-ouvert", "cle")
+	bOk  est un booléen = AMQPDélie(cnx, "q-non-ouverte", "x-non-ouvert", "cle")
 	bErr est un booléen = ErreurDétectée
 	dbgVérifieFaux(bOk, "AMQPDélie renvoie Faux sur une connexion non ouverte")
 	dbgVérifieVrai(bErr, "une erreur est posée sur une connexion non ouverte")
@@ -78,8 +78,8 @@ FIN
 PROCEDURE PUBLIQUE scenario_delie_queue_type_invalide()
 	cnx est un amqpConnection
 	ErreurRAZ()
-	bOk est un booléen = AMQPDélie(cnx, 42, "x-non-ouvert", "cle")
-	bErr est un booléen = ErreurDétectée
+	bOk   est un booléen = AMQPDélie(cnx, 42, "x-non-ouvert", "cle")
+	bErr  est un booléen = ErreurDétectée
 	sCode est une chaîne = ErreurInfo(errCode)
 	dbgVérifieFaux(bOk, "AMQPDélie refuse une queue qui n'est pas une chaîne")
 	dbgVérifieVrai(bErr, "une erreur est posée sur une queue de mauvais type")
@@ -93,7 +93,7 @@ FIN
 PROCEDURE PUBLIQUE scenario_supprime_echange_connexion_non_ouverte()
 	cnx est un amqpConnection
 	ErreurRAZ()
-	bOk est un booléen = AMQPSupprimeÉchange(cnx, "x-non-ouvert")
+	bOk  est un booléen = AMQPSupprimeÉchange(cnx, "x-non-ouvert")
 	bErr est un booléen = ErreurDétectée
 	dbgVérifieFaux(bOk, "AMQPSupprimeÉchange renvoie Faux sur une connexion non ouverte")
 	dbgVérifieVrai(bErr, "une erreur est posée sur une connexion non ouverte")
@@ -105,8 +105,8 @@ FIN
 PROCEDURE PUBLIQUE scenario_supprime_echange_nom_type_invalide()
 	cnx est un amqpConnection
 	ErreurRAZ()
-	bOk est un booléen = AMQPSupprimeÉchange(cnx, 42)
-	bErr est un booléen = ErreurDétectée
+	bOk   est un booléen = AMQPSupprimeÉchange(cnx, 42)
+	bErr  est un booléen = ErreurDétectée
 	sCode est une chaîne = ErreurInfo(errCode)
 	dbgVérifieFaux(bOk, "AMQPSupprimeÉchange refuse un nom qui n'est pas une chaîne")
 	dbgVérifieVrai(bErr, "une erreur est posée sur un nom de mauvais type")

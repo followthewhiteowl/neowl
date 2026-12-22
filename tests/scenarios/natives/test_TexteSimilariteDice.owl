@@ -42,7 +42,7 @@ FIN
 // Dice pondère l'intersection (favorise les correspondances), Jaccard normalise
 // par l'union (plus strict). Dice est toujours >= Jaccard.
 PROCEDURE scenario_texte_similarite_dice_vs_jaccard_relation()
-	dice est un réel = TexteSimilaritéDice("abc", "abcd")
+	dice    est un réel = TexteSimilaritéDice("abc", "abcd")
 	jaccard est un réel = TexteSimilaritéJaccard("abc", "abcd")
 
 	dbgVérifieVrai(dice > jaccard, "Dice ≥ Jaccard (ici Dice ≈ 0.545 > Jaccard = 0.375)")
@@ -53,8 +53,8 @@ FIN
 // Paddé [⊥⊥cafe⊥⊥] identique pour les deux.
 // A = B → Dice = 1.0.
 PROCEDURE scenario_texte_similarite_dice_insensible_defaut()
-	simMaj est un réel = TexteSimilaritéDice("CAFÉ", "CAFÉ")
-	simMin est un réel = TexteSimilaritéDice("cafe", "cafe")
+	simMaj   est un réel = TexteSimilaritéDice("CAFÉ", "CAFÉ")
+	simMin   est un réel = TexteSimilaritéDice("cafe", "cafe")
 	simMixte est un réel = TexteSimilaritéDice("CAFÉ", "cafe")
 
 	dbgVérifieÉgalitéRéel(simMixte, 1.0, "CAFÉ vs cafe → identiques après folding → 1.0", 0.001)

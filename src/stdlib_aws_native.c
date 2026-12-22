@@ -74,6 +74,31 @@ static const char* aws_inst_str(ObjInstance* inst, const char* name) {
     return "";
 }
 
+/* Lecture d'un champ entier d'une instance (storage ASCII). `fallback` si
+ * absent ou non entier. */
+static int64_t aws_inst_int(ObjInstance* inst, const char* name, int64_t fallback) {
+    if (inst == NULL) return fallback;
+    ObjString* k = obj_copy_string(name, (int)strlen(name));
+    Value v;
+    if (table_get(&inst->fields, k, &v) && IS_INTEGER(v)) return AS_INTEGER(v);
+    return fallback;
+}
+
+/* Precedence des timeouts posee sur la requete clonee AVANT envoi : un champ
+ * client (> 0) l'emporte sur le champ session (> 0) ; a defaut, on LAISSE le
+ * defaut du gabarit (20000 ms) deja porte par le clone. `client` peut etre la
+ * session elle-meme (couche 1 AWSRequête : passer NULL pour session). */
+static void aws_apply_timeouts(ObjInstance* req, ObjInstance* client, ObjInstance* sess) {
+    int64_t tc_c = aws_inst_int(client, "TimeoutConnexion", 0);
+    int64_t tc_s = aws_inst_int(sess,   "TimeoutConnexion", 0);
+    int64_t dr_c = aws_inst_int(client, "DureeNonReponse",  0);
+    int64_t dr_s = aws_inst_int(sess,   "DureeNonReponse",  0);
+    int64_t tc = tc_c > 0 ? tc_c : (tc_s > 0 ? tc_s : 0);
+    int64_t dr = dr_c > 0 ? dr_c : (dr_s > 0 ? dr_s : 0);
+    if (tc > 0) inst_field_set_value(req, "TimeoutConnexion", INTEGER_VAL(tc));
+    if (dr > 0) inst_field_set_value(req, "DureeNonReponse",  INTEGER_VAL(dr));
+}
+
 /* hex(SHA-256(data)) dans out (>= 65). Duplique la primitive du signeur : le
  * signeur ne publie pas le hash avant de construire la canonical request, or
  * on en a besoin AVANT pour poser x-amz-content-sha256 en en-tete signe. */
@@ -693,6 +718,11 @@ static Value fn_aws_requete(int argCount, Value* args) {
             if (hasTarget) aws_header_set(entete, "X-Amz-Target",         target);
         }
     }
+
+    /* Timeouts : champ session > défaut du gabarit (20000). Couche 1 : pas de
+     * client intermédiaire, la session est le seul porteur. */
+    aws_apply_timeouts(req, NULL, sess);
+
     free(body);
 
     /* --- Delegation reseau via HTTPEnvoie (mockable) --- */
@@ -929,6 +959,9 @@ static Value aws_sign_send(ObjInstance* client, const char* method,
             if (hasToken) aws_header_set(entete, "X-Amz-Security-Token", token);
         }
     }
+
+    /* Timeouts : champ client > champ session > défaut du gabarit (20000). */
+    aws_apply_timeouts(req, client, sess);
 
     /* Délégation réseau via HTTPEnvoie (mockable). */
     ObjString* sendKey = obj_copy_string("HTTPEnvoie", 10);
@@ -1548,6 +1581,14 @@ static const OwlField FIELDS_AwsS3Client[] = {
      "session AWS (identifiants + région) utilisée pour signer les requêtes",
      "AWS session (credentials + region) used to sign requests",
      .nameEN = "Session"},
+    {"TimeoutConnexion", NULL, "entier", "0",
+     "timeout de connexion en ms (0 = non posé ; prioritaire sur la session)",
+     "connection timeout in ms (0 = unset; takes precedence over the session)",
+     .nameEN = "ConnectionTimeout"},
+    {"DureeNonReponse", "DuréeNonRéponse", "entier", "0",
+     "timeout de réponse en ms (0 = non posé ; prioritaire sur la session)",
+     "response timeout in ms (0 = unset; takes precedence over the session)",
+     .nameEN = "Timeout"},
     {0},
 };
 
@@ -1569,6 +1610,8 @@ static ObjInstance* build_awss3client_template(void) {
     ObjInstance* tpl = obj_new_instance(name);
     vm_pop();
     inst_field_set_value(tpl, "Session", NIL_VAL);
+    inst_field_set_value(tpl, "TimeoutConnexion", INTEGER_VAL(0));
+    inst_field_set_value(tpl, "DureeNonReponse",  INTEGER_VAL(0));
     return tpl;
 }
 
@@ -1581,6 +1624,14 @@ static const OwlField FIELDS_AwsBedrockClient[] = {
      "session AWS (identifiants + région) utilisée pour signer les requêtes",
      "AWS session (credentials + region) used to sign requests",
      .nameEN = "Session"},
+    {"TimeoutConnexion", NULL, "entier", "0",
+     "timeout de connexion en ms (0 = non posé ; prioritaire sur la session)",
+     "connection timeout in ms (0 = unset; takes precedence over the session)",
+     .nameEN = "ConnectionTimeout"},
+    {"DureeNonReponse", "DuréeNonRéponse", "entier", "0",
+     "timeout de réponse en ms (0 = non posé ; prioritaire sur la session)",
+     "response timeout in ms (0 = unset; takes precedence over the session)",
+     .nameEN = "Timeout"},
     {0},
 };
 
@@ -1602,6 +1653,8 @@ static ObjInstance* build_awsbedrockclient_template(void) {
     ObjInstance* tpl = obj_new_instance(name);
     vm_pop();
     inst_field_set_value(tpl, "Session", NIL_VAL);
+    inst_field_set_value(tpl, "TimeoutConnexion", INTEGER_VAL(0));
+    inst_field_set_value(tpl, "DureeNonReponse",  INTEGER_VAL(0));
     return tpl;
 }
 
@@ -1614,6 +1667,14 @@ static const OwlField FIELDS_AwsLambdaClient[] = {
      "session AWS (identifiants + région) utilisée pour signer les requêtes",
      "AWS session (credentials + region) used to sign requests",
      .nameEN = "Session"},
+    {"TimeoutConnexion", NULL, "entier", "0",
+     "timeout de connexion en ms (0 = non posé ; prioritaire sur la session)",
+     "connection timeout in ms (0 = unset; takes precedence over the session)",
+     .nameEN = "ConnectionTimeout"},
+    {"DureeNonReponse", "DuréeNonRéponse", "entier", "0",
+     "timeout de réponse en ms (0 = non posé ; prioritaire sur la session)",
+     "response timeout in ms (0 = unset; takes precedence over the session)",
+     .nameEN = "Timeout"},
     {0},
 };
 
@@ -1635,6 +1696,8 @@ static ObjInstance* build_awslambdaclient_template(void) {
     ObjInstance* tpl = obj_new_instance(name);
     vm_pop();
     inst_field_set_value(tpl, "Session", NIL_VAL);
+    inst_field_set_value(tpl, "TimeoutConnexion", INTEGER_VAL(0));
+    inst_field_set_value(tpl, "DureeNonReponse",  INTEGER_VAL(0));
     return tpl;
 }
 

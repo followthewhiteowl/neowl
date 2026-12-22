@@ -1,0 +1,46 @@
+// @sujet : Rupture programmée avec une seule bande déclarée
+// @résumé : Une rupture n'a pas besoin des deux bandes DébutDeRupture et
+// FinDeRupture : l'une des deux suffit, et porte alors seule le hook
+// ValeurDeRupture(). La bande absente est simplement omise à l'émission
+// (aucune erreur, aucun événement fantôme).
+//
+// Ressources voisines : ETAT_RuptureSeuleDebut.owl, ETAT_RuptureSeuleFin.owl.
+
+TestModeHeadless(Vrai)
+
+sSequence est une chaîne = ""
+
+PROCEDURE callback_bande(sEvenement est une chaîne)
+	SI sSequence <> "" ALORS
+		sSequence += "|"
+	FIN
+	sSequence += sEvenement
+FIN
+
+PROCEDURE PUBLIQUE scenario_debut_seul_sans_fin_appariee()
+	sChemin est une chaîne = fRépertoireTemp() + "\owl_test_etat_rupture_seule_debut.pdf"
+	sSequence = ""
+
+	iDestination(iPDFGénérique, sChemin)
+	iImprimeEtat(ETAT_RuptureSeuleDebut)
+	iFinImprime()
+
+	dbgVérifieEgalité(sSequence,
+	"debut_groupe:A|corps|debut_groupe:B|corps|corps",
+	"Un DébutDeRupture sans FinDeRupture appariée reste valide : seule l'ouverture s'imprime")
+FIN
+
+PROCEDURE PUBLIQUE scenario_fin_seule_sans_debut_apparie()
+	sChemin est une chaîne = fRépertoireTemp() + "\owl_test_etat_rupture_seule_fin.pdf"
+	sSequence = ""
+
+	iDestination(iPDFGénérique, sChemin)
+	iImprimeEtat(ETAT_RuptureSeuleFin)
+	iFinImprime()
+
+	dbgVérifieEgalité(sSequence,
+	"corps|fin_groupe:A|corps|corps|fin_groupe:B",
+	"Une FinDeRupture sans DébutDeRupture apparié reste valide : seule la fermeture s'imprime, y compris à iFinImprime")
+FIN
+
+dbgBilanTest()

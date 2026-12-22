@@ -102,8 +102,8 @@ FIN
 // Les chemins multiples sont séparés par CRLF (retour chariot).
 PROCEDURE scenario_mock_multi_selection()
 	mockFSel.Desactive()
-	sRetourMulti est une chaîne = "C:\docs\fichier1.txt" + CRLF + "C:\docs\fichier2.txt"
-	mockLocal est un MockNative = MockCrée(fSélecteur).Quand().Retourne(sRetourMulti).Active()
+	sRetourMulti est une chaîne    = "C:\docs\fichier1.txt" + CRLF + "C:\docs\fichier2.txt"
+	mockLocal    est un MockNative = MockCrée(fSélecteur).Quand().Retourne(sRetourMulti).Active()
 
 	sChemin est une chaîne = fSélecteur("C:\", "", "Sélectionner", "Texte" + TAB + " *.txt" + CRLF, "txt", fselMulti)
 	dbgVérifieEgalité(sChemin, sRetourMulti, "Mock retourne les deux chemins séparés par CRLF")

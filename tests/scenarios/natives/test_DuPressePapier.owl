@@ -177,7 +177,7 @@ FIN
 PROCEDURE PRIVÉE scenario_longue_chaine()
 	// 500 caractères répétés
 	contenu est une chaîne = ""
-	POUR i = 1 _A_ 50
+	POUR i = 1 _À_ 50
 		contenu += "0123456789"
 	FIN
 	mVers est un MockNative = MockCrée(VersPressePapier)

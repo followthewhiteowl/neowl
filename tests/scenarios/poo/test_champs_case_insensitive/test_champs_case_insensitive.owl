@@ -1,3 +1,4 @@
+// fmt-check: skip — ce test prouve l'insensibilité casse/accent au runtime ; ses identifiants sont volontairement non-canon, les canoniser effacerait l'intention du test (Règle 2).
 // @sujet : Champs d'instance — acces case-insensitive
 // @resume : Tout acces a un champ d'instance est insensible a la casse (un champ est reconnu independamment des MAJUSCULES/minuscules). Les variantes de casse ciblent toutes le meme slot de donnees, tant en lecture qu'en ecriture.
 

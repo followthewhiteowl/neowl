@@ -1620,6 +1620,11 @@ OWL_ERROR(E_NATIVE_IO_INVALID_HANDLE, "native",
 OWL_ERROR(E_NATIVE_IO_FAILURE, "native",
           "{native}: échec d'I/O sur '{path}' ({detail}).",
           "{native}: I/O failure on '{path}' ({detail}).")
+OWL_ERROR(E_NATIVE_RESSOURCE_NON_DECLAREE, "native",
+          "{native}: la ressource '{name}' n'est pas déclarée dans le champ "
+          "Ressources du projet.",
+          "{native}: resource '{name}' is not declared in the project's "
+          "Resources field.")
 OWL_ERROR(E_NATIVE_IMAGE_LOAD_FAILURE, "native",
           "{native}: échec de chargement de l'image '{path}' ({detail}).",
           "{native}: failed to load image '{path}' ({detail}).")
@@ -2318,6 +2323,28 @@ OWL_ERROR(E_SEM_PROJET_POLICES_SCALAIRE, "semantic",
           "seul fichier. Utiliser Polices = [\"polices/manrope.ttf\"].",
           "The Fonts field only accepts the list form, even for a single "
           "file. Use Fonts = [\"fonts/manrope.ttf\"].")
+OWL_ERROR(E_SEM_PROJET_RESSOURCES_NON_CHAINE, "semantic",
+          "Le champ Ressources n'accepte que des chemins de fichier entre "
+          "guillemets (ex. : Ressources = [\"data/cgv.pdf\"]).",
+          "The Resources field only accepts quoted file paths "
+          "(e.g. Resources = [\"data/cgv.pdf\"]).")
+OWL_ERROR(E_SEM_PROJET_RESSOURCES_SCALAIRE, "semantic",
+          "Le champ Ressources n'accepte que la forme liste, m\xc3\xaame pour "
+          "une seule ressource. Utiliser Ressources = [\"data/cgv.pdf\"].",
+          "The Resources field only accepts the list form, even for a single "
+          "resource. Use Resources = [\"data/cgv.pdf\"].")
+OWL_ERROR(E_SEM_PROJET_RESSOURCES_COLLISION, "semantic",
+          "Deux ressources partagent le nom de fichier '{name}'. La cl\xc3\xa9 "
+          "d'acc\xc3\xa8s d'une ressource est son nom de fichier : il doit "
+          "\xc3\xaatre unique dans le champ Ressources.",
+          "Two resources share the file name '{name}'. A resource's access key "
+          "is its file name: it must be unique within the Resources field.")
+OWL_ERROR(E_SEM_RESSOURCE_LITTERAL_NON_DECLAREE, "semantic",
+          "La ressource '{name}' n'est pas d\xc3\xa9" "clar\xc3\xa9" "e dans le "
+          "champ Ressources du projet. V\xc3\xa9rifier le nom de fichier ou "
+          "ajouter la ressource \xc3\xa0 Ressources dans projet.owl.",
+          "Resource '{name}' is not declared in the project's Resources field. "
+          "Check the file name or add the resource to Resources in project.owl.")
 OWL_ERROR(E_SEM_PROJET_PROPRIETES_MANQUANT, "semantic",
           "Bloc PROPRIETES obligatoire dans le Projet '{name}' "
           "('PROPRIETES ... FIN', avec au moins le champ Langues).",
@@ -2966,6 +2993,41 @@ OWL_ERROR(E_SEM_ETAT_PROC_HELPER_NOT_TOPLEVEL, "semantic",
           "supérieur.",
           "Procedure '{name}' can only be declared at the Report level, "
           "before blocks and controls. Move it up to the top level.")
+/*  — bandes de rupture programmee. */
+OWL_ERROR(E_SEM_ETAT_RUPTURE_NAME_REQUIRED, "semantic",
+          "Une bande de rupture ({kind}) doit être suivie de son nom de "
+          "rupture entre guillemets (ex: {kind} \"Ville\").",
+          "A break band ({kind}) must be followed by its break name in "
+          "quotes (e.g. {kind} \"City\").")
+OWL_ERROR(E_SEM_ETAT_RUPTURE_HOOK_NOT_BOOL, "semantic",
+          "Le hook ValeurDeRupture() de la bande '{name}' doit renvoyer "
+          "un booléen ; reçu {type}.",
+          "The BreakValue() hook of band '{name}' must return a "
+          "boolean; got {type}.")
+OWL_ERROR(E_SEM_ETAT_RUPTURE_ORPHANED, "semantic",
+          "La rupture '{name}' n'a aucun hook ValeurDeRupture() déclaré "
+          "(ni via une bande DébutDeRupture, ni sur cette FinDeRupture) : "
+          "impossible de savoir quand la déclencher.",
+          "Break '{name}' has no BreakValue() hook declared (neither "
+          "via a BreakHeader band, nor on this BreakFooter): impossible "
+          "to know when to trigger it.")
+/*  — agencement bien imbrique des bandes de rupture autour du Corps. */
+OWL_ERROR(E_SEM_ETAT_RUPTURE_DEBUT_AFTER_CORPS, "semantic",
+          "La bande DébutDeRupture '{name}' doit être déclarée avant le "
+          "Corps qu'elle encadre ; elle apparaît après.",
+          "The BreakHeader band '{name}' must be declared before the Body "
+          "it frames; it appears after.")
+OWL_ERROR(E_SEM_ETAT_RUPTURE_FIN_BEFORE_DEBUT, "semantic",
+          "La bande FinDeRupture '{name}' apparaît avant sa bande "
+          "DébutDeRupture '{name}' : le Début doit toujours précéder la Fin.",
+          "The BreakFooter band '{name}' appears before its BreakHeader "
+          "band '{name}': the header must always precede the footer.")
+OWL_ERROR(E_SEM_ETAT_RUPTURE_CROSSED, "semantic",
+          "Les ruptures '{name}' et '{other}' sont mal imbriquées : "
+          "'{name}' s'ouvre avant '{other}' mais se referme avant elle ; "
+          "elle doit se refermer après.",
+          "Breaks '{name}' and '{other}' are badly nested: '{name}' opens "
+          "before '{other}' but closes before it; it must close after.")
 OWL_ERROR(E_SEM_DSL_PROC_HELPER_NOT_TOPLEVEL, "semantic",
           "La procédure '{name}' ne peut être déclarée qu'au niveau de "
           "la Fenêtre, avant les contrôles. La déplacer au niveau "
@@ -3035,6 +3097,11 @@ OWL_ERROR(E_SEM_STRUCT_SELF_RECURSION, "semantic",
           "A structure cannot have a member of its own type '{type}'. "
           "Use a CLASSE (reference type) for linked lists / trees, or "
           "an array of {type}.")
+OWL_ERROR(E_SEM_OBJECT_MEMBER_CYCLE, "semantic",
+          "Membres-objets cycliques détectés entre '{a}' et '{b}' : "
+          "déclarer l'un des deux membres <nullable> pour casser le cycle.",
+          "Cyclic object-members detected between '{a}' and '{b}': "
+          "declare one of the two members <nullable> to break the cycle.")
 OWL_ERROR(E_SEM_ENFIN_FORBIDDEN_STATEMENT, "semantic",
           "'{keyword}' n'est pas autorisé à l'intérieur d'un bloc "
           "'ENFIN' (FINALLY). Le cleanup ne doit pas interrompre le "
@@ -3813,6 +3880,9 @@ OWL_ERROR(E_SYNTAX_EXP_RBRACKET_LANGUES, "syntax",
 OWL_ERROR(E_SYNTAX_EXP_RBRACKET_POLICES, "syntax",
           "']' attendu après la liste Polices.",
           "Expected ']' after the Fonts list.")
+OWL_ERROR(E_SYNTAX_EXP_RBRACKET_RESSOURCES, "syntax",
+          "']' attendu après la liste Ressources.",
+          "Expected ']' after the Resources list.")
 OWL_ERROR(E_SYNTAX_EXP_RBRACKET_ARRAY_ELEMS, "syntax",
           "']' attendu après les éléments du tableau.",
           "Expected ']' after the array elements.")

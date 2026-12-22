@@ -1,0 +1,118 @@
+// @sujet : AgendaAffichePériodeSuivante, AgendaAffichePériodePrécédente,
+// OrganizerDisplayNextPeriod, OrganizerDisplayPreviousPeriod
+// @résumé : décale la période affichée d'un champ Agenda vers la zone
+// temporelle suivante ou précédente, selon le mode courant — jour : +/-1
+// jour, semaine (pleine, 7 jours par défaut) : +/-7 jours, mois : +/-1 mois
+// (positionné sur le 1er jour du mois voisin). Observé via AgendaPosition,
+// seul état exposé par le registre pour ce champ.
+//
+// Ressources DSL : FEN_Agenda.owl (FR) et FEN_AgendaEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_agendaAffichePeriodeSuivante_mode_jour_avance_un_jour()
+	Ouvre(FEN_Agenda)
+
+	AgendaChangeMode(AGD_Principal, agzJour)
+	AgendaPosition(AGD_Principal, ChaîneVersDate("20260615"))
+
+	AgendaAffichePériodeSuivante(AGD_Principal)
+
+	dbgVérifieEgalité(AgendaPosition(AGD_Principal), ChaîneVersDate("20260616"), "en mode jour, la période suivante avance d'un jour")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_agendaAffichePeriodePrecedente_mode_jour_recule_un_jour()
+	Ouvre(FEN_Agenda)
+
+	AgendaChangeMode(AGD_Principal, agzJour)
+	AgendaPosition(AGD_Principal, ChaîneVersDate("20260615"))
+
+	AgendaAffichePériodePrécédente(AGD_Principal)
+
+	dbgVérifieEgalité(AgendaPosition(AGD_Principal), ChaîneVersDate("20260614"), "en mode jour, la période précédente recule d'un jour")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_agendaAffichePeriodeSuivante_mode_semaine_avance_sept_jours()
+	Ouvre(FEN_Agenda)
+
+	AgendaChangeMode(AGD_Principal, agzSemaine)
+	AgendaPosition(AGD_Principal, ChaîneVersDate("20260615"))
+
+	AgendaAffichePériodeSuivante(AGD_Principal)
+
+	dbgVérifieEgalité(AgendaPosition(AGD_Principal), ChaîneVersDate("20260622"), "en mode semaine complète, la période suivante avance de 7 jours")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_agendaAffichePeriodeSuivante_mode_mois_avance_au_mois_suivant()
+	Ouvre(FEN_Agenda)
+
+	AgendaChangeMode(AGD_Principal, agzMois)
+	AgendaPosition(AGD_Principal, ChaîneVersDate("20261203"))
+
+	AgendaAffichePériodeSuivante(AGD_Principal)
+
+	dbgVérifieEgalité(AgendaPosition(AGD_Principal), ChaîneVersDate("20270101"), "en mode mois, la période suivante avance au 1er jour du mois suivant")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Forme anglaise.
+PROCEDURE PUBLIQUE scenario_organizerDisplayNextPeriod_bilingue()
+	Ouvre(FEN_AgendaEN)
+
+	OrganizerChangeMode(AGD_EN, orgzDay)
+	OrganizerPosition(AGD_EN, ChaîneVersDate("20260615"))
+
+	OrganizerDisplayNextPeriod(AGD_EN)
+
+	dbgCheckEqual(OrganizerPosition(AGD_EN), ChaîneVersDate("20260616"), "OrganizerDisplayNextPeriod mirrors AgendaAffichePériodeSuivante")
+
+	Ferme(FEN_AgendaEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Enchaîner suivante puis précédente ramène exactement à la position de départ.
+PROCEDURE PRIVÉE scenario_edge_agendaAffichePeriode_suivante_puis_precedente_annule()
+	Ouvre(FEN_Agenda)
+
+	AgendaChangeMode(AGD_Principal, agzJour)
+	AgendaPosition(AGD_Principal, ChaîneVersDate("20260228"))
+
+	AgendaAffichePériodeSuivante(AGD_Principal)
+	AgendaAffichePériodePrécédente(AGD_Principal)
+
+	dbgVérifieEgalité(AgendaPosition(AGD_Principal), ChaîneVersDate("20260228"), "suivante puis précédente ramène à la date de départ, y compris à cheval sur une fin de mois")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Changement d'année : mois suivant de décembre franchit le cap d'année.
+PROCEDURE PRIVÉE scenario_edge_agendaAffichePeriode_mois_franchit_fin_annee()
+	Ouvre(FEN_Agenda)
+
+	AgendaChangeMode(AGD_Principal, agzMois)
+	AgendaPosition(AGD_Principal, ChaîneVersDate("20261231"))
+
+	AgendaAffichePériodePrécédente(AGD_Principal)
+
+	dbgVérifieEgalité(AgendaPosition(AGD_Principal), ChaîneVersDate("20261101"), "en mode mois, la période précédente de décembre revient au 1er novembre")
+
+	Ferme(FEN_Agenda)
+FIN

@@ -10,7 +10,7 @@ FEN_EnvoieTouche est une Fenêtre
 		Disposition = dispLibre
 	FIN
 
-	nEnvoiCount est un entier = 0
+	nEnvoiCount    est un entier = 0
 	nDerniereEnvoi est un entier = -1
 
 	PROCEDURE surToucheAppuyee(nTouche est un entier)

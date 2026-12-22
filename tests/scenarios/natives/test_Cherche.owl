@@ -25,18 +25,18 @@ FIN
 // Cas limite — élément absent retourne -1
 PROCEDURE PUBLIQUE scenario_element_absent()
 	nombres est un tableau d'entiers
-	POUR i = 1 _A_ 5
+	POUR i = 1 _À_ 5
 		nombres.Ajoute(i)
 	FIN
 	position est un entier = Cherche(nombres, 99)
-	dbgVérifieEgalité(position,-1, "Élément absent : -1 retourné")
+	dbgVérifieEgalité(position, -1, "Élément absent : -1 retourné")
 FIN
 
 // Cas limite — tableau vide retourne -1
 PROCEDURE PUBLIQUE scenario_tableau_vide()
-	vide est un tableau de chaînes
-	position est un entier = vide.Cherche("inexistant")
-	dbgVérifieEgalité(position,-1, "Tableau vide : -1 retourné")
+	vide     est un tableau de chaînes
+	position est un entier             = vide.Cherche("inexistant")
+	dbgVérifieEgalité(position, -1, "Tableau vide : -1 retourné")
 FIN
 
 // Cas limite — doublons : retourne la première occurrence
@@ -54,7 +54,7 @@ FIN
 // Cas limite — élément unique dans un grand tableau
 PROCEDURE PUBLIQUE scenario_recherche_dans_grand_tableau()
 	grand est un tableau d'entiers
-	POUR i = 1 _A_ 100
+	POUR i = 1 _À_ 100
 		grand.Ajoute(i * 2)
 	FIN
 	position est un entier = grand.Cherche(100)
@@ -80,7 +80,7 @@ PROCEDURE PRIVÉE scenario_edge_accent_sensible()
 	mots.Ajoute("hiver")
 	mots.Ajoute("automne")
 	position est un entier = mots.Cherche("ete")
-	dbgVérifieEgalité(position,-1, "Recherche sensible aux accents : ete ≠ été")
+	dbgVérifieEgalité(position, -1, "Recherche sensible aux accents : ete ≠ été")
 	position = mots.Cherche("été")
 	dbgVérifieEgalité(position, 1, "Recherche avec accent exact : été trouvé")
 FIN
@@ -92,7 +92,7 @@ PROCEDURE PRIVÉE scenario_edge_casse_sensible()
 	mots.Ajoute("Beta")
 	mots.Ajoute("Gamma")
 	position est un entier = Cherche(mots, "BETA")
-	dbgVérifieEgalité(position,-1, "Recherche sensible casse : BETA ≠ Beta")
+	dbgVérifieEgalité(position, -1, "Recherche sensible casse : BETA ≠ Beta")
 	position = Cherche(mots, "Beta")
 	dbgVérifieEgalité(position, 2, "Recherche avec casse exacte : Beta trouvé")
 FIN

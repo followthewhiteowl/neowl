@@ -1,0 +1,96 @@
+// @sujet : AgendaSupprimeRendezVous, OrganizerDeleteAppointment
+// @résumé : retire un rendez-vous d'un champ Agenda par son identité ; vérifié
+// en relisant le champ via AgendaListeRendezVous (le rendez-vous retiré n'y
+// apparaît plus, les autres restent).
+//
+// Ressources DSL : FEN_Agenda.owl (FR) et FEN_AgendaEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_agendaSupprimeRendezVous_retire_le_rdv_vise()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre     = "À retirer"
+	rdv..DateDébut = "20260615100000"
+	rdv..DateFin   = "20260615110000"
+	id est une chaîne = AgendaAjouteRendezVous(AGD_Principal, rdv)
+
+	AgendaSupprimeRendezVous(AGD_Principal, id)
+
+	tabRdv est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, "20260615000000", "20260616000000")
+	dbgVérifieEgalité(tabRdv..Occurrence, 0, "le rendez-vous supprimé par son identité n'apparaît plus dans la liste")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Supprimer un rendez-vous ne touche pas les autres rendez-vous du champ.
+PROCEDURE PUBLIQUE scenario_agendaSupprimeRendezVous_preserve_les_autres()
+	Ouvre(FEN_Agenda)
+
+	rdvGarde est un RendezVous
+	rdvGarde..Titre     = "Conservé"
+	rdvGarde..DateDébut = "20260615090000"
+	rdvGarde..DateFin   = "20260615093000"
+	AgendaAjouteRendezVous(AGD_Principal, rdvGarde)
+
+	rdvRetire est un RendezVous
+	rdvRetire..Titre     = "Retiré"
+	rdvRetire..DateDébut = "20260615100000"
+	rdvRetire..DateFin   = "20260615110000"
+	idRetire est une chaîne = AgendaAjouteRendezVous(AGD_Principal, rdvRetire)
+
+	AgendaSupprimeRendezVous(AGD_Principal, idRetire)
+
+	tabRdv est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, "20260615000000", "20260616000000")
+	dbgVérifieEgalité(tabRdv..Occurrence, 1, "un seul rendez-vous retiré : l'autre reste présent")
+	dbgVérifieEgalité(tabRdv[1]..Titre, "Conservé", "le rendez-vous restant est bien celui qui n'a pas été visé par la suppression")
+
+	Ferme(FEN_Agenda)
+FIN
+
+
+// Forme anglaise : OrganizerDeleteAppointment mirrore le même comportement.
+PROCEDURE PUBLIQUE scenario_organizerDeleteAppointment_bilingue()
+	Ouvre(FEN_AgendaEN)
+
+	appt est an Appointment
+	appt..Title     = "Status update"
+	appt..StartDate = "20260618090000"
+	appt..EndDate   = "20260618093000"
+	id est une chaîne = OrganizerAddAppointment(AGD_EN, appt)
+
+	OrganizerDeleteAppointment(AGD_EN, id)
+
+	tabRdv est un tableau de Appointment = OrganizerListAppointment(AGD_EN, "20260618000000", "20260619000000")
+	dbgCheckEqual(tabRdv..Count, 0, "OrganizerDeleteAppointment mirrors AgendaSupprimeRendezVous")
+
+	Ferme(FEN_AgendaEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Supprimer avec une identité inconnue (jamais attribuée) n'altère pas le
+// champ et ne plante pas.
+PROCEDURE PRIVÉE scenario_edge_agendaSupprimeRendezVous_identite_inconnue_sans_effet()
+	Ouvre(FEN_Agenda)
+
+	rdv est un RendezVous
+	rdv..Titre     = "Présent"
+	rdv..DateDébut = "20260615100000"
+	rdv..DateFin   = "20260615110000"
+	AgendaAjouteRendezVous(AGD_Principal, rdv)
+
+	AgendaSupprimeRendezVous(AGD_Principal, "identite-inconnue")
+
+	tabRdv est un tableau de RendezVous = AgendaListeRendezVous(AGD_Principal, "20260615000000", "20260616000000")
+	dbgVérifieEgalité(tabRdv..Occurrence, 1, "une identité inconnue ne retire aucun rendez-vous existant")
+
+	Ferme(FEN_Agenda)
+FIN

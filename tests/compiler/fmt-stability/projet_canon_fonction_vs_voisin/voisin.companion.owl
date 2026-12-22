@@ -1,0 +1,13 @@
+// Fichier voisin : declare, en minuscules, des variables globales qui sont
+// des homonymes de fonctions natives du langage. C'est legitime de sa part —
+// un nom d'utilisateur peut etre l'homonyme d'une fonction native a la casse
+// pres.
+//
+// Ce que ce voisin ne doit PAS obtenir : qu'un appel natif, dans un AUTRE
+// fichier du meme projet, se retrouve re-canonise sur sa graphie a lui au
+// lieu de la forme native. La resolution d'un appel se lit dans le
+// registre des fonctions, jamais chez le voisin.
+
+taille est un entier = 0
+val est un entier = 0
+age est une chaîne = ""

@@ -51,9 +51,9 @@ FIN
 // Cas F : round-trip CP850 sur une séquence representative de la zone 0x80-0xFF.
 // "éÇø" : é=0x82, Ç=0x80, ø=0x9B en CP850. Encode puis décode sans perte.
 PROCEDURE PUBLIQUE scenario_bvc_oem_roundtrip_cp850()
-	s0 est une chaîne = "éÇø"
-	buf est un buffer = ChaîneVersBuffer(s0, encCP850)
-	s1 est une chaîne = BufferVersChaîne(buf, encCP850)
+	s0  est une chaîne = "éÇø"
+	buf est un buffer  = ChaîneVersBuffer(s0, encCP850)
+	s1  est une chaîne = BufferVersChaîne(buf, encCP850)
 	dbgVérifieEgalité(s1, s0, "round-trip CP850 restitue éÇø sans perte")
 FIN
 
@@ -61,24 +61,24 @@ FIN
 // Cas G : round-trip CP437 sur une séquence entièrement représentable.
 // "éÇ" : é=0x82, Ç=0x80 en CP437. ø exclu (absent de CP437).
 PROCEDURE PUBLIQUE scenario_bvc_oem_roundtrip_cp437()
-	s0 est une chaîne = "éÇ"
-	buf est un buffer = ChaîneVersBuffer(s0, encCP437)
-	s1 est une chaîne = BufferVersChaîne(buf, encCP437)
+	s0  est une chaîne = "éÇ"
+	buf est un buffer  = ChaîneVersBuffer(s0, encCP437)
+	s1  est une chaîne = BufferVersChaîne(buf, encCP437)
 	dbgVérifieEgalité(s1, s0, "round-trip CP437 restitue éÇ sans perte")
 FIN
 
 
 // Edge case : buffer vide → chaîne vide en CP850.
 PROCEDURE PRIVÉE scenario_bvc_oem_edge_buffer_vide_cp850()
-	buf est un buffer = ""
-	s est une chaîne = BufferVersChaîne(buf, encCP850)
+	buf est un buffer  = ""
+	s   est une chaîne = BufferVersChaîne(buf, encCP850)
 	dbgVérifieEgalité(s, "", "buffer vide décodé en CP850 → chaîne vide")
 FIN
 
 
 // Edge case : buffer vide → chaîne vide en CP437.
 PROCEDURE PRIVÉE scenario_bvc_oem_edge_buffer_vide_cp437()
-	buf est un buffer = ""
-	s est une chaîne = BufferVersChaîne(buf, encCP437)
+	buf est un buffer  = ""
+	s   est une chaîne = BufferVersChaîne(buf, encCP437)
 	dbgVérifieEgalité(s, "", "buffer vide décodé en CP437 → chaîne vide")
 FIN

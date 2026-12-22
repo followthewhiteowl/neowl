@@ -1,0 +1,36 @@
+// Compile-time error (RED pré-implémentation — ) : deux ruptures
+// doivent être bien imbriquées autour du Corps, comme des parenthèses :
+// celle qui ouvre en premier doit fermer en dernier. Ici "Secteur" ouvre
+// avant "Agence" mais se referme AVANT "Agence" : les spans se croisent
+// au lieu de s'emboîter.
+//
+// Oracle aspirationnel : à la date de dépôt de cette fixture, l'ordre
+// lexical des bandes de rupture n'a aucune incidence compile-time (modèle
+// permissif) — la sortie réelle de --check aujourd'hui est "errors":[]
+// (compile OK, aucune erreur). Une fois la validation d'agencement
+// implémentée, régénérer ce snapshot via --check pour verrouiller le
+// message canon définitif.
+ETAT_RuptureImbricationCroisee est un État
+	debSecteur est un DébutDeRupture "Secteur"
+		PROCEDURE ValeurDeRupture() : booléen
+			RENVOYER Vrai
+		FIN
+	FIN
+
+	debAgence est un DébutDeRupture "Agence"
+		PROCEDURE ValeurDeRupture() : booléen
+			RENVOYER Vrai
+		FIN
+	FIN
+
+	corps est un Corps
+	FIN
+
+	finSecteur est une FinDeRupture "Secteur"
+		Trace("fin secteur")
+	FIN
+
+	finAgence est une FinDeRupture "Agence"
+		Trace("fin agence")
+	FIN
+FIN

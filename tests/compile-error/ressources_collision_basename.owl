@@ -1,0 +1,13 @@
+//  — la clé d'accès d'une ressource est son nom de fichier (pas son
+// chemin complet). Deux chemins différents qui partagent le même nom de
+// fichier sont une collision rejetée à la compilation.
+//
+// NOTE implémentation : le snapshot capture l'état ACTUEL (champ pas encore
+// reconnu). À régénérer une fois la détection de collision posée (le
+// message visera alors spécifiquement le nom de fichier en collision).
+AppRessourcesCollisionBasename est un Projet
+	PROPRIETES
+		Langues    = [langueFrançais]
+		Ressources = ["data/notes.txt", "backup/notes.txt"]
+	FIN
+FIN

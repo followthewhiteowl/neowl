@@ -5,7 +5,7 @@
 // Pour transformer un tableau en obtenant un nouveau resultat sans toucher
 // la source, voir Transforme / Map.
 
-compteurGlobal est un entier = 0
+compteurGlobal  est un entier  = 0
 accumulateurLog est une chaîne = ""
 
 // Callbacks de demonstration (declared avant usage)

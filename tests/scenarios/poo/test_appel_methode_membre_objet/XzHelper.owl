@@ -1,0 +1,7 @@
+// Classe auxiliaire simple, utilisee comme type d'un membre-objet
+XzHelper est une Classe
+PUBLIC
+	PROCEDURE Salut() : chaîne
+		RENVOYER "salut"
+	FIN
+FIN

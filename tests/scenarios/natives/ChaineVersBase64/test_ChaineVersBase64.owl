@@ -89,7 +89,7 @@ FIN
 
 // Un jeton binaire complet fait l'aller-retour sans perte et reste transmissible.
 PROCEDURE PRIVÉE scenario_edge_jeton_binaire()
-	bin est un buffer = HasardSécuriséOctets(4096)
+	bin   est un buffer  = HasardSécuriséOctets(4096)
 	jeton est une chaîne = ChaîneVersBase64(bin, encodeBASE64URL)
 
 	dbgVérifieEgalité(Position(jeton, "+"), 0, "aucun '+' dans un jeton URL-safe")
@@ -108,8 +108,8 @@ PROCEDURE PRIVÉE scenario_edge_padding_binaire()
 	dbgVérifieEgalité(ChaîneVersBase64(ChaîneVersBuffer("M")), "TQ==", "base64 padding 2 (==)")
 
 	// Octets non-ASCII : hexa round-trip stable sur du binaire (CSPRNG).
-	bin est un buffer = HasardSécuriséOctets(24)
-	h est une chaîne = ChaîneVersHexa(bin)
+	bin est un buffer  = HasardSécuriséOctets(24)
+	h   est une chaîne = ChaîneVersHexa(bin)
 	dbgVérifieEgalité(Taille(h), 48, "hexa de 24 octets -> 48 caractères")
 	dbgVérifieEgalité(ChaîneVersHexa(HexaVersChaîne(h)), h, "hexa binaire round-trip stable")
 

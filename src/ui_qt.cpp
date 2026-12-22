@@ -175,6 +175,7 @@ Q_GUI_EXPORT void qt_set_sequence_auto_mnemonic(bool enable);
 #include <QTextDocument>
 #include <QAbstractTextDocumentLayout>
 #include <QDate>
+#include <QDateTime>
 #include <QGraphicsOpacityEffect>
 #include <QGraphicsDropShadowEffect>
 #include <QFrame>
@@ -13538,6 +13539,50 @@ enum {
     OWLCAL_Z_FOND, OWLCAL_Z_COUNT
 };
 
+/*  — RVB packe OWL (R en octet de poids faible) -> QColor. -1 = invalide. */
+static inline QColor owl_bgr_to_qcolor(int bgr) {
+    if (bgr < 0) return QColor();
+    return QColor(bgr & 0xFF, (bgr >> 8) & 0xFF, (bgr >> 16) & 0xFF);
+}
+
+/*  — melange lineaire a->b par canal (pct% de b). */
+static inline QColor owl_color_mix(const QColor& a, const QColor& b, int pct) {
+    pct = qBound(0, pct, 100);
+    return QColor((a.red()   * (100 - pct) + b.red()   * pct) / 100,
+                  (a.green() * (100 - pct) + b.green() * pct) / 100,
+                  (a.blue()  * (100 - pct) + b.blue()  * pct) / 100);
+}
+
+/*  — couleur d'accent d'un rendez-vous derivee de sa categorie. Le
+ * modele ne porte qu'un libelle de categorie (pas de table couleur configuree) :
+ * on associe de maniere stable chaque libelle a une teinte d'une palette soignee,
+ * de sorte que deux categories distinctes se distinguent visuellement. Sans
+ * categorie, on retombe sur l'accent teal par defaut. */
+static QColor owl_agenda_category_accent(const QString& categorie,
+                                         const QColor& fallback) {
+    if (categorie.isEmpty()) return fallback;
+    static const QColor palette[] = {
+        QColor(0,   135, 125),  /* teal */
+        QColor(45,  114, 199),  /* bleu */
+        QColor(109, 94,  199),  /* indigo */
+        QColor(176, 78,  173),  /* violet */
+        QColor(201, 86,  120),  /* rose */
+        QColor(204, 128, 46),   /* ambre */
+        QColor(63,  150, 94),   /* vert */
+        QColor(0,   150, 160),  /* cyan profond */
+    };
+    const int n = int(sizeof(palette) / sizeof(palette[0]));
+    uint h = qHash(categorie);
+    return palette[h % uint(n)];
+}
+
+/* Rendez-vous marque dans une cellule de la vue mois Agenda : titre affiche +
+ * libelle de categorie (pilote la couleur d'accent de la puce). */
+struct CalEvent {
+    QString title;
+    QString categorie;
+};
+
 struct OwlCalCellStyle {
     bool hasBg = false; QColor bg;
     bool hasFg = false; QColor fg;
@@ -13564,6 +13609,55 @@ public:
     void setDayStyle(const QDate& d, const OwlCalCellStyle& s) {
         if (!d.isValid()) return;
         m_day.insert(d.toJulianDay(), s);
+        update();
+    }
+
+    /* Marqueurs de rendez-vous (vue mois d'un Champ Agenda). Les cellules du jour
+     * affichent des puces de titre + un « +N » de debordement. Un Champ Calendrier
+     * pur n'appelle jamais ces methodes : m_events reste vide, rendu inchange. */
+    void clearEvents() { m_events.clear(); update(); }
+    void addEvent(const QDate& d, const QString& title, const QString& categorie) {
+        if (!d.isValid()) return;
+        CalEvent e; e.title = title; e.categorie = categorie;
+        m_events[d.toJulianDay()].append(e);
+        update();
+    }
+    /*  — couleur d'accent des puces de rendez-vous (vue mois Agenda).
+     * Invalide = retombe sur la couleur de texte de la cellule (Calendrier pur). */
+    void setAgendaChipColor(const QColor& c) { m_agendaChip = c; update(); }
+
+    /*  — habillage « vue mois Agenda » : en-tete des jours a hauteur
+     * compacte + colonne n° de semaine etroite (plutot que des rangees pleines).
+     * Opt-in PAR INSTANCE : seul le calendrier enfant de l'Agenda l'appelle ; le
+     * Champ Calendrier autonome ne touche jamais ces sections -> aucune
+     * regression de son rendu standalone. */
+    void enableAgendaMonthChrome(int headerH, int weekColW) {
+        m_agChrome   = true;
+        m_agHeaderH  = headerH;
+        m_agWeekColW = weekColW;
+        applyAgendaMonthChrome();
+    }
+    /* Mesure : hauteur REELLE de la rangee d'en-tete (jours) et largeur REELLE de
+     * la colonne n° de semaine, telles qu'appliquees a la vue interne. "-1|-1"
+     * si la vue est introuvable. */
+    QByteArray agendaMonthChromeMetrics() const {
+        QTableView* tv = calendarTableView();
+        if (!tv) return QByteArrayLiteral("-1|-1");
+        return QByteArray::number(tv->rowHeight(0)) + '|'
+             + QByteArray::number(tv->columnWidth(0));
+    }
+
+    /* Test : simule un theme systeme SOMBRE en forcant la base de la palette du
+     * widget vers un fond quasi-noir. paintCell retombe sur palette().Base pour
+     * les cellules sans fond explicite : sous un theme sombre, les jours sont
+     * alors peints en noir. Sert a reproduire, hors ecran (ou la palette par
+     * defaut est claire), le rendu observe sur un poste a theme sombre. */
+    void simulateDarkBase() {
+        QPalette pal = palette();
+        pal.setColor(QPalette::Base,   QColor(0x20, 0x20, 0x20));
+        pal.setColor(QPalette::Window, QColor(0x20, 0x20, 0x20));
+        pal.setColor(QPalette::Text,   QColor(0xE0, 0xE0, 0xE0));
+        setPalette(pal);
         update();
     }
 
@@ -13601,11 +13695,91 @@ protected:
         QFont f = font();
         if (s.hasBold) f.setBold(s.bold);
         if (s.hasSize && s.size > 0) f.setPointSize(s.size);
+
+        auto evIt = m_events.constFind(date.toJulianDay());
+        if (evIt != m_events.constEnd() && !evIt.value().isEmpty()) {
+            /* Jour porteur de rendez-vous : numero en haut, puces de titres, et un
+             * « +N » si la cellule ne peut tout afficher. */
+            const QVector<CalEvent>& evs = evIt.value();
+            painter->save();
+            painter->setFont(f);
+            painter->setPen(fg);
+            painter->drawText(rect.adjusted(2, 1, -2, 0),
+                              Qt::AlignTop | Qt::AlignRight,
+                              QString::number(date.day()));
+            QFont ef = f;
+            ef.setPointSize(qMax(6, (f.pointSize() > 0 ? f.pointSize() : 9) - 2));
+            painter->setFont(ef);
+            QFontMetrics fm(ef);
+            int lineH = fm.height();
+            int y = rect.top() + lineH + 1;
+            int avail = rect.bottom() - y;
+            int maxLines = qMax(1, avail / qMax(1, lineH));
+            int shown = evs.size();
+            if (shown > maxLines) shown = qMax(0, maxLines - 1); /* une ligne pour le « +N » */
+            const bool chip = m_agendaChip.isValid();
+            for (int i = 0; i < shown; ++i) {
+                QRect lr(rect.left() + 3, y, rect.width() - 6, lineH);
+                /* Accent par categorie (meme regle que les cartes des vues
+                 * jour/semaine) : deux categories distinctes se distinguent ;
+                 * sans categorie, accent par defaut de l'agenda. */
+                const QColor accent = owl_agenda_category_accent(evs[i].categorie,
+                                                                 m_agendaChip);
+                if (chip) {
+                    /* Puce teintee : pastille arrondie + petite bande d'accent a
+                     * gauche + titre accentue (harmonisee avec les cartes des vues
+                     * jour/semaine). */
+                    QColor fill = accent; fill.setAlpha(40);
+                    QRect pill = lr.adjusted(0, 0, 0, -1);
+                    painter->setPen(Qt::NoPen);
+                    painter->setBrush(fill);
+                    painter->drawRoundedRect(pill, 7, 7);
+                    painter->setBrush(accent);
+                    painter->drawRect(QRect(pill.left() + 2, pill.top() + 2, 2,
+                                            qMax(0, pill.height() - 4)));
+                    painter->setBrush(Qt::NoBrush);
+                    painter->setPen(accent.darker(135));
+                    painter->drawText(lr.adjusted(8, 0, -3, 0),
+                        Qt::AlignLeft | Qt::AlignVCenter,
+                        fm.elidedText(evs[i].title, Qt::ElideRight, lr.width() - 11));
+                    painter->setPen(fg);
+                } else {
+                    painter->drawText(lr, Qt::AlignLeft | Qt::AlignVCenter,
+                        fm.elidedText(QStringLiteral("\xe2\x80\xa2 ") + evs[i].title,
+                                      Qt::ElideRight, lr.width()));
+                }
+                y += lineH;
+            }
+            if (evs.size() > shown) {
+                QRect lr(rect.left() + 3, y, rect.width() - 6, lineH);
+                const bool en = (locale().language() == QLocale::English);
+                QString more = en ? QStringLiteral("+ %1 more").arg(evs.size() - shown)
+                                  : QStringLiteral("+ %1 autres").arg(evs.size() - shown);
+                if (chip) painter->setPen(m_agendaChip.darker(135));
+                painter->drawText(lr, Qt::AlignLeft | Qt::AlignVCenter, more);
+            }
+            painter->restore();
+            return;
+        }
+
         painter->save();
         painter->setFont(f);
         painter->setPen(fg);
         painter->drawText(rect, Qt::AlignCenter, QString::number(date.day()));
         painter->restore();
+    }
+
+    /*  — QCalendarWidget redistribue les sections de sa vue a l'affichage
+     * et au redimensionnement (mode Stretch global) ; on re-impose la hauteur
+     * compacte de l'en-tete + la colonne de semaine etroite apres sa propre mise
+     * en page (base d'abord, puis nous). Sans effet si le chrome n'est pas actif. */
+    void showEvent(QShowEvent* e) override {
+        QCalendarWidget::showEvent(e);
+        applyAgendaMonthChrome();
+    }
+    void resizeEvent(QResizeEvent* e) override {
+        QCalendarWidget::resizeEvent(e);
+        applyAgendaMonthChrome();
     }
 
 private:
@@ -13679,9 +13853,39 @@ private:
         setHeaderTextFormat(hf);
     }
 
+    /* Vue interne (QTableView) du calendrier : porte les jours + l'en-tete des
+     * jours (rangee 0) et la colonne n° de semaine (colonne 0). */
+    QTableView* calendarTableView() const {
+        return qobject_cast<QTableView*>(findChild<QAbstractItemView*>());
+    }
+    /*  — fige la rangee d'en-tete (jours) et la colonne n° de semaine en
+     * mode Fixed a nos dimensions compactes ; les autres sections restent en
+     * Stretch et se repartissent l'espace restant. Re-appele a chaque show/resize
+     * (QCalendarWidget repart de Stretch pour toutes les sections). */
+    void applyAgendaMonthChrome() {
+        if (!m_agChrome) return;
+        QTableView* tv = calendarTableView();
+        if (!tv) return;
+        if (QHeaderView* vh = tv->verticalHeader()) {
+            vh->setMinimumSectionSize(1);
+            vh->setSectionResizeMode(0, QHeaderView::Fixed);
+            vh->resizeSection(0, m_agHeaderH);
+        }
+        if (QHeaderView* hh = tv->horizontalHeader()) {
+            hh->setMinimumSectionSize(1);
+            hh->setSectionResizeMode(0, QHeaderView::Fixed);
+            hh->resizeSection(0, m_agWeekColW);
+        }
+    }
+
     OwlCalCellStyle m_zone[OWLCAL_Z_COUNT];
     QHash<qint64, OwlCalCellStyle> m_day;
+    QHash<qint64, QVector<CalEvent>> m_events; /* rendez-vous par jour (vue mois Agenda) */
+    QColor                         m_agendaChip; /* accent des puces de rendez-vous (vue mois) */
     mutable QHash<qint64, QRect>   m_rect;   /* rects viewport-local des dernieres peintures */
+    bool m_agChrome   = false;  /* habillage vue mois Agenda actif (opt-in instance) */
+    int  m_agHeaderH  = 0;      /* hauteur compacte de l'en-tete des jours */
+    int  m_agWeekColW = 0;      /* largeur de la colonne n° de semaine */
 };
 
 /* Tout Champ Calendrier monte est un OwlCalendarWidget (owl_ui_calendrier_create) :
@@ -13755,6 +13959,1394 @@ extern "C" OwlControl* owl_ui_calendrier_create(OwlWindow* parent,
 
     cal->show();
     return reinterpret_cast<OwlControl*>(cal);
+}
+
+/* Champ Agenda — widget peint main, trois vues pilotees par le mode courant.
+ *
+ * jour              : une colonne-jour, lignes = tranches horaires de la plage
+ *                     visible (HeureAffichee).
+ * semaine / sur5 /  : N colonnes-jours (7 / 5 / nombre demande) x tranches
+ * nbJourPerso         horaires, en-tete de jours date.
+ * mois              : grille mensuelle deleguee a un OwlCalendarWidget enfant
+ *                     (reutilise le patron Calendrier), affiche a la place de la
+ *                     grille horaire.
+ *
+ * Aucun rendez-vous n'est peint a ce stade (positionnement + CRUD = lot
+ * ulterieur). L'etat (mode, nombre de jours, ancre, plage horaire) est pousse
+ * par les natives Agenda* via les setters owl_ui_agenda_set_*. */
+class OwlAgendaWidget : public QWidget {
+    struct Rdv {
+        QDateTime start; QDateTime end; QString title; QString id;
+        int bg = -1;          /* CouleurFond du rendez-vous (RVB packe, -1 = defaut) */
+        int fg = -1;          /* CouleurTexte du rendez-vous (RVB packe, -1 = defaut) */
+        QString categorie;    /* libelle de categorie (vide = pas de puce) */
+        bool allDay = false;  /* JourneeEntiere : dispose dans la bande dediee */
+        QString lieu;         /* libelle de lieu (vide = pas de ligne de lieu) */
+    };
+
+public:
+    explicit OwlAgendaWidget(QWidget* parent) : QWidget(parent) {
+        owl_ui_agenda_default_style(&m_style);
+        /* Locale projet : noms de jours de l'en-tete peint dans la langue du projet
+         * (FR -> lun./mar.), au lieu de la locale Qt par defaut (anglais). */
+        { const char* tag = compiler_projet_boot_langue();
+          if (tag && *tag) setLocale(QLocale(QString::fromUtf8(tag))); }
+        m_monthCal = new OwlCalendarWidget(this);
+        m_monthCal->setGridVisible(true);
+        m_monthCal->setVerticalHeaderFormat(QCalendarWidget::ISOWeekNumbers);
+        owl_calendrier_apply_project_locale(m_monthCal);
+        m_monthCal->setAgendaChipColor(owl_bgr_to_qcolor(m_style.card_accent));
+        applyMonthCalChrome();
+        m_monthCal->hide();
+        m_anchor = QDate::currentDate();
+        /*  — suivi du survol sans bouton : mouseMoveEvent doit tirer
+         * meme pointeur releve, pour refleter la zone sous le curseur. */
+        setMouseTracking(true);
+    }
+
+    void setMode(int modeSentinel, int nbDays) {
+        m_mode = modeSentinel;
+        if (nbDays > 0) m_nbDays = nbDays;
+        syncMonthCal();
+        update();
+    }
+    void setPosition(const QDate& d) {
+        if (d.isValid()) m_anchor = d;
+        syncMonthCal();
+        update();
+    }
+    /* Premier jour de semaine. Entree = valeur jourSemaine (0 = dimanche ..
+     * 6 = samedi, convention du Champ Calendrier). Convertie en jour Qt
+     * (1 = lundi .. 7 = dimanche) : dimanche(0) -> 7, les autres identiques. */
+    void setFirstDayOfWeek(int jourSemaine) {
+        int v = ((jourSemaine % 7) + 7) % 7;    /* borne 0..6 */
+        m_firstDowQt = (v == 0) ? 7 : v;
+        update();
+    }
+    /* Granularite d'aimantation (minutes, <= 0 ignore). Mouvement = pas du debut
+     * (creation / deplacement) ; duree = pas du redimensionnement. Independants. */
+    void setGranMouvement(int minutes) { if (minutes > 0) m_granMin = minutes; update(); }
+    void setGranDuree(int minutes)     { if (minutes > 0) m_granDurMin = minutes; update(); }
+    /* Aimante une heure (minutes depuis minuit) au pas de debut, borne a 23:59. */
+    int snapTimeMinutes(int mins) const {
+        int g = m_granMin > 0 ? m_granMin : 15;
+        int snapped = ((mins + g / 2) / g) * g;
+        if (snapped > 23 * 60 + 59) snapped = 23 * 60 + 59;
+        return snapped;
+    }
+    /* Aimante une duree (minutes) au pas de duree, plancher d'un creneau. */
+    int snapDurationMinutes(int mins) const {
+        int g = m_granDurMin > 0 ? m_granDurMin : 15;
+        int snapped = ((mins + g / 2) / g) * g;
+        if (snapped < g) snapped = g;
+        return snapped;
+    }
+    void setHourRange(int startMin, int endMin) {
+        if (startMin >= 0 && endMin > startMin) {
+            m_hourStart = startMin; m_hourEnd = endMin;
+        }
+        update();
+    }
+
+    /* Rendez-vous (lot 3) — le modele headless (stdlib_ui.c) les re-pousse a
+     * chaque mutation : vide puis ajoute. clearRdv purge aussi les marqueurs de
+     * la vue mois (calendrier enfant). */
+    void clearRdv() {
+        m_rdv.clear();
+        if (m_monthCal) m_monthCal->clearEvents();
+        update();
+    }
+    void addRdv(const QDateTime& start, const QDateTime& end,
+                const QString& title, const QString& id,
+                int bgFond, int fgTexte, const QString& categorie,
+                bool allDay, const QString& lieu) {
+        Rdv r;
+        r.start = start; r.end = end; r.title = title; r.id = id;
+        r.bg = bgFond; r.fg = fgTexte; r.categorie = categorie;
+        r.allDay = allDay; r.lieu = lieu;
+        m_rdv.append(r);
+        if (m_monthCal) m_monthCal->addEvent(start.date(), title, categorie);
+        update();
+    }
+    /* Crochet de test : resultat d'un DragMove simule sur le premier
+     * rendez-vous (hors journee entiere), sans muter le modele. pressPm/releasePm
+     * sont des positions verticales en pour-mille de la hauteur de la carte
+     * (500 = centre, 900 = moitie basse). Retourne "debutKey|finKey" de la
+     * position candidate, ou "" si aucune carte ne porte une geometrie valide.
+     * Verrouille que l'apercu/commit du deplacement repose sur le mouvement reel
+     * de la souris (press->release), pas sur l'heure absolue sous le curseur. */
+    QByteArray debugMoveResult(int pressPm, int releasePm) const {
+        for (int i = 0; i < m_rdv.size(); ++i) {
+            if (m_rdv[i].allDay) continue;
+            QRect r = rdvRect(m_rdv[i]);
+            if (r.isNull() || r.height() <= 0) continue;
+            int x  = r.center().x();
+            int yp = r.top() + (int)qRound(pressPm   / 1000.0 * r.height());
+            int yr = r.top() + (int)qRound(releasePm / 1000.0 * r.height());
+            qint64 d = moveDeltaSecs(m_rdv[i].start, QPoint(x, yp), QPoint(x, yr));
+            QDateTime ns = m_rdv[i].start.addSecs(d);
+            QDateTime ne = m_rdv[i].end.addSecs(d);
+            return keyOf(ns) + "|" + keyOf(ne);
+        }
+        return QByteArray();
+    }
+    /* Crochet de test : forme d'interaction resolue sous un point de
+     * survol du premier rendez-vous (hors journee entiere), sans muter le modele.
+     * posPm = position verticale en pour-mille de la hauteur de la carte (10 = tout
+     * en haut = bord, 500 = centre = corps, > 1000 = sous la carte = hors carte).
+     * Retourne "resize" / "move" / "defaut", ou "" si aucune carte valide. */
+    QByteArray debugCursorZone(int posPm) const {
+        for (int i = 0; i < m_rdv.size(); ++i) {
+            if (m_rdv[i].allDay) continue;
+            QRect r = rdvRect(m_rdv[i]);
+            if (r.isNull() || r.height() <= 0) continue;
+            int x = r.center().x();
+            int y = r.top() + (int)qRound(posPm / 1000.0 * r.height());
+            switch (hitZoneAt(QPoint(x, y))) {
+                case ZoneResize: return QByteArray("resize");
+                case ZoneMove:   return QByteArray("move");
+                default:         return QByteArray("defaut");
+            }
+        }
+        return QByteArray();
+    }
+    /* Identite du rendez-vous selectionne (surbrillance). "" = aucune. */
+    void setSelected(const QString& id) {
+        m_selectedId = id;
+        update();
+    }
+    /* Plage de dates couverte par la grille courante : [firstDay, firstDay+N[.
+     * N colonnes de jours ; vide (false) en mode mois (grille calendaire). */
+    bool visibleRange(QDate* start, int* days) const {
+        if (m_mode == OWL_AGZ_MOIS) return false;
+        if (start) *start = firstDay();
+        if (days)  *days  = qMax(1, columnCount());
+        return true;
+    }
+
+    /*  — surcharge le style par defaut feuille par feuille : seuls les
+     * champs poses (sentinelle != -1 cote spec lue) ecrasent le m_style courant,
+     * les autres restent au defaut. La couleur d'accent propage au marqueur de la
+     * vue mois (calendrier enfant). */
+    void setStyle(const OwlAgendaStyleSpec& s) {
+        #define AGZ_MERGE(field) do { if (s.field != -1) m_style.field = s.field; } while (0)
+        AGZ_MERGE(gutter_bg);    AGZ_MERGE(surface_bg);   AGZ_MERGE(offhours_bg);
+        AGZ_MERGE(work_start_min); AGZ_MERGE(work_end_min);
+        AGZ_MERGE(hour_line);    AGZ_MERGE(half_line);    AGZ_MERGE(col_line);
+        AGZ_MERGE(day_name_fg);  AGZ_MERGE(date_fg);      AGZ_MERGE(today_tint);
+        AGZ_MERGE(today_fg);     AGZ_MERGE(header_h);     AGZ_MERGE(time_col_w);
+        AGZ_MERGE(time_fg);
+        AGZ_MERGE(card_bg);      AGZ_MERGE(card_border);  AGZ_MERGE(card_radius);
+        AGZ_MERGE(card_accent);  AGZ_MERGE(title_fg);     AGZ_MERGE(time_fg_card);
+        AGZ_MERGE(tint_pct);
+        AGZ_MERGE(sel_border);
+        AGZ_MERGE(preview_fill); AGZ_MERGE(preview_border); AGZ_MERGE(preview_fg);
+        #undef AGZ_MERGE
+        if (m_monthCal) {
+            m_monthCal->setAgendaChipColor(owl_bgr_to_qcolor(m_style.card_accent));
+            applyMonthCalChrome();
+        }
+        update();
+    }
+    /*  — style effectif pour le crochet de test (lecture du widget reel). */
+    const OwlAgendaStyleSpec& styleState() const { return m_style; }
+    /*  — dimensions reelles de l'en-tete compact de la vue mois (crochet
+     * de test). "-1|-1" si le calendrier enfant est absent. */
+    QByteArray monthChromeMetrics() const {
+        return m_monthCal ? m_monthCal->agendaMonthChromeMetrics()
+                          : QByteArrayLiteral("-1|-1");
+    }
+    /*  — couleur de fond REELLE peinte pour un jour de la vue mois Agenda
+     * (crochet de test). Delegue au calendrier enfant monte : mesure le RENDU de
+     * la cellule (habillage agenda) et non le store. -1 si le calendrier enfant
+     * est absent ou la date hors page affichee. */
+    int monthDayBg(const QDate& d) const {
+        return m_monthCal ? m_monthCal->sampleDayBg(d) : -1;
+    }
+    /*  — simule un theme systeme sombre sur le calendrier enfant (test) :
+     * expose le fond de cellule reellement peint lorsque la base de palette est
+     * sombre, pour verifier que l'habillage pose un fond clair EXPLICITE (et ne
+     * depend pas du theme systeme). No-op si le calendrier enfant est absent. */
+    void monthSimulateDarkBase() {
+        if (m_monthCal) m_monthCal->simulateDarkBase();
+    }
+
+    /*  — fleches de navigation precedent / suivant. Peintes dans le coin
+     * gouttiere/en-tete (dead space : ni colonne de jour, qui demarre a gridX, ni
+     * libelle d'heure, qui demarre sous l'en-tete). Precedent a gauche, suivant a
+     * droite. Vides en vue mois : le calendrier enfant couvre le widget et porte
+     * sa propre navigation. Zones disjointes des cartes / grille / selection, donc
+     * le hit-test d'interaction reste intact. */
+    QRect prevArrowRect() const {
+        if (m_mode == OWL_AGZ_MOIS) return QRect();
+        const GridMetrics m = metrics();
+        return QRect(0, 0, m.timeColW / 2, m.headerH);
+    }
+    QRect nextArrowRect() const {
+        if (m_mode == OWL_AGZ_MOIS) return QRect();
+        const GridMetrics m = metrics();
+        const int half = m.timeColW / 2;
+        return QRect(half, 0, m.timeColW - half, m.headerH);
+    }
+    /* Crochet de test : clique au centre de la fleche demandee (sens < 0 =
+     * precedent, >= 0 = suivant) en passant par le VRAI hit-test du press.
+     * Faux si la fleche est inerte (vue mois). */
+    bool debugClickNav(int sens) {
+        QRect r = (sens < 0) ? prevArrowRect() : nextArrowRect();
+        if (r.isNull()) return false;
+        QPointF c = r.center();
+        QMouseEvent ev(QEvent::MouseButtonPress, c, c, Qt::LeftButton,
+                       Qt::LeftButton, Qt::NoModifier);
+        mousePressEvent(&ev);
+        return true;
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* e) override {
+        QWidget::resizeEvent(e);
+        if (m_monthCal) m_monthCal->setGeometry(rect());
+    }
+
+    void paintEvent(QPaintEvent*) override {
+        if (m_mode == OWL_AGZ_MOIS) return;   /* vue mois = calendrier enfant */
+
+        const OwlAgendaStyleSpec& S = m_style;
+        const QColor surfaceBg = owl_bgr_to_qcolor(S.surface_bg);
+        const QColor gutterBg  = owl_bgr_to_qcolor(S.gutter_bg);
+        const QColor offBg     = owl_bgr_to_qcolor(S.offhours_bg);
+        const QColor hourLine  = owl_bgr_to_qcolor(S.hour_line);
+        const QColor halfLine  = owl_bgr_to_qcolor(S.half_line);
+        const QColor colLine   = owl_bgr_to_qcolor(S.col_line);
+        const QColor dayNameFg = owl_bgr_to_qcolor(S.day_name_fg);
+        const QColor dateFg    = owl_bgr_to_qcolor(S.date_fg);
+        const QColor todayTint = owl_bgr_to_qcolor(S.today_tint);
+        const QColor todayFg   = owl_bgr_to_qcolor(S.today_fg);
+        const QColor timeFg    = owl_bgr_to_qcolor(S.time_fg);
+
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+
+        const GridMetrics m = metrics();
+        const int cols  = qMax(1, columnCount());
+        const int gridX = m.gridX, gridY = m.gridY;
+        const int gridW = m.gridW, gridH = m.gridH;
+        const QDate start = firstDay();
+        const QDate today = QDate::currentDate();
+
+        const int visStart = m_hourStart;
+        const int visEnd   = m_hourEnd;
+        const int visSpan  = qMax(1, visEnd - visStart);
+
+        /* Fond : surface claire partout, gouttiere des heures teintee. */
+        p.fillRect(rect(), surfaceBg);
+        p.fillRect(QRect(0, 0, gridX, height()), gutterBg);
+
+        /* Colonnes : teinte du jour courant (en-tete + grille), puis heures hors
+         * plage ouvrable attenuees (avant debut, apres fin). */
+        for (int c = 0; c < cols; ++c) {
+            const QDate day = start.addDays(c);
+            const int colX = gridX + c * gridW / cols;
+            const int colW = (c + 1) * gridW / cols - c * gridW / cols;
+            if (day == today && todayTint.isValid()) {
+                p.fillRect(QRect(colX, 0, colW, m.headerH), todayTint);
+                p.fillRect(QRect(colX, gridY, colW, gridH), todayTint);
+            }
+            if (offBg.isValid()) {
+                int w0 = qBound(visStart, S.work_start_min, visEnd);
+                int w1 = qBound(visStart, S.work_end_min,   visEnd);
+                if (w0 > visStart) {
+                    int bot = gridY + (w0 - visStart) * gridH / visSpan;
+                    p.fillRect(QRect(colX, gridY, colW, bot - gridY), offBg);
+                }
+                if (w1 < visEnd) {
+                    int top = gridY + (w1 - visStart) * gridH / visSpan;
+                    p.fillRect(QRect(colX, top, colW, gridY + gridH - top), offBg);
+                }
+            }
+        }
+
+        /* Lignes horaires (traits pleins) + traits de demi-heure attenues, et
+         * libelles d'heures centres dans la gouttiere. */
+        const int h0 = m_hourStart / 60;
+        const int h1 = (m_hourEnd + 59) / 60;
+        const int rows = qMax(1, h1 - h0);
+        for (int r = 0; r <= rows; ++r) {
+            int y = gridY + ((h0 + r) * 60 - visStart) * gridH / visSpan;
+            if ((h0 + r) * 60 < visStart || (h0 + r) * 60 > visEnd) continue;
+            p.setPen(QPen(hourLine, 1));
+            p.drawLine(gridX, y, width(), y);
+            /* trait de demi-heure (30 min plus bas) s'il reste dans la plage. */
+            int hm = (h0 + r) * 60 + 30;
+            if (hm < visEnd) {
+                int ym = gridY + (hm - visStart) * gridH / visSpan;
+                p.setPen(QPen(halfLine, 1));
+                p.drawLine(gridX, ym, width(), ym);
+            }
+            if ((h0 + r) * 60 < visEnd) {
+                QRect lr(0, y, gridX, qMax(14, gridH / rows));
+                p.setFont(uiFontPx(12));
+                p.setPen(timeFg);
+                p.drawText(lr, Qt::AlignHCenter | Qt::AlignTop,
+                           QString::asprintf("%02d:00", h0 + r));
+            }
+        }
+
+        /* Separateurs de colonnes (sous la grille horaire). */
+        p.setPen(QPen(colLine, 1));
+        for (int c = 0; c <= cols; ++c) {
+            int x = gridX + c * gridW / cols;
+            p.drawLine(x, gridY, x, height());
+        }
+
+        /* En-tete deux etages (fond clair) : nom du jour (attenue) en haut, grand
+         * numero de date en bas ; le jour courant prend l'accent teal. */
+        for (int c = 0; c < cols; ++c) {
+            QRect hr(gridX + c * gridW / cols, 0, gridW / cols, m.headerH);
+            QDate d = start.addDays(c);
+            const bool isToday = (d == today);
+            QRect nameR(hr.left(), hr.top() + 6, hr.width(), 18);
+            p.setFont(uiFontPx(13, true));
+            p.setPen(isToday && todayFg.isValid() ? todayFg : dayNameFg);
+            p.drawText(nameR, Qt::AlignHCenter | Qt::AlignVCenter,
+                       locale().toString(d, QStringLiteral("ddd")).toUpper());
+            QRect dateR(hr.left(), hr.top() + 22, hr.width(), hr.height() - 24);
+            p.setFont(uiFontPx(22, true));
+            p.setPen(isToday && todayFg.isValid() ? todayFg : dateFg);
+            p.drawText(dateR, Qt::AlignHCenter | Qt::AlignTop,
+                       d.toString(QStringLiteral("d")));
+        }
+        /* Bande « journee entiere » entre l'en-tete et la grille horaire (si des
+         * rendez-vous journee entiere tombent dans la vue). Trait de separation
+         * sous l'en-tete, puis cartes compactes en voies, puis trait sous la bande
+         * (= haut de la grille horaire). */
+        if (m.allDayH > 0) {
+            p.setPen(QPen(hourLine, 1));
+            p.drawLine(0, m.headerH, width(), m.headerH);
+            paintAllDayBand(p, m, start, cols);
+        }
+        /* Trait de separation sous l'en-tete (ou sous la bande journee entiere). */
+        p.setPen(QPen(hourLine, 1));
+        p.drawLine(0, gridY, width(), gridY);
+
+        /* Fleches de navigation precedent / suivant (coin gouttiere/en-tete). */
+        paintNavArrows(p);
+
+        /* Rendez-vous positionnes geometriquement. Chaque rendez-vous est peint
+         * dans la colonne de sa date de debut, du haut (DateDebut) au bas (DateFin)
+         * selon la plage horaire visible. Les rendez-vous qui se recouvrent dans
+         * une meme colonne partagent la largeur en sous-colonnes (lanes). */
+        for (int c = 0; c < cols; ++c) {
+            const QDate day = start.addDays(c);
+            /* indices des rendez-vous du jour, tries par heure de debut. */
+            QVector<int> idx;
+            for (int i = 0; i < m_rdv.size(); ++i)
+                if (!m_rdv[i].allDay && m_rdv[i].start.date() == day) idx.append(i);
+            if (idx.isEmpty()) continue;
+            for (int a = 1; a < idx.size(); ++a) {
+                int v = idx[a], b = a - 1;
+                while (b >= 0 && m_rdv[idx[b]].start > m_rdv[v].start) {
+                    idx[b+1] = idx[b]; --b;
+                }
+                idx[b+1] = v;
+            }
+            /* affectation gloutonne de lanes (partition d'intervalles). */
+            QVector<QDateTime> laneEnd;
+            QVector<int> lane(idx.size(), 0);
+            for (int k = 0; k < idx.size(); ++k) {
+                const Rdv& r = m_rdv[idx[k]];
+                int assigned = -1;
+                for (int l = 0; l < laneEnd.size(); ++l)
+                    if (r.start >= laneEnd[l]) { assigned = l; break; }
+                if (assigned < 0) { assigned = laneEnd.size(); laneEnd.append(r.end); }
+                else laneEnd[assigned] = r.end;
+                lane[k] = assigned;
+            }
+            const int lanes = qMax(1, laneEnd.size());
+            const int colX = gridX + c * gridW / cols;
+            const int colW = gridW / cols;
+            for (int k = 0; k < idx.size(); ++k) {
+                const Rdv& r = m_rdv[idx[k]];
+                int sMin = r.start.time().hour() * 60 + r.start.time().minute();
+                int eMin = (r.end.date() == day)
+                    ? r.end.time().hour() * 60 + r.end.time().minute()
+                    : visEnd;                      /* deborde le jour -> clamp bas */
+                if (eMin <= sMin) eMin = sMin + 30; /* hauteur minimale lisible */
+                int a0 = qMax(sMin, visStart);
+                int a1 = qMin(eMin, visEnd);
+                if (a1 <= visStart || a0 >= visEnd) continue; /* hors plage visible */
+                int top = gridY + (a0 - visStart) * gridH / visSpan;
+                int bot = gridY + (a1 - visStart) * gridH / visSpan;
+                int subW = qMax(4, colW / lanes);
+                QRect br(colX + lane[k] * subW + 1, top + 1,
+                         subW - 2, qMax(6, bot - top - 2));
+                paintCard(p, br, r);
+            }
+        }
+
+        /* Trait de l'heure courante : colonne = aujourd'hui, heure dans la plage
+         * visible. Trait accent pleine largeur de grille + pastille a gauche,
+         * recalcule a chaque peinture (donc a la minute lors des rafraichissements). */
+        {
+            const QTime now = QTime::currentTime();
+            const int nowMin = now.hour() * 60 + now.minute();
+            if (nowMin >= visStart && nowMin < visEnd) {
+                for (int c = 0; c < cols; ++c) {
+                    if (start.addDays(c) != today) continue;
+                    int yn = gridY + (nowMin - visStart) * gridH / visSpan;
+                    int colX = gridX + c * gridW / cols;
+                    int colW = (c + 1) * gridW / cols - c * gridW / cols;
+                    p.setPen(QPen(todayFg, 1));
+                    p.drawLine(colX + 3, yn, colX + colW, yn);
+                    p.setPen(Qt::NoPen);
+                    p.setBrush(todayFg);
+                    p.drawEllipse(QPoint(colX + 3, yn), 3, 3);
+                    p.setBrush(Qt::NoBrush);
+                }
+            }
+        }
+
+        /* Apercu du geste en cours : cadre accent plein + remplissage leger, avec
+         * l'heure et le titre du rendez-vous candidat (au lieu d'un fantome muet). */
+        if (m_dragKind != DragNone) {
+            QDateTime previewStart;
+            QRect pr = previewRect(&previewStart);
+            if (!pr.isNull()) {
+                const int rad = qMin(S.card_radius, qMin(pr.width(), pr.height()) / 2);
+                QColor fill = owl_bgr_to_qcolor(S.preview_fill); fill.setAlpha(0x33);
+                p.setPen(QPen(owl_bgr_to_qcolor(S.preview_border), 1));
+                p.setBrush(fill);
+                p.drawRoundedRect(pr.adjusted(0, 0, -1, -1), rad, rad);
+                p.setBrush(Qt::NoBrush);
+                QString lab = previewStart.toString(QStringLiteral("HH:mm"));
+                QString candTitle;
+                if (m_dragKind != DragSelectEmpty && !m_dragId.isEmpty()) {
+                    for (const Rdv& r : m_rdv)
+                        if (r.id == m_dragId) { candTitle = r.title; break; }
+                }
+                if (!candTitle.isEmpty()) lab += QStringLiteral(" ") + candTitle;
+                QRect lr = pr.adjusted(7, 3, -4, -3);
+                if (lr.width() > 6 && lr.height() > 6) {
+                    p.setFont(uiFontPx(12, true));
+                    QFontMetrics fm(p.font());
+                    p.setPen(owl_bgr_to_qcolor(S.preview_fg));
+                    p.drawText(lr, Qt::AlignTop | Qt::AlignLeft,
+                               fm.elidedText(lab, Qt::ElideRight, lr.width()));
+                }
+            }
+        }
+    }
+
+    /*  — peint les deux chevrons de navigation (teinte nom-de-jour,
+     * discrets, cohérents avec l'en-tete). Rien en vue mois (rects vides). */
+    void paintNavArrows(QPainter& p) {
+        const QRect pr = prevArrowRect(), nr = nextArrowRect();
+        if (pr.isNull()) return;
+        p.save();
+        QPen pen(owl_bgr_to_qcolor(m_style.day_name_fg), 2);
+        pen.setCapStyle(Qt::RoundCap);
+        pen.setJoinStyle(Qt::RoundJoin);
+        p.setPen(pen);
+        p.setBrush(Qt::NoBrush);
+        const int ah = 6, aw = 4;   /* demi-hauteur / demi-largeur du chevron */
+        const QPoint pc = pr.center();
+        p.drawLine(pc.x() + aw, pc.y() - ah, pc.x() - aw, pc.y());
+        p.drawLine(pc.x() - aw, pc.y(), pc.x() + aw, pc.y() + ah);
+        const QPoint nc = nr.center();
+        p.drawLine(nc.x() - aw, nc.y() - ah, nc.x() + aw, nc.y());
+        p.drawLine(nc.x() + aw, nc.y(), nc.x() - aw, nc.y() + ah);
+        p.restore();
+    }
+
+    /* Peint une carte de rendez-vous arrondie. Fond = teinte legere de la couleur
+     * d'accent de categorie sur la surface (ou CouleurFond du rendez-vous si posee),
+     * bande d'accent carree a gauche, titre elide sur une ligne puis plage horaire.
+     * La carte selectionnee prend un cadre d'accent fin. */
+    void paintCard(QPainter& p, const QRect& br, const Rdv& r) {
+        const OwlAgendaStyleSpec& S = m_style;
+        const bool sel = !m_selectedId.isEmpty() && r.id == m_selectedId;
+        const int rad = qMin(S.card_radius, qMin(br.width(), br.height()) / 2);
+
+        const QColor accent =
+            owl_agenda_category_accent(r.categorie, owl_bgr_to_qcolor(S.card_accent));
+
+        /* Fond : CouleurFond explicite, sinon teinte accent->surface (tint_pct). */
+        QColor cardBg;
+        if (r.bg >= 0) cardBg = owl_bgr_to_qcolor(r.bg);
+        else cardBg = owl_color_mix(owl_bgr_to_qcolor(S.surface_bg), accent, S.tint_pct);
+
+        QColor border = sel ? owl_bgr_to_qcolor(S.sel_border)
+                            : owl_bgr_to_qcolor(S.card_border);
+
+        p.setPen(QPen(border, 1));
+        p.setBrush(cardBg);
+        QRect cr = br.adjusted(0, 0, -1, -1);
+        p.drawRoundedRect(cr, rad, rad);
+        p.setBrush(Qt::NoBrush);
+
+        /* Bande d'accent a gauche : inset (x+3, y+4, h-8), coins carres. */
+        if (br.height() >= 10) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(accent);
+            p.drawRect(QRect(br.left() + 3, br.top() + 4, 3,
+                             qMax(0, br.height() - 8)));
+            p.setBrush(Qt::NoBrush);
+        }
+
+        QRect txt = br.adjusted(10, 2, -4, -2);
+        if (txt.width() < 4 || txt.height() < 4) return;
+
+        /* Couleur de texte : CouleurTexte du rendez-vous, sinon navy par defaut
+         * (et blanc si le fond impose est sombre). */
+        QColor titleFg;
+        if (r.fg >= 0)              titleFg = owl_bgr_to_qcolor(r.fg);
+        else if (r.bg >= 0)         titleFg = (cardBg.lightnessF() < 0.5)
+                                                ? QColor(Qt::white)
+                                                : owl_bgr_to_qcolor(S.title_fg);
+        else                        titleFg = owl_bgr_to_qcolor(S.title_fg);
+
+        int y = txt.top();
+
+        /* Titre : une seule ligne, elidee « … » si trop long. */
+        p.setFont(uiFontPx(15, true));
+        QFontMetrics tfm(p.font());
+        p.setPen(titleFg);
+        p.drawText(QRect(txt.left(), y, txt.width(), qMin(tfm.height(), txt.height())),
+                   Qt::AlignTop | Qt::AlignLeft,
+                   tfm.elidedText(r.title, Qt::ElideRight, txt.width()));
+        y += tfm.height();
+
+        /* Plage horaire sous le titre si la carte est assez haute. */
+        if (txt.bottom() - y >= 12) {
+            p.setFont(uiFontPx(14));
+            QFontMetrics hfm(p.font());
+            QColor hourFg = (r.fg >= 0 || r.bg >= 0) ? titleFg
+                                                     : owl_bgr_to_qcolor(S.time_fg_card);
+            p.setPen(hourFg);
+            QString h = r.start.toString(QStringLiteral("HH:mm"))
+                        + QString::fromUtf8("\xe2\x80\x93")
+                        + r.end.toString(QStringLiteral("HH:mm"));
+            p.drawText(QRect(txt.left(), y, txt.width(), hfm.height()),
+                       Qt::AlignTop, h);
+            y += hfm.height();
+        }
+
+        /* Ligne de lieu (3e ligne) : seulement sur une carte assez haute et un
+         * Lieu renseigne, elidee si trop longue. */
+        if (!r.lieu.isEmpty() && br.height() >= 57 && txt.bottom() - y >= 12) {
+            p.setFont(uiFontPx(13, true));
+            QFontMetrics lfm(p.font());
+            QColor lieuFg = (r.fg >= 0 || r.bg >= 0) ? titleFg
+                                                     : owl_bgr_to_qcolor(S.time_fg_card);
+            p.setPen(lieuFg);
+            p.drawText(QRect(txt.left(), y, txt.width(), txt.bottom() - y),
+                       Qt::AlignTop,
+                       lfm.elidedText(r.lieu, Qt::ElideRight, txt.width()));
+        }
+    }
+
+    /* Carte compacte d'un rendez-vous journee entiere (bande dediee) : meme teinte
+     * de categorie que les cartes de la grille, bande d'accent a gauche, titre
+     * elide sur une ligne (ni heure ni lieu, la carte est basse). */
+    void paintAllDayCard(QPainter& p, const QRect& br, const Rdv& r) {
+        const OwlAgendaStyleSpec& S = m_style;
+        const bool sel = !m_selectedId.isEmpty() && r.id == m_selectedId;
+        const int rad = qMin(S.card_radius, qMin(br.width(), br.height()) / 2);
+        const QColor accent =
+            owl_agenda_category_accent(r.categorie, owl_bgr_to_qcolor(S.card_accent));
+        QColor cardBg = (r.bg >= 0)
+            ? owl_bgr_to_qcolor(r.bg)
+            : owl_color_mix(owl_bgr_to_qcolor(S.surface_bg), accent, S.tint_pct);
+        QColor border = sel ? owl_bgr_to_qcolor(S.sel_border)
+                            : owl_bgr_to_qcolor(S.card_border);
+        p.setPen(QPen(border, 1));
+        p.setBrush(cardBg);
+        p.drawRoundedRect(br.adjusted(0, 0, -1, -1), rad, rad);
+        p.setBrush(Qt::NoBrush);
+        if (br.width() >= 10) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(accent);
+            p.drawRect(QRect(br.left() + 3, br.top() + 3, 3, qMax(0, br.height() - 6)));
+            p.setBrush(Qt::NoBrush);
+        }
+        QRect txt = br.adjusted(10, 0, -5, 0);
+        if (txt.width() < 4) return;
+        QColor titleFg;
+        if (r.fg >= 0)      titleFg = owl_bgr_to_qcolor(r.fg);
+        else if (r.bg >= 0) titleFg = (cardBg.lightnessF() < 0.5) ? QColor(Qt::white)
+                                                                  : owl_bgr_to_qcolor(S.title_fg);
+        else                titleFg = owl_bgr_to_qcolor(S.title_fg);
+        p.setFont(uiFontPx(13, true));
+        QFontMetrics fm(p.font());
+        p.setPen(titleFg);
+        p.drawText(txt, Qt::AlignVCenter | Qt::AlignLeft,
+                   fm.elidedText(r.title, Qt::ElideRight, txt.width()));
+    }
+
+    /* Peint la bande « journee entiere » : libelle dans la gouttiere, cartes en
+     * voies (barres multi-jours affectees gloutonnement), marqueur « +N » par
+     * colonne quand l'occupation depasse le nombre de voies visibles. */
+    /* Geometrie de la grille (gouttiere, en-tete, bande all-day, zone horaire).
+     * Definie ici car utilisee comme type de parametre ci-dessous ; les corps de
+     * methodes la voient de toute facon (contexte classe-complete). */
+    struct GridMetrics { int timeColW, headerH, allDayH, gridX, gridY, gridW, gridH; };
+    void paintAllDayBand(QPainter& p, const GridMetrics& m,
+                         const QDate& start, int cols) {
+        const OwlAgendaStyleSpec& S = m_style;
+        const int bandTop = m.headerH;
+        /* Libelle discret dans la gouttiere. */
+        p.setFont(uiFontPx(11));
+        p.setPen(owl_bgr_to_qcolor(S.time_fg));
+        QFontMetrics gfm(p.font());
+        QRect gr(0, bandTop, m.gridX, m.allDayH);
+        p.drawText(gr, Qt::AlignHCenter | Qt::AlignVCenter,
+                   gfm.elidedText(QString::fromUtf8("journ\xc3\xa9""e"),
+                                  Qt::ElideRight, qMax(0, m.gridX - 4)));
+
+        /* Collecte + affectation gloutonne de voies (par plage de colonnes). */
+        struct Band { int idx, a, b, lane; };
+        QVector<Band> bands;
+        for (int i = 0; i < m_rdv.size(); ++i) {
+            if (!m_rdv[i].allDay) continue;
+            int a, b;
+            if (!allDaySpan(m_rdv[i], cols, start, &a, &b)) continue;
+            bands.append({i, a, b, 0});
+        }
+        std::sort(bands.begin(), bands.end(), [](const Band& x, const Band& y) {
+            return x.a != y.a ? x.a < y.a : x.b < y.b;
+        });
+        QVector<int> laneEndCol;   /* derniere colonne occupee par chaque voie */
+        for (Band& bd : bands) {
+            int assigned = -1;
+            for (int l = 0; l < laneEndCol.size(); ++l)
+                if (bd.a > laneEndCol[l]) { assigned = l; break; }
+            if (assigned < 0) { assigned = laneEndCol.size(); laneEndCol.append(bd.b); }
+            else laneEndCol[assigned] = bd.b;
+            bd.lane = assigned;
+        }
+
+        /* Cartes des voies visibles ; compte des masquees par colonne pour « +N ». */
+        QVector<int> hidden(cols, 0);
+        for (const Band& bd : bands) {
+            if (bd.lane >= kAllDayMaxLanes) {
+                for (int c = bd.a; c <= bd.b; ++c) hidden[c]++;
+                continue;
+            }
+            int x0 = m.gridX + bd.a * m.gridW / cols;
+            int x1 = m.gridX + (bd.b + 1) * m.gridW / cols;
+            int y0 = bandTop + kAllDayPad / 2 + bd.lane * kAllDayStep;
+            QRect br(x0 + 2, y0, qMax(6, x1 - x0 - 4), kAllDayStep - 3);
+            paintAllDayCard(p, br, m_rdv[bd.idx]);
+        }
+        for (int c = 0; c < cols; ++c) {
+            if (hidden[c] <= 0) continue;
+            int x0 = m.gridX + c * m.gridW / cols;
+            int cw = (c + 1) * m.gridW / cols - c * m.gridW / cols;
+            QRect mr(x0 + 2, bandTop + kAllDayPad / 2 + (kAllDayMaxLanes - 1) * kAllDayStep,
+                     cw - 4, kAllDayStep - 3);
+            p.setFont(uiFontPx(11, true));
+            p.setPen(owl_bgr_to_qcolor(S.day_name_fg));
+            p.drawText(mr, Qt::AlignRight | Qt::AlignVCenter,
+                       QStringLiteral("+%1").arg(hidden[c]));
+        }
+    }
+
+    /* Rectangle d'apercu du geste courant (vue jour/semaine), ou QRect(). startOut
+     * recoit la date-heure de debut du candidat (pour l'etiquette de l'apercu). */
+    QRect previewRect(QDateTime* startOut = nullptr) const {
+        const GridMetrics m = metrics();
+        const int cols  = qMax(1, columnCount());
+        const int gridX = m.gridX, gridY = m.gridY, gridW = m.gridW, gridH = m.gridH;
+        if (m_dragKind == DragSelectEmpty) {
+            int x = qBound(gridX, m_dragStartPt.x(), gridX + gridW - 1);
+            int col = (x - gridX) * cols / gridW; col = qBound(0, col, cols - 1);
+            int y0 = qBound(gridY, qMin(m_dragStartPt.y(), m_dragCurPt.y()), gridY + gridH);
+            int y1 = qBound(gridY, qMax(m_dragStartPt.y(), m_dragCurPt.y()), gridY + gridH);
+            if (y1 - y0 < 4) y1 = y0 + 4;
+            int colX = gridX + col * gridW / cols;
+            int colW = (col + 1) * gridW / cols - col * gridW / cols;
+            if (startOut) *startOut = snap(pixelToDateTime(QPoint(colX, y0)));
+            return QRect(colX, y0, colW, y1 - y0);
+        }
+        /* deplacement : aimante au pas de debut (mouvement). Redimensionnement :
+         * aimante la DUREE au pas de duree, l'extremite fixe restant ancree. */
+        QDateTime a, b;
+        if (m_dragKind == DragMove) {
+            qint64 d = moveDeltaSecs(m_origStart, m_dragStartPt, m_dragCurPt);
+            a = m_origStart.addSecs(d); b = m_origEnd.addSecs(d);
+        } else if (m_dragKind == DragResizeTop) {
+            int dur = (int)(pixelToDateTime(m_dragCurPt).secsTo(m_origEnd) / 60);
+            a = m_origEnd.addSecs(-(qint64)snapDurationMinutes(dur) * 60);
+            b = m_origEnd;
+        } else {
+            int dur = (int)(m_origStart.secsTo(pixelToDateTime(m_dragCurPt)) / 60);
+            a = m_origStart;
+            b = m_origStart.addSecs((qint64)snapDurationMinutes(dur) * 60);
+        }
+        if (startOut) *startOut = a;
+        Rdv ghost; ghost.start = a; ghost.end = b;
+        return rdvRect(ghost);
+    }
+
+    /* Interactions souris (lot 5) — vues jour/semaine uniquement (en vue mois le
+     * calendrier enfant couvre le widget et capte la souris). Le modele headless
+     * reste seule verite : au relachement on delegue aux ponts C (owl_agenda_on_*)
+     * qui mutent le modele et tirent l'event, puis re-synchronisent la vue. */
+    void mousePressEvent(QMouseEvent* ev) override {
+        if (m_mode == OWL_AGZ_MOIS) { QWidget::mousePressEvent(ev); return; }
+        QPoint pt = ev->position().toPoint();
+        /*  — fleches de navigation : zone dediee du coin gouttiere/en-tete,
+         * interceptee AVANT la logique de geste pour ne pas capter un clic de carte,
+         * de grille ou de selection de plage (zones disjointes). */
+        if (prevArrowRect().contains(pt)) {
+            owl_agenda_on_navigate(static_cast<void*>(this), -1);
+            return;
+        }
+        if (nextArrowRect().contains(pt)) {
+            owl_agenda_on_navigate(static_cast<void*>(this), +1);
+            return;
+        }
+        m_dragStartPt = pt; m_dragCurPt = pt;
+        int edge = 0;
+        int hit = rdvAtPoint(pt, &edge);
+        if (hit >= 0) {
+            m_dragId    = m_rdv[hit].id;
+            m_origStart = m_rdv[hit].start;
+            m_origEnd   = m_rdv[hit].end;
+            m_dragKind  = (edge < 0) ? DragResizeTop
+                        : (edge > 0) ? DragResizeBottom : DragMove;
+        } else {
+            m_dragKind = DragSelectEmpty;
+            m_dragId.clear();
+        }
+        update();
+    }
+    void mouseMoveEvent(QMouseEvent* ev) override {
+        if (m_dragKind == DragNone) {
+            /*  — survol sans geste en cours : le curseur reflete la zone
+             * sous le pointeur (bord = redim., corps = deplacement, ailleurs =
+             * defaut), pour signaler l'interaction possible. */
+            updateHoverCursor(ev->position().toPoint());
+            QWidget::mouseMoveEvent(ev);
+            return;
+        }
+        m_dragCurPt = ev->position().toPoint();
+        update();
+    }
+    void mouseReleaseEvent(QMouseEvent* ev) override {
+        if (m_dragKind == DragNone) { QWidget::mouseReleaseEvent(ev); return; }
+        DragKind kind = m_dragKind;
+        m_dragKind = DragNone;
+        QPoint pt = ev->position().toPoint();
+        QDateTime cur = snap(pixelToDateTime(pt));
+        OwlControl* self = reinterpret_cast<OwlControl*>(this);
+
+        if (kind == DragSelectEmpty) {
+            QDateTime a = snap(pixelToDateTime(m_dragStartPt));
+            QDateTime b = cur;
+            if (b < a) { QDateTime t = a; a = b; b = t; }
+            if (a == b) b = a.addSecs(m_granMin * 60);  /* clic simple : un creneau */
+            owl_agenda_on_create_rdv((void*)self, keyOf(a).constData(),
+                                     keyOf(b).constData());
+        } else if (kind == DragMove) {
+            qint64 deltaSecs = moveDeltaSecs(m_origStart, m_dragStartPt, pt);
+            /* zero mouvement => zero deplacement : pas de mutation, pas d'event. */
+            if (deltaSecs != 0) {
+                QDateTime ns = m_origStart.addSecs(deltaSecs);
+                QDateTime ne = m_origEnd.addSecs(deltaSecs);
+                owl_agenda_on_move_rdv((void*)self, m_dragId.toUtf8().constData(),
+                                       keyOf(ns).constData(), keyOf(ne).constData());
+            }
+        } else if (kind == DragResizeTop) {
+            /* extremite basse ancree : la DUREE s'aimante au pas de duree. */
+            int dur = (int)(pixelToDateTime(pt).secsTo(m_origEnd) / 60);
+            QDateTime ns = m_origEnd.addSecs(-(qint64)snapDurationMinutes(dur) * 60);
+            owl_agenda_on_move_rdv((void*)self, m_dragId.toUtf8().constData(),
+                                   keyOf(ns).constData(), keyOf(m_origEnd).constData());
+        } else if (kind == DragResizeBottom) {
+            /* extremite haute ancree : la DUREE s'aimante au pas de duree. */
+            int dur = (int)(m_origStart.secsTo(pixelToDateTime(pt)) / 60);
+            QDateTime ne = m_origStart.addSecs((qint64)snapDurationMinutes(dur) * 60);
+            owl_agenda_on_move_rdv((void*)self, m_dragId.toUtf8().constData(),
+                                   keyOf(m_origStart).constData(), keyOf(ne).constData());
+        }
+        update();
+    }
+    void mouseDoubleClickEvent(QMouseEvent* ev) override {
+        if (m_mode == OWL_AGZ_MOIS) { QWidget::mouseDoubleClickEvent(ev); return; }
+        int edge = 0;
+        int hit = rdvAtPoint(ev->position().toPoint(), &edge);
+        if (hit >= 0) {
+            OwlControl* self = reinterpret_cast<OwlControl*>(this);
+            owl_agenda_on_edit_rdv((void*)self, m_rdv[hit].id.toUtf8().constData());
+        } else {
+            QWidget::mouseDoubleClickEvent(ev);
+        }
+    }
+
+private:
+    enum DragKind { DragNone, DragMove, DragResizeTop, DragResizeBottom, DragSelectEmpty };
+
+    /*  — forme d'interaction proposee sous un point, derivee de la MEME
+     * partition de zones que les gestes (rdvAtPoint) : aucune duplication de
+     * geometrie. Utilisee par le survol (curseur) et le crochet de mesure. */
+    enum HitZone { ZoneNone, ZoneMove, ZoneResize };
+    HitZone hitZoneAt(const QPoint& pt) const {
+        if (m_mode == OWL_AGZ_MOIS) return ZoneNone;   /* vue mois = calendrier enfant */
+        /* fleches de navigation : zone dediee du coin, pas un geste de carte. */
+        if (prevArrowRect().contains(pt) || nextArrowRect().contains(pt)) return ZoneNone;
+        int edge = 0;
+        int hit = rdvAtPoint(pt, &edge);
+        if (hit < 0) return ZoneNone;
+        return (edge != 0) ? ZoneResize : ZoneMove;
+    }
+    /* Reflete la zone survolee au curseur : bord = redimensionnement vertical du
+     * creneau, corps = main ouverte (coherent avec l'amorce de drag des autres
+     * widgets), ailleurs = curseur par defaut. */
+    void updateHoverCursor(const QPoint& pt) {
+        switch (hitZoneAt(pt)) {
+            case ZoneResize: setCursor(Qt::SizeVerCursor); break;
+            case ZoneMove:   setCursor(Qt::OpenHandCursor); break;
+            default:         unsetCursor(); break;
+        }
+    }
+
+    /* Cle "AAAAMMJJHHMMSS" d'une date-heure (meme format que le modele headless). */
+    static QByteArray keyOf(const QDateTime& dt) {
+        return dt.toString(QStringLiteral("yyyyMMddHHmmss")).toUtf8();
+    }
+    /* Aimante une date-heure a la granularite (minutes), par arrondi au plus proche. */
+    QDateTime snap(const QDateTime& dt) const {
+        int snapped = snapTimeMinutes(dt.time().hour() * 60 + dt.time().minute());
+        return QDateTime(dt.date(), QTime(snapped / 60, snapped % 60));
+    }
+    /* Projette un pixel (vue jour/semaine) sur une date-heure, borne a la grille. */
+    QDateTime pixelToDateTime(const QPoint& pt) const {
+        const int cols  = qMax(1, columnCount());
+        const GridMetrics m = metrics();
+        const int gridX = m.gridX, gridY = m.gridY, gridW = m.gridW, gridH = m.gridH;
+        int px = qBound(gridX, pt.x(), gridX + gridW - 1);
+        int col = (px - gridX) * cols / gridW; col = qBound(0, col, cols - 1);
+        QDate day = firstDay().addDays(col);
+        int py = qBound(gridY, pt.y(), gridY + gridH);
+        int minutes = m_hourStart + (py - gridY) * (m_hourEnd - m_hourStart) / gridH;
+        minutes = qBound(0, minutes, 23 * 60 + 59);
+        return QDateTime(day, QTime(minutes / 60, minutes % 60));
+    }
+    /* Delta de deplacement (DragMove) applique au rendez-vous saisi, en secondes,
+     * aimante a la granularite. Partage par mouseReleaseEvent (le commit) et
+     * previewRect (l'apercu) pour garantir apercu == resultat final.
+     *
+     * Le delta suit le MOUVEMENT REEL de la souris (heure au point de saisie ->
+     * heure au point de relachement), pas l'heure absolue sous le curseur :
+     * relacher sans bouger ne deplace rien, quelle que soit la zone saisie dans
+     * la carte, et l'offset de saisie est preserve pendant tout le geste.
+     * origStart est conserve dans la signature pour la symetrie des appels mais
+     * n'intervient pas : le delta ne depend que du deplacement du pointeur. */
+    qint64 moveDeltaSecs(const QDateTime& origStart,
+                         const QPoint& pressPt, const QPoint& releasePt) const {
+        (void)origStart;
+        qint64 raw = pixelToDateTime(pressPt).secsTo(pixelToDateTime(releasePt));
+        qint64 g = (qint64)m_granMin * 60;
+        /* arrondi au creneau le plus proche, symetrique haut/bas. */
+        return (raw >= 0) ? ((raw + g / 2) / g) * g
+                          : -(((-raw + g / 2) / g) * g);
+    }
+    /* Rectangle (colonne pleine, sans lanes) d'un rendez-vous dans la grille, ou
+     * QRect() s'il n'est pas visible. Suffisant pour le hit-test d'interaction. */
+    QRect rdvRect(const Rdv& r) const {
+        const int cols  = qMax(1, columnCount());
+        const GridMetrics m = metrics();
+        const int gridX = m.gridX, gridY = m.gridY, gridW = m.gridW, gridH = m.gridH;
+        const QDate start = firstDay();
+        int col = (int)start.daysTo(r.start.date());
+        if (col < 0 || col >= cols) return QRect();
+        const int visStart = m_hourStart, visEnd = m_hourEnd;
+        const int visSpan  = qMax(1, visEnd - visStart);
+        int sMin = r.start.time().hour() * 60 + r.start.time().minute();
+        int eMin = (r.end.date() == r.start.date())
+            ? r.end.time().hour() * 60 + r.end.time().minute() : visEnd;
+        if (eMin <= sMin) eMin = sMin + 30;
+        int a0 = qMax(sMin, visStart), a1 = qMin(eMin, visEnd);
+        if (a1 <= visStart || a0 >= visEnd) return QRect();
+        int top = gridY + (a0 - visStart) * gridH / visSpan;
+        int bot = gridY + (a1 - visStart) * gridH / visSpan;
+        int colX = gridX + col * gridW / cols;
+        int colW = gridW / cols;
+        return QRect(colX, top, colW, qMax(1, bot - top));
+    }
+    /* Indice du rendez-vous sous le point, ou -1. *edge : -1 bord haut (redim.),
+     * +1 bord bas (redim.), 0 corps (deplacement). */
+    int rdvAtPoint(const QPoint& pt, int* edge) const {
+        const int kEdge = 5;
+        for (int i = 0; i < m_rdv.size(); ++i) {
+            if (m_rdv[i].allDay) continue;   /* hors grille horaire = pas de geste */
+            QRect r = rdvRect(m_rdv[i]);
+            if (r.isNull() || !r.contains(pt)) continue;
+            if (edge) {
+                if (r.height() > 3 * kEdge && pt.y() - r.top() <= kEdge) *edge = -1;
+                else if (r.height() > 3 * kEdge && r.bottom() - pt.y() <= kEdge) *edge = +1;
+                else *edge = 0;
+            }
+            return i;
+        }
+        if (edge) *edge = 0;
+        return -1;
+    }
+
+    int columnCount() const {
+        switch (m_mode) {
+            case OWL_AGZ_JOUR:          return 1;
+            case OWL_AGZ_SEMAINE:       return m_nbDays > 0 ? m_nbDays : 7;
+            case OWL_AGZ_SEMAINE_SUR5:  return 5;
+            case OWL_AGZ_NB_JOUR_PERSO: return m_nbDays > 0 ? m_nbDays : 1;
+            default:                    return 1;
+        }
+    }
+    /* Premier jour affiche selon le mode. Semaine : premier jour configure de la
+     * semaine contenant l'ancre (m_firstDowQt, convention Qt 1 = lundi .. 7 =
+     * dimanche ; defaut lundi). Jour / nombre de jours : l'ancre. */
+    QDate firstDay() const {
+        if (m_mode == OWL_AGZ_SEMAINE || m_mode == OWL_AGZ_SEMAINE_SUR5) {
+            int delta = (m_anchor.dayOfWeek() - m_firstDowQt + 7) % 7;
+            return m_anchor.addDays(-delta);
+        }
+        return m_anchor;
+    }
+    /*  — habille le calendrier enfant (vue mois) a la palette de l'agenda
+     * (surface claire + en-tete sobre) a la place du bleu nuit par defaut de
+     * QCalendarWidget, et compacte l'en-tete des jours + la colonne n° de
+     * semaine. Scope : l'instance m_monthCal uniquement -> le Champ Calendrier
+     * autonome garde son rendu. */
+    void applyMonthCalChrome() {
+        if (!m_monthCal) return;
+        const QColor surface   = owl_bgr_to_qcolor(m_style.surface_bg);
+        const QColor gutter    = owl_bgr_to_qcolor(m_style.gutter_bg);
+        const QColor dayFg     = owl_bgr_to_qcolor(m_style.day_name_fg);
+        const QColor dateFg    = owl_bgr_to_qcolor(m_style.date_fg);
+        const QColor todayTint = owl_bgr_to_qcolor(m_style.today_tint);
+        const QColor todayFg   = owl_bgr_to_qcolor(m_style.today_fg);
+        OwlCalCellStyle fond;
+        if (surface.isValid()) { fond.hasBg = true; fond.bg = surface; }
+        m_monthCal->setZoneStyle(OWLCAL_Z_FOND, fond);
+        OwlCalCellStyle nav;
+        if (surface.isValid()) { nav.hasBg = true; nav.bg = surface; }
+        if (dateFg.isValid())  { nav.hasFg = true; nav.fg = dateFg; }
+        m_monthCal->setZoneStyle(OWLCAL_Z_NAV, nav);
+        OwlCalCellStyle ent;
+        if (dayFg.isValid()) { ent.hasFg = true; ent.fg = dayFg; }
+        m_monthCal->setZoneStyle(OWLCAL_Z_ENTETE, ent);
+
+        /*  — fond de cellule EXPLICITE pour chaque categorie de jour :
+         * sans ca, paintCell retombe sur la base de palette du systeme (sombre
+         * sous un theme sombre). Le Champ Calendrier autonome n'appelle jamais
+         * cette methode -> ses zones restent vides, rendu standalone inchange. */
+        OwlCalCellStyle jour;
+        if (surface.isValid()) { jour.hasBg = true; jour.bg = surface; }
+        if (dateFg.isValid())  { jour.hasFg = true; jour.fg = dateFg; }
+        m_monthCal->setZoneStyle(OWLCAL_Z_JOUR, jour);
+        /* Week-end : fond legerement teinte (gouttiere claire) pour se distinguer
+         * des jours ouvres, texte attenue. */
+        OwlCalCellStyle we;
+        if (gutter.isValid())  { we.hasBg = true; we.bg = gutter; }
+        else if (surface.isValid()) { we.hasBg = true; we.bg = surface; }
+        if (dayFg.isValid())   { we.hasFg = true; we.fg = dayFg; }
+        m_monthCal->setZoneStyle(OWLCAL_Z_WEEKEND, we);
+        /* Hors du mois affiche : surface claire, texte attenue. */
+        OwlCalCellStyle hm;
+        if (surface.isValid()) { hm.hasBg = true; hm.bg = surface; }
+        if (dayFg.isValid())   { hm.hasFg = true; hm.fg = dayFg; }
+        m_monthCal->setZoneStyle(OWLCAL_Z_HORSMOIS, hm);
+        /* Aujourd'hui : teinte du jour courant + accent teal, en gras. */
+        OwlCalCellStyle today;
+        if (todayTint.isValid()) { today.hasBg = true; today.bg = todayTint; }
+        else if (surface.isValid()) { today.hasBg = true; today.bg = surface; }
+        if (todayFg.isValid())   { today.hasFg = true; today.fg = todayFg; }
+        today.hasBold = true; today.bold = true;
+        m_monthCal->setZoneStyle(OWLCAL_Z_AUJOURDHUI, today);
+        /* Selection : teinte du jour courant + accent teal en gras (coherent avec
+         * l'accent de selection de l'agenda, sans dependre du Highlight systeme). */
+        OwlCalCellStyle sel;
+        if (todayTint.isValid()) { sel.hasBg = true; sel.bg = todayTint; }
+        else if (surface.isValid()) { sel.hasBg = true; sel.bg = surface; }
+        if (todayFg.isValid())   { sel.hasFg = true; sel.fg = todayFg; }
+        sel.hasBold = true; sel.bold = true;
+        m_monthCal->setZoneStyle(OWLCAL_Z_SELECTION, sel);
+
+        m_monthCal->enableAgendaMonthChrome(kMonthHeaderH, kMonthWeekColW);
+    }
+    void syncMonthCal() {
+        if (!m_monthCal) return;
+        if (m_mode == OWL_AGZ_MOIS) {
+            QSignalBlocker b(m_monthCal);
+            m_monthCal->setSelectedDate(m_anchor);
+            m_monthCal->setCurrentPage(m_anchor.year(), m_anchor.month());
+            m_monthCal->setGeometry(rect());
+            m_monthCal->show();
+            m_monthCal->raise();
+        } else {
+            m_monthCal->hide();
+        }
+    }
+
+    int   m_mode      = OWL_AGZ_JOUR;
+    int   m_nbDays    = 0;
+    int   m_firstDowQt = 1;       /* premier jour de semaine, Qt 1=lundi..7=dimanche */
+    QDate m_anchor;
+    int   m_hourStart = 8 * 60;   /* 08:00 par defaut */
+    int   m_hourEnd   = 18 * 60;  /* 18:00 par defaut */
+    OwlCalendarWidget* m_monthCal = nullptr;
+    QVector<Rdv> m_rdv;           /* rendez-vous pousses par le modele headless */
+    QString m_selectedId;         /* identite du RDV en surbrillance ("" = aucun) */
+
+    /* Etat du geste souris en cours (lot 5). */
+    DragKind  m_dragKind  = DragNone;
+    QString   m_dragId;           /* identite du RDV traine / redimensionne */
+    QPoint    m_dragStartPt;      /* point de l'appui */
+    QPoint    m_dragCurPt;        /* point courant (pour l'apercu) */
+    QDateTime m_origStart;        /* dates du RDV a l'appui (deplacement/redim.) */
+    QDateTime m_origEnd;
+    int       m_granMin    = 15;  /* pas d'aimantation du debut (minutes) */
+    int       m_granDurMin = 15;  /* pas d'aimantation de la duree (minutes) */
+
+    OwlAgendaStyleSpec m_style;   /* palette d'habillage par defaut */
+
+    /* Bande « journee entiere » : voies compactes au-dessus de la
+     * grille horaire. Cap a 3 voies visibles ; au-dela un marqueur « +N ». */
+    static constexpr int kAllDayMaxLanes = 3;
+    static constexpr int kAllDayStep     = 23;  /* hauteur d'une voie (carte + gap) */
+    static constexpr int kAllDayPad      = 8;   /* marges haut + bas de la bande */
+
+    /*  — vue mois : en-tete des jours a hauteur d'un libelle (pas 1/7 de
+     * la vue) + colonne n° de semaine etroite. */
+    static constexpr int kMonthHeaderH  = 24;
+    static constexpr int kMonthWeekColW = 28;
+
+    /* Colonnes [a, b] (0-based) couvertes par un rendez-vous journee entiere dans
+     * la vue courante, ou false s'il est hors de la plage visible. DateFin a minuit
+     * est traitee comme borne exclusive (ne deborde pas d'un jour « fantome »). */
+    bool allDaySpan(const Rdv& r, int cols, const QDate& start,
+                    int* ca, int* cb) const {
+        int a = (int)start.daysTo(r.start.date());
+        QDate endD = r.end.date();
+        if (endD <= r.start.date())            endD = r.start.date();
+        else if (r.end.time() == QTime(0, 0))  endD = endD.addDays(-1);
+        if (endD < r.start.date())             endD = r.start.date();
+        int b = (int)start.daysTo(endD);
+        if (b < a) b = a;
+        if (b < 0 || a >= cols) return false;
+        *ca = qBound(0, a, cols - 1);
+        *cb = qBound(0, b, cols - 1);
+        return true;
+    }
+    /* Occupation maximale (nombre de rendez-vous journee entiere se recouvrant) sur
+     * une meme colonne de la vue courante : determine le nombre de voies. */
+    int allDayPeakOccupancy() const {
+        const int cols = qMax(1, columnCount());
+        const QDate start = firstDay();
+        QVector<int> occ(cols, 0);
+        for (const Rdv& r : m_rdv) {
+            if (!r.allDay) continue;
+            int a, b;
+            if (!allDaySpan(r, cols, start, &a, &b)) continue;
+            for (int c = a; c <= b; ++c) occ[c]++;
+        }
+        int mx = 0;
+        for (int c = 0; c < cols; ++c) mx = qMax(mx, occ[c]);
+        return mx;
+    }
+
+    /* Geometrie partagee entre peinture et hit-test d'interaction : gouttiere des
+     * heures a gauche, en-tete deux etages en haut, bande journee entiere, grille
+     * horaire au centre. Un seul point de verite pour que le rendu et les gestes
+     * restent alignes. */
+    GridMetrics metrics() const {
+        GridMetrics m;
+        m.timeColW = m_style.time_col_w > 0 ? m_style.time_col_w : 59;
+        m.headerH  = m_style.header_h   > 0 ? m_style.header_h   : 56;
+        int lanes = qMin(allDayPeakOccupancy(), kAllDayMaxLanes);
+        m.allDayH  = lanes > 0 ? lanes * kAllDayStep + kAllDayPad : 0;
+        m.gridX = m.timeColW;
+        m.gridY = m.headerH + m.allDayH;
+        m.gridW = qMax(1, width()  - m.timeColW);
+        m.gridH = qMax(1, height() - m.gridY);
+        return m;
+    }
+
+    /* Police d'habillage en pixels (echelle typographique de la reference) : Inter
+     * si disponible, sinon police systeme par defaut. La disponibilite d'Inter est
+     * resolue une seule fois (interrogation QFontDatabase hors du chemin de peinture). */
+    QFont uiFontPx(int pixelSize, bool bold = false) const {
+        static const bool hasInter =
+            QFontDatabase::families().contains(QStringLiteral("Inter"));
+        QFont f = font();
+        if (hasInter) f.setFamily(QStringLiteral("Inter"));
+        if (pixelSize > 0) f.setPixelSize(pixelSize);
+        f.setBold(bold);
+        return f;
+    }
+};
+
+/* OwlAgendaWidget ne porte pas Q_OBJECT (pas de moc sur la sous-classe) :
+ * qobject_cast ne peut valider que le type de BASE (QWidget). Le type Agenda
+ * est marque par une propriete dynamique "owlAgenda" posee au create. On ne se
+ * repose PAS sur l'objectName : build_window ecrase l'objectName du widget avec
+ * le nom du controle (ex "AGE_X") apres sa creation, ce qui faisait retomber un
+ * test "objectName == owl_agenda" sur nullptr et rendait tous les setters
+ * Agenda silencieusement inoperants en GUI. Une propriete dynamique, elle,
+ * survit au renommage. */
+static OwlAgendaWidget* as_owl_agenda(OwlControl* c) {
+    QWidget* w = qobject_cast<QWidget*>(reinterpret_cast<QObject*>(c));
+    if (!w || !w->property("owlAgenda").toBool()) return nullptr;
+    return static_cast<OwlAgendaWidget*>(w);
+}
+
+extern "C" OwlControl* owl_ui_agenda_create(OwlWindow* parent,
+                                            int x, int y, int w, int h) {
+    if (!parent) return nullptr;
+    QWidget* host = central_of(parent);
+    OwlAgendaWidget* age = new OwlAgendaWidget(host);
+    age->setObjectName("owl_agenda");
+    /* Marqueur de type stable (survit au renommage objectName par build_window,
+     * cf. as_owl_agenda) : sans lui, as_owl_agenda retombe sur nullptr. */
+    age->setProperty("owlAgenda", true);
+    age->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    if (x >= 0 && y >= 0) age->setGeometry(x, y, w, h);
+    else                  age->resize(w > 0 ? w : 460, h > 0 ? h : 340);
+
+    int floorW = w > 0 ? w : 460;
+    int floorH = h > 0 ? h : 340;
+    age->setMinimumSize(floorW, floorH);
+
+    int mx = x > 0 ? x : 0, my = y > 0 ? y : 0;
+    int needW = 2 * mx + floorW;
+    int needH = 2 * my + floorH;
+    if (host && !host->layout()) {
+        host->setMinimumSize(qMax(host->minimumWidth(),  needW),
+                             qMax(host->minimumHeight(), needH));
+        host->installEventFilter(new OwlChildFillOnParentResize(age, floorW, floorH));
+    }
+    if (QWidget* win = age->window())
+        win->setMinimumSize(qMax(win->minimumWidth(),  needW),
+                            qMax(win->minimumHeight(), needH));
+
+    age->show();
+    return reinterpret_cast<OwlControl*>(age);
+}
+
+extern "C" void owl_ui_agenda_set_mode(OwlControl* c, int modeSentinel, int nbDays) {
+    OwlAgendaWidget* a = as_owl_agenda(c);
+    if (a) a->setMode(modeSentinel, nbDays);
+}
+extern "C" void owl_ui_agenda_set_position(OwlControl* c, int y, int m, int d) {
+    OwlAgendaWidget* a = as_owl_agenda(c);
+    if (a) a->setPosition(QDate(y, m, d));
+}
+extern "C" void owl_ui_agenda_set_hour_range(OwlControl* c, int startMin, int endMin) {
+    OwlAgendaWidget* a = as_owl_agenda(c);
+    if (a) a->setHourRange(startMin, endMin);
+}
+extern "C" void owl_ui_agenda_set_first_day(OwlControl* c, int jourSemaine) {
+    OwlAgendaWidget* a = as_owl_agenda(c);
+    if (a) a->setFirstDayOfWeek(jourSemaine);
+}
+extern "C" void owl_ui_agenda_set_gran_mouvement(OwlControl* c, int minutes) {
+    OwlAgendaWidget* a = as_owl_agenda(c);
+    if (a) a->setGranMouvement(minutes);
+}
+extern "C" void owl_ui_agenda_set_gran_duree(OwlControl* c, int minutes) {
+    OwlAgendaWidget* a = as_owl_agenda(c);
+    if (a) a->setGranDuree(minutes);
+}
+extern "C" void owl_ui_agenda_clear_rdv(OwlControl* c) {
+    OwlAgendaWidget* a = as_owl_agenda(c);
+    if (a) a->clearRdv();
+}
+extern "C" void owl_ui_agenda_add_rdv(OwlControl* c,
+                                      int sy, int smo, int sd, int sh, int smi,
+                                      int ey, int emo, int ed, int eh, int emi,
+                                      const char* title, const char* id,
+                                      int bgFond, int fgTexte, const char* categorie,
+                                      int journeeEntiere, const char* lieu) {
+    OwlAgendaWidget* a = as_owl_agenda(c);
+    if (!a) return;
+    QDateTime s(QDate(sy, smo, sd), QTime(qBound(0, sh, 23), qBound(0, smi, 59)));
+    QDateTime e(QDate(ey, emo, ed), QTime(qBound(0, eh, 23), qBound(0, emi, 59)));
+    a->addRdv(s, e, QString::fromUtf8(title ? title : ""),
+              QString::fromUtf8(id ? id : ""),
+              bgFond, fgTexte, QString::fromUtf8(categorie ? categorie : ""),
+              journeeEntiere != 0, QString::fromUtf8(lieu ? lieu : ""));
+}
+
+/*  — palette de defaut du Champ Agenda (RVB packe, R en octet faible),
+ * calquee sur le rendu communautaire : en-tete clair deux etages, grille blanche,
+ * heures hors plage attenuees, cartes teintees par la couleur d'accent. */
+extern "C" void owl_ui_agenda_default_style(OwlAgendaStyleSpec* s) {
+    if (!s) return;
+    s->gutter_bg       = 0xFAF5F1;  /* RVB(241,245,250) bleu-gris tres clair */
+    s->surface_bg      = 0xFFFFFF;  /* cellules de grille + en-tete : blanc */
+    s->offhours_bg     = 0xF7F6F5;  /* RVB(245,246,247) heures hors plage */
+    s->work_start_min  = 9 * 60;
+    s->work_end_min    = 17 * 60;
+    s->hour_line       = 0xE8E5E3;  /* RVB(227,229,232) trait horaire plein */
+    s->half_line       = 0xF3F2F1;  /* RVB(241,242,243) trait de demi-heure */
+    s->col_line        = 0xE8E5E3;  /* RVB(227,229,232) separateur de colonnes */
+    s->day_name_fg     = 0x806953;  /* gris RVB(83,105,128) nom du jour */
+    s->date_fg         = 0x47301C;  /* navy RVB(28,48,71) numero de date */
+    s->today_tint      = 0xF5F5EB;  /* RVB(235,245,245) colonne du jour courant */
+    s->today_fg        = 0x626916;  /* teal profond RVB(22,105,98) jour courant */
+    s->header_h        = 56;
+    s->time_col_w      = 59;
+    s->time_fg         = 0x806953;  /* gris RVB(83,105,128) libelles d'heures */
+    s->card_bg         = 0xFFFFFF;  /* fond par defaut (sans accent de categorie) */
+    s->card_border     = 0xEEE4DB;  /* RVB(219,228,238) cadre de carte */
+    s->card_radius     = 7;
+    s->card_accent     = 0x7D8700;  /* teal RVB(0,135,125) accent par defaut */
+    s->title_fg        = 0x47301C;  /* navy texte RVB(28,48,71) */
+    s->time_fg_card    = 0x806953;  /* gris RVB(83,105,128) */
+    s->tint_pct        = 14;        /* fond de carte : 14% accent sur blanc */
+    s->sel_border      = 0x7D8700;  /* cadre teal de selection */
+    s->preview_fill    = 0x7D8700;  /* apercu teal translucide */
+    s->preview_border  = 0x7D8700;  /* cadre plein teal */
+    s->preview_fg      = 0x47301C;  /* texte navy du candidat */
+}
+extern "C" void owl_ui_agenda_set_selected(OwlControl* c, const char* id) {
+    OwlAgendaWidget* a = as_owl_agenda(c);
+    if (a) a->setSelected(QString::fromUtf8(id ? id : ""));
+}
+extern "C" bool owl_ui_agenda_visible_range(OwlControl* c, char* startKey,
+                                            char* endKey, size_t cap) {
+    OwlAgendaWidget* a = as_owl_agenda(c);
+    if (!a || !startKey || !endKey || cap < 15) return false;
+    QDate start; int days = 0;
+    if (!a->visibleRange(&start, &days)) return false;
+    QDate end = start.addDays(days);
+    snprintf(startKey, cap, "%04d%02d%02d000000",
+             start.year(), start.month(), start.day());
+    snprintf(endKey, cap, "%04d%02d%02d000000",
+             end.year(), end.month(), end.day());
+    return true;
+}
+
+/*  — crochet de test : etat effectif de la grille REELLE du widget Agenda
+ * monte. "debut=AAAAMMJJ|jours=N" en vues jour/semaine/nombre de jours (plage
+ * derivee du mode + position du widget), "mois" en vue mois, "" si widget NULL.
+ * Lit le widget, PAS le store : verrouille le sync initial modele->widget. */
+extern "C" void owl_ui_agenda_debug_state(OwlControl* c, char* buf, int n) {
+    if (!buf || n <= 0) return;
+    buf[0] = '\0';
+    OwlAgendaWidget* a = as_owl_agenda(c);
+    if (!a) return;
+    QDate start; int days = 0;
+    if (!a->visibleRange(&start, &days)) {
+        snprintf(buf, (size_t)n, "mois");
+        return;
+    }
+    snprintf(buf, (size_t)n, "debut=%04d%02d%02d|jours=%d",
+             start.year(), start.month(), start.day(), days);
+}
+
+/*  — crochet de test : applique les deux fonctions d'aimantation
+ * EFFECTIVES du widget monte a une valeur brute en minutes, descripteur
+ * "dep=N|dur=M" (N = debut aimante au pas de deplacement, M = duree aimantee
+ * au pas de duree). "" si widget NULL. Verrouille que la granularite posee par
+ * propriete pilote bien les deux pas, independamment l'un de l'autre. */
+extern "C" void owl_ui_agenda_debug_granularite(OwlControl* c, int rawMin,
+                                                char* buf, int n) {
+    if (!buf || n <= 0) return;
+    buf[0] = '\0';
+    OwlAgendaWidget* a = as_owl_agenda(c);
+    if (!a) return;
+    snprintf(buf, (size_t)n, "dep=%d|dur=%d",
+             a->snapTimeMinutes(rawMin), a->snapDurationMinutes(rawMin));
+}
+
+/*  — crochet de test : clic au centre de la fleche de navigation peinte
+ * (sens < 0 precedente, >= 0 suivante) via le vrai hit-test du widget monte, puis
+ * ecrit dans buf la plage visible resultante ("debut=AAAAMMJJ|jours=N"). Retourne
+ * faux (buf vide) si widget NULL ou fleche inerte (vue mois). */
+extern "C" bool owl_ui_agenda_debug_click_nav(OwlControl* c, int sens,
+                                              char* buf, int cap) {
+    if (buf && cap > 0) buf[0] = '\0';
+    OwlAgendaWidget* a = as_owl_agenda(c);
+    if (!a) return false;
+    if (!a->debugClickNav(sens)) return false;
+    owl_ui_agenda_debug_state(c, buf, cap);
+    return true;
+}
+
+/*  — crochet de test : resultat d'un DragMove simule (press->release en
+ * pour-mille de la hauteur de la carte) sur le premier rendez-vous du widget
+ * monte, descripteur "debutKey|finKey" (cles AAAAMMJJHHMMSS). "" si widget NULL
+ * ou aucune carte valide. */
+extern "C" void owl_ui_agenda_debug_move_result(OwlControl* c, int pressPm,
+                                                int releasePm, char* buf, int n) {
+    if (!buf || n <= 0) return;
+    buf[0] = '\0';
+    OwlAgendaWidget* a = as_owl_agenda(c);
+    if (!a) return;
+    QByteArray d = a->debugMoveResult(pressPm, releasePm);
+    snprintf(buf, (size_t)n, "%s", d.constData());
+}
+
+/*  — crochet de test : forme d'interaction resolue au survol (posPm en
+ * pour-mille de la hauteur de la carte) du premier rendez-vous du widget monte,
+ * "resize" / "move" / "defaut". "" si widget NULL ou aucune carte valide. */
+extern "C" void owl_ui_agenda_debug_cursor_zone(OwlControl* c, int posPm,
+                                                char* buf, int n) {
+    if (!buf || n <= 0) return;
+    buf[0] = '\0';
+    OwlAgendaWidget* a = as_owl_agenda(c);
+    if (!a) return;
+    QByteArray d = a->debugCursorZone(posPm);
+    snprintf(buf, (size_t)n, "%s", d.constData());
+}
+
+extern "C" void owl_ui_agenda_set_style(OwlControl* c, const OwlAgendaStyleSpec* s) {
+    OwlAgendaWidget* a = as_owl_agenda(c);
+    if (a && s) a->setStyle(*s);
+}
+
+/*  — crochet de test : style effectif du widget monte, descripteur
+ * "header_h|time_col_w|card_radius". "" si widget NULL. */
+extern "C" void owl_ui_agenda_debug_style(OwlControl* c, char* buf, int n) {
+    if (!buf || n <= 0) return;
+    buf[0] = '\0';
+    OwlAgendaWidget* a = as_owl_agenda(c);
+    if (!a) return;
+    const OwlAgendaStyleSpec& S = a->styleState();
+    snprintf(buf, (size_t)n, "%d|%d|%d", S.header_h, S.time_col_w, S.card_radius);
+}
+
+/*  — crochet de test : dimensions REELLES de l'en-tete compact de la vue
+ * mois du widget Agenda monte, descripteur "entete_h|semcol_w" (hauteur de la
+ * rangee des jours | largeur de la colonne n° de semaine, telles qu'appliquees a
+ * la vue interne du calendrier enfant). "" si widget NULL, "-1|-1" si la vue
+ * interne est introuvable (p.ex. hors vue mois / calendrier non monte). */
+extern "C" void owl_ui_agenda_debug_month_chrome(OwlControl* c, char* buf, int n) {
+    if (!buf || n <= 0) return;
+    buf[0] = '\0';
+    OwlAgendaWidget* a = as_owl_agenda(c);
+    if (!a) return;
+    QByteArray d = a->monthChromeMetrics();
+    snprintf(buf, (size_t)n, "%s", d.constData());
+}
+
+/*  — mesure du RENDU : couleur de fond REELLE peinte pour un jour de la
+ * vue mois du widget Agenda monte, echantillonnee sur un grab offscreen du
+ * calendrier enfant (pas le store). Entier couleur OWL, -1 si widget absent /
+ * calendrier enfant non monte / date hors page affichee. */
+extern "C" int owl_ui_agenda_debug_month_day_pixel(OwlControl* c, int y, int m, int d) {
+    OwlAgendaWidget* a = as_owl_agenda(c);
+    if (!a) return -1;
+    return a->monthDayBg(QDate(y, m, d));
+}
+
+/*  — test : force un theme systeme sombre sur le calendrier enfant de la
+ * vue mois Agenda, pour exposer le fond de cellule reellement peint sous une base
+ * de palette sombre (reproduit un poste a theme sombre). */
+extern "C" void owl_ui_agenda_debug_month_simulate_dark(OwlControl* c) {
+    OwlAgendaWidget* a = as_owl_agenda(c);
+    if (a) a->monthSimulateDarkBase();
 }
 
 /*  — crochets de mesure du rendu reel (tests). Lisent le QCalendarWidget

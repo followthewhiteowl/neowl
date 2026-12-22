@@ -45,7 +45,7 @@ PROCEDURE PUBLIQUE scenario_forme_sortie_echantillon_unique()
 	mon.AjouteCoucheReLU()
 	mon.AjouteCoucheDense(3, 2)
 
-	x est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0])
+	x      est un Tenseur = Tenseur([1.0, 2.0, 3.0, 4.0])
 	sortie est un Tenseur = mon.Infère(x)
 
 	valSortie est un Vecteur = sortie..Valeur
@@ -62,9 +62,9 @@ PROCEDURE PUBLIQUE scenario_forme_sortie_lot()
 	mon.AjouteCoucheReLU()
 	mon.AjouteCoucheDense(3, 2)
 
-	matX est une Matrice = [[1.0, 2.0, 3.0, 4.0], [0.0, -1.0, 2.0, 1.0], [5.0, 0.0, 0.0, -2.0]]
-	tX est un Tenseur = Tenseur(matX)
-	sortie est un Tenseur = mon.Infère(tX)
+	matX   est une Matrice = [[1.0, 2.0, 3.0, 4.0], [0.0, -1.0, 2.0, 1.0], [5.0, 0.0, 0.0, -2.0]]
+	tX     est un Tenseur  = Tenseur(matX)
+	sortie est un Tenseur  = mon.Infère(tX)
 
 	valSortie est une Matrice = sortie..Valeur
 	dbgVérifieEgalité(valSortie..Lignes, 3, "3 échantillons dans le lot -> 3 lignes en sortie")
@@ -101,12 +101,12 @@ PROCEDURE PUBLIQUE scenario_forward_egal_calcul_manuel_deux_couches()
 	dbgVérifieEgalité(valW2..Colonnes, 2, "Poids(2) : (entrées×sorties) = (4×2) -> 2 colonnes")
 
 	matX est une Matrice = [[1.0, -1.0, 2.0], [0.0, 2.0, -1.0]]
-	tX est un Tenseur = Tenseur(matX)
+	tX   est un Tenseur  = Tenseur(matX)
 
-	th1 est un Tenseur = tX.ProduitMatriciel(tW1)
-	th1b est un Tenseur = th1 + tb1
-	ta1 est un Tenseur = th1b.ReLU()
-	th2 est un Tenseur = ta1.ProduitMatriciel(tW2)
+	th1           est un Tenseur = tX.ProduitMatriciel(tW1)
+	th1b          est un Tenseur = th1 + tb1
+	ta1           est un Tenseur = th1b.ReLU()
+	th2           est un Tenseur = ta1.ProduitMatriciel(tW2)
 	tlogitsManuel est un Tenseur = th2 + tb2
 
 	sortieModele est un Tenseur = mon.Infère(tX)
@@ -133,7 +133,7 @@ PROCEDURE PUBLIQUE scenario_determinisme_meme_entree()
 	mon.AjouteCoucheDense(5, 3)
 	mon.AjouteCoucheReLU()
 
-	x est un Tenseur = Tenseur([1.0, 2.0,-1.0, 0.5, 3.0])
+	x est un Tenseur = Tenseur([1.0, 2.0, -1.0, 0.5, 3.0])
 
 	sortie1 est un Tenseur = mon.Infère(x)
 	sortie2 est un Tenseur = mon.Infère(x)
@@ -154,7 +154,7 @@ PROCEDURE PUBLIQUE scenario_couche_relu_seule_zappe_negatifs()
 	mon est un IAModèle
 	mon.AjouteCoucheReLU()
 
-	x est un Tenseur = Tenseur([-1.0, 2.0])
+	x      est un Tenseur = Tenseur([-1.0, 2.0])
 	sortie est un Tenseur = mon.Infère(x)
 
 	val est un Vecteur = sortie..Valeur
@@ -169,7 +169,7 @@ PROCEDURE PUBLIQUE scenario_couche_sigmoide_seule_valeurs_connues()
 	mon est un IAModèle
 	mon.AjouteCoucheSigmoïde()
 
-	x est un Tenseur = Tenseur([0.0, 20.0,-20.0])
+	x      est un Tenseur = Tenseur([0.0, 20.0, -20.0])
 	sortie est un Tenseur = mon.Infère(x)
 
 	val est un Vecteur = sortie..Valeur
@@ -185,7 +185,7 @@ PROCEDURE PUBLIQUE scenario_couche_tanh_seule_valeurs_connues()
 	mon est un IAModèle
 	mon.AjouteCoucheTanh()
 
-	x est un Tenseur = Tenseur([0.0, 20.0,-20.0])
+	x      est un Tenseur = Tenseur([0.0, 20.0, -20.0])
 	sortie est un Tenseur = mon.Infère(x)
 
 	val est un Vecteur = sortie..Valeur
@@ -206,13 +206,13 @@ PROCEDURE PUBLIQUE scenario_init_he_par_defaut_ecart_type_conforme()
 	mon est un IAModèle
 	mon.AjouteCoucheDense(nEntrees, nSorties)
 
-	tW est un Tenseur = mon.Poids(1)
+	tW   est un Tenseur  = mon.Poids(1)
 	matW est une Matrice = tW..Valeur
 
 	dbgVérifieEgalité(matW..Lignes, nEntrees, "Poids(1) : (entrées×sorties), sans 3e argument -> orientation data-first inchangée")
 	dbgVérifieEgalité(matW..Colonnes, nSorties, "Poids(1) : (entrées×sorties)")
 
-	somme est un réel = 0.0
+	somme       est un réel = 0.0
 	sommeCarres est un réel = 0.0
 	POUR iLigne = 1 À nEntrees
 		POUR iCol = 1 À nSorties
@@ -221,12 +221,12 @@ PROCEDURE PUBLIQUE scenario_init_he_par_defaut_ecart_type_conforme()
 		FIN
 	FIN
 
-	n est un réel = nEntrees * nSorties
-	moyenne est un réel = somme / n
-	variance est un réel = sommeCarres / n - moyenne * moyenne
-	ecartType est un réel = Racine(variance)
+	n                est un réel = nEntrees * nSorties
+	moyenne          est un réel = somme / n
+	variance         est un réel = sommeCarres / n - moyenne * moyenne
+	ecartType        est un réel = Racine(variance)
 	ecartTypeAttendu est un réel = Racine(2.0 / nEntrees)
-	ratio est un réel = ecartType / ecartTypeAttendu
+	ratio            est un réel = ecartType / ecartTypeAttendu
 
 	dbgVérifieVrai(ratio > 0.8 ET ratio < 1.2, "He (défaut) : écart-type empirique des poids proche de Racine(2/entrées) à ±20%")
 FIN
@@ -241,13 +241,13 @@ PROCEDURE PUBLIQUE scenario_init_xavier_explicite_bornes_respectees()
 	mon est un IAModèle
 	mon.AjouteCoucheDense(nEntrees, nSorties, initXavier)
 
-	tW est un Tenseur = mon.Poids(1)
+	tW   est un Tenseur  = mon.Poids(1)
 	matW est une Matrice = tW..Valeur
 
 	dbgVérifieEgalité(matW..Lignes, nEntrees, "Poids(1) : (entrées×sorties) même avec initXavier explicite")
 	dbgVérifieEgalité(matW..Colonnes, nSorties, "Poids(1) : (entrées×sorties)")
 
-	borne est un réel = Racine(6.0 / (nEntrees + nSorties))
+	borne          est un réel = Racine(6.0 / (nEntrees + nSorties))
 	borneAvecMarge est un réel = borne * 1.01
 
 	toutesLesValeursDansLaBorne est un booléen = Vrai
@@ -270,7 +270,7 @@ PROCEDURE PUBLIQUE scenario_formes_anglaises_meme_comportement()
 	mon is an AIModel
 	mon.AddReLULayer()
 
-	x is a Tensor = Tensor([-1.0, 2.0])
+	x      is a Tensor = Tensor([-1.0, 2.0])
 	sortie is a Tensor = mon.Infer(x)
 
 	val is a Vector = sortie..Value
@@ -287,7 +287,7 @@ PROCEDURE PUBLIQUE scenario_formes_anglaises_pile_complete_forme()
 	mon.AddReLULayer()
 	mon.AddDenseLayer(4, 2, initXavier)
 
-	x is a Tensor = Tensor([1.0,-1.0, 2.0])
+	x      is a Tensor = Tensor([1.0, -1.0, 2.0])
 	output is a Tensor = mon.Infer(x)
 
 	val is a Vector = output..Value
@@ -302,14 +302,14 @@ PROCEDURE PRIVÉE scenario_edge_couche_dense_1x1()
 	mon est un IAModèle
 	mon.AjouteCoucheDense(1, 1)
 
-	tW est un Tenseur = mon.Poids(1)
-	tb est un Tenseur = mon.Biais(1)
+	tW   est un Tenseur  = mon.Poids(1)
+	tb   est un Tenseur  = mon.Biais(1)
 	valW est une Matrice = tW..Valeur
-	valB est un Vecteur = tb..Valeur
+	valB est un Vecteur  = tb..Valeur
 
-	x est un Tenseur = Tenseur([5.0])
+	x      est un Tenseur = Tenseur([5.0])
 	sortie est un Tenseur = mon.Infère(x)
-	val est un Vecteur = sortie..Valeur
+	val    est un Vecteur = sortie..Valeur
 
 	attendu est un réel = valW[1][1] * 5.0 + valB[1]
 	dbgVérifieVrai(Abs(val[1] - attendu) < 0.000001, "Couche dense 1x1 : sortie = poids*entrée + biais, comme à la main")
@@ -322,9 +322,9 @@ PROCEDURE PRIVÉE scenario_edge_lot_taille_1()
 	mon est un IAModèle
 	mon.AjouteCoucheDense(3, 2)
 
-	matX est une Matrice = [[1.0, 2.0, 3.0]]
-	tX est un Tenseur = Tenseur(matX)
-	sortie est un Tenseur = mon.Infère(tX)
+	matX   est une Matrice = [[1.0, 2.0, 3.0]]
+	tX     est un Tenseur  = Tenseur(matX)
+	sortie est un Tenseur  = mon.Infère(tX)
 
 	val est une Matrice = sortie..Valeur
 	dbgVérifieEgalité(val..Lignes, 1, "Lot d'1 échantillon : la sortie reste un Tenseur 2D avec 1 ligne")
@@ -340,9 +340,9 @@ PROCEDURE PRIVÉE scenario_edge_activations_empilees_sans_dense()
 	mon.AjouteCoucheReLU()
 	mon.AjouteCoucheTanh()
 
-	x est un Tenseur = Tenseur([-1.0, 0.0])
+	x      est un Tenseur = Tenseur([-1.0, 0.0])
 	sortie est un Tenseur = mon.Infère(x)
-	val est un Vecteur = sortie..Valeur
+	val    est un Vecteur = sortie..Valeur
 
 	dbgVérifieEgalité(val[1], 0.0, "ReLU(-1.0)=0.0 puis Tanh(0.0)=0.0")
 	dbgVérifieEgalité(val[2], 0.0, "ReLU(0.0)=0.0 puis Tanh(0.0)=0.0")

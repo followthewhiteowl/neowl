@@ -142,7 +142,7 @@ PROCEDURE PRIVÉE scenario_effacement_longue_chaine()
 	mDu.Quand().Retourne("").Active()
 
 	contenu est une chaîne = ""
-	POUR i = 1 _A_ 50
+	POUR i = 1 _À_ 50
 		contenu += "0123456789"
 	FIN
 	VersPressePapier(contenu)

@@ -1,0 +1,19 @@
+// Classe avec un membre-objet declare <nullable> : reste Null a la
+// construction, pas d'auto-instanciation. Construction explicite possible
+// via une methode dediee.
+XzBoite est une Classe
+PUBLIC
+	oGadget est un XzGadget <nullable>
+
+	PROCEDURE GadgetEstNull() : booléen
+		RENVOYER :oGadget = Null
+	FIN
+
+	PROCEDURE ConstruitGadget()
+		:oGadget = XzGadget()
+	FIN
+
+	PROCEDURE LitSerieGadget() : entier
+		RENVOYER :oGadget.LitSerie()
+	FIN
+FIN
