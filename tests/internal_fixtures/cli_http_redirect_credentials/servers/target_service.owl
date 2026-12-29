@@ -1,0 +1,23 @@
+// Fixture  — l'AUTRE origine (hôte/port distinct de origin_service.owl)
+// vers laquelle un client HTTP sortant peut être redirigé. La route /echo
+// renvoie l'en-tête Authorization tel que REÇU par ce service : c'est la
+// seule façon fiable de prouver ce que le client a réellement mis sur le
+// fil (pas ce qu'il prétend avoir envoyé).
+ServiceCibleRedirection est un ServiceREST
+	PROPRIETES
+		UrlBase = []
+	FIN
+
+	Echo est une OpérationHTTP
+		PROPRIETES
+			Méthode  = httpGet
+			Chemin   = ["echo"]
+			Réponses = [httpOK]
+			CodeÉtat = httpOK
+		FIN
+		PROCEDURE surRequête() : chaîne
+			sAuth est une chaîne = MoiMême..Requête..Entêtes["Authorization"]
+			RENVOYER "AUTHORIZATION=[" + sAuth + "]"
+		FIN
+	FIN
+FIN

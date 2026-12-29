@@ -1,0 +1,27 @@
+// Fenêtre voisine — un champ Planning en vue journée, une ressource et une plage
+// d'heures ouvrables (09:00-12:00) posées AU MONTAGE (top-level, avant la
+// première synchronisation du widget). Sert à mesurer le shading des heures :
+// les tranches travaillées sont teintées, les tranches hors-plage grisées.
+
+FEN_PlanningShadingHeures est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning heures ouvrables"
+		Disposition = dispLibre
+		Largeur     = 700
+		Hauteur     = 460
+	FIN
+
+	PLN_Shade est un Champ Planning
+		PROPRIETES
+			X             = 10
+			Y             = 10
+			Largeur       = 660
+			Hauteur       = 400
+			ModeAffichage = plnModeJournée
+		FIN
+	FIN
+
+	PlanningAjouteRessource(PLN_Shade, "Salle A")
+	PlanningHeureOuvrable(PLN_Shade, "0900", "1200")
+	PlanningPosition(PLN_Shade, "20260615")
+FIN

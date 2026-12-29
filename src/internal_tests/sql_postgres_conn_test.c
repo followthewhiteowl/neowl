@@ -33,6 +33,33 @@ static void test_init_close(void) {
     C_CHECK(c.connected == false, "close idempotent");
 }
 
+/* Garde anti-DoS : le champ length d'un header PG (fourni par le serveur)
+ * est plafonne AVANT tout malloc. Un serveur hostile/MITM qui annonce un
+ * message enorme (jusqu'a ~4 Go) ne doit JAMAIS declencher l'allocation
+ * correspondante (CWE-789). owl_postgres_msg_len_valid est le point de
+ * decision, pur et testable sans socket. */
+static void test_msg_len_cap(void) {
+    /* Bornes basses : total_len inclut les 4 octets de length lui-meme. */
+    C_CHECK(owl_postgres_msg_len_valid(3) == false, "total_len=3 (<4) rejete");
+    C_CHECK(owl_postgres_msg_len_valid(0) == false, "total_len=0 rejete");
+    C_CHECK(owl_postgres_msg_len_valid(4) == true,  "total_len=4 (payload vide) accepte");
+
+    /* Message legitime typique : accepte (temoin). */
+    C_CHECK(owl_postgres_msg_len_valid(104) == true, "total_len=104 (message normal) accepte");
+
+    /* Plafond protocolaire : borne haute exacte acceptee, +1 rejete. */
+    C_CHECK(owl_postgres_msg_len_valid(OWL_POSTGRES_MAX_MSG_LEN) == true,
+            "total_len == plafond accepte");
+    C_CHECK(owl_postgres_msg_len_valid(OWL_POSTGRES_MAX_MSG_LEN + 1u) == false,
+            "total_len == plafond+1 rejete");
+
+    /* Le vecteur DoS : ~4 Go annonces -> rejet, pas de malloc geant. */
+    C_CHECK(owl_postgres_msg_len_valid(0xFFFFFFFFu) == false,
+            "total_len=0xFFFFFFFF (~4 Go) rejete sans allocation");
+    C_CHECK(owl_postgres_msg_len_valid(0x80000000u) == false,
+            "total_len=2 Go rejete sans allocation");
+}
+
 static void test_connect_refused(void) {
     OwlPostgresConn c;
     owl_postgres_conn_init(&c);
@@ -50,6 +77,7 @@ int sql_postgres_conn_self_test_run(void) {
     g_fail = 0;
 
     test_init_close();
+    test_msg_len_cap();
     test_connect_refused();
 
     printf("sql_postgres_conn self-test: %d pass, %d fail\n", g_pass, g_fail);

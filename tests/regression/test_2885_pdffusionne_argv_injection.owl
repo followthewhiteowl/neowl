@@ -1,0 +1,83 @@
+// @sujet : neutralisation du préfixe « @ » dans les chemins passés à la fusion
+// PDF. Un chemin (source ou destination) commençant par « @ » ne doit jamais
+// être traité comme une directive « lis des arguments depuis ce fichier » par
+// l'outil de fusion sous-jacent : il doit rester un nom de fichier ordinaire.
+//
+// @résumé : deux chemins hostiles sont construits sous la forme « @<fichier> »
+// où <fichier> contient un chemin contrôlé. Sans neutralisation, ce contenu
+// serait déréférencé et injecté dans la commande de fusion (source détournée,
+// ou écriture vers une cible détournée). Le correctif neutralise ce préfixe :
+// la source introuvable échoue proprement, et la cible détournée n'est jamais
+// écrite.
+
+// Construit un PDF de n pages à l'emplacement donné, via des sauts de page.
+PROCEDURE pdffusionne_construit(chemin est une chaîne, nPages est un entier)
+	iDestination(iPDFGénérique, chemin)
+	compteur est un entier = 1
+	TANTQUE compteur <= nPages
+		iImprime("Page " + compteur)
+		SI compteur < nPages ALORS
+			iSautePage()
+		FIN
+		compteur += 1
+	FIN
+	iFinImprime()
+FIN
+
+PROCEDURE avantChaqueTest()
+	ErreurRAZ()
+FIN
+
+
+// Un chemin SOURCE qui commence par « @ » doit être traité comme un nom de
+// fichier ordinaire, jamais comme une directive « lis des arguments depuis ce
+// fichier ». Ici le fichier « @<chemin> » pointé n'existe pas sous ce nom
+// littéral : la fusion échoue proprement au lieu de détourner l'outil pour
+// qu'il lise des arguments depuis un fichier contrôlé.
+PROCEDURE PUBLIQUE scenario_source_prefixe_arobase_neutralisee()
+	cheminReel   est une chaîne = fRépertoireTemp() + "test_pdffusionne_hostile_reel.pdf"
+	cheminB      est une chaîne = fRépertoireTemp() + "test_pdffusionne_hostile_b.pdf"
+	cheminArgs   est une chaîne = fRépertoireTemp() + "test_pdffusionne_hostile_args.txt"
+	cheminSortie est une chaîne = fRépertoireTemp() + "test_pdffusionne_hostile_sortie.pdf"
+	pdffusionne_construit(cheminReel, 1)
+	pdffusionne_construit(cheminB, 1)
+	// Le fichier d'arguments contient le chemin d'un PDF réel : sans
+	// neutralisation, « @<ce fichier> » serait déréférencé et son contenu
+	// injecté dans la commande de fusion.
+	fSauveTexte(cheminArgs, cheminReel)
+
+	sourceHostile est une chaîne = "@" + cheminArgs
+	bSucces       est un booléen = PDFFusionne(cheminSortie, sourceHostile, cheminB)
+	bErreur       est un booléen = ErreurDétectée
+
+	dbgVérifieFaux(bSucces,
+	"une source commençant par @ est lue comme un nom de fichier (introuvable), pas comme un fichier-arguments")
+	dbgVérifieVrai(bErreur, "une source @ introuvable déclenche ErreurDétectée")
+FIN
+
+// Le chemin de DESTINATION est protégé au même titre qu'une source : un chemin
+// de sortie commençant par « @ » ne doit pas être déréférencé pour écrire le
+// résultat ailleurs que là où l'appelant l'a demandé. On vérifie que le fichier
+// vers lequel pointe « @<fichier> » n'est PAS créé.
+PROCEDURE PUBLIQUE scenario_sortie_prefixe_arobase_neutralisee()
+	cheminA      est une chaîne = fRépertoireTemp() + "test_pdffusionne_hostout_a.pdf"
+	cheminB      est une chaîne = fRépertoireTemp() + "test_pdffusionne_hostout_b.pdf"
+	cheminCible  est une chaîne = fRépertoireTemp() + "test_pdffusionne_hostout_cible.pdf"
+	cheminArgOut est une chaîne = fRépertoireTemp() + "test_pdffusionne_hostout_args.txt"
+	pdffusionne_construit(cheminA, 1)
+	pdffusionne_construit(cheminB, 1)
+	fSupprime(cheminCible)
+	// Le fichier d'arguments contient un chemin d'écriture : sans
+	// neutralisation, « @<ce fichier> » comme destination ferait écrire le
+	// résultat vers cette cible détournée.
+	fSauveTexte(cheminArgOut, cheminCible)
+
+	sortieHostile est une chaîne = "@" + cheminArgOut
+	PDFFusionne(sortieHostile, cheminA, cheminB)
+
+	dbgVérifieFaux(fFichierExiste(cheminCible),
+	"une destination commençant par @ n'est pas déréférencée : la cible détournée n'est jamais écrite")
+FIN
+
+
+dbgBilanTest()

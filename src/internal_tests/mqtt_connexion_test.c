@@ -1121,6 +1121,179 @@ static void famille_qos2_reception(void) {
 }
 
 /* ================================================================
+ * Ré-entrance du framing rx pendant la livraison d'un PUBLISH — offset
+ * `off` périmé par un tick imbriqué (audit sécurité #4, F1+F8, ).
+ *
+ * `mqtt_rx_parse` livre les PUBLISH INLINE pendant qu'elle itère `c->rx`
+ * avec un offset local `off` (non encore avancé au-delà du PUBLISH en
+ * cours de livraison). Le handler OWL abonné peut ré-entrer la pompe
+ * (MQTTPublie QoS 1 → mqtt_pump_until_ack → owl_reacteur_tick). Si cette
+ * pompe imbriquée lit de nouvelles données sur le même fd, elle déclenche
+ * un `mqtt_rx_parse` imbriqué qui RE-PARSE depuis le début du tampon
+ * encore non compacté (donc re-livre le PUBLISH en cours — double
+ * dispatch applicatif) puis COMPACTE et RÉDUIT `c->rx_len`. Au retour,
+ * la boucle externe reprend avec `off` > `c->rx_len` : l'arithmétique
+ * `c->rx_len - off` (size_t) sous-déborde vers une valeur énorme, et le
+ * `memmove` final de compaction copie cette taille délirante → écriture
+ * hors-limites quasi certaine de crasher net (la zone visée dépasse la
+ * mémoire mappée du process en quelques instructions).
+ *
+ * Montage déterministe (pas de course) :
+ *   - fragment 1 (lu par le PREMIER recv du client) : CONNACK + SUBACK
+ *     (pid=1) + PUBLISH_A (QoS0, sujet abonné). Le CONNACK est consommé
+ *     par un recv_exact SYNCHRONE dans MQTTConnecte (hors reacteur) :
+ *     SUBACK+PUBLISH_A restent intacts pour le tick déclenché par la
+ *     pompe SUBACK de MQTTAbonne (ancre de ré-entrance) ;
+ *   - le handler, à la LIVRAISON de PUBLISH_A (inline, pendant que la
+ *     boucle externe de mqtt_rx_parse est encore à `off` = début de
+ *     PUBLISH_A), publie en retour en QoS 1 (MQTTPublie) → pompe imbriquée
+ *     (mqtt_pump_until_ack) → tick imbriqué ;
+ *   - fragment 2, écrit par le mock APRÈS un délai (laisse le temps au
+ *     client de traiter le fragment 1 et d'entrer dans la pompe
+ *     imbriquée) : PUBLISH_B (même sujet) + PUBACK(pid=2) — l'accusé du
+ *     PUBLISH ré-entrant émis par le handler (1er publish applicatif
+ *     après le SUBSCRIBE pid=1 → pid=2). Le tick imbriqué lit ce
+ *     fragment, l'ajoute au tampon encore non compacté par la boucle
+ *     externe, et sa propre passe de `mqtt_rx_parse` compacte tout —
+ *     déclenchant la corruption au retour dans la boucle externe.
+ *
+ * Le handler ne republie qu'UNE fois (garde `gDejaPublie`) : la
+ * double-livraison de PUBLISH_A par le parse imbriqué (symptôme observable
+ * du bug, cf. critère ticket « pas de double-dispatch ») ne doit pas
+ * ré-entrer indéfiniment la pompe.
+ *
+ * ÉTAT ATTENDU AU ROUGE (avant fix) : le process du self-test réseau
+ * CRASHE (SIGSEGV) pendant `vm_interpret` — signal fort et net, pas une
+ * corruption silencieuse. Les assertions C après `vm_interpret` ne sont
+ * donc jamais atteintes tant que le fix n'est pas posé ; c'est le crash
+ * lui-même qui constitue la preuve rouge (cf. précédent , UAF
+ * LDAP). ÉTAT ATTENDU AU VERT (après fix) : pas de crash, PUBLISH_A ET
+ * PUBLISH_B livrés chacun une fois (`gAppels == 2`, jamais 3), le
+ * ré-entrant accusé (`gPubRet` = numéro de message positif).
+ * ================================================================ */
+
+#define REENT_CHARGE_A "gachetteA"   /* 9 octets */
+#define REENT_CHARGE_B "gachetteB"   /* 9 octets */
+
+/* Fragment 1 : CONNACK + SUBACK(pid=1, accordé QoS1) + PUBLISH_A (QoS0,
+ * sujet abonné SUB_SUJET, charge A). PUBLISH_A remLen = 2 (préfixe sujet)
+ * + 10 (sujet) + 9 (charge) = 21 = 0x15. */
+static const char REENT_FRAG1[] = {
+    0x20, 0x02, 0x00, 0x00,                          /* CONNACK accepte */
+    (char)0x90, 0x03, 0x00, 0x01, 0x01,              /* SUBACK pid=1 accorde=1 */
+    0x30, 0x15, 0x00, 0x0A,                           /* PUBLISH_A byte0/remLen/sujetLen */
+    's','u','j','e','t','/','t','e','s','t',          /* sujet (SUB_SUJET) */
+    'g','a','c','h','e','t','t','e','A'               /* charge A */
+};
+
+/* Fragment 2 (écrit par le mock APRÈS un délai) : PUBLISH_B (même forme
+ * que A, charge B) + PUBACK(pid=2) — accuse le PUBLISH ré-entrant émis
+ * par le handler pendant la livraison de PUBLISH_A. */
+static const char REENT_FRAG2[] = {
+    0x30, 0x15, 0x00, 0x0A,                           /* PUBLISH_B byte0/remLen/sujetLen */
+    's','u','j','e','t','/','t','e','s','t',
+    'g','a','c','h','e','t','t','e','B',
+    0x40, 0x02, 0x00, 0x02                            /* PUBACK pid=2 */
+};
+
+static void cas_reentrance_pompe_corrompt_offset(void) {
+    static const char* CLIENT_ID = "owl-reentr-01";
+
+    vm_init();
+
+    uint8_t bundle[sizeof(REENT_FRAG1) + sizeof(REENT_FRAG2)];
+    memcpy(bundle, REENT_FRAG1, sizeof(REENT_FRAG1));
+    memcpy(bundle + sizeof(REENT_FRAG1), REENT_FRAG2, sizeof(REENT_FRAG2));
+    size_t frontiere = sizeof(REENT_FRAG1);
+
+    OwlMockPeerConfig mc;
+    owl_mock_peer_config_defaut(&mc);
+    mc.role                  = OWL_MOCK_ROLE_ECOUTE;
+    mc.port                  = 0;
+    mc.octets                = (const char*)bundle;
+    mc.octets_len            = sizeof(bundle);
+    mc.decoupe               = OWL_MOCK_DECOUPE_OFFSETS;
+    mc.offsets               = &frontiere;
+    mc.offsets_len           = 1;
+    /* Laisse le temps au client de lire le fragment 1 (SUBACK + PUBLISH_A),
+     * livrer au handler et entrer dans la pompe imbriquée AVANT que le
+     * fragment 2 n'arrive sur le fil — montage déterministe, pas une
+     * course (cf. commentaire de tête). */
+    mc.delai_ms              = 250;
+    mc.octets_min_lecture    = 12;
+    mc.lire_apres_ecriture   = 1;
+    mc.timeout_lecture_ms    = 3000;
+    mc.fermer_apres_ecriture = 1;
+
+    OwlMockPeer* broker = owl_mock_peer_demarre(&mc);
+    CHECK(broker != NULL, "reentr_broker_demarre");
+    if (broker == NULL) { vm_free(); return; }
+    int port = owl_mock_peer_port(broker);
+
+    /* Le handler ne republie qu'une fois (garde gDejaPublie) : si le parse
+     * imbriqué double-livre PUBLISH_A (symptôme du bug), on ne ré-entre
+     * pas indéfiniment la pompe — seule la première livraison déclenche
+     * MQTTPublie. */
+    char src[1100];
+    snprintf(src, sizeof(src),
+        "gAppels est un entier = 0\n"
+        "gDejaPublie est un booleen = Faux\n"
+        "gPubRet est un entier = -9\n"
+        "PROCEDURE gRecoit(sess est un mqttSession, sujet est une chaine, msg est un Buffer)\n"
+        "    gAppels = gAppels + 1\n"
+        "    SI PAS gDejaPublie ALORS\n"
+        "        gDejaPublie = Vrai\n"
+        "        gPubRet = MQTTPublie(sess, sujet, \"echo-reentrant\", Faux, mqttQualiteAuMoinsUneFois)\n"
+        "    FIN\n"
+        "FIN\n"
+        "gSess est un mqttSession\n"
+        "gSess..Adresse = \"127.0.0.1\"\n"
+        "gSess..Port = %d\n"
+        "gSess..IDClient = \"%s\"\n"
+        "gConn est un booleen = MQTTConnecte(gSess)\n"
+        "gAb est un booleen = Faux\n"
+        "SI gConn ALORS\n"
+        "    gAb = MQTTAbonne(gSess, \"%s\", mqttQualiteAuMoinsUneFois, gRecoit)\n"
+        "FIN\n",
+        port, CLIENT_ID, SUB_SUJET);
+
+    /* Coeur du contrat  : AVANT fix, le process CRASHE ici (SIGSEGV)
+     * pendant l'interprétation — le tick imbriqué déclenché par le handler
+     * corrompt `off`/`rx_len`, le memmove de compaction final copie une
+     * taille sous-débordée. Aucune assertion C après ce point n'est donc
+     * atteinte tant que le fix n'est pas posé ; le crash lui-même est la
+     * preuve rouge. APRÈS fix : pas de crash, livraison propre. */
+    InterpretResult ir = vm_interpret(src);
+    CHECK(ir == INTERPRET_OK, "reentr_harnais_execute");
+    CHECK(lit_globale_bool("gConn"), "reentr_connecte");
+    CHECK(lit_globale_bool("gAb"), "reentr_abonne");
+
+    /* Pas de double-dispatch applicatif PERSISTANT : PUBLISH_A (une fois,
+     * potentiellement re-livré par le parse imbriqué avant fix) et
+     * PUBLISH_B (une fois) -> 2 livraisons attendues au vert. Une valeur
+     * de 3 trahirait la double-livraison de PUBLISH_A par le parse
+     * imbriqué (symptôme du bug, même quand il ne crashe pas). */
+    int64_t appels = -1;
+    CHECK(lit_globale_entier("gAppels", &appels) && appels == 2,
+          "reentr_deux_livraisons_pas_de_double_dispatch");
+
+    int64_t pubret = -99;
+    CHECK(lit_globale_entier("gPubRet", &pubret) && pubret > 0,
+          "reentr_publish_reentrant_accuse");
+
+    Value session;
+    if (lit_globale("gSess", &session) && IS_INSTANCE(session))
+        owl_mqtt_ferme(session);
+    owl_mock_peer_joint(broker);
+    owl_mock_peer_libere(broker);
+    vm_free();
+}
+
+static void famille_reentrance(void) {
+    cas_reentrance_pompe_corrompt_offset();
+}
+
+/* ================================================================
  * Matching de filtre de sujet MQTT 3.1.1 §4.7 — fonction
  * PURE (aucun reseau). Garde rapide du routage de livraison : sans elle,
  * un filtre wildcard (`owl/#`) ne matche jamais un sujet concret
@@ -1146,6 +1319,233 @@ static void famille_topic_match(void) {
      * la suite "!!!GARBAGE" est ignoree. */
     CHECK(mqtt_topic_filter_match("a/+/c", BUF, 5),       "topic_ptr_len_ignore_suite");
     CHECK(mqtt_topic_filter_match("a/b/c", BUF, 5),       "topic_ptr_len_exact");
+}
+
+/* ================================================================
+ * Durcissement du tampon de réception — borne anti-OOM + varint
+ * remaining-length aberrant (audit sécurité #4, F7 CWE-770 + F18,
+ * ).
+ *
+ * `mqtt_rx_append` grossissait `rx_cap` par doublement SANS AUCUNE borne.
+ * Deux vecteurs broker-hostile :
+ *   (a) un varint remaining-length dont le 4e octet garde le bit de
+ *       continuation → le framing sort « incomplet » sans jamais consommer
+ *       d'octet, `off` reste 0, pas de compaction → chaque recv ré-append →
+ *       accumulation infinie, et la session n'est MÊME PAS fermée (silence) ;
+ *   (b) un remaining-length géant déclaré (~256 Mo, varint 4 octets valide)
+ *       → grosse allocation pilotée par le broker, sans plafond.
+ *
+ * Contrat après durcissement (miroir d'AMQP_READ_CAP) :
+ *   - varint remaining-length > 4 octets → erreur de protocole → session
+ *     fermée (connected=false), pas d'accumulation muette ;
+ *   - remaining-length déclaré au-delà du cap → rejet immédiat, pas d'alloc ;
+ *   - cap sur la taille totale de `rx` → session fermée au dépassement.
+ *
+ * Montage déterministe (même ruse que la famille ré-entrance) : fragment 1
+ * = CONNACK + SUBACK, fragment 2 (écrit après un délai, une fois le client
+ * abonné et entré dans MQTTAttend) = l'en-tête aberrant. Observable du flip
+ * via le retour de MQTTAttend, qui renvoie le statut connecté :
+ *   - AVANT durcissement : l'en-tête aberrant est laissé en silence,
+ *     MQTTAttend pompe la fenêtre entière puis renvoie Vrai (session
+ *     jamais fermée — le trou) ;
+ *   - APRÈS : la session est fermée dès le framing, MQTTAttend renvoie Faux.
+ * ================================================================ */
+
+/* Pilote commun : connecte + abonne (branche le réacteur), puis MQTTAttend
+ * sur une large fenêtre. `entete` (len `entete_len`) est l'en-tête aberrant
+ * injecté en fragment 2. Écrit dans `*out_wait` le retour de MQTTAttend
+ * (statut connecté). Renvoie faux si le montage (connexion/abonnement)
+ * échoue avant même l'injection. */
+static bool pilote_rx_entete_aberrant(const char* client_id,
+                                      const uint8_t* entete, size_t entete_len,
+                                      bool* out_wait) {
+    uint8_t bundle[64];
+    size_t  b = 0;
+    static const uint8_t FRAG1[] = {
+        0x20, 0x02, 0x00, 0x00,              /* CONNACK accepte */
+        0x90, 0x03, 0x00, 0x01, 0x01,        /* SUBACK pid=1 accorde=1 */
+    };
+    memcpy(bundle + b, FRAG1, sizeof(FRAG1)); b += sizeof(FRAG1);
+    size_t frontiere = b;                    /* coupe FRAG1 | en-tête aberrant */
+    memcpy(bundle + b, entete, entete_len);  b += entete_len;
+
+    OwlMockPeerConfig mc;
+    owl_mock_peer_config_defaut(&mc);
+    mc.role                  = OWL_MOCK_ROLE_ECOUTE;
+    mc.port                  = 0;
+    mc.octets                = (const char*)bundle;
+    mc.octets_len            = b;
+    mc.decoupe               = OWL_MOCK_DECOUPE_OFFSETS;
+    mc.offsets               = &frontiere;
+    mc.offsets_len           = 1;
+    /* Laisse le client lire FRAG1 (CONNACK + SUBACK), s'abonner et entrer
+     * dans MQTTAttend AVANT que l'en-tête aberrant n'arrive sur le fil. */
+    mc.delai_ms              = 200;
+    mc.octets_min_lecture    = 12;
+    mc.lire_apres_ecriture   = 1;
+    mc.timeout_lecture_ms    = 3000;
+    mc.fermer_apres_ecriture = 0;            /* garde le fil ouvert : seul le
+                                              * durcissement doit fermer, pas
+                                              * un EOF du broker */
+
+    OwlMockPeer* broker = owl_mock_peer_demarre(&mc);
+    CHECK(broker != NULL, "rxh_broker_demarre");
+    if (broker == NULL) return false;
+    int port = owl_mock_peer_port(broker);
+
+    char src[900];
+    snprintf(src, sizeof(src),
+        "PROCEDURE gRxRecoit(sess est un mqttSession, sujet est une chaine, msg est un Buffer)\n"
+        "FIN\n"
+        "gSess est un mqttSession\n"
+        "gSess..Adresse = \"127.0.0.1\"\n"
+        "gSess..Port = %d\n"
+        "gSess..IDClient = \"%s\"\n"
+        "gConn est un booleen = MQTTConnecte(gSess)\n"
+        "gAb est un booleen = Faux\n"
+        "gWait est un booleen = Vrai\n"
+        "SI gConn ALORS\n"
+        "    gAb = MQTTAbonne(gSess, \"%s\", mqttQualiteAuMoinsUneFois, gRxRecoit)\n"
+        "    gWait = MQTTAttend(gSess, 2000)\n"
+        "FIN\n",
+        port, client_id, SUB_SUJET);
+
+    InterpretResult ir = vm_interpret(src);
+    CHECK(ir == INTERPRET_OK, "rxh_harnais_execute");
+    CHECK(lit_globale_bool("gConn"), "rxh_connecte");
+    CHECK(lit_globale_bool("gAb"), "rxh_abonne");
+
+    *out_wait = lit_globale_bool("gWait");
+
+    Value session;
+    if (lit_globale("gSess", &session) && IS_INSTANCE(session))
+        owl_mqtt_ferme(session);
+    owl_mock_peer_joint(broker);
+    owl_mock_peer_libere(broker);
+    return true;
+}
+
+/* Vecteur (a) : varint remaining-length à 4 octets de continuation
+ * (0xFF×4) — jamais terminé, jamais consommé. Avant durcissement : jamais
+ * fermé (accumulation infinie sur un vrai flux). */
+static void cas_rx_varint_continuation_malforme(void) {
+    vm_init();
+    static const uint8_t ENTETE[] = { 0x30, 0xFF, 0xFF, 0xFF, 0xFF };
+    bool wait = true;
+    if (pilote_rx_entete_aberrant("owl-rx-varint", ENTETE, sizeof(ENTETE), &wait)) {
+        /* Coeur F7 : la session est fermée (MQTTAttend renvoie Faux). ROUGE
+         * avant durcissement (break silencieux -> session vivante -> Vrai). */
+        CHECK(!wait, "rxh_varint_malforme_ferme_session");
+    }
+    vm_free();
+}
+
+/* Vecteur (b) : remaining-length géant déclaré (varint 4 octets valide,
+ * 0xFF 0xFF 0xFF 0x7F = 268435455 ≈ 256 Mo) au-delà du cap. Avant
+ * durcissement : le framing attend 256 Mo (aucune borne) -> session jamais
+ * fermée. Après : rejet immédiat au cap, pas d'allocation géante. */
+static void cas_rx_remlen_geant(void) {
+    vm_init();
+    static const uint8_t ENTETE[] = { 0x30, 0xFF, 0xFF, 0xFF, 0x7F };
+    bool wait = true;
+    if (pilote_rx_entete_aberrant("owl-rx-geant", ENTETE, sizeof(ENTETE), &wait)) {
+        /* Coeur F18 : remlen > cap -> session fermée. ROUGE avant
+         * durcissement (attente passive de 256 Mo -> session vivante). */
+        CHECK(!wait, "rxh_remlen_geant_ferme_session");
+    }
+    vm_free();
+}
+
+/* Témoin : un PUBLISH valide avec un remaining-length sur 2 octets (charge
+ * de 200 octets) est livré normalement. Prouve que le durcissement ne
+ * rejette NI les varints multi-octets légitimes NI les paquets plus gros
+ * que la poignée d'octets des cas précédents (0 régression). */
+static void cas_rx_gros_paquet_legitime(void) {
+    static const char* CLIENT_ID = "owl-rx-gros";
+
+    vm_init();
+
+    /* CONNACK + SUBACK(pid1) + PUBLISH QoS0 sujet abonné, charge 200 'A'.
+     * remLen = 2 (préfixe sujet) + 10 (sujet) + 200 (charge) = 212 → varint
+     * 2 octets : 0xD4 0x01. */
+    uint8_t bundle[256];
+    size_t  b = 0;
+    static const uint8_t PRE[] = {
+        0x20, 0x02, 0x00, 0x00,              /* CONNACK accepte */
+        0x90, 0x03, 0x00, 0x01, 0x01,        /* SUBACK pid=1 accorde=1 */
+        0x30, 0xD4, 0x01, 0x00, 0x0A,        /* PUBLISH, remLen=212 (2 octets), sujetLen=10 */
+    };
+    memcpy(bundle + b, PRE, sizeof(PRE)); b += sizeof(PRE);
+    memcpy(bundle + b, SUB_SUJET, 10);    b += 10;
+    memset(bundle + b, 'A', 200);         b += 200;
+
+    OwlMockPeerConfig mc;
+    owl_mock_peer_config_defaut(&mc);
+    mc.role                  = OWL_MOCK_ROLE_ECOUTE;
+    mc.port                  = 0;
+    mc.octets                = (const char*)bundle;
+    mc.octets_len            = b;
+    mc.decoupe               = OWL_MOCK_DECOUPE_BLOC;
+    mc.octets_min_lecture    = 12;
+    mc.lire_apres_ecriture   = 1;
+    mc.timeout_lecture_ms    = 2000;
+    mc.fermer_apres_ecriture = 1;
+
+    OwlMockPeer* broker = owl_mock_peer_demarre(&mc);
+    CHECK(broker != NULL, "rxgros_broker_demarre");
+    if (broker == NULL) { vm_free(); return; }
+    int port = owl_mock_peer_port(broker);
+
+    char src[900];
+    snprintf(src, sizeof(src),
+        "gGAppels est un entier = 0\n"
+        "gGCharge est une chaine = \"\"\n"
+        "PROCEDURE gGRecoit(sess est un mqttSession, sujet est une chaine, msg est un Buffer)\n"
+        "    gGAppels = gGAppels + 1\n"
+        "    gGCharge = msg\n"
+        "FIN\n"
+        "gSess est un mqttSession\n"
+        "gSess..Adresse = \"127.0.0.1\"\n"
+        "gSess..Port = %d\n"
+        "gSess..IDClient = \"%s\"\n"
+        "gConn est un booleen = MQTTConnecte(gSess)\n"
+        "gAb est un booleen = Faux\n"
+        "SI gConn ALORS\n"
+        "    gAb = MQTTAbonne(gSess, \"%s\", mqttQualiteAuMoinsUneFois, gGRecoit)\n"
+        "FIN\n",
+        port, CLIENT_ID, SUB_SUJET);
+
+    InterpretResult ir = vm_interpret(src);
+    CHECK(ir == INTERPRET_OK, "rxgros_harnais_execute");
+    CHECK(lit_globale_bool("gConn"), "rxgros_connecte");
+    CHECK(lit_globale_bool("gAb"), "rxgros_abonne");
+
+    /* Pompe C-level : lit le PUBLISH tamponné, frame, livre au handler. */
+    Value session;
+    CHECK(lit_globale("gSess", &session) && IS_INSTANCE(session), "rxgros_session_lue");
+    OwlReacteur* r = owl_mqtt_reacteur_session(session);
+    if (r) owl_reacteur_tick(r, 2000);
+
+    /* Le gros paquet valide est livré une fois, charge intègre (200 octets). */
+    int64_t appels = -1;
+    CHECK(lit_globale_entier("gGAppels", &appels) && appels == 1,
+          "rxgros_handler_appele_une_fois");
+    {
+        const char* charge = lit_globale_chaine("gGCharge");
+        CHECK(charge != NULL && strlen(charge) == 200,
+              "rxgros_charge_200_octets_integre");
+    }
+
+    owl_mqtt_ferme(session);
+    owl_mock_peer_joint(broker);
+    owl_mock_peer_libere(broker);
+    vm_free();
+}
+
+static void famille_rx_durcissement(void) {
+    cas_rx_varint_continuation_malforme();
+    cas_rx_remlen_geant();
+    cas_rx_gros_paquet_legitime();
 }
 
 /* ================================================================
@@ -1182,6 +1582,18 @@ int mqtt_connexion_self_test_run(void) {
 
     famille_topic_match();
     printf("   matching filtre de sujet §4.7 (fonction pure) : %d/%d\n",
+           g_pass, g_pass + g_fail);
+
+    famille_rx_durcissement();
+    printf("   durcissement tampon rx (cap + varint remlen aberrant) : %d/%d\n",
+           g_pass, g_pass + g_fail);
+
+    /*  — placée en DERNIER : avant fix, cette famille CRASHE le
+     * process (SIGSEGV attendu, cf. commentaire de tête de
+     * cas_reentrance_pompe_corrompt_offset). Les familles ci-dessus ont
+     * déjà imprimé leur bilan avant que ce crash n'interrompe le run. */
+    famille_reentrance();
+    printf("   ré-entrance pompe pendant livraison PUBLISH (offset rx) : %d/%d\n",
            g_pass, g_pass + g_fail);
     return g_fail;
 }

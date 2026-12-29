@@ -101,6 +101,14 @@ extern uint64_t owl_tcp_server_horloge_ms(void);
  * QoS 2 RX (cf. mqtt_qos2_rx_ajoute) : les sessions QoS 0/1 ne paient rien. */
 #define MQTT_QOS2_RX_BITMAP_OCTETS 8192
 
+/* Borne de securite sur la taille totale du tampon de reception `rx`
+ * (anti-OOM broker-hostile, CWE-770). Aligne sur AMQP_READ_CAP : bien au-dela
+ * de tout paquet de controle ou applicatif realiste pour un client MQTT leger,
+ * tout en plafonnant une accumulation pilotee par le broker (en-tete aberrant
+ * jamais consomme, ou remaining-length declare geant). Au-dela : la session
+ * est fermee (connected=false), pas d'allocation delirante. */
+#define MQTT_READ_CAP (16u * 1024u * 1024u)
+
 /* Mapping sujet -> handle E1, stocke sur l'instance (via la connexion). Le
  * sujet est une copie C-heap (independante des Value OWL) : la livraison
  * retrouve le handle abonne au sujet d'un PUBLISH entrant. */
@@ -612,10 +620,29 @@ static void mqtt_livre_accuse(OwlMqttConn* c, Value callback, int num) {
     vm.stackTop = repere;                          /* rejette tout residu de retour */
 }
 
-/* Traite une trame PUBLISH entrante (pointe le paquet complet en memoire :
- * `pkt`, en-tete fixe de `header` octets, `remlen` octets restants). */
-static void mqtt_traite_publish(OwlMqttConn* c, const uint8_t* pkt,
-                                size_t header, uint32_t remlen, uint8_t byte0) {
+/* Résultat du décodage d'un PUBLISH entrant : pointeurs DANS rx (valides tant
+ * que rx n'a pas bougé). `livrer` faux -> pas de livraison applicative (DUP
+ * QoS 2 déjà en vol). Le décodage ÉMET lui-même la réponse de niveau fil
+ * (PUBACK QoS 1, PUBREC QoS 2) et applique la dédup QoS 2 ; il ne livre PAS à
+ * l'abonné (livraison différée, cf. mqtt_rx_parse). */
+typedef struct {
+    bool                 livrer;
+    const char*          sujet;
+    size_t               sujet_len;
+    const unsigned char* charge;
+    size_t               charge_len;
+} MqttPublishExtrait;
+
+/* Décode une trame PUBLISH entrante (pointe le paquet complet en memoire :
+ * `pkt`, en-tete fixe de `header` octets, `remlen` octets restants). Émet la
+ * réponse de niveau fil (ne ré-entre pas OWL) et renseigne `out` pour une
+ * livraison DIFFÉRÉE. La séparation décodage/livraison rend le framing rx
+ * ré-entrance-safe : la livraison (seule à ré-entrer la pompe) a lieu hors de
+ * la boucle de parse, après compaction de rx. */
+static void mqtt_publish_decode(OwlMqttConn* c, const uint8_t* pkt,
+                                size_t header, uint32_t remlen, uint8_t byte0,
+                                MqttPublishExtrait* out) {
+    out->livrer = false;
     int qos = (byte0 >> 1) & 0x03;
     const uint8_t* p   = pkt + header;
     const uint8_t* end = p + remlen;
@@ -636,14 +663,14 @@ static void mqtt_traite_publish(OwlMqttConn* c, const uint8_t* pkt,
 
     if (qos == 2) {
         /* Exactly-once côté réception : on ne livre à l'abonné qu'au PREMIER
-         * PUBLISH pour ce packet-id. Le pid est marqué AVANT la livraison et
-         * reste en vol jusqu'au PUBCOMP (émis sur PUBREL, cf. mqtt_rx_parse).
-         * Si le broker retransmet un PUBLISH DUP (parce que notre PUBREC s'est
-         * perdu — cas réseau MQTT standard), on ré-émet PUBREC mais on NE
-         * rappelle PAS mqtt_livre : pas de doublon applicatif, contrat tenu. */
+         * PUBLISH pour ce packet-id. Le pid est marqué AVANT (ici) la livraison
+         * différée et reste en vol jusqu'au PUBCOMP (émis sur PUBREL, cf.
+         * mqtt_rx_parse). Si le broker retransmet un PUBLISH DUP (parce que
+         * notre PUBREC s'est perdu — cas réseau MQTT standard), on ré-émet
+         * PUBREC mais on NE livre PAS : pas de doublon applicatif, contrat tenu. */
         if (!mqtt_qos2_rx_vu(c, pid)) {
             mqtt_qos2_rx_ajoute(c, pid);
-            mqtt_livre(c, sujet, tlen, p, charge_len);
+            out->livrer = true;
         }
         uint8_t pubrec[4] = { 0x50, 0x02, (uint8_t)(pid >> 8), (uint8_t)(pid & 0xFF) };
         mqtt_send(c, pubrec, 4);                   /* 1er temps ; le broker répond
@@ -651,15 +678,27 @@ static void mqtt_traite_publish(OwlMqttConn* c, const uint8_t* pkt,
     } else {
         /* QoS 0 (fire-and-forget) et QoS 1 (at-least-once, doublon possible et
          * assumé par le contrat) : livraison inconditionnelle. */
-        mqtt_livre(c, sujet, tlen, p, charge_len);
+        out->livrer = true;
         if (qos == 1) {                            /* accuse le PUBLISH entrant */
             uint8_t puback[4] = { 0x40, 0x02, (uint8_t)(pid >> 8), (uint8_t)(pid & 0xFF) };
             mqtt_send(c, puback, 4);
         }
     }
+    out->sujet      = sujet;
+    out->sujet_len  = tlen;
+    out->charge     = p;
+    out->charge_len = charge_len;
 }
 
 static void mqtt_rx_append(OwlMqttConn* c, const uint8_t* data, size_t len) {
+    /* Plafond anti-OOM (CWE-770) : un flux qui ne frame jamais (varint
+     * remaining-length aberrant non consomme) ou une trame geante ferait
+     * croitre `rx` sans fin. Au-dela du cap, on abandonne le bloc et on ferme
+     * la session — le reacteur retire le fd au prochain cycle. */
+    if (len > MQTT_READ_CAP || c->rx_len + len > MQTT_READ_CAP) {
+        c->connected = false;
+        return;
+    }
     if (c->rx_len + len > c->rx_cap) {
         size_t ncap = c->rx_cap ? c->rx_cap : 256;
         while (ncap < c->rx_len + len) ncap *= 2;
@@ -672,11 +711,39 @@ static void mqtt_rx_append(OwlMqttConn* c, const uint8_t* data, size_t len) {
     c->rx_len += len;
 }
 
-/* Frame tous les paquets complets accumules dans `rx`, dispatche les PUBLISH
- * inline, ENREGISTRE les accuses (PUBACK/SUBACK/UNSUBACK) dans la table de
- * correlation pour les pompes, avale PINGRESP, puis compacte le reliquat. Un
- * seul chemin de framing nourrit MQTTAttend ET les pompes d'accuse. */
+/* PUBLISH complet extrait du tampon rx, COPIÉ hors de rx (sujet + charge) pour
+ * survivre à la compaction. La livraison OWL (mqtt_livre) est la seule étape du
+ * framing qui ré-entre la pompe (MQTTPublie QoS≥1 depuis le handler abonné) :
+ * on la diffère donc hors de la boucle de parse, après compaction de rx, pour
+ * qu'un parse imbriqué déclenché par ce handler reparte d'un tampon cohérent
+ * ( — sinon l'offset local `off` de la boucle externe devient périmé
+ * après que le parse imbriqué a compacté/réduit rx_len). */
+typedef struct {
+    char*          sujet;
+    size_t         sujet_len;
+    unsigned char* charge;
+    size_t         charge_len;
+} MqttLivraisonEnAttente;
+
+/* Frame tous les paquets complets accumules dans `rx`, COLLECTE les PUBLISH a
+ * livrer (copies hors de rx), ENREGISTRE les accuses (PUBACK/SUBACK/UNSUBACK)
+ * dans la table de correlation pour les pompes, repond aux handshakes QoS 2
+ * (PUBREC/PUBCOMP) de niveau fil, avale PINGRESP, compacte le reliquat, PUIS
+ * livre les PUBLISH collectes. Un seul chemin de framing nourrit MQTTAttend ET
+ * les pompes d'accuse.
+ *
+ * La livraison est DIFFEREE apres compaction (et non inline dans la boucle) :
+ * c'est l'invariant de securite. Les reponses de niveau fil (acks, PUBREC,
+ * PUBCOMP) et la dedup QoS 2 restent inline — elles ne ré-entrent jamais OWL,
+ * donc ne peuvent corrompre l'etat de parse. */
 static void mqtt_rx_parse(OwlMqttConn* c) {
+    /* File locale des PUBLISH a livrer apres compaction. Allouee
+     * paresseusement : une session qui ne recoit que des accuses ne paie rien.
+     * Locale a l'invocation -> un parse imbrique (livraison ré-entrante) a sa
+     * propre file, aucun partage d'etat entre niveaux. */
+    MqttLivraisonEnAttente* file = NULL;
+    size_t file_n = 0, file_cap = 0;
+
     size_t off = 0;
     while (c->rx_len - off >= 2) {
         /* Decode la longueur restante (varint 1-4 octets) a partir de off+1. */
@@ -685,14 +752,27 @@ static void mqtt_rx_parse(OwlMqttConn* c) {
         size_t   i = off + 1;
         int      nbytes = 0;
         bool     complete = false;
-        while (i < c->rx_len && nbytes < 4) {
+        bool     malforme = false;
+        while (i < c->rx_len) {
             uint8_t b = c->rx[i++];
             remlen += (uint32_t)(b & 0x7F) * mult;
             mult *= 128;
             nbytes++;
             if ((b & 0x80) == 0) { complete = true; break; }
+            if (nbytes == 4) { malforme = true; break; } /* 4 octets lus, bit de
+                                                          * continuation encore
+                                                          * pose : varint > 4
+                                                          * octets, interdit */
         }
+        /* Varint remaining-length aberrant (> 4 octets) : erreur de protocole,
+         * pas une trame incomplete a attendre. Broker hostile -> on ferme au
+         * lieu d'accumuler en silence (CWE-770). */
+        if (malforme) { c->connected = false; break; }
         if (!complete) break;                      /* remLen incomplet : attendre */
+
+        /* Remaining-length declare au-dela du cap : rejet immediat, sans
+         * attendre d'accumuler la trame geante (alloc pilotee par le broker). */
+        if (remlen > MQTT_READ_CAP) { c->connected = false; break; }
 
         size_t hdr   = 1 + (size_t)nbytes;
         size_t total = hdr + remlen;
@@ -700,8 +780,34 @@ static void mqtt_rx_parse(OwlMqttConn* c) {
 
         uint8_t byte0 = c->rx[off];
         uint8_t type  = byte0 & 0xF0;
-        if (type == 0x30) {                        /* PUBLISH : livre inline */
-            mqtt_traite_publish(c, c->rx + off, hdr, remlen, byte0);
+        if (type == 0x30) {                        /* PUBLISH : wire inline, livraison differee */
+            MqttPublishExtrait ex;
+            mqtt_publish_decode(c, c->rx + off, hdr, remlen, byte0, &ex);
+            if (ex.livrer) {
+                /* Copie sujet + charge hors de rx AVANT compaction : la
+                 * livraison aura lieu apres, et peut muter rx (parse imbrique). */
+                if (file_n >= file_cap) {
+                    size_t ncap = file_cap ? file_cap * 2 : 4;
+                    MqttLivraisonEnAttente* nf = (MqttLivraisonEnAttente*)
+                        realloc(file, ncap * sizeof(*file));
+                    if (nf != NULL) { file = nf; file_cap = ncap; }
+                }
+                if (file_n < file_cap) {
+                    MqttLivraisonEnAttente* e = &file[file_n];
+                    e->sujet_len  = ex.sujet_len;
+                    e->charge_len = ex.charge_len;
+                    e->sujet  = (char*)malloc(ex.sujet_len ? ex.sujet_len : 1);
+                    e->charge = ex.charge_len ? (unsigned char*)malloc(ex.charge_len) : NULL;
+                    if (e->sujet != NULL && (ex.charge_len == 0 || e->charge != NULL)) {
+                        if (ex.sujet_len)  memcpy(e->sujet,  ex.sujet,  ex.sujet_len);
+                        if (ex.charge_len) memcpy(e->charge, ex.charge, ex.charge_len);
+                        file_n++;
+                    } else {
+                        free(e->sujet);            /* best-effort : on saute ce PUBLISH */
+                        free(e->charge);
+                    }
+                }
+            }
         } else if (type == 0x40 || type == 0x50 || type == 0x70 ||
                    type == 0x90 || type == 0xB0) {
             /* PUBACK / PUBREC / PUBCOMP / SUBACK / UNSUBACK : le packet-id est
@@ -732,6 +838,21 @@ static void mqtt_rx_parse(OwlMqttConn* c) {
         memmove(c->rx, c->rx + off, c->rx_len - off);
         c->rx_len -= off;
     }
+
+    /* Livraison DIFFEREE, hors de la boucle et apres compaction : rx est
+     * desormais coherent. Un handler qui ré-entre la pompe (MQTTPublie QoS≥1)
+     * declenche un mqtt_rx_parse imbrique qui repart proprement d'un rx compact
+     * — plus d'offset `off` perime, plus de memmove sous-deborde, et pas de
+     * double-dispatch (le PUBLISH en cours n'est plus dans rx). Les copies sont
+     * independantes de rx : une mutation de rx par le parse imbrique ne les
+     * touche pas. */
+    for (size_t k = 0; k < file_n; k++) {
+        mqtt_livre(c, file[k].sujet, file[k].sujet_len,
+                   file[k].charge, file[k].charge_len);
+        free(file[k].sujet);
+        free(file[k].charge);
+    }
+    free(file);
 }
 
 /* Callback de lecture du reacteur : draine la socket, accumule, frame. */

@@ -191,8 +191,8 @@ void owl_vm_gil_release(void) {
  * ================================================================ */
 
 typedef struct {
-    char nom[64];
-    char valeur[192];
+    char  nom[64];     /* token court, RFC-sain : buffer fixe */
+    char* valeur;      /* possede ; alloue/copie a l'insertion (borne OWL_HTTP_REP_VALEUR_MAX) */
 } RepEntete;
 
 /* Un morceau de la file du mode C : des octets COPIES (regle d'or §2 —
@@ -259,6 +259,13 @@ struct OwlHttpRep {
 
 static void flux_detruit(OwlHttpRep* r);
 static int  flux_draine(OwlHttpRep* r, const OwlHttpPuits* puits);
+static char* copie_octets(const char* src, size_t len);
+
+/* Libere les valeurs possedees des en-tetes (seuls les slots i < nb_entetes
+ * sont alloues ; les constructeurs calloc()ent, donc valeur = NULL ailleurs). */
+static void rep_entetes_libere(OwlHttpRep* r) {
+    for (size_t i = 0; i < r->nb_entetes; i++) free(r->entetes[i].valeur);
+}
 
 OwlHttpRep* owl_http_rep_cree_tampon(int statut, const char* type_contenu,
                                      const char* corps, size_t corps_len) {
@@ -332,10 +339,16 @@ int owl_http_rep_ajoute_entete(OwlHttpRep* r, const char* nom, const char* valeu
     if (!owl_http_politique_valeur_entete_valide(valeur)) return -1;
 
     RepEntete* e = &r->entetes[r->nb_entetes];
-    if (strlen(nom) >= sizeof(e->nom) || strlen(valeur) >= sizeof(e->valeur)) return -1;
+    size_t vlen = strlen(valeur);
+    /* Nom borne (token court) ; valeur bornee par un garde-fou genereux puis
+     * COPIEE (plus de buffer fixe) : au-dela -> skip, jamais de troncature. */
+    if (strlen(nom) >= sizeof(e->nom) || vlen > OWL_HTTP_REP_VALEUR_MAX) return -1;
 
-    snprintf(e->nom,    sizeof(e->nom),    "%s", nom);
-    snprintf(e->valeur, sizeof(e->valeur), "%s", valeur);
+    char* copie = copie_octets(valeur, vlen);
+    if (!copie) return -1;   /* echec d'alloc : skip propre, rien d'ajoute */
+
+    snprintf(e->nom, sizeof(e->nom), "%s", nom);
+    e->valeur = copie;
     r->nb_entetes++;
     return 0;
 }
@@ -357,6 +370,7 @@ void owl_http_rep_libere(OwlHttpRep* r) {
      * savoir si c'est un tampon, un fichier ou un flux (§5). */
     if (r->est_flux) { owl_http_rep_flux_relache(r); return; }
     if (r->fichier) fclose(r->fichier);
+    rep_entetes_libere(r);
     free(r->corps);
     free(r);
 }
@@ -597,6 +611,7 @@ static void flux_detruit(OwlHttpRep* r) {
     hx_cond_detruit(&r->non_plein);
     hx_cond_detruit(&r->non_vide);
     hx_mutex_detruit(&r->fmx);
+    rep_entetes_libere(r);
     free(r->corps);
     free(r);
 }

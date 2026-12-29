@@ -1,0 +1,67 @@
+// @sujet : PlanningDateVisible, SchedulerDateVisible
+// @résumé : rend visible ou invisible un jour donné dans un champ Planning
+// (forme 3 arguments), puis relit cet état (forme 2 arguments). Un jour
+// jamais touché est visible par défaut.
+//
+// Ressources DSL : FEN_Planning.owl (FR) et FEN_PlanningEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_planningDateVisible_jour_jamais_touche_est_visible()
+	Ouvre(FEN_Planning)
+
+	dbgVérifieVrai(PlanningDateVisible(PLN_Principal, ChaîneVersDate("20260615")), "un jour jamais touché est visible par défaut")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planningDateVisible_rendre_invisible_puis_relire()
+	Ouvre(FEN_Planning)
+
+	PlanningDateVisible(PLN_Principal, ChaîneVersDate("20260615"), Faux)
+	dbgVérifieVrai(PlanningDateVisible(PLN_Principal, ChaîneVersDate("20260615")) = Faux, "le jour rendu invisible est relu comme invisible")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planningDateVisible_rendre_invisible_puis_revisible()
+	Ouvre(FEN_Planning)
+
+	PlanningDateVisible(PLN_Principal, ChaîneVersDate("20260615"), Faux)
+	PlanningDateVisible(PLN_Principal, ChaîneVersDate("20260615"), Vrai)
+	dbgVérifieVrai(PlanningDateVisible(PLN_Principal, ChaîneVersDate("20260615")), "le jour rendu à nouveau visible est relu comme visible")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Forme anglaise.
+PROCEDURE PUBLIQUE scenario_schedulerDateVisible_bilingue()
+	Ouvre(FEN_PlanningEN)
+
+	SchedulerDateVisible(PLN_EN, ChaîneVersDate("20260615"), Faux)
+	dbgCheckEqual(SchedulerDateVisible(PLN_EN, ChaîneVersDate("20260615")), Faux, "SchedulerDateVisible mirrors PlanningDateVisible")
+
+	Ferme(FEN_PlanningEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Rendre invisible un jour n'affecte pas la visibilité des jours voisins.
+PROCEDURE PRIVÉE scenario_edge_planningDateVisible_jour_voisin_non_affecte()
+	Ouvre(FEN_Planning)
+
+	PlanningDateVisible(PLN_Principal, ChaîneVersDate("20260615"), Faux)
+
+	dbgVérifieVrai(PlanningDateVisible(PLN_Principal, ChaîneVersDate("20260614")), "la veille du jour masqué reste visible")
+	dbgVérifieVrai(PlanningDateVisible(PLN_Principal, ChaîneVersDate("20260616")), "le lendemain du jour masqué reste visible")
+
+	Ferme(FEN_Planning)
+FIN

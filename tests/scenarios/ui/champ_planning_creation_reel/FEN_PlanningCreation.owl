@@ -1,0 +1,42 @@
+// Fenêtre voisine — ressource pour test_champ_planning_creation_reel.owl.
+//
+// Un champ Planning à deux ressources ("Salle Atlas", "Salle Orion") et AUCUN
+// rendez-vous : le test provoque un glisser sur une plage vide (vue
+// jour/semaine) ou un clic sur une cellule vide (vue mois). Le relâchement pose
+// la plage désignée dans ..DateDébut / ..DateFin et déclenche
+// surCréationRendezVous(ressource, début, fin) : le Planning ajoute la RESSOURCE
+// (la lane où le geste a eu lieu) au couple début/fin du Champ Agenda. Le
+// handler relaie les arguments reçus vers un observateur défini côté test.
+
+FEN_PlanningCreation est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning création réelle"
+		Disposition = dispLibre
+		Largeur     = 900
+		Hauteur     = 460
+	FIN
+
+	PLN_Crea est un Champ Planning
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 860
+			Hauteur = 400
+		FIN
+
+		// Déclenché au relâchement d'un glisser sur une plage vide : la ressource
+		// est la lane survolée, début/fin la plage désignée (aimantée).
+		PROCEDURE surCréationRendezVous(ressource est une chaîne, dateDebut est une dateheure, dateFin est une dateheure)
+			planning_creation_observe(ressource,
+			DateHeureVersChaîne(dateDebut, "AAAAMMJJHHmmSS"),
+			DateHeureVersChaîne(dateFin, "AAAAMMJJHHmmSS"))
+		FIN
+	FIN
+
+	// Top-level fenêtre : configuration posée avant le montage du widget.
+	PlanningAjouteRessource(PLN_Crea, "Salle Atlas")
+	PlanningAjouteRessource(PLN_Crea, "Salle Orion")
+	PlanningChangeMode(PLN_Crea, plnModeNbJourPersonnalisé, 1)
+	PlanningPosition(PLN_Crea, ChaîneVersDate("20260615"))
+	// Plage horaire d'affichage par défaut 08:00–18:00 (600 minutes).
+FIN

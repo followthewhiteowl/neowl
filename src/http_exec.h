@@ -185,6 +185,14 @@ void        owl_http_rep_libere(OwlHttpRep* r);
  * 0 = ajoute, -1 = refuse (invalide ou table pleine). */
 #define OWL_HTTP_REP_ENTETES_MAX 16
 
+/* Borne haute GENEREUSE de la VALEUR d'un en-tete de reponse. La valeur est
+ * allouee dynamiquement (plus de buffer fixe) ; cette borne reste un garde-fou
+ * anti-DoS, dimensionne pour une ligne d'en-tete serveur standard (CSP,
+ * Set-Cookie, Link y tiennent large). Au-dela : l'ajout est REFUSE (skip),
+ * jamais tronque en silence. Le nom reste borne par RepEntete.nom (token court,
+ * RFC-sain). */
+#define OWL_HTTP_REP_VALEUR_MAX 8192
+
 int         owl_http_rep_ajoute_entete(OwlHttpRep* r, const char* nom,
                                        const char* valeur);
 size_t      owl_http_rep_nb_entetes(const OwlHttpRep* r);

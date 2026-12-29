@@ -1,0 +1,62 @@
+// @sujet : PlanningHeureOuvrable, PlanningHeureOuvrableRessource
+// @résumé : priorité de résolution des heures ouvrables (ressource > jour >
+// style) — trois sources peuvent définir la plage travaillée d'un champ
+// Planning pour un jour et une ressource donnés : une plage posée par
+// PlanningHeureOuvrableRessource (la plus prioritaire), une plage posée par
+// PlanningHeureOuvrable pour ce jour, et à défaut la plage globale du style
+// (Style..Grille..DébutPlage/FinPlage, en minutes depuis minuit). Dès qu'une
+// source plus prioritaire existe pour le couple (jour, ressource) interrogé,
+// elle l'emporte intégralement — pas de fusion partielle entre sources.
+//
+// Vérifié via __DebugPlanningHeureOuvrable(planning, ressource, jourSemaine),
+// qui renvoie la plage EFFECTIVE résolue après application de cette priorité
+// (cf. spec complète dans test_PlanningHeureOuvrable.owl). Ce fichier est
+// l'unique lieu où la priorité est verrouillée : les fichiers dédiés à chaque
+// native ne testent que leur pose isolée.
+//
+// Ressource DSL : FEN_Planning.owl, voisine.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_planningPrioriteHeureOuvrable_ressource_jour_style()
+	Ouvre(FEN_Planning)
+
+	// Style : plage globale 0800-1800, appliquée au champ via la propriété
+	// générique Style (type stylePlanning dédié au champ Planning).
+	STY_Base est un stylePlanning
+	STY_Base..Grille..DébutPlage = 480
+	STY_Base..Grille..FinPlage   = 1080
+	PLN_Principal..Style         = STY_Base
+
+	// Jour : plage propre au mercredi (3) seulement.
+	PlanningHeureOuvrable(PLN_Principal, "0900", "1200", "1400", "1700", 3)
+
+	// Ressource : plage propre à "Salle Atlas", tous les jours (jourSemaine
+	// omis). "Salle Orion" n'a aucune plage propre.
+	PlanningAjouteRessource(PLN_Principal, "Salle Atlas")
+	PlanningAjouteRessource(PLN_Principal, "Salle Orion")
+	PlanningHeureOuvrableRessource(PLN_Principal, "Salle Atlas", "1000", "1100")
+
+	// Mercredi (3), "Salle Atlas" : la plage ressource l'emporte sur la
+	// plage du jour.
+	dbgVérifieEgalité(__DebugPlanningHeureOuvrable(PLN_Principal, "Salle Atlas", 3), "1000-1100",
+	"ressource > jour : la plage de la ressource l'emporte sur la plage du mercredi")
+
+	// Jeudi (4), "Salle Atlas" : aucune plage de jour pour le jeudi, mais la
+	// plage ressource l'emporte quand même sur le style.
+	dbgVérifieEgalité(__DebugPlanningHeureOuvrable(PLN_Principal, "Salle Atlas", 4), "1000-1100",
+	"ressource > style : la plage de la ressource l'emporte même sans plage de jour concurrente")
+
+	// Mercredi (3), "Salle Orion" : pas de plage ressource propre, la plage
+	// du jour mercredi l'emporte sur le style.
+	dbgVérifieEgalité(__DebugPlanningHeureOuvrable(PLN_Principal, "Salle Orion", 3), "0900-1200|1400-1700",
+	"jour > style : sans plage ressource, la plage du mercredi l'emporte sur le style")
+
+	// Jeudi (4), "Salle Orion" : ni plage ressource, ni plage de jour pour le
+	// jeudi — repli sur la plage globale du style.
+	dbgVérifieEgalité(__DebugPlanningHeureOuvrable(PLN_Principal, "Salle Orion", 4), "0800-1800",
+	"sans ressource ni jour concurrents, la plage globale du style s'applique")
+
+	Ferme(FEN_Planning)
+FIN

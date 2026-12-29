@@ -1,0 +1,25 @@
+// Fenêtre voisine — un champ Planning en vue mois, prêt à recevoir une ressource
+// et un rendez-vous coloré par programmation. Sert à mesurer que le bloc empilé
+// d'un jour prend RÉELLEMENT la couleur de fond posée sur le rendez-vous
+// (CouleurFond), échantillonné sur le widget monté.
+
+FEN_PlanningCarteCouleurMois est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning mois coloré"
+		Disposition = dispLibre
+		Largeur     = 800
+		Hauteur     = 500
+	FIN
+
+	PLN_CouleurMois est un Champ Planning
+		PROPRIETES
+			X             = 5
+			Y             = 5
+			Largeur       = 780
+			Hauteur       = 460
+			ModeAffichage = plnModeMois
+		FIN
+	FIN
+
+	PlanningPosition(PLN_CouleurMois, "20260615")
+FIN

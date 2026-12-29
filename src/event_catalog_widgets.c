@@ -541,6 +541,62 @@ static const OwlEventDef AGENDA_SPECIFIC_EVENTS[] = {
       .paramCount = 1, .params = P_agenda_rdv },
 };
 
+/* Plage designee d'une creation au Planning : la ressource (lane survolee)
+ * precede le couple date-heure, dimension propre au Planning (absente de
+ * l'Agenda, mono-ressource). */
+static const OwlEventParam P_planning_creation[] = {
+    { "ressource", "cha\xc3\xae""ne",
+      "Ressource (lane) ou le creneau a ete designe.",
+      "Resource (lane) where the slot was designated." },
+    { "dateD\xc3\xa9""but", "dateheure",
+      "Date-heure de debut de la plage designee.",
+      "Start date-time of the designated range." },
+    { "dateFin", "dateheure",
+      "Date-heure de fin de la plage designee.",
+      "End date-time of the designated range." },
+};
+
+/* Champ Planning — events d'interaction souris. Cousin multi-ressources du
+ * Champ Agenda : meme geste de deplacement / redimensionnement, enrichi de la
+ * ressource (une carte deplacee verticalement change de ligne). Au relachement
+ * le modele est deja mute (nouvelles DateDebut / DateFin, et Ressource si la
+ * carte a change de ligne) ; le handler relit l'etat sur le rendez-vous recu. */
+static const OwlEventDef PLANNING_SPECIFIC_EVENTS[] = {
+    { .canonical = "surD\xc3\xa9""placementRendezVous",
+      .nameEN = "onMoveAppointment",
+      .descFR = "Declenche au relachement d'un rendez-vous deplace ou "
+                "redimensionne a la souris. Le modele est deja mis a jour "
+                "(nouvelles dates, et nouvelle ressource si la carte a change "
+                "de ligne). Recoit le rendez-vous concerne.",
+      .descEN = "Fires when a dragged or resized appointment is released with "
+                "the mouse. The model is already updated (new dates, and new "
+                "resource if the card moved to another row). Receives the "
+                "affected appointment.",
+      .paramCount = 1, .params = P_agenda_rdv },
+    { .canonical = "surCr\xc3\xa9""ationRendezVous",
+      .nameEN = "onCreateAppointment",
+      .descFR = "Declenche au relachement d'un glisser sur une plage vide (vue "
+                "jour/semaine) ou d'un clic sur une cellule vide (vue mois). "
+                "Recoit la ressource de la lane designee puis les date-heures de "
+                "debut et de fin ; la plage est aussi posee dans "
+                "..DateDebut / ..DateFin. L'application hote gere la creation.",
+      .descEN = "Fires when a drag over an empty range (day/week view) or a "
+                "click on an empty cell (month view) is released. Receives the "
+                "designated lane's resource then the start and end date-times; "
+                "the range is also set in ..DateDebut / ..DateFin. The host "
+                "application handles creation.",
+      .paramCount = 3, .params = P_planning_creation },
+    { .canonical = "sur\xc3\x89""ditionRendezVous",
+      .nameEN = "onEditAppointment",
+      .descFR = "Declenche au double-clic sur un rendez-vous (carte en vue "
+                "jour/semaine, bloc en vue mois). Recoit le rendez-vous designe ; "
+                "l'application hote gere l'edition (pas d'editeur natif integre).",
+      .descEN = "Fires on double-click of an appointment (card in day/week view, "
+                "block in month view). Receives the designated appointment; the "
+                "host application handles editing (no built-in native editor).",
+      .paramCount = 1, .params = P_agenda_rdv },
+};
+
 /* Champ Canevas — event de rendu par frame. surRendu(dt) est appele une fois
  * par image : c'est la l'endroit canon pour peindre la surface (dDebutDessin /
  * primitives / dFinDessin). dt = secondes depuis la frame precedente. */
@@ -1058,6 +1114,11 @@ void event_catalog_widgets_init(void) {
     /* --- Champ Agenda : interactions souris (deplacement / redimensionnement /
      *     creation / edition de rendez-vous) (lot 5). --- */
     REG_FAM(OWL_CONTROL_AGENDA, AGENDA_SPECIFIC_EVENTS);
+
+    /* --- Champ Planning : deplacement / redimensionnement de rendez-vous
+     *     (cousin multi-ressources de l'Agenda, le deplacement vertical
+     *     change de ressource). --- */
+    REG_FAM(OWL_CONTROL_PLANNING, PLANNING_SPECIFIC_EVENTS);
 
     /* OWL_CONTROL_CONTAINER : pas d'event en V1. */
     /* OWL_CONTROL_JAUGE : champ output-only, aucun event utilisateur. */

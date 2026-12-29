@@ -43,6 +43,10 @@ int owl_ae2_decrypt(const uint8_t* in, size_t in_len,
                      const char* password, size_t pw_len,
                      uint8_t** out_pt, size_t* out_len);
 
+/* --- Inflate borné anti-bombe (src/stdlib_compression.c). --- */
+int owl_inflate_borne(const void* src, size_t srcLen, int flags,
+                      void** out, size_t* outLen);
+
 /* --- Entry metadata tracked between add and finalize. --- */
 typedef struct AesZipEntry {
     char*    name;            /* strdup */
@@ -347,9 +351,10 @@ int aes_zip_extract_at_offset(const char* archive_path, uint32_t local_offset,
     }
 
     size_t plain_len = 0;
-    void* plain = tinfl_decompress_mem_to_heap(defl, defl_len, &plain_len, 0);
+    void* plain = NULL;
+    int ok = owl_inflate_borne(defl, defl_len, 0, &plain, &plain_len);
     free(defl);
-    if (!plain) return -3;
+    if (!ok) return -3;
     if (plain_len != uncomp_size) {
         /* Size mismatch indicates corruption or a lie; reject. */
         free(plain);

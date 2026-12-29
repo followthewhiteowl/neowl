@@ -1,0 +1,75 @@
+// @sujet : audit sécurité #5, finding F3 (CWE-409) — tar_open_reader
+// décompresse l'intégralité d'un .tgz via tinfl_decompress_mem_to_heap(...)
+// sans plafond, DÈS L'OUVERTURE (zipOuvre), avant même de lister les
+// entrées. Un .tgz hostile minuscule peut donc gonfler à plusieurs Go au
+// simple zipOuvre().
+//
+// @résumé : même seam de test que F2 (__DecompressionLimiteTest), même
+// stratégie bombe cheap (quelques Mio décompressés, pas de Go). L'archive
+// .tgz est construite légitimement via zipCrée/zipAjouteFichier/zipFerme —
+// aucune fabrication d'octets bruts nécessaire.
+//
+// RED ATTENDU tant que le seam n'existe pas (symbole inconnu). Une fois
+// câblé, RED ATTENDU jusqu'à ce que tar_open_reader applique réellement le
+// plafond (scenario_tgz_bombe_depassement_plafond_est_rejetee rougit pour la
+// bonne raison : zipOuvre réussit avec une décompression intégrale au lieu
+// d'échouer proprement).
+
+RACINE est une chaîne = "_tmp_2884_tgz_bombe"
+
+PROCEDURE avantChaqueTest()
+	ErreurRAZ()
+	__DecompressionLimiteTest(0)
+	fRépertoireSupprime(RACINE, Vrai)
+	fRépertoireCrée(RACINE)
+FIN
+
+PROCEDURE nettoyerSandbox()
+	__DecompressionLimiteTest(0)
+	fRépertoireSupprime(RACINE, Vrai)
+FIN
+
+
+// Un .tgz dont l'unique entrée contient 3 000 000 octets de zéros : le tar
+// (donc le flux gzippé à l'ouverture) gonfle largement au-delà d'un plafond
+// de test posé à 1 000 000 octets. zipOuvre doit échouer proprement (Null +
+// ErreurInfo), pas allouer la décompression intégrale.
+PROCEDURE PUBLIQUE scenario_tgz_bombe_depassement_plafond_est_rejetee()
+	cheminTgz est une chaîne     = RACINE + "/bombe.tar.gz"
+	arch      est une zipArchive = zipCrée(cheminTgz)
+	zipAjouteFichier(arch, Répète("0", 3000000), zipEnMémoire, "bombe.bin")
+	zipFerme(arch)
+
+	__DecompressionLimiteTest(1000000)
+	lecture est une zipArchive = zipOuvre(cheminTgz)
+
+	dbgVérifieVrai(EstNul(lecture), "dépassement du plafond de test : zipOuvre(.tgz) renvoie Null au lieu d'ouvrir l'archive")
+	dbgVérifieVrai(ErreurInfo() <> "", "dépassement du plafond de test : ErreurInfo renseigné")
+
+	nettoyerSandbox()
+FIN
+
+
+// Témoin : sous le même plafond de test bas, un .tgz légitime (contenu
+// décompressé de quelques centaines d'octets) continue de s'ouvrir et de
+// restituer son contenu intégralement.
+PROCEDURE PUBLIQUE scenario_temoin_tgz_sous_plafond_contenu_integral()
+	cheminTgz est une chaîne     = RACINE + "/legit.tar.gz"
+	arch      est une zipArchive = zipCrée(cheminTgz)
+	zipAjouteFichier(arch, "Ceci est un readme légitime éàü", zipEnMémoire, "readme.txt")
+	zipFerme(arch)
+
+	__DecompressionLimiteTest(1000000)
+	lecture est une zipArchive = zipOuvre(cheminTgz)
+	dbgVérifieVrai(PAS EstNul(lecture), "sous le plafond de test, zipOuvre(.tgz) légitime réussit")
+
+	buf     est un buffer  = zipExtraitFichier(lecture, "readme.txt", zipEnMémoire)
+	sRestau est une chaîne = BufferVersChaîne(buf)
+	dbgVérifieEgalité(sRestau, "Ceci est un readme légitime éàü", "sous le plafond de test, le contenu de l'entrée .tgz est restitué intégralement")
+	zipFerme(lecture)
+
+	nettoyerSandbox()
+FIN
+
+
+dbgBilanTest()

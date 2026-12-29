@@ -264,6 +264,9 @@ typedef struct {
     uint32_t     frame_max;   /* frame-max negocie (echo du serveur au Tune-Ok) */
     bool         confirm_mode;/* publisher confirms actif (Confirm.Select-Ok recu) :
                                * chaque AMQPPublie attend l'accuse du broker */
+    uint32_t     wait_timeout_ms; /* echeance d'une attente synchrone bornee
+                               * (amqp_expect / amqp_await_confirm) : derivee du
+                               * timeout client, defaut AMQP_CONNECT_TIMEOUT_MS. */
 
     /* --- Consommation (Lot C) --- */
     ObjInstance* session;     /* instance amqpConnection proprietaire ; arg 1 de
@@ -305,6 +308,28 @@ typedef struct {
 /* Borne de securite sur la taille d'une trame lue (anti-alloc abusive), quelle
  * que soit la valeur frame-max negociee. */
 #define AMQP_READ_CAP (16u * 1024u * 1024u)
+/* Plafond du corps d'un message assemble (Basic.Deliver multi-trame, CWE-770).
+ * Le content-header annonce un body_size sur 8 octets : un broker hostile peut
+ * y mettre plusieurs Go -> OOM pendant l'assemblage (AMQPAttend), et le calcul
+ * d'agrandissement `body_len + size` peut deborder size_t avant meme l'OOM. On
+ * borne genereusement a 128 Mio (= 8x le cap par-trame AMQP_READ_CAP, et aligne
+ * sur le max-message-size par defaut de RabbitMQ) : au-dela, la livraison est
+ * rejetee et la connexion coupee, sans ouvrir l'accumulation. */
+#define AMQP_MAX_BODY_SIZE ((size_t)128u * 1024u * 1024u)
+/* --- Bornes anti-DoS de l'attente synchrone (CWE-400) ---
+ * amqp_expect / amqp_await_confirm bouclent en attendant une method precise ;
+ * en AMQP 0-9-1 le broker peut entrelacer des trames asynchrones (heartbeats,
+ * content-header/body, Basic.Deliver) qui sont re-injectees dans `rx` sans
+ * jamais satisfaire l'attente. Un pair hostile peut donc streamer a l'infini
+ * ces trames -> boucle CPU + croissance non bornee de `rx` (OOM), AVANT meme
+ * l'envoi des credentials (amqp_expect est appele des le 2e pas du handshake).
+ * Trois bornes GENEREUSES coupent le vecteur sans gener un echange legitime
+ * (un handshake n'entrelace AUCUNE trame async ; une attente d'accuse n'en voit
+ * qu'une poignee) : nombre de trames async consecutives, octets cumules
+ * re-injectes, et echeance temporelle. Au dela -> abort propre (false), la
+ * connexion est fermee par l'appelant. */
+#define AMQP_WAIT_MAX_ASYNC_FRAMES   4096u
+#define AMQP_WAIT_MAX_REINJECT_BYTES (1u * 1024u * 1024u)
 /* Classes / methodes du handshake. */
 #define AMQP_CLASS_CONNECTION 10
 #define AMQP_CLASS_CHANNEL    20
@@ -601,6 +626,66 @@ static void amqp_reinject_frame(OwlAmqpConn* c, const AmqpFrame* fr) {
     amqp_rx_append(c, fr->payload, (size_t)fr->size + 1);   /* payload + 0xCE */
 }
 
+/* Horloge monotone ms (net_tcp_server) : borne temporelle de l'attente sync.
+ * Declaree localement pour ne pas coupler cet en-tete au socle serveur. */
+extern uint64_t owl_tcp_server_horloge_ms(void);
+
+/* Compteurs de la DERNIERE attente synchrone bornee : trames async
+ * re-injectees et octets cumules re-injectes avant match ou abort. Seam de
+ * test C-interne (cf. stdlib_amqp.h) : prouve qu'un flood hostile est borne. */
+static size_t g_amqp_wait_async_frames   = 0;
+static size_t g_amqp_wait_reinject_bytes = 0;
+
+size_t owl_amqp_derniere_attente_trames_async(void)     { return g_amqp_wait_async_frames; }
+size_t owl_amqp_derniere_attente_octets_reinjectes(void){ return g_amqp_wait_reinject_bytes; }
+
+/* Etat de bornage d'une attente synchrone (amqp_expect / amqp_await_confirm). */
+typedef struct {
+    size_t   frames;        /* trames async re-injectees cette attente */
+    size_t   bytes;         /* octets cumules re-injectes cette attente */
+    uint64_t deadline_ms;   /* echeance absolue (horloge monotone) */
+} AmqpWait;
+
+static void amqp_wait_begin(AmqpWait* w, const OwlAmqpConn* c) {
+    w->frames = 0;
+    w->bytes  = 0;
+    uint32_t tmo = c->wait_timeout_ms ? c->wait_timeout_ms : AMQP_CONNECT_TIMEOUT_MS;
+    w->deadline_ms = owl_tcp_server_horloge_ms() + (uint64_t)tmo;
+    g_amqp_wait_async_frames   = 0;
+    g_amqp_wait_reinject_bytes = 0;
+}
+
+/* Comptabilise une trame async AVANT sa re-injection et verifie les bornes.
+ * Renvoie true si une borne est depassee (l'appelant doit abort SANS
+ * re-injecter) et renseigne `detail`. */
+static bool amqp_wait_cap_depasse(AmqpWait* w, const AmqpFrame* fr,
+                                  char* detail, size_t detail_sz) {
+    w->frames += 1;
+    w->bytes  += (size_t)fr->size + 8;   /* 7 octets d'en-tete + payload + frame-end */
+    g_amqp_wait_async_frames   = w->frames;
+    g_amqp_wait_reinject_bytes = w->bytes;
+    if (w->frames > AMQP_WAIT_MAX_ASYNC_FRAMES) {
+        snprintf(detail, detail_sz,
+                 "trop de trames asynchrones reçues sans la réponse attendue "
+                 "(limite %u trames) — connexion abandonnée",
+                 (unsigned)AMQP_WAIT_MAX_ASYNC_FRAMES);
+        return true;
+    }
+    if (w->bytes > AMQP_WAIT_MAX_REINJECT_BYTES) {
+        snprintf(detail, detail_sz,
+                 "volume de trames asynchrones excessif en attente de réponse "
+                 "(limite %u octets) — connexion abandonnée",
+                 (unsigned)AMQP_WAIT_MAX_REINJECT_BYTES);
+        return true;
+    }
+    if (owl_tcp_server_horloge_ms() > w->deadline_ms) {
+        snprintf(detail, detail_sz,
+                 "délai d'attente d'une réponse AMQP dépassé — connexion abandonnée");
+        return true;
+    }
+    return false;
+}
+
 /* Attend la prochaine method sync et verifie qu'elle correspond a {want_cls,
  * want_meth}. En AMQP 0-9-1, le broker entrelace des trames asynchrones (triplet
  * Basic.Deliver method+header+body, heartbeats) sur le meme channel des qu'un
@@ -613,6 +698,8 @@ static void amqp_reinject_frame(OwlAmqpConn* c, const AmqpFrame* fr) {
  * divergence sync ou coupure de transport (amqp_read_frame -> false). */
 static bool amqp_expect(OwlAmqpConn* c, uint16_t want_cls, uint16_t want_meth,
                         char* detail, size_t detail_sz) {
+    AmqpWait w;
+    amqp_wait_begin(&w, c);
     for (;;) {
         AmqpFrame fr;
         if (!amqp_read_frame(c, &fr)) {
@@ -623,8 +710,13 @@ static bool amqp_expect(OwlAmqpConn* c, uint16_t want_cls, uint16_t want_meth,
 
         /* Trame non-method (content-header 2, content-body 3, heartbeat 8) :
          * async, appartient a une livraison en cours -> re-injecter et attendre
-         * encore la reponse sync. */
+         * encore la reponse sync. Borne anti-DoS : un pair hostile peut streamer
+         * ces trames a l'infini sans jamais repondre. */
         if (fr.type != AMQP_FRAME_METHOD || fr.size < 4) {
+            if (amqp_wait_cap_depasse(&w, &fr, detail, detail_sz)) {
+                free(fr.payload);
+                return false;
+            }
             amqp_reinject_frame(c, &fr);
             free(fr.payload);
             continue;
@@ -660,8 +752,12 @@ static bool amqp_expect(OwlAmqpConn* c, uint16_t want_cls, uint16_t want_meth,
             return false;
         }
         /* Basic.Deliver entrelace (consommateur actif) : async -> re-injecter et
-         * attendre encore la reponse sync. */
+         * attendre encore la reponse sync. Meme borne anti-DoS. */
         if (cls == AMQP_CLASS_BASIC && meth == AMQP_M_BASIC_DELIVER) {
+            if (amqp_wait_cap_depasse(&w, &fr, detail, detail_sz)) {
+                free(fr.payload);
+                return false;
+            }
             amqp_reinject_frame(c, &fr);
             free(fr.payload);
             continue;
@@ -688,6 +784,8 @@ static bool amqp_expect(OwlAmqpConn* c, uint16_t want_cls, uint16_t want_meth,
  * method inattendue. */
 static bool amqp_await_confirm(OwlAmqpConn* c, bool* out_ack,
                               char* detail, size_t detail_sz) {
+    AmqpWait w;
+    amqp_wait_begin(&w, c);
     for (;;) {
         AmqpFrame fr;
         if (!amqp_read_frame(c, &fr)) {
@@ -696,8 +794,13 @@ static bool amqp_await_confirm(OwlAmqpConn* c, bool* out_ack,
             return false;
         }
 
-        /* Trame non-method (content-header, body, heartbeat) : async -> re-injecter. */
+        /* Trame non-method (content-header, body, heartbeat) : async -> re-injecter.
+         * Borne anti-DoS : flood de trames async sans jamais envoyer l'accuse. */
         if (fr.type != AMQP_FRAME_METHOD || fr.size < 4) {
+            if (amqp_wait_cap_depasse(&w, &fr, detail, detail_sz)) {
+                free(fr.payload);
+                return false;
+            }
             amqp_reinject_frame(c, &fr);
             free(fr.payload);
             continue;
@@ -736,8 +839,13 @@ static bool amqp_await_confirm(OwlAmqpConn* c, bool* out_ack,
             free(fr.payload);
             return false;
         }
-        /* Basic.Deliver entrelace (consommateur actif) : async -> re-injecter. */
+        /* Basic.Deliver entrelace (consommateur actif) : async -> re-injecter.
+         * Meme borne anti-DoS. */
         if (cls == AMQP_CLASS_BASIC && meth == AMQP_M_BASIC_DELIVER) {
+            if (amqp_wait_cap_depasse(&w, &fr, detail, detail_sz)) {
+                free(fr.payload);
+                return false;
+            }
             amqp_reinject_frame(c, &fr);
             free(fr.payload);
             continue;
@@ -795,6 +903,9 @@ static Value fn_amqp_connecte(int argCount, Value* args) {
     owl_tcp_global_init();
     owl_tls_init(&c->transport);
     int tmo = timeout > 0 ? timeout * 1000 : AMQP_CONNECT_TIMEOUT_MS;
+    /* Echeance des attentes synchrones bornees (handshake + accuses) : derivee
+     * du timeout client, pour qu'un pair muet ou un flood lent ne bloque pas. */
+    c->wait_timeout_ms = (uint32_t)(tmo > 0 ? tmo : AMQP_CONNECT_TIMEOUT_MS);
 
     if (ssl) {
         /* CA privee optionnelle : si CertificatCA est renseigne, il devient la
@@ -1018,6 +1129,22 @@ static Value fn_amqp_deconnecte(int argCount, Value* args) {
         amqp_set_handle(inst, NULL);
     }
     return NIL_VAL;
+}
+
+/* Teardown C d'une connexion vivante SANS emettre de Connection.Close (referme
+ * la socket, libere le transport). Seam de test C-interne (cf. stdlib_amqp.h) :
+ * un flood hostile laisse la connexion dans un etat a liberer proprement sans
+ * dependre d'un echange Close/Close-Ok avec le pair. No-op si non connectee. */
+void owl_amqp_ferme(Value session) {
+    if (!IS_INSTANCE(session)) return;
+    ObjInstance* inst = AS_INSTANCE(session);
+    if (inst->structName == NULL ||
+        strcmp(inst->structName->chars, "amqpConnection") != 0) return;
+    OwlAmqpConn* c = amqp_handle(inst);
+    if (c != NULL) {
+        amqp_conn_free(c);
+        amqp_set_handle(inst, NULL);
+    }
 }
 
 /* ============================================================
@@ -1712,6 +1839,19 @@ static bool amqp_consumer_add(OwlAmqpConn* c, const char* tag, OwlMqHandle h,
     return true;
 }
 
+/* Seam de test C-interne (cf. stdlib_amqp.h) : livraisons rejetees pour corps
+ * au-dela du plafond + plus grande capacite de tampon de corps observee.
+ * Prouvent qu'un body_size hostile (CWE-770) est borne, sans accumulation. */
+static size_t g_amqp_livraison_rejets       = 0;
+static size_t g_amqp_livraison_body_cap_pic = 0;
+
+size_t owl_amqp_livraison_rejets(void)       { return g_amqp_livraison_rejets; }
+size_t owl_amqp_livraison_body_cap_pic(void) { return g_amqp_livraison_body_cap_pic; }
+void   owl_amqp_livraison_seams_raz(void) {
+    g_amqp_livraison_rejets       = 0;
+    g_amqp_livraison_body_cap_pic = 0;
+}
+
 /* --- Livraison C -> OWL : (connexion amqpConnection, message amqpMessage).
  * AMQP construit un amqpMessage frais (corps Buffer + propriétés décodées du
  * content-header) et le passe au callback ; le delivery-tag vit dans
@@ -1823,6 +1963,15 @@ static void amqp_deliv_header(OwlAmqpConn* c, const uint8_t* payload, uint32_t s
     if (size < 12) { c->deliv.active = false; return; } /* class(2)+weight(2)+body(8) */
     uint64_t bs = 0;
     for (int i = 0; i < 8; i++) bs = (bs << 8) | payload[4 + i];
+    /* Garde anti-OOM (CWE-770) : un body_size annonce au-dela du plafond message
+     * = broker hostile. Rejet propre (livraison abandonnee) + coupure, sans
+     * ouvrir l'accumulation. */
+    if (bs > AMQP_MAX_BODY_SIZE) {
+        g_amqp_livraison_rejets++;
+        c->deliv.active = false;
+        c->connected    = false;
+        return;
+    }
     c->deliv.body_size = bs;
     c->deliv.body_len  = 0;
 
@@ -1857,13 +2006,28 @@ static void amqp_deliv_header(OwlAmqpConn* c, const uint8_t* payload, uint32_t s
 /* Accumule une body-frame ; livre quand le corps est complet. */
 static void amqp_deliv_body(OwlAmqpConn* c, const uint8_t* payload, uint32_t size) {
     if (!c->deliv.active) return;
-    if (c->deliv.body_len + size > c->deliv.body_cap) {
+    /* Garde anti-OOM + anti-overflow size_t : le corps cumule ne peut depasser le
+     * plafond message, meme si le broker streame des body-frames au-dela du
+     * body_size annonce. `body_len > MAX - size` teste `body_len + size > MAX`
+     * sans deborder (size <= AMQP_READ_CAP <= MAX, donc MAX - size ne sous-deborde
+     * pas) : borne du coup le calcul d'agrandissement `body_len + size`. */
+    if ((size_t)size > AMQP_MAX_BODY_SIZE ||
+        c->deliv.body_len > AMQP_MAX_BODY_SIZE - (size_t)size) {
+        g_amqp_livraison_rejets++;
+        c->deliv.active = false;
+        c->connected    = false;
+        return;
+    }
+    size_t besoin = c->deliv.body_len + (size_t)size;   /* borne ci-dessus : pas d'overflow */
+    if (besoin > c->deliv.body_cap) {
         size_t ncap = c->deliv.body_cap ? c->deliv.body_cap : 256;
-        while (ncap < c->deliv.body_len + size) ncap *= 2;
+        while (ncap < besoin) ncap *= 2;
         uint8_t* nb = (uint8_t*)realloc(c->deliv.body, ncap);
         if (nb == NULL) { c->deliv.active = false; return; }
         c->deliv.body     = nb;
         c->deliv.body_cap = ncap;
+        if (c->deliv.body_cap > g_amqp_livraison_body_cap_pic)
+            g_amqp_livraison_body_cap_pic = c->deliv.body_cap;
     }
     memcpy(c->deliv.body + c->deliv.body_len, payload, size);
     c->deliv.body_len += size;

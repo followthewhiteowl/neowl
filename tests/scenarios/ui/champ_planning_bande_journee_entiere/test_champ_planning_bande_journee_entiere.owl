@@ -1,0 +1,86 @@
+// @sujet : Champ Planning, Scheduler
+// @résumé : les rendez-vous journée entière d'un Champ Planning sont rendus
+// dans une SOUS-BANDE dédiée en tête de la lane de leur ressource (et non plus
+// en carte pleine plage dans la grille horaire). La bande couvre les jours
+// concernés par lane, avec débordement « +N » quand plusieurs se chevauchent
+// au-delà des voies affichées. L'état rendu est mesuré via
+// __DebugPlanningBandeAllDay (contenu de la bande d'une lane) et
+// __DebugPlanningCardBox (placement horaire : vide pour un journée entière,
+// preuve qu'il n'est plus dans la grille).
+//
+// Ressources DSL : FEN_PlanningBande.owl (vue journée ancrée au 2026-06-15,
+// Salle Atlas = 1 horaire + 1 journée entière, Salle Orion = 4 journée entière
+// le même jour), voisine.
+//
+// Note : TestModeHeadless(Faux) est requis pour monter le widget réel (hors
+// écran). En headless pur le widget est NULL et le rendu ne peut pas être
+// mesuré.
+
+TestModeHeadless(Faux)
+
+
+PROCEDURE PUBLIQUE scenario_planning_bande_contient_rdv_journee_entiere()
+	OuvreSoeur(FEN_PlanningBande)
+	Temporise(50)
+
+	// Lane 1 (Salle Atlas) : un seul rendez-vous journée entière dans la bande,
+	// aucun débordement ; son identité (rdv-2) est présente.
+	sBande est une chaîne = __DebugPlanningBandeAllDay(PLN_Bande, 1)
+	dbgVérifieEgalité(sBande, "n=1|overflow=0|ids=rdv-2",
+	"le rendez-vous journée entière de Salle Atlas est rendu dans la sous-bande de sa lane")
+
+	Ferme(FEN_PlanningBande)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planning_journee_entiere_plus_dans_grille_horaire()
+	OuvreSoeur(FEN_PlanningBande)
+	Temporise(50)
+
+	// Le rendez-vous horaire (index 1) garde sa carte dans la grille horaire :
+	// 09:00-10:00 sur une plage 08:00-18:00 => x0=100, x1=200.
+	dbgVérifieEgalité(__DebugPlanningCardBox(PLN_Bande, 1), "lane=0|x0=100|x1=200",
+	"le rendez-vous horaire reste placé dans la grille horaire (non régressé)")
+
+	// Le rendez-vous journée entière (index 2) n'a PLUS de placement horaire :
+	// il est sorti de la grille, il vit dans la bande => CardBox vide.
+	dbgVérifieEgalité(__DebugPlanningCardBox(PLN_Bande, 2), "",
+	"le rendez-vous journée entière n'est plus rendu en carte pleine plage dans la grille horaire")
+
+	Ferme(FEN_PlanningBande)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planning_bande_debordement_plus_n()
+	OuvreSoeur(FEN_PlanningBande)
+	Temporise(50)
+
+	// Lane 2 (Salle Orion) : quatre rendez-vous journée entière le même jour.
+	// La bande en affiche trois (voies) et marque le quatrième en débordement.
+	sBande est une chaîne = __DebugPlanningBandeAllDay(PLN_Bande, 2)
+	dbgVérifieEgalité(sBande, "n=4|overflow=1|ids=rdv-3,rdv-4,rdv-5,rdv-6",
+	"quatre rendez-vous journée entière chevauchants : trois voies affichées, un en débordement « +1 »")
+
+	Ferme(FEN_PlanningBande)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Une lane sans aucun rendez-vous journée entière a une bande vide (n=0, pas de
+// débordement, pas d'identité), et ne fait pas planter la mesure.
+PROCEDURE PRIVÉE scenario_edge_planning_bande_lane_sans_journee_entiere()
+	OuvreSoeur(FEN_PlanningBande)
+	Temporise(50)
+
+	// On vide Salle Orion de ses rendez-vous journée entière en basculant la
+	// mesure sur une lane connue vide : ici on vérifie plutôt l'indice hors
+	// plage, dont la bande est une chaîne vide (pas d'accès hors bornes).
+	dbgVérifieEgalité(__DebugPlanningBandeAllDay(PLN_Bande, 99), "",
+	"une lane d'indice hors plage renvoie une bande vide, pas de crash")
+
+	Ferme(FEN_PlanningBande)
+FIN

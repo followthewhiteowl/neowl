@@ -1,0 +1,68 @@
+// @sujet : ChaîneVersJSON
+// @résumé : Garde de profondeur d'imbrication. Le parseur JSON plafonne la profondeur d'imbrication des objets et tableaux. Un document légitimement profond (sous le plafond) parse sans perte ; un document au-delà du plafond est rejeté proprement (ErreurDetectee), sans faire tomber le processus.
+
+
+// Un tableau imbriqué d'une centaine de niveaux reste très en dessous du
+// plafond : il parse intégralement et le round-trip parse→sérialise préserve
+// la structure caractère pour caractère.
+PROCEDURE scenario_sous_plafond_parse_sans_perte()
+	sProfond est une chaîne = "1"
+	BOUCLE (100)
+		sProfond = "[" + sProfond + "]"
+	FIN
+
+	j    est un JSON    = ChaîneVersJSON(sProfond)
+	bErr est un booléen = ErreurDétectée
+	dbgVérifieFaux(bErr, "100 niveaux imbriqués : aucune erreur de parse")
+
+	sRoundTrip est une chaîne = JSONVersChaîne(j, psdMinifie)
+	dbgVérifieEgalité(sRoundTrip, sProfond, "round-trip exact sur 100 niveaux")
+FIN
+
+
+// Un objet imbriqué modéré expose une feuille navigable : la valeur exacte
+// est récupérée via la notation pointée, preuve que la structure profonde
+// est bien construite et pas seulement « acceptée ».
+PROCEDURE scenario_sous_plafond_feuille_exacte()
+	j        est un JSON   = ChaîneVersJSON(`{"a":{"a":{"a":{"a":{"a":7}}}}}`)
+	nFeuille est un entier = j.a.a.a.a.a
+	dbgVérifieEgalité(nFeuille, 7, "feuille d'un objet 5 niveaux extraite exactement")
+FIN
+
+
+// Au-delà du plafond, le parseur refuse net : ErreurDetectee passe à Vrai et
+// ChaîneVersJSON retourne Null. Le point crucial : l'absence de ce plafond
+// faisait déborder la pile C (crash SIGSEGV). Atteindre les assertions
+// suivantes prouve que le processus survit au document hostile.
+PROCEDURE scenario_au_dela_plafond_rejet_propre()
+	sHostile est une chaîne = ""
+	BOUCLE (500)
+		sHostile = "[" + sHostile
+	FIN
+	BOUCLE (500)
+		sHostile = sHostile + "]"
+	FIN
+
+	ErreurRAZ()
+	jNull est un JSON    = ChaîneVersJSON(sHostile)
+	bErr  est un booléen = ErreurDétectée
+	dbgVérifieVrai(bErr, "500 niveaux : ErreurDetectee posée, pas de crash")
+	dbgVérifieNull(jNull, "document au-delà du plafond → Null")
+FIN
+
+
+// Même garde côté objets imbriqués (la récursion jp_object partage le même
+// compteur que jp_array). Un empilement d'objets au-delà du plafond est
+// rejeté de la même façon.
+PROCEDURE PRIVÉE scenario_au_dela_plafond_objets()
+	sHostile est une chaîne = "1"
+	BOUCLE (500)
+		sHostile = `{"a":` + sHostile + "}"
+	FIN
+
+	ErreurRAZ()
+	jNull est un JSON    = ChaîneVersJSON(sHostile)
+	bErr  est un booléen = ErreurDétectée
+	dbgVérifieVrai(bErr, "500 objets imbriqués : rejet propre")
+	dbgVérifieNull(jNull, "objets au-delà du plafond → Null")
+FIN

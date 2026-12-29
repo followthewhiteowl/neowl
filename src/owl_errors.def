@@ -794,6 +794,11 @@ OWL_ERROR(E_SEM_OUVRE_FORBIDDEN_IN_ETAT, "semantic",
           "{name}() forbidden inside a Report. A Report produces a "
           "printable document (no interactive UI) — Open() does not "
           "apply in this context.")
+OWL_ERROR(E_SEM_ICALCUL_RUPTURE_HORS_BANDE, "semantic",
+          "iCalcul({enum}, ...) doit être appelé depuis une bande "
+          "DébutDeRupture ou FinDeRupture ; trouvé dans {bande}.",
+          "iCalcul({enum}, ...) must be called from a BreakHeader or "
+          "BreakFooter band; found in {bande}.")
 OWL_ERROR(E_SEM_MULTIPLE_WINDOWS_IN_FILE, "semantic",
           "Un fichier ne peut contenir qu'une seule Fenêtre. Première "
           "Fenêtre déclarée ligne {line}. Place chaque Fenêtre dans "
@@ -3728,6 +3733,23 @@ OWL_ERROR(E_SYNTAX_EXP_EQUAL_AFTER_VAR_LIST, "syntax",
 OWL_ERROR(E_SYNTAX_EXP_EQUAL_PROJET_FIELD, "syntax",
           "'=' attendu après le nom de champ du Projet.",
           "Expected '=' after the Project field name.")
+OWL_ERROR(E_SYNTAX_PROJET_FIELD_POINT_SIMPLE, "syntax",
+          "Le point simple '.' n'est pas valide sur une propriété composite "
+          "du Projet. Utiliser le double point '..' pour écrire une "
+          "sous-propriété ({name}..SousChamp = ...), la même forme qu'en "
+          "lecture (MonApp..{name}..SousChamp).",
+          "The single dot '.' is not valid on a composite Project property. "
+          "Use the double dot '..' to write a sub-property "
+          "({name}..SubField = ...), the same form used when reading "
+          "(MyApp..{name}..SubField).")
+OWL_ERROR(E_SEM_PROJET_CASCADE_NON_COMPOSITE, "semantic",
+          "La cascade '..' n'est utilisable que sur une propriété composite "
+          "du Projet (FormatNombre, FormatMonétaire, Télémétrie). Le champ "
+          "'{name}' est scalaire : l'écrire directement avec '=' "
+          "('{name}' = ...).",
+          "Cascade '..' can only be used on a composite Project property "
+          "(NumberFormat, CurrencyFormat, Telemetry). The field '{name}' is "
+          "scalar: write it directly with '=' ('{name}' = ...).")
 OWL_ERROR(E_SYNTAX_EXP_EQUAL_CONST_NAME, "syntax",
           "'=' attendu après le nom de la constante.",
           "Expected '=' after the constant name.")
@@ -4236,3 +4258,13 @@ OWL_ERROR(E_NATIVE_KANBAN_CARTE_FIELD_READONLY, "native",
           "pas être affectée depuis le code.",
           "..{field} is read-only on a Kanban card: this property is set "
           "automatically by the board and cannot be assigned from code.")
+
+/* Client HTTP sortant : en-tête (Entete / headers_obj) dont le nom n'est pas
+ * un token RFC 7230, ou dont la valeur porte un octet de contrôle (CR/LF/NUL)
+ * qui forgerait une fin de ligne et injecterait un champ (request splitting).
+ * Ajouté en fin de liste pour ne pas décaler les numéros existants. */
+OWL_ERROR(E_NATIVE_HTTP_ENTETE_INVALIDE, "native",
+          "{native}: en-tête invalide (nom non conforme ou caractère de "
+          "contrôle interdit dans la valeur).",
+          "{native}: invalid header (malformed name or forbidden control "
+          "character in value).")

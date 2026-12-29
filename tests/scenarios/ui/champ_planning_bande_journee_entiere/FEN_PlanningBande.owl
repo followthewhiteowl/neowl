@@ -1,0 +1,81 @@
+// Fenêtre voisine — un champ Planning à deux ressources, support de
+// test_champ_planning_bande_journee_entiere.owl. La vue est ancrée au
+// 2026-06-15 en mode journée (une seule colonne) pour que les rendez-vous
+// journée entière tombent dans la plage visible.
+//
+// Salle Atlas : un rendez-vous horaire 09:00-10:00 + un rendez-vous journée
+//   entière (le horaire reste dans la grille, le journée entière passe dans la
+//   sous-bande de tête de lane).
+// Salle Orion : quatre rendez-vous journée entière le même jour (ils ne
+//   partagent pas de voie => quatre voies ; la bande en affiche trois et
+//   marque « +1 » en débordement).
+
+FEN_PlanningBande est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning bande journée entière"
+		Disposition = dispLibre
+		Largeur     = 900
+		Hauteur     = 460
+	FIN
+
+	PLN_Bande est un Champ Planning
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 860
+			Hauteur = 400
+		FIN
+	FIN
+
+	// Top-level fenêtre : configuration posée avant le montage du widget.
+	PlanningAjouteRessource(PLN_Bande, "Salle Atlas")
+	PlanningAjouteRessource(PLN_Bande, "Salle Orion")
+	PlanningChangeMode(PLN_Bande, plnModeJournée)
+	PlanningPosition(PLN_Bande, "20260615")
+
+	// Index 1 — rendez-vous horaire (reste dans la grille horaire).
+	PlanningAjouteRendezVous(PLN_Bande, "Salle Atlas", "Comité de pilotage", "20260615090000", "20260615100000")
+
+	// Index 2 — rendez-vous journée entière sur Salle Atlas.
+	rdvAtlas est un RendezVous
+	rdvAtlas..Ressource      = "Salle Atlas"
+	rdvAtlas..Titre          = "Séminaire"
+	rdvAtlas..DateDébut      = "20260615000000"
+	rdvAtlas..DateFin        = "20260615235900"
+	rdvAtlas..JournéeEntière = Vrai
+	PlanningAjouteRendezVous(PLN_Bande, rdvAtlas)
+
+	// Index 3..6 — quatre rendez-vous journée entière sur Salle Orion (même
+	// jour => quatre voies, débordement « +1 » au-delà des trois affichées).
+	rdvO1 est un RendezVous
+	rdvO1..Ressource      = "Salle Orion"
+	rdvO1..Titre          = "Congé A"
+	rdvO1..DateDébut      = "20260615000000"
+	rdvO1..DateFin        = "20260615235900"
+	rdvO1..JournéeEntière = Vrai
+	PlanningAjouteRendezVous(PLN_Bande, rdvO1)
+
+	rdvO2 est un RendezVous
+	rdvO2..Ressource      = "Salle Orion"
+	rdvO2..Titre          = "Congé B"
+	rdvO2..DateDébut      = "20260615000000"
+	rdvO2..DateFin        = "20260615235900"
+	rdvO2..JournéeEntière = Vrai
+	PlanningAjouteRendezVous(PLN_Bande, rdvO2)
+
+	rdvO3 est un RendezVous
+	rdvO3..Ressource      = "Salle Orion"
+	rdvO3..Titre          = "Congé C"
+	rdvO3..DateDébut      = "20260615000000"
+	rdvO3..DateFin        = "20260615235900"
+	rdvO3..JournéeEntière = Vrai
+	PlanningAjouteRendezVous(PLN_Bande, rdvO3)
+
+	rdvO4 est un RendezVous
+	rdvO4..Ressource      = "Salle Orion"
+	rdvO4..Titre          = "Congé D"
+	rdvO4..DateDébut      = "20260615000000"
+	rdvO4..DateFin        = "20260615235900"
+	rdvO4..JournéeEntière = Vrai
+	PlanningAjouteRendezVous(PLN_Bande, rdvO4)
+FIN

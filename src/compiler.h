@@ -147,6 +147,21 @@ bool compiler_projet_format_monetaire(char* symbole, int symboleCap,
                                       int* chiffres,
                                       int* negatif);
 
+/*  — config du champ Télémétrie du bloc `est un Projet`, capture
+ * compile-time. Lue par project_run pour l'auto-activation declarative AVANT le
+ * top-level (dependance avant orchestrateur, ). `*active` recoit Activée
+ * (opt-in de demarrage) ; `*capture` recoit la portee de capture (OR de
+ * OWL_CAPTURE_*) ; les chaines sont copiees dans les buffers fournis ("" =
+ * defaut). Retourne true si le projet a declare Télémétrie, false sinon. Tout
+ * out-param peut etre NULL. */
+bool compiler_projet_telemetrie(bool* active, int* capture,
+                                char* serveur, int serveurCap,
+                                char* service, int serviceCap,
+                                char* env,     int envCap,
+                                char* proxy,   int proxyCap,
+                                char* noproxy, int noproxyCap,
+                                char* ca,      int caCap);
+
 /*  — identifiant du bloc `<Ident> est un Projet` capture au compile
  * (meme cycle de vie que le boot langue). C'est le nom du projet cote runtime :
  * les valeurs persistantes s'en servent pour resoudre leur emplacement par

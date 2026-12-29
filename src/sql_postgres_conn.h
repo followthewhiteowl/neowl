@@ -32,6 +32,15 @@
 
 #define OWL_POSTGRES_LAST_ERROR_SIZE 512
 
+/* Plafond protocolaire sur le champ length d'un header PG (ce champ
+ * inclut ses propres 4 octets). PostgreSQL plafonne lui-meme la taille
+ * des messages a PQ_LARGE_MESSAGE_LIMIT (0x3FFFFFFF ~ 1 Gio) cote serveur
+ * comme cote client (libpq) : aucun message legitime ne depasse cette
+ * valeur. On s'aligne dessus pour refuser un total_len annonce au-dela
+ * AVANT toute allocation, sinon un serveur hostile/MITM provoque un malloc
+ * multi-Go + blocage en attente d'octets jamais recus (DoS, CWE-789). */
+#define OWL_POSTGRES_MAX_MSG_LEN 0x3FFFFFFFu  /* 1 073 741 823 octets */
+
 /* Mode TLS pour SQLConnexion.ModeTLS — aligne Postgres sslmode.
  * Valeurs entieres definies en zone sentinel dans sentinels.h
  * (OWL_SQL_TLS_BASE). Type opaque ici, le runtime traite ca comme int. */
@@ -97,5 +106,20 @@ bool owl_postgres_recv_msg(OwlPostgresConn* c,
                       char* out_type,
                       uint8_t** out_payload,
                       uint32_t* out_payload_len);
+
+/* Verifie que la liste de mechanisms SASL (cstrings, telle que recue
+ * dans le payload AuthenticationSASL) contient "SCRAM-SHA-256". Le scan
+ * est strictement borne par mechs_len : aucune lecture hors
+ * [mechs, mechs+mechs_len). Une liste sans terminateur NUL dans la
+ * longueur declaree est traitee comme malformee (retourne false).
+ * Expose pour les self-tests. */
+bool sasl_supports_scram_sha256(const uint8_t* mechs, uint32_t mechs_len);
+
+/* Valide le champ length d'un header PG : true ssi total_len est dans
+ * [4, OWL_POSTGRES_MAX_MSG_LEN]. En dessous de 4 le header est malforme
+ * (length inclut ses 4 octets) ; au-dela du plafond, on refuse pour ne
+ * pas tenter d'allouer un payload geant (cf. OWL_POSTGRES_MAX_MSG_LEN).
+ * Pur, sans effet de bord — expose pour les self-tests. */
+bool owl_postgres_msg_len_valid(uint32_t total_len);
 
 #endif

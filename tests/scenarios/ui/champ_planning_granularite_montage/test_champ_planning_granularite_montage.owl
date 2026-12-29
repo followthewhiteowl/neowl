@@ -1,0 +1,47 @@
+// @sujet : Champ Planning, Scheduler
+// @résumé : la granularité d'aimantation des rendez-vous d'un Champ Planning est
+// configurable DÉCLARATIVEMENT et SCINDÉE en deux pas indépendants :
+// GranularitéDéplacement (aimante le DÉBUT lors de la création / du déplacement)
+// et GranularitéDurée (aimante la DURÉE lors du redimensionnement). Les deux
+// propriétés sont posables dans la déclaration du champ (parité Champ Agenda) :
+// le montage les lit et les pousse au widget. Le crochet __DebugPlanningAimante
+// applique l'aimantation RÉELLE du DÉBUT (pas de déplacement) du widget monté à
+// une minute-du-jour brute. Granularité réglée (dép=30) => 40 min s'aimante à 30 ;
+// sans réglage => défaut 15 min (40 -> 45), comportement historique conservé.
+//
+// Ressources DSL voisines : FEN_PlanningGranularite.owl (dép=30, durée=20) et
+// FEN_PlanningGranulariteDefaut.owl (aucun réglage, défaut 15).
+//
+// Note : TestModeHeadless(Faux) est requis pour monter le widget réel (hors
+// écran). En headless pur le widget est NULL et l'aimantation effective serait
+// invisible.
+
+TestModeHeadless(Faux)
+
+
+PROCEDURE PUBLIQUE scenario_planning_granularite_reglee()
+	OuvreSoeur(FEN_PlanningGranularite)
+	Temporise(50)
+
+	// Début aimanté au pas 30 : 40 -> 30 (le défaut 15 donnerait 45).
+	nAim est un entier = __DebugPlanningAimante(PLN_Gran, 40)
+	dbgVérifieEgalité(nAim, 30,
+	"granularité réglée : le début est aimanté au pas de déplacement 30 posé déclarativement")
+
+	Ferme(FEN_PlanningGranularite)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planning_granularite_defaut()
+	OuvreSoeur(FEN_PlanningGranulariteDefaut)
+	Temporise(50)
+
+	// Aucun réglage : défaut 15 min. 40 -> 45.
+	nAim est un entier = __DebugPlanningAimante(PLN_GranDefaut, 40)
+	dbgVérifieEgalité(nAim, 45,
+	"sans réglage : granularité par défaut 15 min conservée (comportement historique)")
+
+	Ferme(FEN_PlanningGranulariteDefaut)
+FIN
+
+dbgBilanTest()

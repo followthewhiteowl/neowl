@@ -1,0 +1,37 @@
+// Compile-time error (RED pré-implémentation — ) : une constante
+// d'étendue « …Rupture » (ici calcSommeRupture) n'a de sens que remise à
+// zéro par une rupture — elle doit donc être appelée depuis une bande
+// DébutDeRupture ou FinDeRupture. Ici l'appel se trouve dans FinDeDocument,
+// qui n'est rattachée à aucune rupture : le moteur n'aurait aucun moment où
+// réinitialiser cet accumulateur.
+//
+// Oracle aspirationnel : à la date de dépôt de cette fixture, ni la native
+// iCalcul ni l'énumération etatCalcul n'existent encore, donc la sortie
+// réelle de --check aujourd'hui est "'iCalcul' : fonction/procedure
+// inconnue ou inaccessible." (sans rapport avec le message ci-dessous).
+// Une fois la native et la validation de placement implémentées, régénérer
+// ce snapshot via --check pour verrouiller le message canon définitif.
+ETAT_CalculRuptureHorsBande est un État
+	corps est un Corps
+		LIG_Montant est un Champ Libellé
+			PROPRIETES
+				X       = 0
+				Y       = 0
+				Largeur = 40
+				Hauteur = 6
+			FIN
+		FIN
+	FIN
+
+	totalDoc est une FinDeDocument
+		LIB_Erreur est un Champ Libellé
+			PROPRIETES
+				X       = 0
+				Y       = 0
+				Largeur = 60
+				Hauteur = 6
+			FIN
+		FIN
+		LIB_Erreur..Libellé = "" + iCalcul(calcSommeRupture, LIG_Montant)
+	FIN
+FIN

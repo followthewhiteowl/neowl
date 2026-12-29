@@ -1,0 +1,34 @@
+// Fenêtre voisine — un champ Planning volontairement BAS (ligne-ressource de
+// faible hauteur) chargé de dix rendez-vous le même jour pour la même ressource.
+// Support de l'overflow de la vue mois : la cellule (ressource × jour) ne peut
+// pas empiler dix blocs, elle en tronque la pile et affiche un badge « +N ».
+
+FEN_PlanningMoisDense est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning mois dense"
+		Disposition = dispLibre
+		Largeur     = 900
+		Hauteur     = 180
+	FIN
+
+	PLN_Dense est un Champ Planning
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 860
+			Hauteur = 120
+		FIN
+	FIN
+
+	PlanningAjouteRessource(PLN_Dense, "Salle Atlas")
+	PlanningAjouteRendezVous(PLN_Dense, "Salle Atlas", "RDV 1", "20261205080000", "20261205083000")
+	PlanningAjouteRendezVous(PLN_Dense, "Salle Atlas", "RDV 2", "20261205090000", "20261205093000")
+	PlanningAjouteRendezVous(PLN_Dense, "Salle Atlas", "RDV 3", "20261205100000", "20261205103000")
+	PlanningAjouteRendezVous(PLN_Dense, "Salle Atlas", "RDV 4", "20261205110000", "20261205113000")
+	PlanningAjouteRendezVous(PLN_Dense, "Salle Atlas", "RDV 5", "20261205120000", "20261205123000")
+	PlanningAjouteRendezVous(PLN_Dense, "Salle Atlas", "RDV 6", "20261205130000", "20261205133000")
+	PlanningAjouteRendezVous(PLN_Dense, "Salle Atlas", "RDV 7", "20261205140000", "20261205143000")
+	PlanningAjouteRendezVous(PLN_Dense, "Salle Atlas", "RDV 8", "20261205150000", "20261205153000")
+	PlanningAjouteRendezVous(PLN_Dense, "Salle Atlas", "RDV 9", "20261205160000", "20261205163000")
+	PlanningAjouteRendezVous(PLN_Dense, "Salle Atlas", "RDV 10", "20261205170000", "20261205173000")
+FIN

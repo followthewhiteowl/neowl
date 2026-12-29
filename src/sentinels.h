@@ -478,6 +478,18 @@
 #define OWL_ETAT_ORIENT_PORTRAIT     (OWL_ETAT_ORIENT_BASE + 0)  /* defaut */
 #define OWL_ETAT_ORIENT_PAYSAGE      (OWL_ETAT_ORIENT_BASE + 1)
 
+/*  — champs calcules d'Etat (enum `etatCalcul`, 1er arg de iCalcul).
+ * Operation (Somme/Compteur/Moyenne) x portee (Rupture = RAZ a chaque rupture,
+ * Totale = cumul sur tout le document). L'ordre encode la portee : les membres
+ * d'indice pair sont a portee Rupture, impair a portee Totale/Total. */
+#define OWL_ETAT_CALCUL_BASE             OWL_SENTINEL_OFFSET(130)
+#define OWL_ETAT_CALCUL_SOMME_RUPTURE    (OWL_ETAT_CALCUL_BASE + 0)
+#define OWL_ETAT_CALCUL_SOMME_TOTALE     (OWL_ETAT_CALCUL_BASE + 1)
+#define OWL_ETAT_CALCUL_COMPTEUR_RUPTURE (OWL_ETAT_CALCUL_BASE + 2)
+#define OWL_ETAT_CALCUL_COMPTEUR_TOTAL   (OWL_ETAT_CALCUL_BASE + 3)
+#define OWL_ETAT_CALCUL_MOYENNE_RUPTURE  (OWL_ETAT_CALCUL_BASE + 4)
+#define OWL_ETAT_CALCUL_MOYENNE_TOTALE   (OWL_ETAT_CALCUL_BASE + 5)
+
 /* iParametrePDF — options du fichier PDF genere (canon).
  * Trois familles : format/encodage, qualite images, signets. */
 #define OWL_PDF_PARAM_BASE           OWL_SENTINEL_OFFSET(42)
@@ -713,6 +725,43 @@
 #define OWL_AG_INFO_DATEHEURE       (OWL_AG_INFO_BASE + 0)
 #define OWL_AG_INFO_RENDEZVOUS      (OWL_AG_INFO_BASE + 1)
 #define OWL_AG_INFO_ORIGINE_ECRAN   (OWL_AG_INFO_BASE + 2)
+
+/* plnMode* / schMode* — plage temporelle affichee par un champ Planning (mode
+ * de vue). Mutuellement exclusif : un planning a UNE vue active. Sentinel-zone :
+ * la valeur ne doit pas tomber sur un entier naturel passe par erreur. Valeurs
+ * internes OWL (reimplementation : pas d'interop externe, mirror du pattern
+ * agz* de l'Agenda). Formes EN schMode* (prefixe sch, divergence FR/EN du canon
+ * refletee telle quelle). */
+#define OWL_PLN_MODE_BASE            OWL_SENTINEL_OFFSET(129)
+#define OWL_PLN_MODE_JOURNEE         (OWL_PLN_MODE_BASE + 0)
+#define OWL_PLN_MODE_SEMAINE         (OWL_PLN_MODE_BASE + 1)
+#define OWL_PLN_MODE_MOIS            (OWL_PLN_MODE_BASE + 2)
+#define OWL_PLN_MODE_NB_JOUR_PERSO   (OWL_PLN_MODE_BASE + 3)
+#define OWL_PLN_MODE_SELON_RDV       (OWL_PLN_MODE_BASE + 4)
+
+/* pln* / sch* — type d'information rendu par PlanningInfoXY (hit-test pixel ->
+ * modele). plnDateHeure = date-heure a la position (chaine vide si rien) ;
+ * plnRendezVous = indice du rendez-vous a la position (-1 si rien) ;
+ * plnRessource = nom de la ressource de la ligne survolee (chaine vide si rien :
+ * c'est l'axe ressource vertical propre au Planning, absent de l'Agenda) ;
+ * plnOrigineEcran = modificateur COMBINABLE (par addition) qui bascule le repere
+ * des coordonnees du champ vers l'ecran, ne s'utilise pas seul. Mirror du pattern
+ * agi* de l'Agenda. Formes EN sch* (divergence FR/EN du canon refletee telle
+ * quelle, cf. plnMode* -> schMode*). */
+#define OWL_PLN_INFO_BASE            OWL_SENTINEL_OFFSET(131)
+#define OWL_PLN_INFO_DATEHEURE       (OWL_PLN_INFO_BASE + 0)
+#define OWL_PLN_INFO_RENDEZVOUS      (OWL_PLN_INFO_BASE + 1)
+#define OWL_PLN_INFO_RESSOURCE       (OWL_PLN_INFO_BASE + 2)
+#define OWL_PLN_INFO_ORIGINE_ECRAN   (OWL_PLN_INFO_BASE + 3)
+
+/* pln* / sch* — borne lue par PlanningPlageSelectionnee (2e argument optionnel) :
+ * date-heure de debut (plnDateDebut, defaut) ou de fin (plnDateFin) de la plage
+ * horaire selectionnee. Mutuellement exclusif. Mirror du pattern ag* de l'Agenda
+ * (OWL_AG_POS_*). Formes EN sch* (divergence FR/EN du canon refletee telle
+ * quelle). */
+#define OWL_PLN_POS_BASE             OWL_SENTINEL_OFFSET(132)
+#define OWL_PLN_POS_DEBUT            (OWL_PLN_POS_BASE + 0)
+#define OWL_PLN_POS_FIN              (OWL_PLN_POS_BASE + 1)
 
 /* a* — mode d'iteration de ArbreRecupereFils (aPremier reinitialise le
  * curseur et renvoie le 1er fils direct, aSuivant renvoie le fils suivant).

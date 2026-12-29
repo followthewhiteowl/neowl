@@ -151,15 +151,16 @@ static void test_encode_search_request(void) {
 
     /* message_id=2, base="dc=x", scope=wholeSubtree(2), attributs={"cn"}.
      *
-     * Attendu, octet par octet :
-     *   30 2D                      SEQUENCE len 45         (LDAPMessage)
+     * Attendu, octet par octet (sizeLimit/timeLimit non nuls : bornes
+     * protocolaires anti-DoS, cf. OWL_LDAP_SEARCH_SIZE_LIMIT/TIME_LIMIT_S) :
+     *   30 30                      SEQUENCE len 48         (LDAPMessage)
      *     02 01 02                 INTEGER 2               (messageID)
-     *     63 28                    [APPLICATION 3] len 40  (SearchRequest)
+     *     63 2B                    [APPLICATION 3] len 43  (SearchRequest)
      *       04 04 64 63 3D 78      OCTET STRING "dc=x"     (baseObject)
      *       0A 01 02               ENUMERATED 2            (scope wholeSubtree)
      *       0A 01 00               ENUMERATED 0            (neverDerefAliases)
-     *       02 01 00               INTEGER 0               (sizeLimit)
-     *       02 01 00               INTEGER 0               (timeLimit)
+     *       02 03 01 86 A0         INTEGER 100000          (sizeLimit)
+     *       02 02 01 2C            INTEGER 300             (timeLimit)
      *       01 01 00               BOOLEAN FALSE           (typesOnly)
      *       87 0B ...objectClass   [7] present             (filter, opaque)
      *       30 04 04 02 63 6E      SEQUENCE { "cn" }       (attributes)
@@ -170,14 +171,14 @@ static void test_encode_search_request(void) {
           "search: encode ok");
 
     const unsigned char expected[] = {
-        0x30, 0x2D,
+        0x30, 0x30,
           0x02, 0x01, 0x02,
-          0x63, 0x28,
+          0x63, 0x2B,
             0x04, 0x04, 0x64, 0x63, 0x3D, 0x78,
             0x0A, 0x01, 0x02,
             0x0A, 0x01, 0x00,
-            0x02, 0x01, 0x00,
-            0x02, 0x01, 0x00,
+            0x02, 0x03, 0x01, 0x86, 0xA0,
+            0x02, 0x02, 0x01, 0x2C,
             0x01, 0x01, 0x00,
             0x87, 0x0B, 0x6F, 0x62, 0x6A, 0x65, 0x63, 0x74,
                         0x43, 0x6C, 0x61, 0x73, 0x73,

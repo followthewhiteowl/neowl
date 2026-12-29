@@ -2917,6 +2917,489 @@ static const OwlSignature sig_agenda_plage_sel[] = {
     {0}
 };
 
+/* Champ Planning — ressources (lot 1, ). */
+static const OwlParam p_planning_ajoute_res[] = {
+    {"planning",  "tout",   "Le Champ Planning cible (référence ou nom)"},
+    {"ressource", "chaîne", "Nom de la ressource à ajouter (salle, employé, machine...)"},
+    {"image",     "chaîne", "Image d'en-tête optionnelle de la ressource (exploitée au rendu)"},
+    {0}
+};
+static const OwlSignature sig_planning_ajoute_res[] = {
+    {2, p_planning_ajoute_res, "entier", "Indice de la ressource ajoutée (1 pour le premier ajout)"},
+    {3, p_planning_ajoute_res, "entier", "Indice de la ressource ajoutée (1 pour le premier ajout)"},
+    {0}
+};
+static const OwlParam p_planning_supprime_res[] = {
+    {"planning",  "tout",   "Le Champ Planning cible (référence ou nom)"},
+    {"ressource", "chaîne", "Nom de la ressource à retirer"},
+    {0}
+};
+static const OwlSignature sig_planning_supprime_res[] = {
+    {2, p_planning_supprime_res, "booléen", "Vrai si une ressource a été retirée, Faux sinon"},
+    {0}
+};
+static const OwlParam p_planning_supprime_tout[] = {
+    {"planning", "tout", "Le Champ Planning cible (référence ou nom)"},
+    {0}
+};
+static const OwlSignature sig_planning_supprime_tout[] = {
+    {1, p_planning_supprime_tout, "rien", ""},
+    {0}
+};
+static const OwlParam p_planning_position_res[] = {
+    {"planning",  "tout",   "Le Champ Planning cible (référence ou nom)"},
+    {"ressource", "chaîne", "Ressource à amener en première position visible (écriture)"},
+    {0}
+};
+static const OwlSignature sig_planning_position_res[] = {
+    {1, p_planning_position_res, "chaîne", "Nom de la première ressource visible (chaîne vide si aucune)"},
+    {2, p_planning_position_res, "chaîne", "Nom de la première ressource visible après positionnement"},
+    {0}
+};
+/* Champ Planning — rendez-vous (lot 1, ). */
+static const OwlParam p_planning_ajoute_rdv_court[] = {
+    {"planning",  "tout",   "Le Champ Planning cible (référence ou nom)"},
+    {"ressource", "chaîne", "Ressource du rendez-vous (auto-créée si absente du champ)"},
+    {"titre",     "chaîne", "Titre du rendez-vous"},
+    {"dateDébut", "chaîne", "Début du rendez-vous, au format « AAAAMMJJHHMMSS »"},
+    {"dateFin",   "chaîne", "Fin du rendez-vous, au format « AAAAMMJJHHMMSS » (optionnelle)"},
+    {"catégorie", "chaîne", "Catégorie du rendez-vous (optionnelle)"},
+    {0}
+};
+static const OwlParam p_planning_ajoute_rdv_objet[] = {
+    {"planning",   "tout",       "Le Champ Planning cible (référence ou nom)"},
+    {"rendezVous", "RendezVous", "Le rendez-vous à ajouter (ajouté par copie ; sa ressource est lue sur ..Ressource)"},
+    {0}
+};
+static const OwlSignature sig_planning_ajoute_rdv[] = {
+    {2, p_planning_ajoute_rdv_objet, "entier", "Indice du rendez-vous ajouté (1 pour le premier ajout)"},
+    {4, p_planning_ajoute_rdv_court, "entier", "Indice du rendez-vous ajouté (1 pour le premier ajout)"},
+    {5, p_planning_ajoute_rdv_court, "entier", "Indice du rendez-vous ajouté (1 pour le premier ajout)"},
+    {6, p_planning_ajoute_rdv_court, "entier", "Indice du rendez-vous ajouté (1 pour le premier ajout)"},
+    {0}
+};
+static const OwlParam p_planning_supprime_rdv[] = {
+    {"planning", "tout",   "Le Champ Planning cible (référence ou nom)"},
+    {"indice",   "entier", "Indice (base 1) du rendez-vous à retirer ; hors bornes = sans effet"},
+    {0}
+};
+static const OwlSignature sig_planning_supprime_rdv[] = {
+    {2, p_planning_supprime_rdv, "rien", ""},
+    {0}
+};
+static const OwlParam p_planning_liste_rdv[] = {
+    {"planning",  "tout",   "Le Champ Planning cible (référence ou nom)"},
+    {"ressource", "chaîne", "Ressource filtrée ; chaîne vide = toutes les ressources"},
+    {"début",     "chaîne", "Début de la période, au format « AAAAMMJJHHMMSS » (borne incluse)"},
+    {"fin",       "chaîne", "Fin de la période, au format « AAAAMMJJHHMMSS » (borne exclue)"},
+    {0}
+};
+static const OwlSignature sig_planning_liste_rdv[] = {
+    {1, p_planning_liste_rdv, "tableau", "Tous les rendez-vous du champ"},
+    {2, p_planning_liste_rdv, "tableau", "Rendez-vous de la ressource demandée"},
+    {4, p_planning_liste_rdv, "tableau", "Rendez-vous de la ressource et de la période demandées"},
+    {0}
+};
+static const OwlParam p_debug_planning_res[] = {
+    {"planning", "tout", "Le Champ Planning dont on lit la liste ordonnée des ressources."},
+    {0}
+};
+static const OwlSignature sig_debug_planning_res[] = {
+    {1, p_debug_planning_res, "chaine", "Noms des ressources dans l'ordre, séparés par « | » (vide si aucune)"},
+    {0}
+};
+
+/* Champ Planning — rendu multi-ressources (lot 2, ). */
+static const OwlParam p_debug_planning_lanes[] = {
+    {"planning", "tout", "Le Champ Planning dont on lit les lanes réellement rendues."},
+    {0}
+};
+static const OwlSignature sig_debug_planning_lanes[] = {
+    {1, p_debug_planning_lanes, "chaine", "Noms des lanes rendues dans l'ordre, séparés par « | » (vide si aucune)"},
+    {0}
+};
+static const OwlParam p_debug_planning_card_lane[] = {
+    {"planning", "tout",   "Le Champ Planning dont on lit le rendu."},
+    {"indiceRdv", "entier", "Indice du rendez-vous (1-based, ordre du store)."},
+    {0}
+};
+static const OwlSignature sig_debug_planning_card_lane[] = {
+    {2, p_debug_planning_card_lane, "chaine", "Nom de la lane où la carte du rendez-vous est rendue (vide si hors plage ou non rendue)"},
+    {0}
+};
+static const OwlParam p_debug_planning_lane_axe[] = {
+    {"planning", "tout",    "Le Champ Planning dont on lit le rendu."},
+    {"indiceLane", "entier", "Indice de la lane (1-based)."},
+    {0}
+};
+static const OwlSignature sig_debug_planning_lane_axe[] = {
+    {2, p_debug_planning_lane_axe, "chaine", "Descripteur d'axe temps de la lane : debut=AAAAMMJJ|jours=N (vide si hors plage)"},
+    {0}
+};
+static const OwlParam p_debug_planning_lane_count[] = {
+    {"planning", "tout",    "Le Champ Planning dont on lit le rendu."},
+    {"indiceLane", "entier", "Indice de la lane (1-based)."},
+    {0}
+};
+static const OwlSignature sig_debug_planning_lane_count[] = {
+    {2, p_debug_planning_lane_count, "entier", "Nombre de rendez-vous de la lane comptes dans la periode visible (-1 si hors plage)"},
+    {0}
+};
+static const OwlParam p_debug_planning_mois_cellule[] = {
+    {"planning", "tout",    "Le Champ Planning dont on lit le rendu."},
+    {"indiceLane", "entier", "Indice de la lane (1-based)."},
+    {"jourDuMois", "entier", "Jour du mois (1..31)."},
+    {0}
+};
+static const OwlSignature sig_debug_planning_mois_cellule[] = {
+    {3, p_debug_planning_mois_cellule, "chaine", "Contenu rendu d'une cellule de la vue mois : total=T|visible=V|plus=P (vide hors plage ou hors vue mois)"},
+    {0}
+};
+static const OwlParam p_debug_planning_card_box[] = {
+    {"planning", "tout",    "Le Champ Planning dont on lit le rendu."},
+    {"indiceRdv", "entier", "Indice du rendez-vous (1-based, ordre du store)."},
+    {0}
+};
+static const OwlSignature sig_debug_planning_card_box[] = {
+    {2, p_debug_planning_card_box, "chaine", "Placement horizontal de la carte : lane=L|x0=P|x1=Q en pour-mille de la plage visible (vide si hors plage ou non rendue)"},
+    {0}
+};
+static const OwlParam p_debug_planning_band_allday[] = {
+    {"planning",   "tout",   "Le Champ Planning dont on lit le rendu."},
+    {"indiceLane", "entier", "Indice de la lane (1-based)."},
+    {0}
+};
+static const OwlSignature sig_debug_planning_band_allday[] = {
+    {2, p_debug_planning_band_allday, "chaine", "Contenu de la sous-bande journee entiere de la lane : n=N|overflow=K|ids=... (vide hors plage)"},
+    {0}
+};
+static const OwlParam p_debug_planning_pixel_grille[] = {
+    {"planning", "tout",   "Le Champ Planning dont on echantillonne le rendu."},
+    {"xPm",      "entier", "Position horizontale en pour-mille de la grille partagee."},
+    {"yPm",      "entier", "Position verticale en pour-mille de la grille partagee."},
+    {0}
+};
+static const OwlSignature sig_debug_planning_pixel_grille[] = {
+    {3, p_debug_planning_pixel_grille, "entier", "Entier couleur reellement peint a la position (-1 en headless / hors image)"},
+    {0}
+};
+static const OwlParam p_debug_planning_aimante[] = {
+    {"planning",   "tout",   "Le Champ Planning dont on applique l'aimantation du widget monte."},
+    {"minuteBrute","entier", "Minute-du-jour brute a aimanter au pas de deplacement."},
+    {0}
+};
+static const OwlSignature sig_debug_planning_aimante[] = {
+    {2, p_debug_planning_aimante, "entier", "Minute-du-jour aimantee au pas de deplacement effectif (-1 si widget NULL)"},
+    {0}
+};
+static const OwlParam p_debug_planning_resultat_deplacement[] = {
+    {"planning",    "tout",   "Le Champ Planning dont on simule le deplacement d'une carte."},
+    {"indiceRdv",   "entier", "Indice du rendez-vous (1-based, ordre du store)."},
+    {"pressXPm",    "entier", "Saisie horizontale, en pour-mille de la largeur de la carte (<= 50 bord gauche, >= 950 bord droit = redimensionnement)."},
+    {"pressYPm",    "entier", "Saisie verticale, en pour-mille de la hauteur de la ligne de ressource."},
+    {"releaseXPm",  "entier", "Relachement horizontal, en pour-mille de la largeur de la carte."},
+    {"releaseYPm",  "entier", "Relachement vertical, en pour-mille de la hauteur de la ligne de ressource."},
+    {0}
+};
+static const OwlSignature sig_debug_planning_resultat_deplacement[] = {
+    {6, p_debug_planning_resultat_deplacement, "chaine", "Descripteur ressource|debutKey|finKey de la position candidate (vide si hors plage ou non rendue)"},
+    {0}
+};
+static const OwlParam p_debug_planning_applique_deplacement[] = {
+    {"planning",    "tout",   "Le Champ Planning dont on applique le deplacement d'une carte."},
+    {"indiceRdv",   "entier", "Indice du rendez-vous (1-based, ordre du store)."},
+    {"pressXPm",    "entier", "Saisie horizontale, en pour-mille de la largeur de la carte (<= 50 bord gauche, >= 950 bord droit = redimensionnement)."},
+    {"pressYPm",    "entier", "Saisie verticale, en pour-mille de la hauteur de la ligne de ressource."},
+    {"releaseXPm",  "entier", "Relachement horizontal, en pour-mille de la largeur de la carte."},
+    {"releaseYPm",  "entier", "Relachement vertical, en pour-mille de la hauteur de la ligne de ressource."},
+    {0}
+};
+static const OwlSignature sig_debug_planning_applique_deplacement[] = {
+    {6, p_debug_planning_applique_deplacement, "chaine", "Descripteur ressource|debutKey|finKey applique (vide si hors plage ou non rendue)"},
+    {0}
+};
+static const OwlParam p_debug_planning_mois_resultat_deplacement[] = {
+    {"planning",  "tout",   "Le Champ Planning (en vue mois) dont on simule le deplacement cellulaire d'une carte."},
+    {"indiceRdv", "entier", "Indice du rendez-vous (1-based, ordre du store)."},
+    {"cibleXPm",  "entier", "Colonne-jour cible, en pour-mille de la largeur des jours de la grille mois."},
+    {"cibleYPm",  "entier", "Ligne-ressource cible, en pour-mille de la hauteur des ressources de la grille mois."},
+    {0}
+};
+static const OwlSignature sig_debug_planning_mois_resultat_deplacement[] = {
+    {4, p_debug_planning_mois_resultat_deplacement, "chaine", "Descripteur ressource|debutKey|finKey de la position candidate (vide hors vue mois / plage / non rendue)"},
+    {0}
+};
+static const OwlParam p_debug_planning_mois_applique_deplacement[] = {
+    {"planning",  "tout",   "Le Champ Planning (en vue mois) dont on applique le deplacement cellulaire d'une carte."},
+    {"indiceRdv", "entier", "Indice du rendez-vous (1-based, ordre du store)."},
+    {"cibleXPm",  "entier", "Colonne-jour cible, en pour-mille de la largeur des jours de la grille mois."},
+    {"cibleYPm",  "entier", "Ligne-ressource cible, en pour-mille de la hauteur des ressources de la grille mois."},
+    {0}
+};
+static const OwlSignature sig_debug_planning_mois_applique_deplacement[] = {
+    {4, p_debug_planning_mois_applique_deplacement, "chaine", "Descripteur ressource|debutKey|finKey applique (vide hors vue mois / plage / non rendue)"},
+    {0}
+};
+static const OwlParam p_debug_planning_applique_edition[] = {
+    {"planning", "tout",   "Le Champ Planning dont on simule le double-clic d'edition."},
+    {"xPm",      "entier", "Position horizontale, en pour-mille de la grille partagee (axe temps / jours)."},
+    {"yPm",      "entier", "Position verticale, en pour-mille de la hauteur du champ (lignes de ressource)."},
+    {0}
+};
+static const OwlSignature sig_debug_planning_applique_edition[] = {
+    {3, p_debug_planning_applique_edition, "chaine", "Identite du rendez-vous double-clique (vide si aucune carte sous le point)"},
+    {0}
+};
+static const OwlParam p_debug_planning_applique_creation[] = {
+    {"planning",   "tout",   "Le Champ Planning dont on simule la creation sur plage vide (vue jour/semaine)."},
+    {"pressXPm",   "entier", "Saisie horizontale, en pour-mille de la grille partagee (axe temps)."},
+    {"pressYPm",   "entier", "Saisie verticale, en pour-mille de la hauteur du champ : designe la lane (ressource)."},
+    {"releaseXPm", "entier", "Relachement horizontal, en pour-mille de la grille partagee (axe temps)."},
+    {"releaseYPm", "entier", "Relachement vertical, en pour-mille de la hauteur du champ."},
+    {0}
+};
+static const OwlSignature sig_debug_planning_applique_creation[] = {
+    {5, p_debug_planning_applique_creation, "chaine", "Descripteur ressource|debutKey|finKey applique (vide sans lane)"},
+    {0}
+};
+static const OwlParam p_debug_planning_mois_applique_creation[] = {
+    {"planning", "tout",   "Le Champ Planning (en vue mois) dont on simule la creation sur cellule vide."},
+    {"cibleXPm", "entier", "Colonne-jour cible, en pour-mille de la largeur des jours de la grille mois."},
+    {"cibleYPm", "entier", "Ligne-ressource cible, en pour-mille de la hauteur des ressources de la grille mois."},
+    {0}
+};
+static const OwlSignature sig_debug_planning_mois_applique_creation[] = {
+    {3, p_debug_planning_mois_applique_creation, "chaine", "Descripteur ressource|debutKey|finKey applique (vide hors vue mois / grille)"},
+    {0}
+};
+
+/* Champ Planning — navigation & periode (lot 3, ). */
+static const OwlParam p_planning_change_mode[] = {
+    {"planning", "tout",   "Le Champ Planning cible (référence ou nom)"},
+    {"mode",     "entier", "Plage temporelle affichée : plnModeJournée, plnModeSemaine, plnModeMois, plnModeNbJourPersonnalisé ou plnModeSelonRdv"},
+    {"nombreDeJours", "entier", "Nombre de jours affichés (plnModeSemaine : 5 ou 7, ou plnModeNbJourPersonnalisé) ; ignoré pour les autres modes"},
+    {0}
+};
+static const OwlSignature sig_planning_change_mode[] = {
+    {2, p_planning_change_mode, "rien", ""},
+    {3, p_planning_change_mode, "rien", ""},
+    {0}
+};
+static const OwlParam p_planning_mode[] = {
+    {"planning", "tout", "Le Champ Planning cible (référence ou nom)"},
+    {0}
+};
+static const OwlSignature sig_planning_mode[] = {
+    {1, p_planning_mode, "entier", "Mode de vue courant (constante plnMode*)"},
+    {0}
+};
+static const OwlParam p_planning_position_set[] = {
+    {"planning", "tout", "Le Champ Planning cible (référence ou nom)"},
+    {"date",     "tout", "Date à afficher (objet Date ou chaîne « AAAAMMJJ »)"},
+    {0}
+};
+static const OwlParam p_planning_position_lire[] = {
+    {"planning", "tout", "Le Champ Planning cible (référence ou nom)"},
+    {0}
+};
+static const OwlSignature sig_planning_position[] = {
+    {2, p_planning_position_set,  "rien", ""},
+    {1, p_planning_position_lire, "date", "Premier jour de la plage affichée (date posée en vue jour, lundi en vue semaine, 1er du mois en vue mois)"},
+    {0}
+};
+static const OwlParam p_planning_position_dateheure[] = {
+    {"planning",  "tout", "Le Champ Planning cible (référence ou nom)"},
+    {"dateheure", "tout", "Dateheure à afficher (objet DateHeure, objet Date, ou chaîne « AAAAMMJJ » / « AAAAMMJJHHMMSS »)"},
+    {0}
+};
+static const OwlSignature sig_planning_position_dateheure[] = {
+    {2, p_planning_position_dateheure, "rien", ""},
+    {0}
+};
+static const OwlMethodBinding MB_Planning_PositionDateHeure[] = {
+    {"ChampPlanning", "PositionDateHeure", 2},
+    {"ChampPlanning", "PositionDateTime", 2},
+    {NULL, NULL, 0}
+};
+static const OwlParam p_planning_periode[] = {
+    {"planning", "tout", "Le Champ Planning cible (référence ou nom)"},
+    {0}
+};
+static const OwlSignature sig_planning_periode[] = {
+    {1, p_planning_periode, "rien", ""},
+    {0}
+};
+static const OwlParam p_planning_date_visible[] = {
+    {"planning", "tout",    "Le Champ Planning cible (référence ou nom)"},
+    {"date",     "tout",    "Jour concerné (objet Date ou chaîne « AAAAMMJJ »)"},
+    {"visible",  "booléen", "Vrai pour rendre le jour visible, Faux pour le masquer"},
+    {0}
+};
+static const OwlSignature sig_planning_date_visible[] = {
+    {2, p_planning_date_visible, "booléen", "Vrai si le jour est visible, Faux s'il est masqué"},
+    {3, p_planning_date_visible, "rien", ""},
+    {0}
+};
+static const OwlParam p_planning_heure_affichee[] = {
+    {"planning",   "tout",   "Le Champ Planning cible (référence ou nom)"},
+    {"heureDébut", "chaîne", "Heure de début de la plage visible, au format « HHMM » ou « HH »"},
+    {"heureFin",   "chaîne", "Heure de fin de la plage visible, au format « HHMM » ou « HH »"},
+    {0}
+};
+static const OwlSignature sig_planning_heure_affichee[] = {
+    {1, p_planning_heure_affichee, "rien", ""},
+    {3, p_planning_heure_affichee, "rien", ""},
+    {0}
+};
+/* Champ Planning — heures ouvrables & couleur de fond (lot 4, ). */
+static const OwlParam p_planning_heure_ouvrable[] = {
+    {"planning",       "tout",   "Le Champ Planning cible (référence ou nom)"},
+    {"heureDébutMatin","chaîne", "Heure de début de matinée, au format « HHMM »"},
+    {"heureFinMatin",  "chaîne", "Heure de fin de matinée, au format « HHMM »"},
+    {"heureDébutAM",   "chaîne", "Heure de début d'après-midi, au format « HHMM » (vide pour aucune plage d'après-midi)"},
+    {"heureFinAM",     "chaîne", "Heure de fin d'après-midi, au format « HHMM » (vide pour aucune plage d'après-midi)"},
+    {"jourSemaine",    "entier", "Jour de la semaine concerné (1 à 7) ; omis ou 0 = tous les jours"},
+    {0}
+};
+static const OwlSignature sig_planning_heure_ouvrable[] = {
+    {3, p_planning_heure_ouvrable, "rien", ""},
+    {4, p_planning_heure_ouvrable, "rien", ""},
+    {5, p_planning_heure_ouvrable, "rien", ""},
+    {6, p_planning_heure_ouvrable, "rien", ""},
+    {0}
+};
+static const OwlParam p_planning_heure_ouvrable_res[] = {
+    {"planning",       "tout",   "Le Champ Planning cible (référence ou nom)"},
+    {"ressource",      "chaîne", "Nom de la ressource concernée"},
+    {"heureDébutMatin","chaîne", "Heure de début de matinée, au format « HHMM »"},
+    {"heureFinMatin",  "chaîne", "Heure de fin de matinée, au format « HHMM »"},
+    {"heureDébutAM",   "chaîne", "Heure de début d'après-midi, au format « HHMM » (vide pour aucune plage d'après-midi)"},
+    {"heureFinAM",     "chaîne", "Heure de fin d'après-midi, au format « HHMM » (vide pour aucune plage d'après-midi)"},
+    {"jourSemaine",    "entier", "Jour de la semaine concerné (1 à 7) ; omis ou 0 = tous les jours"},
+    {0}
+};
+static const OwlSignature sig_planning_heure_ouvrable_res[] = {
+    {4, p_planning_heure_ouvrable_res, "rien", ""},
+    {5, p_planning_heure_ouvrable_res, "rien", ""},
+    {6, p_planning_heure_ouvrable_res, "rien", ""},
+    {7, p_planning_heure_ouvrable_res, "rien", ""},
+    {0}
+};
+static const OwlParam p_planning_couleur_fond[] = {
+    {"planning",   "tout",   "Le Champ Planning cible (référence ou nom)"},
+    {"heureDébut", "chaîne", "Heure de début de la plage, au format « HHMM »"},
+    {"heureFin",   "chaîne", "Heure de fin de la plage, au format « HHMM »"},
+    {"ressource",  "chaîne", "Nom de la ressource concernée (chaîne vide = toutes les ressources)"},
+    {"couleur",    "entier", "Couleur de fond appliquée à la plage"},
+    {0}
+};
+static const OwlSignature sig_planning_couleur_fond[] = {
+    {5, p_planning_couleur_fond, "rien", ""},
+    {0}
+};
+static const OwlParam p_debug_planning_heure_ouvrable[] = {
+    {"planning",    "tout",   "Le Champ Planning cible (référence ou nom)"},
+    {"ressource",   "chaîne", "Nom de la ressource interrogée (chaîne vide = ignorer le réglage par ressource)"},
+    {"jourSemaine", "entier", "Jour de la semaine interrogé (1 à 7)"},
+    {0}
+};
+static const OwlSignature sig_debug_planning_heure_ouvrable[] = {
+    {3, p_debug_planning_heure_ouvrable, "chaine", "Plage effective résolue « HHMM-HHMM » ou « HHMM-HHMM|HHMM-HHMM » (vide si aucune)"},
+    {0}
+};
+/* Champ Planning — sélection + hit-test InfoXY (lot 5, ). */
+static const OwlParam p_planning_select_plus[] = {
+    {"planning", "tout", "Le Champ Planning cible (référence ou nom)"},
+    {"rendezVous", "tout", "Rendez-vous à sélectionner : indice (base 1) ou variable RendezVous ; introuvable = sans effet"},
+    {0}
+};
+static const OwlSignature sig_planning_select_plus[] = {
+    {2, p_planning_select_plus, "rien", ""},
+    {0}
+};
+static const OwlParam p_planning_select_moins[] = {
+    {"planning", "tout", "Le Champ Planning cible (référence ou nom)"},
+    {"rendezVous", "tout", "Rendez-vous à désélectionner : indice (base 1) ou variable RendezVous ; omis, vide la sélection courante"},
+    {0}
+};
+static const OwlSignature sig_planning_select_moins[] = {
+    {1, p_planning_select_moins, "rien", ""},
+    {2, p_planning_select_moins, "rien", ""},
+    {0}
+};
+static const OwlParam p_planning_info_xy[] = {
+    {"planning", "tout", "Le Champ Planning cible (référence ou nom)"},
+    {"typeInformation", "entier", "Information demandée : plnDateHeure (date-heure à la position), plnRendezVous (indice du rendez-vous à la position) ou plnRessource (ressource de la ligne), combinable avec plnOrigineÉcran"},
+    {"x", "entier", "Coordonnée X en pixels à analyser (relative au champ sauf plnOrigineÉcran)"},
+    {"y", "entier", "Coordonnée Y en pixels à analyser (relative au champ sauf plnOrigineÉcran)"},
+    {0}
+};
+static const OwlSignature sig_planning_info_xy[] = {
+    {4, p_planning_info_xy, "tout", "Date-heure (plnDateHeure, chaîne vide si aucune), indice entier du rendez-vous (plnRendezVous, -1 si aucun) ou nom de ressource (plnRessource, chaîne vide si aucune)"},
+    {0}
+};
+static const OwlParam p_planning_plage_sel[] = {
+    {"planning", "tout", "Le Champ Planning cible (référence ou nom)"},
+    {"borne", "entier", "Borne lue : plnDateDébut (défaut) ou plnDateFin"},
+    {0}
+};
+static const OwlSignature sig_planning_plage_sel[] = {
+    {1, p_planning_plage_sel, "dateheure", "Date-heure de début de la plage horaire sélectionnée (Null si aucune sélection)"},
+    {2, p_planning_plage_sel, "dateheure", "Date-heure de la borne demandée de la plage horaire sélectionnée (Null si aucune sélection)"},
+    {0}
+};
+static const OwlParam p_debug_planning_selection[] = {
+    {"planning", "tout", "Le Champ Planning dont on lit la sélection courante."},
+    {0}
+};
+static const OwlSignature sig_debug_planning_selection[] = {
+    {1, p_debug_planning_selection, "chaine", "Indice (base 1) du rendez-vous sélectionné, ou vide si aucun"},
+    {0}
+};
+static const OwlParam p_debug_planning_info_xy[] = {
+    {"planning", "tout", "Le Champ Planning monté interrogé."},
+    {"typeInformation", "entier", "Information demandée (constante pln*)."},
+    {"xPourMille", "entier", "Position horizontale en pour-mille de la plage horaire visible."},
+    {"yPourMille", "entier", "Position verticale en pour-mille de la hauteur du champ."},
+    {0}
+};
+static const OwlSignature sig_debug_planning_info_xy[] = {
+    {4, p_debug_planning_info_xy, "tout", "Indice 1-based (plnRendezVous, -1 si aucun), nom de ressource (plnRessource) ou clé date-heure (plnDateHeure), vide si hors plage"},
+    {0}
+};
+static const OwlParam p_debug_planning_hit_id[] = {
+    {"planning", "tout", "Le Champ Planning monté interrogé."},
+    {"xPourMille", "entier", "Position horizontale en pour-mille de la plage horaire visible."},
+    {"yPourMille", "entier", "Position verticale en pour-mille de la hauteur du champ."},
+    {0}
+};
+static const OwlSignature sig_debug_planning_hit_id[] = {
+    {3, p_debug_planning_hit_id, "chaine", "Identité du rendez-vous dont la carte couvre la position, vide hors de toute carte"},
+    {0}
+};
+static const OwlParam p_debug_planning_mois_hit_id[] = {
+    {"planning", "tout", "Le Champ Planning monté interrogé (en vue mois)."},
+    {"xPourMille", "entier", "Position horizontale en pour-mille de la largeur de la grille des jours."},
+    {"yPourMille", "entier", "Position verticale en pour-mille de la hauteur de la grille des ressources."},
+    {0}
+};
+static const OwlSignature sig_debug_planning_mois_hit_id[] = {
+    {3, p_debug_planning_mois_hit_id, "chaine", "Identité du rendez-vous dont le bloc de la vue mois couvre la position, vide hors de tout bloc"},
+    {0}
+};
+/*  — __DebugPlanningClicNavigation(champ, sens) : simule un clic sur la
+ * fleche de navigation peinte (sens<0 precedente, sens>0 suivante), descripteur
+ * debut=AAAAMMJJ|jours=N de la plage resultante (test-only). */
+static const OwlParam p_debug_planning_clic_navigation[] = {
+    {"planning", "tout",   "Champ Planning dont on clique une fleche de navigation."},
+    {"sens",     "entier", "Sens de navigation : valeur negative = periode precedente, positive = suivante."},
+    {0}
+};
+static const OwlSignature sig_debug_planning_clic_navigation[] = {
+    {2, p_debug_planning_clic_navigation, "chaine", "Descripteur debut=AAAAMMJJ|jours=N de la plage après le clic"},
+    {0}
+};
+
 static OwlNativeDef DEFS[] = {
     { .canonical="Info",          .nameEN="Info",
       .category="UI", .descFR="Boite d'information modale.",
@@ -3281,6 +3764,121 @@ static OwlNativeDef DEFS[] = {
       .descFR="Simule un clic sur la fleche de navigation peinte du widget agenda monte (sens negatif = periode precedente, positif = suivante) et retourne la plage visible resultante debut=AAAAMMJJ|jours=N (API interne de test).",
       .descEN="Simulates a click on the painted navigation arrow of the mounted organizer widget (negative = previous period, positive = next) and returns the resulting visible range debut=AAAAMMJJ|jours=N (internal test API).",
       .signatures=sig_debug_agenda_clic_navigation },
+    { .canonical="__DebugPlanningRessources", .canonicalAscii="__DebugPlanningRessources",
+      .nameEN="__DebugSchedulerResources", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Liste ordonnee des noms de ressources d'un Champ Planning, jointe par « | » (chaine vide si aucune) (API interne de test).",
+      .descEN="Ordered list of resource names of a Scheduler field, joined by « | » (empty string if none) (internal test API).",
+      .signatures=sig_debug_planning_res },
+    { .canonical="__DebugPlanningLanes", .canonicalAscii="__DebugPlanningLanes",
+      .nameEN="__DebugSchedulerLanes", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Noms des lanes reellement rendues d'un Champ Planning monte (une par ressource, ordre preserve), jointes par « | » (chaine vide si aucune). Lit le widget, pas le store (API interne de test).",
+      .descEN="Names of the lanes actually rendered by a mounted Scheduler field (one per resource, order preserved), joined by « | » (empty string if none). Reads the widget, not the store (internal test API).",
+      .signatures=sig_debug_planning_lanes },
+    { .canonical="__DebugPlanningCardLane", .canonicalAscii="__DebugPlanningCardLane",
+      .nameEN="__DebugSchedulerCardLane", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Nom de la lane (ressource) ou la carte du rendez-vous d'indice donne (1-based, ordre du store) est rendue dans un Champ Planning monte ; chaine vide si l'indice est hors plage ou la carte non rendue. Lit le widget (API interne de test).",
+      .descEN="Name of the lane (resource) where the card of the appointment at the given index (1-based, store order) is rendered in a mounted Scheduler field; empty string if the index is out of range or the card is not rendered. Reads the widget (internal test API).",
+      .signatures=sig_debug_planning_card_lane },
+    { .canonical="__DebugPlanningLaneAxe", .canonicalAscii="__DebugPlanningLaneAxe",
+      .nameEN="__DebugSchedulerLaneAxis", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Descripteur d'axe temps de la lane d'indice donne (1-based) d'un Champ Planning monte, au format debut=AAAAMMJJ|jours=N ; chaine vide si l'indice est hors plage. Lit le widget, pas le store (API interne de test).",
+      .descEN="Time-axis descriptor of the lane at the given index (1-based) of a mounted Scheduler field, formatted debut=AAAAMMJJ|jours=N; empty string if the index is out of range. Reads the widget, not the store (internal test API).",
+      .signatures=sig_debug_planning_lane_axe },
+    { .canonical="__DebugPlanningLaneCompte", .canonicalAscii="__DebugPlanningLaneCompte",
+      .nameEN="__DebugSchedulerLaneCount", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Nombre de rendez-vous comptes dans le sous-titre « N rendez-vous » de la lane d'indice donne (1-based) d'un Champ Planning monte, soit ceux de la periode temporelle reellement visible (jour, semaine ou mois selon la vue) ; -1 si l'indice est hors plage. Lit le widget, pas le store (API interne de test).",
+      .descEN="Number of appointments counted in the « N appointments » subtitle of the lane at the given index (1-based) of a mounted Scheduler field, i.e. those in the actually visible time period (day, week or month depending on the view); -1 if the index is out of range. Reads the widget, not the store (internal test API).",
+      .signatures=sig_debug_planning_lane_count },
+    { .canonical="__DebugPlanningMoisCellule", .canonicalAscii="__DebugPlanningMoisCellule",
+      .nameEN="__DebugSchedulerMonthCell", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Contenu rendu d'une cellule de la vue mois d'un Champ Planning monte (ligne d'indice donne 1-based, jour du mois 1..31), au format total=T|visible=V|plus=P ou T est le nombre de rendez-vous du jour pour la ressource, V le nombre de blocs effectivement peints et P le nombre masque par le badge « +P » ; chaine vide si l'indice est hors plage ou le champ n'est pas en vue mois. Lit le widget, pas le store (API interne de test).",
+      .descEN="Rendered content of a cell of the month view of a mounted Scheduler field (row at the given index 1-based, day of month 1..31), formatted total=T|visible=V|plus=P where T is the number of that day's appointments for the resource, V the number of blocks actually painted and P the number hidden behind the « +P » badge; empty string if the index is out of range or the field is not in month view. Reads the widget, not the store (internal test API).",
+      .signatures=sig_debug_planning_mois_cellule },
+    { .canonical="__DebugPlanningCardBox", .canonicalAscii="__DebugPlanningCardBox",
+      .nameEN="__DebugSchedulerCardBox", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Placement HORIZONTAL de la carte du rendez-vous d'indice donne (1-based, ordre du store) dans un Champ Planning monte, au format lane=L|x0=P|x1=Q ou L est l'indice de ligne (ressource) et P, Q les positions de debut et de fin en pour-mille de la plage horaire visible ; chaine vide si l'indice est hors plage ou la carte non rendue. Lit le widget, pas le store (API interne de test).",
+      .descEN="HORIZONTAL placement of the card of the appointment at the given index (1-based, store order) in a mounted Scheduler field, formatted lane=L|x0=P|x1=Q where L is the row (resource) index and P, Q are the start and end positions in per-mille of the visible time range; empty string if the index is out of range or the card is not rendered. Reads the widget, not the store (internal test API).",
+      .signatures=sig_debug_planning_card_box },
+    { .canonical="__DebugPlanningBandeAllDay", .canonicalAscii="__DebugPlanningBandeAllDay",
+      .nameEN="__DebugSchedulerAllDayBand", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Contenu de la sous-bande journee entiere en tete de la lane d'indice donne (1-based) d'un Champ Planning monte, au format n=N|overflow=K|ids=... ou N est le nombre de rendez-vous journee entiere de la lane visibles dans la bande, K le nombre masque au-dela des voies affichees (badge « +K ») et ids leurs identites separees par des virgules en ordre de store ; chaine vide si l'indice est hors plage. Lit le widget, pas le store (API interne de test).",
+      .descEN="Content of the all-day sub-band at the head of the lane at the given index (1-based) of a mounted Scheduler field, formatted n=N|overflow=K|ids=... where N is the number of all-day appointments of the lane visible in the band, K the number hidden beyond the displayed rows (« +K » badge) and ids their comma-separated identities in store order; empty string if the index is out of range. Reads the widget, not the store (internal test API).",
+      .signatures=sig_debug_planning_band_allday },
+    { .canonical="__DebugPlanningPixelGrille", .canonicalAscii="__DebugPlanningPixelGrille",
+      .nameEN="__DebugSchedulerGridPixel", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Couleur reellement peinte a une position de la grille partagee d'un Champ Planning monte (xPm, yPm en pour-mille de la grille), echantillonnee sur un grab offscreen : fond de carte surchargeable, shading des heures ouvrables. Entier couleur, -1 en headless ou hors de l'image. Lit le widget, pas le store (API interne de test).",
+      .descEN="Color actually painted at a position of the shared grid of a mounted Scheduler field (xPm, yPm in per-mille of the grid), sampled on an offscreen grab: overridable card background, working-hours shading. Color integer, -1 in headless or outside the image. Reads the widget, not the store (internal test API).",
+      .signatures=sig_debug_planning_pixel_grille },
+    { .canonical="__DebugPlanningAimante", .canonicalAscii="__DebugPlanningAimante",
+      .nameEN="__DebugSchedulerSnap", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Aimantation EFFECTIVE du debut (pas de deplacement) du widget Planning monte appliquee a une minute-du-jour brute : verrouille que la granularite posee par propriete pilote bien le pas. Entier minute-du-jour aimante, -1 si le widget est absent. Lit le widget, pas le store (API interne de test).",
+      .descEN="Effective start snapping (movement step) of the mounted Scheduler widget applied to a raw minute-of-day: locks that the granularity set via property actually drives the step. Snapped minute-of-day integer, -1 if the widget is absent. Reads the widget, not the store (internal test API).",
+      .signatures=sig_debug_planning_aimante },
+    { .canonical="__DebugPlanningResultatDeplacement", .canonicalAscii="__DebugPlanningResultatDeplacement",
+      .nameEN="__DebugSchedulerMoveResult", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Resultat d'un deplacement ou redimensionnement simule (saisie->relachement, X/Y en pour-mille de la largeur de la carte et de la hauteur de la ligne de ressource) de la carte du rendez-vous d'indice donne (1-based, ordre du store) dans un Champ Planning monte. La saisie en X resout le geste (bord gauche/droit = redimensionnement d'une seule borne, corps = deplacement du debut et de la fin avec eventuel changement de ligne). Descripteur ressource|debutKey|finKey (cles AAAAMMJJHHMMSS), chaine vide si l'indice est hors plage ou la carte non rendue. Ne mute pas le modele, lit le widget (API interne de test).",
+      .descEN="Result of a simulated move or resize (press->release, X/Y in per-mille of the card width and of the resource row height) of the card of the appointment at the given index (1-based, store order) in a mounted Scheduler field. The X press resolves the gesture (left/right edge = resize of a single bound, body = move of both start and end with a possible row change). Descriptor resource|startKey|endKey (AAAAMMJJHHMMSS keys), empty string if the index is out of range or the card is not rendered. Does not mutate the model, reads the widget (internal test API).",
+      .signatures=sig_debug_planning_resultat_deplacement },
+    { .canonical="__DebugPlanningAppliqueDeplacement", .canonicalAscii="__DebugPlanningAppliqueDeplacement",
+      .nameEN="__DebugSchedulerApplyMove", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Applique un deplacement ou redimensionnement simule (meme math que __DebugPlanningResultatDeplacement) a la carte du rendez-vous d'indice donne (1-based, ordre du store) d'un Champ Planning monte : mute le rendez-vous (DateDebut/DateFin, et Ressource si la carte change de ligne), re-synchronise le widget et declenche surDeplacementRendezVous, sauf si le geste laisse la carte a sa position (aucune mutation ni evenement). Renvoie le descripteur ressource|debutKey|finKey applique, chaine vide si l'indice est hors plage ou la carte non rendue (API interne de test).",
+      .descEN="Applies a simulated move or resize (same math as __DebugSchedulerMoveResult) to the card of the appointment at the given index (1-based, store order) of a mounted Scheduler field: mutates the appointment (StartDate/EndDate, and Resource if the card moves to another row), re-synchronizes the widget and fires onMoveAppointment, unless the gesture leaves the card in place (no mutation nor event). Returns the applied descriptor resource|startKey|endKey, empty string if the index is out of range or the card is not rendered (internal test API).",
+      .signatures=sig_debug_planning_applique_deplacement },
+    { .canonical="__DebugPlanningMoisResultatDeplacement", .canonicalAscii="__DebugPlanningMoisResultatDeplacement",
+      .nameEN="__DebugSchedulerMonthMoveResult", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Resultat d'un deplacement cellulaire simule (vue mois) de la carte du rendez-vous d'indice donne (1-based, ordre du store) d'un Champ Planning monte vers la cellule designee par cibleXPm/cibleYPm en pour-mille de la grille mois (x = largeur des colonnes-jours, y = hauteur des lignes-ressources). Le nouveau jour est la colonne cible, l'heure-de-jour et la duree d'origine sont conservees (pas de snap horaire : la granularite est le jour), la ressource devient la ligne cible. Descripteur ressource|debutKey|finKey (cles AAAAMMJJHHMMSS), chaine vide hors vue mois, hors plage ou carte non rendue. Ne mute pas le modele, lit le widget (API interne de test).",
+      .descEN="Result of a simulated cellular move (month view) of the card of the appointment at the given index (1-based, store order) of a mounted Scheduler field towards the cell designated by cibleXPm/cibleYPm in per-mille of the month grid (x = day columns width, y = resource rows height). The new day is the target column, the time-of-day and the original duration are preserved (no time snapping: granularity is the day), the resource becomes the target row. Descriptor resource|startKey|endKey (AAAAMMJJHHMMSS keys), empty string outside month view, out of range or when the card is not rendered. Does not mutate the model, reads the widget (internal test API).",
+      .signatures=sig_debug_planning_mois_resultat_deplacement },
+    { .canonical="__DebugPlanningMoisAppliqueDeplacement", .canonicalAscii="__DebugPlanningMoisAppliqueDeplacement",
+      .nameEN="__DebugSchedulerMonthApplyMove", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Applique un deplacement cellulaire simule (meme math que __DebugPlanningMoisResultatDeplacement) a la carte du rendez-vous d'indice donne (1-based, ordre du store) d'un Champ Planning monte en vue mois : mute le rendez-vous (DateDebut/DateFin avec heure-de-jour et duree conservees, et Ressource si la cellule change de ligne), re-synchronise le widget et declenche surDeplacementRendezVous, sauf si la cellule cible egale la cellule d'origine (aucune mutation ni evenement). Renvoie le descripteur ressource|debutKey|finKey applique, chaine vide hors vue mois, hors plage ou carte non rendue (API interne de test).",
+      .descEN="Applies a simulated cellular move (same math as __DebugSchedulerMonthMoveResult) to the card of the appointment at the given index (1-based, store order) of a mounted Scheduler field in month view: mutates the appointment (StartDate/EndDate with preserved time-of-day and duration, and Resource if the cell moves to another row), re-synchronizes the widget and fires onMoveAppointment, unless the target cell equals the origin cell (no mutation nor event). Returns the applied descriptor resource|startKey|endKey, empty string outside month view, out of range or when the card is not rendered (internal test API).",
+      .signatures=sig_debug_planning_mois_applique_deplacement },
+    { .canonical="__DebugPlanningAppliqueEdition", .canonicalAscii="__DebugPlanningAppliqueEdition",
+      .nameEN="__DebugSchedulerApplyEdit", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Synthetise un double-clic au point (xPm, yPm) en pour-mille de la grille partagee d'un Champ Planning monte, passe par le hit-test de production (carte en vue jour/semaine, bloc en vue mois) et declenche surEditionRendezVous via le meme pont que la souris. Renvoie l'identite du rendez-vous double-clique, chaine vide si aucune carte ne couvre le point. Ne mute pas le modele (API interne de test).",
+      .descEN="Synthesizes a double-click at point (xPm, yPm) in per-mille of the shared grid of a mounted Scheduler field, goes through the production hit-test (card in day/week view, block in month view) and fires onEditAppointment via the same bridge as the mouse. Returns the identity of the double-clicked appointment, empty string if no card covers the point. Does not mutate the model (internal test API).",
+      .signatures=sig_debug_planning_applique_edition },
+    { .canonical="__DebugPlanningAppliqueCreation", .canonicalAscii="__DebugPlanningAppliqueCreation",
+      .nameEN="__DebugSchedulerApplyCreate", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Applique un glisser sur une plage vide (vue jour/semaine) d'un Champ Planning monte : la ressource est la lane de saisie (pressYPm), la plage l'intervalle de temps saisie->relachement sur l'axe horizontal (aimante au pas de deplacement, un clic simple cree un creneau d'un pas de granularite). Pose ..DateDebut/..DateFin et declenche surCreationRendezVous(ressource, debut, fin). Renvoie le descripteur ressource|debutKey|finKey applique, chaine vide sans lane (API interne de test).",
+      .descEN="Applies a drag over an empty range (day/week view) of a mounted Scheduler field: the resource is the press lane (pressYPm), the range is the press->release time interval on the horizontal axis (snapped to the move step, a plain click creates a one-granularity-step slot). Sets ..StartDate/..EndDate and fires onCreateAppointment(resource, start, end). Returns the applied descriptor resource|startKey|endKey, empty string without a lane (internal test API).",
+      .signatures=sig_debug_planning_applique_creation },
+    { .canonical="__DebugPlanningMoisAppliqueCreation", .canonicalAscii="__DebugPlanningMoisAppliqueCreation",
+      .nameEN="__DebugSchedulerMonthApplyCreate", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Applique un clic sur une cellule vide de la vue mois d'un Champ Planning monte : la ressource est la ligne cible (cibleYPm), le jour la colonne cible (cibleXPm), le creneau par defaut debute a l'heure de debut de plage visible (duree = un pas de granularite). Pose ..DateDebut/..DateFin et declenche surCreationRendezVous(ressource, debut, fin). Renvoie le descripteur ressource|debutKey|finKey applique, chaine vide hors vue mois ou hors grille (API interne de test).",
+      .descEN="Applies a click on an empty cell of the month view of a mounted Scheduler field: the resource is the target row (cibleYPm), the day the target column (cibleXPm), the default slot starts at the visible range start hour (duration = one granularity step). Sets ..StartDate/..EndDate and fires onCreateAppointment(resource, start, end). Returns the applied descriptor resource|startKey|endKey, empty string outside month view or off-grid (internal test API).",
+      .signatures=sig_debug_planning_mois_applique_creation },
+    { .canonical="__DebugPlanningHeureOuvrable", .canonicalAscii="__DebugPlanningHeureOuvrable",
+      .nameEN="__DebugSchedulerWorkingHour", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Plage horaire travaillee EFFECTIVE resolue d'un Champ Planning pour une ressource et un jour de semaine donnes, apres application de la priorite ressource > jour > style. Format HHMM-HHMM (une tranche) ou HHMM-HHMM|HHMM-HHMM (matin|apres-midi), chaine vide si aucune. Une ressource vide ignore le palier par ressource (API interne de test).",
+      .descEN="EFFECTIVE resolved working time range of a Scheduler field for a given resource and day of week, after applying the resource > day > style priority. Format HHMM-HHMM (one slice) or HHMM-HHMM|HHMM-HHMM (morning|afternoon), empty string if none. An empty resource ignores the per-resource tier (internal test API).",
+      .signatures=sig_debug_planning_heure_ouvrable },
+    { .canonical="__DebugPlanningSelection", .canonicalAscii="__DebugPlanningSelection",
+      .nameEN="__DebugSchedulerSelection", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Indice (base 1) du rendez-vous actuellement selectionne d'un Champ Planning (selection unique), chaine vide si aucun. Lit le store (API interne de test).",
+      .descEN="Index (1-based) of the currently selected appointment of a Scheduler field (single selection), empty string if none. Reads the store (internal test API).",
+      .signatures=sig_debug_planning_selection },
+    { .canonical="__DebugPlanningInfoXY", .canonicalAscii="__DebugPlanningInfoXY",
+      .nameEN="__DebugSchedulerInfoXY", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Hit-test INVERSE du placement des cartes d'un Champ Planning monte, dans le meme repere pour-mille que __DebugPlanningCardBox (x = pour-mille de la plage horaire visible, y = pour-mille de la hauteur du champ, lignes de ressource reparties egalement). Selon le type demande : plnRendezVous renvoie l'indice 1-based de la carte couvrant la position (-1 si aucune), plnRessource le nom de la ressource de la ligne (chaine vide hors plage), plnDateHeure la cle AAAAMMJJHHMMSS a la position (chaine vide hors plage). Lit le widget, pas le store (API interne de test).",
+      .descEN="INVERSE hit-test of the card placement of a mounted Scheduler field, in the same per-mille frame as __DebugSchedulerCardBox (x = per-mille of the visible time range, y = per-mille of the field height, resource rows evenly split). Depending on the requested type: plnRendezVous returns the 1-based index of the card covering the position (-1 if none), plnRessource the name of the row's resource (empty string out of range), plnDateHeure the AAAAMMJJHHMMSS key at the position (empty string out of range). Reads the widget, not the store (internal test API).",
+      .signatures=sig_debug_planning_info_xy },
+    { .canonical="__DebugPlanningHitId", .canonicalAscii="__DebugPlanningHitId",
+      .nameEN="__DebugSchedulerHitId", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Identite du rendez-vous dont la carte couvre la position dans un Champ Planning monte, dans le meme repere pour-mille que __DebugPlanningCardBox (x = pour-mille de la plage horaire visible, y = pour-mille de la hauteur du champ, lignes de ressource reparties egalement) ; chaine vide hors de toute carte. C'est cette identite qui designe la carte lors d'un deplacement souris, puis sert a appliquer le geste. Lit le widget, pas le store (API interne de test).",
+      .descEN="Identity of the appointment whose card covers the position in a mounted Scheduler field, in the same per-mille frame as __DebugSchedulerCardBox (x = per-mille of the visible time range, y = per-mille of the field height, resource rows evenly split); empty string outside any card. This identity designates the card during a mouse move, then is used to apply the gesture. Reads the widget, not the store (internal test API).",
+      .signatures=sig_debug_planning_hit_id },
+    { .canonical="__DebugPlanningMoisHitId", .canonicalAscii="__DebugPlanningMoisHitId",
+      .nameEN="__DebugSchedulerMonthHitId", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Identite du rendez-vous dont le bloc empile de la vue mois d'un Champ Planning monte couvre la position, dans le repere pour-mille de la grille (x = pour-mille de la largeur des jours, y = pour-mille de la hauteur des lignes de ressource) ; chaine vide hors de tout bloc, hors vue mois ou widget non monte. C'est l'identite designee par un clic de selection en vue mois. Lit le widget, pas le store (API interne de test).",
+      .descEN="Identity of the appointment whose stacked block of the month view of a mounted Scheduler field covers the position, in the per-mille frame of the grid (x = per-mille of the day columns width, y = per-mille of the resource rows height); empty string outside any block, out of month view or when the widget is not mounted. This is the identity designated by a selection click in month view. Reads the widget, not the store (internal test API).",
+      .signatures=sig_debug_planning_mois_hit_id },
+    { .canonical="__DebugPlanningClicNavigation", .canonicalAscii="__DebugPlanningClicNavigation",
+      .nameEN="__DebugSchedulerNavClick", .category="Test", .flags=OWL_NAT_INTERNAL,
+      .descFR="Simule un clic sur la fleche de navigation peinte du widget Planning monte (sens negatif = periode precedente, positif = suivante) et retourne la plage visible resultante debut=AAAAMMJJ|jours=N (API interne de test).",
+      .descEN="Simulates a click on the painted navigation arrow of the mounted Scheduler widget (negative = previous period, positive = next) and returns the resulting visible range debut=AAAAMMJJ|jours=N (internal test API).",
+      .signatures=sig_debug_planning_clic_navigation },
     { .canonical="__DebugFenetreMinTaille", .canonicalAscii="__DebugFenetreMinTaille",
       .nameEN="__DebugWindowMinSize", .category="Test", .flags=OWL_NAT_INTERNAL,
       .descFR="Taille minimale effective de la fenetre courante, descripteur largeur|hauteur (API interne de test).",
@@ -3888,6 +4486,130 @@ static OwlNativeDef DEFS[] = {
       .descFR="Renvoie une borne de la plage de période sélectionnée d'un Champ Agenda : date-heure de début (agDateDébut, par défaut) ou de fin (agDateFin). Renvoie Null si aucune plage n'est sélectionnée. La plage se pose par programme (propriétés ..DateDébut/..DateFin du champ) ou par glisser-sélection à la souris.",
       .descEN="Returns a bound of the selected period range of an Organizer field: start date-time (agDateDébut, default) or end date-time (agDateFin). Returns Null when no range is selected. The range is set programmatically (the field's ..DateDébut/..DateFin properties) or by mouse range selection.",
       .signatures=sig_agenda_plage_sel },
+
+    /* Champ Planning — ressources + rendez-vous (lot 1, ). */
+    { .canonical="PlanningAjouteRessource", .nameEN="SchedulerAddResource",
+      .category="UI",
+      .descFR="Ajoute une ressource (salle, employé, machine...) à un Champ Planning et renvoie son indice (1 pour le premier ajout). L'ordre d'ajout des ressources est préservé. Une image d'en-tête optionnelle peut être fournie (exploitée au rendu).",
+      .descEN="Adds a resource (room, employee, machine...) to a Scheduler field and returns its index (1 for the first add). The order in which resources are added is preserved. An optional header image can be supplied (used when rendering).",
+      .signatures=sig_planning_ajoute_res },
+    { .canonical="PlanningSupprimeRessource", .nameEN="SchedulerDeleteResource",
+      .category="UI",
+      .descFR="Retire d'un Champ Planning la ressource désignée par son nom. Renvoie Vrai si une ressource a été retirée, Faux si le nom est inconnu. Les ressources restantes conservent leur ordre.",
+      .descEN="Removes from a Scheduler field the resource designated by its name. Returns True if a resource was removed, False if the name is unknown. Remaining resources keep their order.",
+      .signatures=sig_planning_supprime_res },
+    { .canonical="PlanningSupprimeTout", .nameEN="SchedulerDeleteAll",
+      .category="UI",
+      .descFR="Vide un Champ Planning en un seul appel : tous les rendez-vous ET toutes les ressources sont retirés. Vider un champ déjà vide est sans effet et sans erreur.",
+      .descEN="Empties a Scheduler field in a single call: all appointments AND all resources are removed. Emptying an already empty field is a no-op without error.",
+      .signatures=sig_planning_supprime_tout },
+    { .canonical="PlanningPositionRessource", .nameEN="SchedulerPositionResource",
+      .category="UI",
+      .descFR="En lecture, renvoie le nom de la première ressource positionnée en tête d'un Champ Planning (chaîne vide si le champ ne contient aucune ressource). En écriture, avec un nom de ressource, amène cette ressource en première position visible.",
+      .descEN="When read, returns the name of the first resource positioned at the top of a Scheduler field (empty string if the field has no resource). When written, given a resource name, brings that resource to the first visible position.",
+      .signatures=sig_planning_position_res },
+    { .canonical="PlanningAjouteRendezVous", .nameEN="SchedulerAddAppointment",
+      .category="UI",
+      .descFR="Ajoute un rendez-vous à un Champ Planning, sous deux formes. Forme courte : la ressource, le titre et la date de début sont donnés directement (date de fin et catégorie optionnelles). Forme objet : un RendezVous est ajouté par copie, sa ressource étant lue sur ..Ressource. Si la ressource nommée n'existe pas encore dans le champ, elle est automatiquement créée. Renvoie l'indice du rendez-vous ajouté (1 pour le premier ajout).",
+      .descEN="Adds an appointment to a Scheduler field, in two forms. Short form: the resource, title and start date are given directly (end date and category optional). Object form: an Appointment is added by copy, its resource being read from ..Resource. If the named resource does not yet exist in the field, it is automatically created. Returns the index of the added appointment (1 for the first add).",
+      .signatures=sig_planning_ajoute_rdv },
+    { .canonical="PlanningSupprimeRendezVous", .nameEN="SchedulerDeleteAppointment",
+      .category="UI",
+      .descFR="Retire d'un Champ Planning le rendez-vous désigné par son indice (1 pour le premier rendez-vous ajouté). Un indice hors bornes laisse le champ inchangé, sans erreur.",
+      .descEN="Removes from a Scheduler field the appointment designated by its index (1 for the first added appointment). An out-of-range index leaves the field unchanged, without error.",
+      .signatures=sig_planning_supprime_rdv },
+    { .canonical="PlanningListeRendezVous", .nameEN="SchedulerListAppointment",
+      .category="UI",
+      .descFR="Renvoie, dans un tableau, les rendez-vous d'un Champ Planning. Sans argument supplémentaire, tous les rendez-vous de toutes les ressources sont renvoyés. Un nom de ressource restreint le résultat à cette ressource (une chaîne vide équivaut à aucun filtre). Une période (début incluse, fin exclue) filtre en plus sur la date de début des rendez-vous.",
+      .descEN="Returns, in an array, the appointments of a Scheduler field. With no extra argument, all appointments of all resources are returned. A resource name restricts the result to that resource (an empty string is equivalent to no filter). A period (start included, end excluded) further filters on the appointments' start date.",
+      .signatures=sig_planning_liste_rdv },
+
+    /* Champ Planning — navigation & periode (lot 3, ). */
+    { .canonical="PlanningChangeMode", .nameEN="SchedulerChangeMode",
+      .category="UI",
+      .descFR="Modifie la plage temporelle affichée par un Champ Planning (jour, semaine, mois, nombre de jours personnalisé, ou ajustée aux rendez-vous présents). Le mode est partagé par toutes les ressources. Un nombre de jours facultatif précise la largeur des vues plnModeSemaine (5 ou 7 jours) et plnModeNbJourPersonnalisé ; il est ignoré pour les autres modes.",
+      .descEN="Changes the time range shown by a Scheduler field (day, week, month, custom number of days, or fitted to the present appointments). The mode is shared by every resource. An optional day count sets the width of the plnModeSemaine (5 or 7 days) and plnModeNbJourPersonnalisé views; it is ignored for the other modes.",
+      .signatures=sig_planning_change_mode },
+    { .canonical="PlanningMode", .nameEN="SchedulerMode",
+      .category="UI",
+      .descFR="Renvoie le mode de vue courant d'un Champ Planning, sous forme d'une constante plnMode* (plnModeJournée, plnModeSemaine, plnModeMois, plnModeNbJourPersonnalisé ou plnModeSelonRdv). Une semaine réduite à 5 jours reste plnModeSemaine.",
+      .descEN="Returns the current view mode of a Scheduler field, as a plnMode* constant (plnModeJournée, plnModeSemaine, plnModeMois, plnModeNbJourPersonnalisé or plnModeSelonRdv). A week shortened to 5 days stays plnModeSemaine.",
+      .signatures=sig_planning_mode },
+    { .canonical="PlanningPosition", .nameEN="SchedulerPosition",
+      .category="UI",
+      .descFR="Positionne ou lit la date affichée par un Champ Planning. Avec une date (objet Date ou chaîne « AAAAMMJJ »), positionne la plage affichée sur cette date. En lecture, renvoie le premier jour de la plage affichée : la date posée en vue jour, le lundi de la semaine en vue semaine, le premier jour du mois en vue mois.",
+      .descEN="Sets or reads the date displayed by a Scheduler field. Given a date (Date object or « AAAAMMJJ » string), positions the displayed range on that date. When reading, returns the first day of the displayed range: the set date in day view, the week's Monday in week view, the first day of the month in month view.",
+      .signatures=sig_planning_position },
+    { .canonical="PlanningPositionDateHeure", .nameEN="SchedulerPositionDateTime",
+      .category="UI",
+      .descFR="Positionne la vue d'un Champ Planning sur une dateheure. Le jour de la dateheure (objet DateHeure, objet Date, ou chaîne « AAAAMMJJ » / « AAAAMMJJHHMMSS ») devient le jour d'ancrage de la plage affichée ; l'heure est une précision secondaire. Également disponible en forme préfixe « <Champ Planning>.PositionDateHeure(<dateheure>) ».",
+      .descEN="Positions the view of a Scheduler field on a datetime. The day of the datetime (DateTime object, Date object, or « AAAAMMJJ » / « AAAAMMJJHHMMSS » string) becomes the anchor day of the displayed range; the hour is a secondary precision. Also available in prefix form « <Scheduler field>.PositionDateTime(<datetime>) ».",
+      .signatures=sig_planning_position_dateheure,
+      .methodBindings=MB_Planning_PositionDateHeure },
+    { .canonical="PlanningAfficheP" "\xc3\xa9" "riodeSuivante",
+      .canonicalAscii="PlanningAffichePeriodeSuivante",
+      .nameEN="SchedulerDisplayNextPeriod",
+      .category="UI",
+      .descFR="Décale la plage affichée par un Champ Planning vers la période suivante selon le mode courant : un jour en vue jour, une semaine en vue semaine, un mois en vue mois. Le décalage s'applique à toutes les ressources.",
+      .descEN="Shifts the range shown by a Scheduler field to the next period according to the current mode: one day in day view, one week in week view, one month in month view. The shift applies to every resource.",
+      .signatures=sig_planning_periode },
+    { .canonical="PlanningAfficheP" "\xc3\xa9" "riodePr" "\xc3\xa9" "c" "\xc3\xa9" "dente",
+      .canonicalAscii="PlanningAffichePeriodePrecedente",
+      .nameEN="SchedulerDisplayPreviousPeriod",
+      .category="UI",
+      .descFR="Décale la plage affichée par un Champ Planning vers la période précédente selon le mode courant : un jour en vue jour, une semaine en vue semaine, un mois en vue mois. Le décalage s'applique à toutes les ressources.",
+      .descEN="Shifts the range shown by a Scheduler field to the previous period according to the current mode: one day in day view, one week in week view, one month in month view. The shift applies to every resource.",
+      .signatures=sig_planning_periode },
+    { .canonical="PlanningDateVisible", .nameEN="SchedulerDateVisible",
+      .category="UI",
+      .descFR="Rend un jour visible ou invisible dans un Champ Planning (trois arguments), ou relit cet état (deux arguments). Un jour jamais modifié est visible par défaut.",
+      .descEN="Shows or hides a day in a Scheduler field (three arguments), or reads that state back (two arguments). A day that was never changed is visible by default.",
+      .signatures=sig_planning_date_visible },
+    { .canonical="PlanningHeureAffich" "\xc3\xa9" "e",
+      .canonicalAscii="PlanningHeureAffichee",
+      .nameEN="SchedulerTimeDisplayed",
+      .category="UI",
+      .descFR="Fixe la plage horaire visible (heure de début, heure de fin) des vues jour et semaine d'un Champ Planning. Les heures sont fournies au format « HHMM » ou « HH ».",
+      .descEN="Sets the visible time range (start hour, end hour) of the day and week views of a Scheduler field. Hours are given in « HHMM » or « HH » format.",
+      .signatures=sig_planning_heure_affichee },
+    /* Champ Planning — heures ouvrables & couleur de fond (lot 4, ). */
+    { .canonical="PlanningHeureOuvrable", .nameEN="SchedulerWorkingHour",
+      .category="UI",
+      .descFR="Fixe la plage horaire travaillée d'un Champ Planning : une tranche de matinée, et en option une tranche d'après-midi. Les heures sont fournies au format « HHMM ». Sans jour de la semaine (ou avec 0), la plage s'applique à tous les jours ; un jour de 1 à 7 ne règle que ce jour. Une plage posée pour une ressource précise (PlanningHeureOuvrableRessource) l'emporte sur la plage du jour, qui l'emporte sur la plage globale du style.",
+      .descEN="Sets the working time range of a Scheduler field: a morning slice, and optionally an afternoon slice. Hours are given in « HHMM » format. With no day of week (or 0), the range applies to every day; a day from 1 to 7 sets only that day. A range set for a specific resource (SchedulerWorkingHourResource) takes precedence over the day range, which takes precedence over the style's global range.",
+      .signatures=sig_planning_heure_ouvrable },
+    { .canonical="PlanningHeureOuvrableRessource", .nameEN="SchedulerWorkingHourResource",
+      .category="UI",
+      .descFR="Fixe la plage horaire travaillée d'une ressource précise d'un Champ Planning : une tranche de matinée, et en option une tranche d'après-midi, au format « HHMM ». Sans jour de la semaine (ou avec 0), la plage s'applique à tous les jours pour cette ressource ; un jour de 1 à 7 ne règle que ce jour. La plage d'une ressource l'emporte sur la plage du jour et sur la plage globale du style.",
+      .descEN="Sets the working time range of a specific resource of a Scheduler field: a morning slice, and optionally an afternoon slice, in « HHMM » format. With no day of week (or 0), the range applies to every day for that resource; a day from 1 to 7 sets only that day. A resource's range takes precedence over the day range and the style's global range.",
+      .signatures=sig_planning_heure_ouvrable_res },
+    { .canonical="PlanningCouleurFond", .nameEN="SchedulerBackgroundColor",
+      .category="UI",
+      .descFR="Applique une couleur de fond sur une plage horaire d'un Champ Planning (pause déjeuner, jour férié...), au format « HHMM ». Avec un nom de ressource, la couleur ne vise que cette ressource ; une chaîne vide vise toutes les ressources.",
+      .descEN="Applies a background color over a time range of a Scheduler field (lunch break, public holiday...), in « HHMM » format. Given a resource name, the color targets only that resource; an empty string targets every resource.",
+      .signatures=sig_planning_couleur_fond },
+
+    /* Champ Planning — selection de rendez-vous + hit-test InfoXY (lot 5, ). */
+    { .canonical="PlanningSelectPlus", .nameEN="SchedulerSelectPlus",
+      .category="UI",
+      .descFR="Sélectionne, dans un Champ Planning, un rendez-vous désigné par son indice (1 pour le premier rendez-vous ajouté) ou par une variable RendezVous. La sélection est unique : elle remplace le rendez-vous précédemment sélectionné. Un indice hors plage ou un rendez-vous introuvable laisse la sélection inchangée, sans erreur.",
+      .descEN="Selects, in a Scheduler field, an appointment designated by its index (1 for the first added appointment) or by an Appointment variable. The selection is single: it replaces the previously selected appointment. An out-of-range index or an unknown appointment leaves the selection unchanged, without error.",
+      .signatures=sig_planning_select_plus },
+    { .canonical="PlanningSelectMoins", .nameEN="SchedulerSelectMinus",
+      .category="UI",
+      .descFR="Désélectionne un rendez-vous d'un Champ Planning. Sans second argument, vide la sélection courante. Avec un indice ou une variable RendezVous, ne vide la sélection que s'il correspond au rendez-vous actuellement sélectionné ; sinon, la sélection reste inchangée. Désélectionner sans sélection préalable est sans effet et sans erreur.",
+      .descEN="Clears the selection of an appointment in a Scheduler field. Without a second argument, empties the current selection. With an index or an Appointment variable, clears the selection only if it matches the currently selected appointment; otherwise the selection stays unchanged. Clearing with no prior selection is a no-op without error.",
+      .signatures=sig_planning_select_moins },
+    { .canonical="PlanningInfoXY", .nameEN="SchedulerInfoXY",
+      .category="UI",
+      .descFR="Renvoie une information pour une position (en pixels) d'un Champ Planning. Avec plnRendezVous, renvoie l'indice du rendez-vous situé à cette position, ou -1 si aucun. Avec plnDateHeure, renvoie la date-heure correspondant à la position horizontale sur l'axe temps, ou une chaîne vide si la position ne désigne aucune date. Avec plnRessource, renvoie le nom de la ressource de la ligne survolée (axe vertical propre au Planning), ou une chaîne vide. plnOrigineÉcran, combinée par addition, rend les coordonnées relatives à l'écran au lieu du champ ; elle ne s'emploie pas seule.",
+      .descEN="Returns information for a position (in pixels) of a Scheduler field. With plnRendezVous, returns the index of the appointment at that position, or -1 if none. With plnDateHeure, returns the date-time matching the horizontal position on the time axis, or an empty string if the position designates no date. With plnRessource, returns the name of the resource of the hovered row (the Scheduler's own vertical axis), or an empty string. plnOrigineÉcran, combined by addition, makes the coordinates relative to the screen instead of the field; it cannot be used on its own.",
+      .signatures=sig_planning_info_xy },
+    { .canonical="PlanningPlageS\xc3\xa9lectionn\xc3\xa9""e", .canonicalAscii="PlanningPlageSelectionnee", .nameEN="SchedulerSelectedRange",
+      .category="UI",
+      .descFR="Renvoie une borne de la plage horaire sélectionnée d'un Champ Planning : date-heure de début (plnDateDébut, par défaut) ou de fin (plnDateFin). Renvoie Null si aucune plage n'est sélectionnée. La plage se pose par programme (propriétés ..DateDébut/..DateFin du champ) ou par glisser-sélection à la souris ; elle est indépendante des rendez-vous sélectionnés.",
+      .descEN="Returns a bound of the selected time range of a Scheduler field: start date-time (plnDateDébut, default) or end date-time (plnDateFin). Returns Null when no range is selected. The range is set programmatically (the field's ..DateDébut/..DateFin properties) or by mouse range selection; it is independent of the selected appointments.",
+      .signatures=sig_planning_plage_sel },
 
     /* Champ Combo V1 — natives Combo-specifiques (canon). */
     { .canonical="ComboOuvre", .nameEN="ComboOpen",

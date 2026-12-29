@@ -1,0 +1,88 @@
+// @sujet : Champ Planning, Scheduler
+// @résumé : le fond et le texte d'une carte de rendez-vous du Champ Planning sont
+// SURCHARGEABLES par rendez-vous : CouleurFond / CouleurTexte posées sur le
+// RendezVous sont HONORÉES par le rendu (parité Champ Agenda). Le crochet
+// __DebugPlanningPixelGrille échantillonne la couleur RÉELLEMENT PEINTE à une
+// position de la grille partagée sur le widget monté. Vue jour : le fond au
+// centre de la carte prend exactement la CouleurFond posée. Vue mois : le bloc
+// empilé du jour prend aussi exactement cette couleur de fond (hors de la bande
+// d'accent de catégorie, à gauche).
+//
+// Ressources DSL voisines : FEN_PlanningCarteCouleur.owl (vue jour) et
+// FEN_PlanningCarteCouleurMois.owl (vue mois).
+//
+// Note : TestModeHeadless(Faux) monte le widget réel (hors écran). En headless
+// pur le widget est NULL et le pixel mesuré serait -1.
+
+TestModeHeadless(Faux)
+
+
+// Vue jour : une carte large (09:00-12:00) sur une lane unique. Son centre
+// (x=250 pour-mille = ~10:30, entre les lignes d'heures ; y=500 = milieu de la
+// lane, sous le titre) est du fond pur => exactement la CouleurFond posée.
+PROCEDURE PUBLIQUE scenario_planning_carte_fond_vue_jour()
+	OuvreSoeur(FEN_PlanningCarteCouleur)
+	Temporise(50)
+
+	PlanningAjouteRessource(PLN_Couleur, "Salle A")
+	rdv est un RendezVous
+	rdv..Ressource    = "Salle A"
+	rdv..Titre        = "Comité"
+	rdv..DateDébut    = "20260615090000"
+	rdv..DateFin      = "20260615120000"
+	rdv..CouleurFond  = RVB(200, 60, 60)
+	rdv..CouleurTexte = RVB(255, 255, 0)
+	PlanningAjouteRendezVous(PLN_Couleur, rdv)
+	Temporise(30)
+
+	nFond est un entier = __DebugPlanningPixelGrille(PLN_Couleur, 250, 500)
+	dbgVérifieEgalité(nFond, RVB(200, 60, 60),
+	"le fond au centre de la carte prend exactement la CouleurFond posée sur le rendez-vous")
+
+	Ferme(FEN_PlanningCarteCouleur)
+FIN
+
+
+// Vue mois : le bloc empilé du 15 prend la CouleurFond posée. On balaie
+// horizontalement la rangée du bloc (y=20 pour-mille) pour trouver un pixel
+// À L'INTÉRIEUR du bloc rdv-1 et HORS de la bande d'accent (3 px à gauche) :
+// ce pixel de fond doit être exactement la couleur posée.
+PROCEDURE PUBLIQUE scenario_planning_carte_fond_vue_mois()
+	OuvreSoeur(FEN_PlanningCarteCouleurMois)
+	Temporise(50)
+
+	PlanningAjouteRessource(PLN_CouleurMois, "Salle A")
+	rdv est un RendezVous
+	rdv..Ressource   = "Salle A"
+	rdv..Titre       = ""
+	rdv..DateDébut   = "20260615090000"
+	rdv..DateFin     = "20260615100000"
+	rdv..CouleurFond = RVB(10, 180, 90)
+	PlanningAjouteRendezVous(PLN_CouleurMois, rdv)
+	Temporise(30)
+
+	// Le jour 15 porte bien un bloc peint.
+	dbgVérifieEgalité(__DebugPlanningMoisCellule(PLN_CouleurMois, 1, 15), "total=1|visible=1|plus=0",
+	"le jour du rendez-vous porte un bloc empilé peint dans la cellule mois")
+
+	// Premier pixel de FOND du bloc (hors bande d'accent) == couleur posée.
+	nFondMois est un entier = -1
+	x         est un entier = 0
+	TANTQUE x <= 1000
+		SI __DebugPlanningMoisHitId(PLN_CouleurMois, x, 20) = "rdv-1" ALORS
+			c est un entier = __DebugPlanningPixelGrille(PLN_CouleurMois, x, 20)
+			SI c = RVB(10, 180, 90) ALORS
+				nFondMois = c
+				SORTIR
+			FIN
+		FIN
+		x += 5
+	FIN
+
+	dbgVérifieEgalité(nFondMois, RVB(10, 180, 90),
+	"le fond du bloc empilé de la vue mois prend exactement la CouleurFond posée sur le rendez-vous")
+
+	Ferme(FEN_PlanningCarteCouleurMois)
+FIN
+
+dbgBilanTest()

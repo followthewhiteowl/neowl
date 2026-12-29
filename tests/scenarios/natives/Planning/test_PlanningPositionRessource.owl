@@ -1,0 +1,86 @@
+// @sujet : PlanningPositionRessource, SchedulerPositionResource
+// @résumé : renvoie le nom de la première ressource positionnée en haut (ou
+// à gauche) d'un champ Planning (chaîne vide si le champ ne contient aucune
+// ressource), ou positionne le champ à partir de la ressource indiquée.
+//
+// Ressources DSL : FEN_Planning.owl (FR) et FEN_PlanningEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+// Champ sans aucune ressource : la première ressource visible est une
+// chaîne vide.
+PROCEDURE PUBLIQUE scenario_planningPositionRessource_champ_vide_chaine_vide()
+	Ouvre(FEN_Planning)
+
+	position est une chaîne = PlanningPositionRessource(PLN_Principal)
+	dbgVérifieEgalité(position, "", "aucune ressource dans le champ : chaîne vide")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Par défaut, la première ressource visible est la première ajoutée.
+PROCEDURE PUBLIQUE scenario_planningPositionRessource_renvoie_la_premiere_ajoutee()
+	Ouvre(FEN_Planning)
+
+	PlanningAjouteRessource(PLN_Principal, "Salle Atlas")
+	PlanningAjouteRessource(PLN_Principal, "Salle Orion")
+
+	position est une chaîne = PlanningPositionRessource(PLN_Principal)
+	dbgVérifieEgalité(position, "Salle Atlas", "sans positionnement explicite, la première ressource ajoutée est en tête")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Positionner le champ sur une ressource précise change la ressource
+// renvoyée par la relecture.
+PROCEDURE PUBLIQUE scenario_planningPositionRessource_positionnement_explicite()
+	Ouvre(FEN_Planning)
+
+	PlanningAjouteRessource(PLN_Principal, "Salle Atlas")
+	PlanningAjouteRessource(PLN_Principal, "Salle Orion")
+
+	PlanningPositionRessource(PLN_Principal, "Salle Orion")
+
+	position est une chaîne = PlanningPositionRessource(PLN_Principal)
+	dbgVérifieEgalité(position, "Salle Orion", "la relecture reflète le dernier positionnement explicite")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Forme anglaise : SchedulerPositionResource mirrore le même comportement.
+PROCEDURE PUBLIQUE scenario_schedulerPositionResource_bilingue()
+	Ouvre(FEN_PlanningEN)
+
+	SchedulerAddResource(PLN_EN, "Meeting room A")
+
+	position est une chaîne = SchedulerPositionResource(PLN_EN)
+	dbgCheckEqual(position, "Meeting room A", "SchedulerPositionResource mirrors PlanningPositionRessource")
+
+	Ferme(FEN_PlanningEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Retirer la ressource en tête promeut la suivante en première position
+// visible.
+PROCEDURE PRIVÉE scenario_edge_planningPositionRessource_suppression_promeut_la_suivante()
+	Ouvre(FEN_Planning)
+
+	PlanningAjouteRessource(PLN_Principal, "Salle Atlas")
+	PlanningAjouteRessource(PLN_Principal, "Salle Orion")
+
+	PlanningSupprimeRessource(PLN_Principal, "Salle Atlas")
+
+	position est une chaîne = PlanningPositionRessource(PLN_Principal)
+	dbgVérifieEgalité(position, "Salle Orion", "après retrait de la tête, la ressource suivante devient la première visible")
+
+	Ferme(FEN_Planning)
+FIN

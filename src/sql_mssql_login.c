@@ -478,3 +478,14 @@ bool owl_mssql_login_parse_response(const uint8_t* payload, size_t len,
     }
     return true;
 }
+
+uint32_t owl_mssql_login_validate_packet_size(uint32_t raw) {
+    /* Plage legale MS-TDS : 512..32767 (cf. TDS_MIN/MAX_PKT_SIZE). Un serveur
+     * hostile ou buggy peut annoncer un ENVCHANGE PACKET_SIZE hors plage ;
+     * adopte tel quel, max_payload = size - header(8) tomberait a 0 (ou
+     * negatif) et la boucle d'emission n'avancerait jamais (CWE-835). On
+     * ramene toute valeur hors plage au defaut 4096 — ce qui garantit
+     * max_payload >= 504 > 0 cote send_message. */
+    if (raw < 512u || raw > 32767u) return 4096u;
+    return raw;
+}

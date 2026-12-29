@@ -1,0 +1,108 @@
+// @sujet : PlanningHeureOuvrable, SchedulerWorkingHour
+// @résumé : fixe la plage horaire travaillée (matin + après-midi, format
+// "HHMM") d'un champ Planning, globalement ou pour un jour de semaine précis
+// (1 à 7 ; omis ou 0 = tous les jours). Vérifié via le mesurable interne
+// __DebugPlanningHeureOuvrable(planning, ressource, jourSemaine), qui renvoie
+// la plage EFFECTIVE résolue pour ce jour (après application de la priorité
+// ressource > jour > style — la priorité elle-même est verrouillée dans
+// test_PlanningPrioriteHeureOuvrable.owl).
+//
+// Spécification du mesurable __DebugPlanningHeureOuvrable :
+//   - paramètre ressource = "" : ignore tout réglage par ressource, résout
+//     seulement sur jour + style.
+//   - paramètre jourSemaine : 0 interrogé jour par jour selon le réglage
+//     effectif (voir test de priorité pour le détail jour par jour).
+//   - sortie : "HHMM-HHMM" si une seule tranche effective (matin seul, ou
+//     plage globale de style), "HHMM-HHMM|HHMM-HHMM" si matin ET après-midi
+//     (matin d'abord), "" si aucune plage effective n'est résolue.
+//
+// Ressources DSL : FEN_Planning.owl (FR) et FEN_PlanningEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_planningHeureOuvrable_tous_les_jours()
+	Ouvre(FEN_Planning)
+
+	PlanningHeureOuvrable(PLN_Principal, "0800", "1200", "1400", "1800")
+
+	dbgVérifieEgalité(__DebugPlanningHeureOuvrable(PLN_Principal, "", 1), "0800-1200|1400-1800",
+	"sans jourSemaine, la plage posée s'applique au lundi")
+	dbgVérifieEgalité(__DebugPlanningHeureOuvrable(PLN_Principal, "", 5), "0800-1200|1400-1800",
+	"sans jourSemaine, la plage posée s'applique aussi au vendredi")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Une plage posée pour un seul jour de semaine ne s'applique qu'à ce jour :
+// les autres jours restent sans plage effective (aucun style posé ici).
+PROCEDURE PUBLIQUE scenario_planningHeureOuvrable_jour_specifique()
+	Ouvre(FEN_Planning)
+
+	PlanningHeureOuvrable(PLN_Principal, "0900", "1230", "1400", "1700", 3)
+
+	dbgVérifieEgalité(__DebugPlanningHeureOuvrable(PLN_Principal, "", 3), "0900-1230|1400-1700",
+	"le jour visé (3) reçoit la plage posée")
+	dbgVérifieEgalité(__DebugPlanningHeureOuvrable(PLN_Principal, "", 4), "",
+	"un autre jour (4) n'a aucune plage effective (pas de style posé)")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Forme anglaise : SchedulerWorkingHour mirrore le même comportement.
+PROCEDURE PUBLIQUE scenario_schedulerWorkingHour_bilingue()
+	Ouvre(FEN_PlanningEN)
+
+	SchedulerWorkingHour(PLN_EN, "0800", "1200", "1400", "1800")
+
+	dbgCheckEqual(__DebugPlanningHeureOuvrable(PLN_EN, "", 2), "0800-1200|1400-1800",
+	"SchedulerWorkingHour mirrors PlanningHeureOuvrable")
+
+	Ferme(FEN_PlanningEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Sans aucun réglage (ni heure ouvrable, ni style), la plage effective est
+// vide pour tout jour interrogé.
+PROCEDURE PRIVÉE scenario_edge_planningHeureOuvrable_sans_rien_plage_vide()
+	Ouvre(FEN_Planning)
+
+	dbgVérifieEgalité(__DebugPlanningHeureOuvrable(PLN_Principal, "", 1), "",
+	"aucun réglage posé : plage effective vide")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Matinée seule (après-midi omis) : la plage effective ne contient qu'une
+// seule tranche, sans séparateur.
+PROCEDURE PRIVÉE scenario_edge_planningHeureOuvrable_matin_seul()
+	Ouvre(FEN_Planning)
+
+	PlanningHeureOuvrable(PLN_Principal, "0800", "1200")
+
+	dbgVérifieEgalité(__DebugPlanningHeureOuvrable(PLN_Principal, "", 1), "0800-1200",
+	"matinée seule posée : une unique tranche effective")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Borne haute du jour de semaine (7 = dimanche) : posée et relue sans erreur.
+PROCEDURE PRIVÉE scenario_edge_planningHeureOuvrable_jour_borne_7()
+	Ouvre(FEN_Planning)
+
+	PlanningHeureOuvrable(PLN_Principal, "1000", "1100", "", "", 7)
+
+	dbgVérifieEgalité(__DebugPlanningHeureOuvrable(PLN_Principal, "", 7), "1000-1100",
+	"jourSemaine=7 (dimanche) : plage posée et relue")
+
+	Ferme(FEN_Planning)
+FIN

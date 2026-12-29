@@ -1,0 +1,77 @@
+// @sujet : audit sécurité #5, 5e site (CWE-409) — zipExtraitFichier sur une
+// entrée ZIP STANDARD (non chiffrée) appelle mz_zip_reader_extract_to_heap(...)
+// qui alloue sur la base de la taille décompressée déclarée (m_uncomp_size,
+// contrôlée par l'attaquant via l'entête ZIP) SANS plafond. Même racine que
+// F2/F3/F4 : une entrée deflate minuscule qui gonfle à plusieurs Go
+// épuise la mémoire (bombe de décompression / DoS).
+//
+// @résumé : même seam de test que  (__DecompressionLimiteTest) et même
+// plafond effectif partagé. L'entrée "bombe" est produite légitimement via
+// zipCrée + zipAjouteFichier + zipFerme (pas de fabrication d'octets bruts) :
+// 3 000 000 octets de zéros compressent en quelques Ko mais dépassent un
+// plafond de test posé à 1 000 000 octets.
+//
+// RED ATTENDU tant que zipExtraitFichier n'applique pas le plafond sur le
+// chemin standard (scenario_bombe_depassement_plafond_est_rejetee rougit pour
+// la bonne raison : extraction intégrale au lieu d'une erreur propre).
+
+RACINE est une chaîne = "_tmp_2888_zip_bombe"
+
+PROCEDURE avantChaqueTest()
+	ErreurRAZ()
+	__DecompressionLimiteTest(0)
+	fRépertoireSupprime(RACINE, Vrai)
+	fRépertoireCrée(RACINE)
+FIN
+
+PROCEDURE nettoyerSandbox()
+	__DecompressionLimiteTest(0)
+	fRépertoireSupprime(RACINE, Vrai)
+FIN
+
+
+// Une entrée ZIP standard (non chiffrée) dont le contenu clair fait 3 000 000
+// octets de zéros : une fois l'archive ouverte, l'inflate gonfle largement
+// au-delà d'un plafond de test posé à 1 000 000 octets. zipExtraitFichier doit
+// échouer proprement (Null + ErreurInfo), pas allouer la décompression
+// intégrale.
+PROCEDURE PUBLIQUE scenario_bombe_depassement_plafond_est_rejetee()
+	cheminZip est une chaîne     = RACINE + "/bombe.zip"
+	arch      est une zipArchive = zipCrée(cheminZip)
+	zipAjouteFichier(arch, Répète("0", 3000000), zipEnMémoire, "bombe.bin")
+	zipFerme(arch)
+
+	__DecompressionLimiteTest(1000000)
+	lecture est une zipArchive = zipOuvre(cheminZip)
+	bRestau est un buffer      = zipExtraitFichier(lecture, 1, zipEnMémoire)
+
+	dbgVérifieVrai(EstNul(bRestau), "dépassement du plafond de test : zipExtraitFichier (standard) renvoie Null au lieu de la sortie intégrale")
+	dbgVérifieVrai(ErreurInfo() <> "", "dépassement du plafond de test : ErreurInfo renseigné")
+
+	zipFerme(lecture)
+	nettoyerSandbox()
+FIN
+
+
+// Témoin : sous le même plafond de test bas, une entrée standard légitime
+// (contenu décompressé de quelques dizaines d'octets) continue de se restituer
+// intégralement.
+PROCEDURE PUBLIQUE scenario_temoin_sous_plafond_contenu_integral()
+	cheminZip est une chaîne     = RACINE + "/legit.zip"
+	arch      est une zipArchive = zipCrée(cheminZip)
+	zipAjouteFichier(arch, "Contenu légitime éàü", zipEnMémoire, "texte.txt")
+	zipFerme(arch)
+
+	__DecompressionLimiteTest(1000000)
+	lecture est une zipArchive = zipOuvre(cheminZip)
+	buf     est un buffer      = zipExtraitFichier(lecture, 1, zipEnMémoire)
+	sRestau est une chaîne     = BufferVersChaîne(buf)
+
+	dbgVérifieEgalité(sRestau, "Contenu légitime éàü", "sous le plafond de test, le contenu standard est restitué intégralement")
+
+	zipFerme(lecture)
+	nettoyerSandbox()
+FIN
+
+
+dbgBilanTest()

@@ -1,0 +1,44 @@
+// Ressource test  — Etat contenant un Champ Image bindé sur une
+// instance Image en mémoire (pas un chemin disque). Parité avec
+// ETAT_CBAvec (témoin CodeBarres) : exerce le 2e site concerné par le
+// helper temp sécurisé (render_etat_image, stdlib_pdf.c).
+// Voisin lu par test_etat_image.owl.
+
+ETAT_ImgAvec est un État
+	PROPRIETES
+		Format      = formatA4
+		Orientation = orientPortrait
+		MargeHaut   = 15
+		MargeBas    = 15
+		MargeGauche = 15
+		MargeDroite = 15
+	FIN
+
+	imgQ est une Image = dCréeImage(60, 60, Rouge)
+
+	corps est un Corps
+		PROPRIETES
+			Hauteur = 55
+		FIN
+
+		LIB_Titre est un Champ Libellé
+			PROPRIETES
+				Libellé = "Image en Etat"
+				X       = 0
+				Y       = 0
+				Largeur = 170
+				Hauteur = 10
+			FIN
+		FIN
+
+		IMG_Photo est un Champ Image
+			PROPRIETES
+				X       = 0
+				Y       = 12
+				Largeur = 40
+				Hauteur = 40
+				Image   = imgQ
+			FIN
+		FIN
+	FIN
+FIN

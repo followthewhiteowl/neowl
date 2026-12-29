@@ -1,0 +1,98 @@
+// @sujet : Champ Planning, Scheduler
+// @résumé : rendu natif multi-ressources du champ Planning — N ressources du
+// store donnent N lanes rendues (en-tête = nom de ressource, ordre du store
+// préservé), un rendez-vous s'affiche dans la lane de sa ressource (pas
+// ailleurs), et chaque lane porte l'axe temps de la vue courante. L'état
+// rendu est mesuré via __DebugPlanningLanes / __DebugPlanningCardLane /
+// __DebugPlanningLaneAxe (widget monté, pas le store).
+//
+// Ressources DSL : FEN_PlanningRendu.owl (3 ressources + 2 rendez-vous
+// configurés en top-level fenêtre, donc avant montage) et FEN_PlanningVide.owl
+// (champ sans ressource), voisines.
+//
+// Note : TestModeHeadless(Faux) est requis pour monter le widget réel (hors
+// écran). En headless pur le widget est NULL et le rendu ne peut pas être
+// mesuré.
+
+TestModeHeadless(Faux)
+
+
+PROCEDURE PUBLIQUE scenario_planning_rendu_trois_lanes_ordre_preserve()
+	OuvreSoeur(FEN_PlanningRendu)
+	Temporise(50)
+
+	sLanes est une chaîne = __DebugPlanningLanes(PLN_Rendu)
+	dbgVérifieEgalité(sLanes, "Salle Atlas|Salle Orion|Salle Véga",
+	"les 3 ressources du store sont rendues en 3 lanes, ordre préservé, en-tête = nom de ressource")
+
+	Ferme(FEN_PlanningRendu)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planning_rendu_carte_dans_bonne_lane()
+	OuvreSoeur(FEN_PlanningRendu)
+	Temporise(50)
+
+	dbgVérifieEgalité(__DebugPlanningCardLane(PLN_Rendu, 1), "Salle Atlas",
+	"le rendez-vous posé sur Salle Atlas est rendu dans la lane Salle Atlas")
+	dbgVérifieEgalité(__DebugPlanningCardLane(PLN_Rendu, 2), "Salle Orion",
+	"le rendez-vous posé sur Salle Orion est rendu dans la lane Salle Orion, pas dans celle d'Atlas")
+
+	Ferme(FEN_PlanningRendu)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planning_rendu_axe_temps_par_lane()
+	OuvreSoeur(FEN_PlanningRendu)
+	Temporise(50)
+
+	sAxeAtlas est une chaîne = __DebugPlanningLaneAxe(PLN_Rendu, 1)
+	sAxeOrion est une chaîne = __DebugPlanningLaneAxe(PLN_Rendu, 2)
+
+	dbgVérifieVrai(sAxeAtlas <> "", "la lane 1 porte un axe temps rendu pour la vue courante")
+	dbgVérifieEgalité(sAxeAtlas, sAxeOrion, "toutes les lanes partagent le même axe temps (vue courante commune)")
+
+	Ferme(FEN_PlanningRendu)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planning_rendu_zero_ressource_etat_vide()
+	OuvreSoeur(FEN_PlanningVide)
+	Temporise(50)
+
+	dbgVérifieEgalité(__DebugPlanningLanes(PLN_Vide), "",
+	"0 ressource déclarée => aucune lane rendue, état vide propre")
+
+	Ferme(FEN_PlanningVide)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Un indice de rendez-vous hors plage ne fait planter ni le rendu ni la
+// mesure : la lane renvoyée est une chaîne vide.
+PROCEDURE PRIVÉE scenario_edge_planning_rendu_carte_lane_indice_invalide()
+	OuvreSoeur(FEN_PlanningRendu)
+	Temporise(50)
+
+	dbgVérifieEgalité(__DebugPlanningCardLane(PLN_Rendu, 99), "",
+	"un indice de rendez-vous hors plage renvoie une chaîne vide, pas de crash")
+
+	Ferme(FEN_PlanningRendu)
+FIN
+
+
+// Même logique pour une lane hors plage : l'axe temps d'une lane inexistante
+// est une chaîne vide (pas d'accès hors bornes silencieux).
+PROCEDURE PRIVÉE scenario_edge_planning_rendu_axe_lane_indice_invalide()
+	OuvreSoeur(FEN_PlanningRendu)
+	Temporise(50)
+
+	dbgVérifieEgalité(__DebugPlanningLaneAxe(PLN_Rendu, 99), "",
+	"une lane d'indice hors plage renvoie un axe temps vide, pas de crash")
+
+	Ferme(FEN_PlanningRendu)
+FIN

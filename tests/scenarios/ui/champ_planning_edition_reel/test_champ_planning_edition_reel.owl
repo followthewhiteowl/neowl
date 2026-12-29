@@ -1,0 +1,104 @@
+// @sujet : Champ Planning
+// @résumé : un double-clic sur une carte (vue jour/semaine) ou sur un bloc (vue
+// mois) d'un Champ Planning déclenche surÉditionRendezVous avec le rendez-vous
+// DÉSIGNÉ par le hit-test (identité exacte), sans muter le modèle. Un
+// double-clic sur une zone vide ne déclenche rien. Mirror du Champ Agenda
+// (surÉditionRendezVous), enrichi des deux repères de hit-test du Planning
+// (carte jour/semaine ET bloc mois).
+//
+// CONTRAT : __DebugPlanningAppliqueEdition(planning, xPm, yPm) synthétise un
+// VRAI double-clic au point (xPm, yPm) en pour-mille de la grille partagée
+// (x = axe temps / jours, y = hauteur des ressources), passe par le hit-test de
+// production (hitTestCard en jour/semaine, monthHitTest en vue mois) et renvoie
+// l'identité du rendez-vous double-cliqué ("" si aucun). Le double-clic tire
+// surÉditionRendezVous via le MÊME pont (owl_planning_on_edit_rdv) que la souris.
+//
+// Ressource DSL : FEN_PlanningEdition.owl (voisine) — 2 ressources, un
+// rendez-vous « Réunion » 09:00-10:00 sur "Salle Atlas" le 15/06/2026. En vue
+// jour (1 jour, 08:00-18:00, 600 min), la carte occupe x0=100..x1=200 pour-mille
+// (centre x=150) sur la lane 0 (y=250, 2 ressources => lane i centrée à
+// (i+0,5)*1000/n). En vue mois, juin 2026 = 30 colonnes, le 15 => colonne 14
+// (xPm ≈ 483), premier bloc empilé de la lane 0 vers le haut de la cellule.
+//
+// Note : TestModeHeadless(Faux) monte le widget réel (hors écran). Les scénarios
+// sont ROUGES tant que le câblage (double-clic + event + pont) n'existe pas.
+
+TestModeHeadless(Faux)
+
+// Observateur alimenté par le handler surÉditionRendezVous de la fenêtre voisine.
+gEdit_nb    est un entier  = 0
+gEdit_titre est une chaîne = ""
+gEdit_debut est une chaîne = ""
+gEdit_res   est une chaîne = ""
+
+PROCEDURE planning_edition_observe(sTitre est une chaîne, sDebut est une chaîne, sRes est une chaîne)
+	gEdit_nb += 1
+	gEdit_titre = sTitre
+	gEdit_debut = sDebut
+	gEdit_res   = sRes
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_double_clic_carte_jour_tire_edition()
+	OuvreSoeur(FEN_PlanningEdition)
+	Temporise(50)
+	gEdit_nb = 0
+
+	// Double-clic au corps de la carte (x=150, lane 0 => y=250).
+	sId est une chaîne = __DebugPlanningAppliqueEdition(PLN_Edit, 150, 250)
+	dbgVérifieVrai(sId <> "", "le double-clic désigne un rendez-vous (identité non vide)")
+
+	// L'événement a été déclenché exactement une fois, avec le BON rendez-vous.
+	dbgVérifieEgalité(gEdit_nb, 1, "surÉditionRendezVous déclenché une fois")
+	dbgVérifieEgalité(gEdit_titre, "Réunion", "le handler reçoit le rendez-vous désigné (Réunion)")
+	dbgVérifieEgalité(gEdit_debut, "20260615090000", "le handler reçoit le bon début (09:00)")
+	dbgVérifieEgalité(gEdit_res, "Salle Atlas", "le handler reçoit la bonne ressource")
+
+	// Le modèle n'a pas bougé (édition = délégation à l'hôte, pas de mutation).
+	dbgVérifieEgalité(__DebugPlanningCardBox(PLN_Edit, 1), "lane=0|x0=100|x1=200",
+	"le double-clic ne mute pas le rendez-vous (carte rendue inchangée)")
+
+	Ferme(FEN_PlanningEdition)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_double_clic_bloc_mois_tire_edition()
+	OuvreSoeur(FEN_PlanningEdition)
+	Temporise(50)
+	PlanningChangeMode(PLN_Edit, plnModeMois)
+	PlanningPosition(PLN_Edit, ChaîneVersDate("20260615"))
+	Temporise(20)
+	gEdit_nb = 0
+
+	// Haut de la cellule du 15 (colonne 14 sur 30 => xPm ≈ 483), lane 0 (y haut).
+	sId est une chaîne = __DebugPlanningAppliqueEdition(PLN_Edit, 483, 25)
+	dbgVérifieVrai(sId <> "", "le double-clic sur le bloc mois désigne un rendez-vous")
+
+	dbgVérifieEgalité(gEdit_nb, 1, "surÉditionRendezVous déclenché une fois (vue mois)")
+	dbgVérifieEgalité(gEdit_titre, "Réunion", "le handler reçoit le rendez-vous du bloc (Réunion)")
+	dbgVérifieEgalité(gEdit_res, "Salle Atlas", "le handler reçoit la bonne ressource (vue mois)")
+
+	Ferme(FEN_PlanningEdition)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Double-clic sur une zone VIDE (aucune carte sous le point) : aucun événement.
+PROCEDURE PRIVÉE scenario_edge_double_clic_vide_aucun_event()
+	OuvreSoeur(FEN_PlanningEdition)
+	Temporise(50)
+	gEdit_nb = 0
+
+	// x=600 (après la carte, créneau 14:00 vide), lane 0.
+	sId est une chaîne = __DebugPlanningAppliqueEdition(PLN_Edit, 600, 250)
+	dbgVérifieEgalité(sId, "", "aucune carte sous le point : identité vide")
+	dbgVérifieEgalité(gEdit_nb, 0, "double-clic sur zone vide => surÉditionRendezVous non déclenché")
+
+	Ferme(FEN_PlanningEdition)
+FIN
+
+dbgBilanTest()

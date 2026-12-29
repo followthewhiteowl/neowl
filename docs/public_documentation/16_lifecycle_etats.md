@@ -431,6 +431,133 @@ groupe est refermé par sa `FinDeRupture` à `iFinImprime`.
 
 ---
 
+## 6ter. Champs calculés
+
+Un **champ calculé** affiche un agrégat — somme, compteur ou moyenne —
+accumulé sur les `Corps` réellement imprimés. Il ne demande pas de type de
+champ dédié : l'agrégat se lit via la native `iCalcul`, posée dans le
+libellé d'une bande (ou dans toute expression du body).
+
+```owl
+iCalcul(<opération> est un etatCalcul [, <champ>])
+```
+
+- `<opération>` est une valeur de l'énumération `etatCalcul` : elle porte
+  à la fois **l'opération** (somme, compteur, moyenne) et **la portée**
+  (rupture ou total).
+- `<champ>` est la **référence nue** d'un contrôle du `Corps` dont la
+  valeur est agrégée. Il est **inutile pour les compteurs** (qui comptent
+  des lignes, pas une valeur).
+
+### Les six opérations
+
+| Valeur | Opération | Portée |
+|---|---|---|
+| `calcSommeRupture` | Somme | Sous-total du groupe courant |
+| `calcSommeTotale` | Somme | Total général du document |
+| `calcCompteurRupture` | Compteur | Nombre de lignes du groupe courant |
+| `calcCompteurTotal` | Compteur | Nombre de lignes du document |
+| `calcMoyenneRupture` | Moyenne | Moyenne du groupe courant |
+| `calcMoyenneTotale` | Moyenne | Moyenne sur tout le document |
+
+### Ce qui est agrégé, et quand
+
+La valeur agrégée est celle d'un **contrôle du `Corps`**, capturée **à
+chaque impression du `Corps`**. Une valeur non numérique compte pour `0`.
+L'accumulateur est **propre à chaque site d'appel** : deux `iCalcul` sur le
+même champ — l'un en sous-total, l'autre en total — sont indépendants.
+
+### Portée : rupture vs total
+
+- **`…Rupture`** : sous-total du groupe. L'accumulateur est **remis à zéro
+  à chaque rupture** ; la bande de rupture où il est lu identifie la
+  rupture concernée.
+- **`…Totale` / `…Total`** : total général. L'accumulateur **n'est jamais
+  remis à zéro** et cumule sur tout le document.
+
+### Placement
+
+Une opération `…Rupture` doit être lue depuis une **bande de rupture**
+(`DébutDeRupture` ou `FinDeRupture`, cf. §6bis). Lue ailleurs — par exemple
+dans `FinDeDocument` —, elle est **refusée à la compilation** : le moteur
+n'aurait aucun moment où réinitialiser l'accumulateur. Les opérations
+`…Totale` / `…Total` se lisent partout.
+
+### Exemple : sous-totaux par ville + total général
+
+```owl
+ETAT_Ventes est un État
+    sVilleCourante est une chaîne = ""
+    sVillePrec     est une chaîne = ""
+    rMontantLigne  est un réel    = 0
+
+    debVille est un DébutDeRupture "Ville"
+        PROCEDURE ValeurDeRupture() : booléen
+            RENVOYER sVilleCourante <> sVillePrec
+        FIN
+        sVillePrec = sVilleCourante
+    FIN
+
+    ligne est un Corps
+        LIG_Montant est un Champ Libellé
+            PROPRIETES
+                X       = 0
+                Y       = 0
+                Largeur = 40
+                Hauteur = 6
+            FIN
+        FIN
+        LIG_Montant..Libellé = rMontantLigne
+    FIN
+
+    finVille est une FinDeRupture "Ville"
+        LIB_SousTotal est un Champ Libellé
+            PROPRIETES
+                X       = 0
+                Y       = 10
+                Largeur = 80
+                Hauteur = 6
+            FIN
+        FIN
+        rSomme  est un réel   = iCalcul(calcSommeRupture, LIG_Montant)
+        nLignes est un entier = iCalcul(calcCompteurRupture)
+        LIB_SousTotal..Libellé = "Sous-total " + sVillePrec + " : " + rSomme + " (" + nLignes + " lignes)"
+    FIN
+
+    totalDoc est une FinDeDocument
+        LIB_Total est un Champ Libellé
+            PROPRIETES
+                X       = 0
+                Y       = 0
+                Largeur = 80
+                Hauteur = 6
+            FIN
+        FIN
+        LIB_Total..Libellé = "Total général : " + iCalcul(calcSommeTotale, LIG_Montant)
+    FIN
+
+    PROCEDURE Lecture()
+        sVilleCourante = "Paris"
+        rMontantLigne  = 100
+        iImprimeBloc("ligne")
+        rMontantLigne = 50
+        iImprimeBloc("ligne")
+
+        sVilleCourante = "Lyon"
+        rMontantLigne  = 30
+        iImprimeBloc("ligne")
+        rMontantLigne = 20   // dernière ligne : captée par le rendu automatique final
+    FIN
+FIN
+```
+
+Chaque `FinDeRupture "Ville"` affiche le sous-total du groupe qui se
+termine et son nombre de lignes, puis l'accumulateur de rupture repart de
+zéro pour la ville suivante. `FinDeDocument` affiche le total général,
+jamais réinitialisé.
+
+---
+
 ## 7. Sauts de page : automatique et manuel
 
 **Automatique (par défaut)** : une bande répétable (`Corps`, `Itération`)

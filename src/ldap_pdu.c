@@ -33,6 +33,15 @@ static bool pdu_write_raw(OwlBerWriter* w,
  * Encodage des requetes
  * ================================================================ */
 
+/* Bornes protocolaires de la SearchRequest (anti-DoS, cf. CWE-770). Non
+ * nulles : un sizeLimit/timeLimit a 0 laisse le serveur streamer sans fin.
+ * Valeurs generales qui ne tronquent pas une recherche legitime d'un gros
+ * sous-arbre ; le serveur applique de toute facon le minimum avec sa propre
+ * politique. Le cap agrege cote client (OWL_LDAP_DEFAULT_MAX_*) reste la
+ * garantie memoire ultime, independamment du respect de ces bornes. */
+#define OWL_LDAP_SEARCH_SIZE_LIMIT   100000   /* entrees max cote serveur */
+#define OWL_LDAP_SEARCH_TIME_LIMIT_S 300      /* secondes max cote serveur */
+
 bool owl_ldap_encode_bind_request_sasl(OwlBerWriter* w, int message_id,
                                        int version, const char* dn,
                                        const char* mechanism,
@@ -138,10 +147,14 @@ bool owl_ldap_encode_search_request(OwlBerWriter* w, int message_id,
 
     /* typesOnly BOOLEAN FALSE */
     if (!owl_ber_write_boolean(w, false)) return false;
-    /* timeLimit INTEGER 0 (pas de limite) */
-    if (!owl_ber_write_integer(w, 0)) return false;
-    /* sizeLimit INTEGER 0 (pas de limite) */
-    if (!owl_ber_write_integer(w, 0)) return false;
+    /* timeLimit INTEGER : borne protocolaire cote serveur (secondes). Non nul
+     * pour qu'un serveur qui calcule sans fin abandonne de lui-meme ; valeur
+     * genereuse qui n'ampute pas une recherche legitime d'un gros sous-arbre. */
+    if (!owl_ber_write_integer(w, OWL_LDAP_SEARCH_TIME_LIMIT_S)) return false;
+    /* sizeLimit INTEGER : nb max d'entrees que le serveur renverra. Non nul en
+     * defense en profondeur du cap agrege cote client ; genereux (le serveur
+     * applique de toute facon min(sa politique, cette valeur)). */
+    if (!owl_ber_write_integer(w, OWL_LDAP_SEARCH_SIZE_LIMIT)) return false;
     /* derefAliases ENUMERATED neverDerefAliases (0) */
     if (!owl_ber_write_enumerated(w, 0)) return false;
     /* scope ENUMERATED */

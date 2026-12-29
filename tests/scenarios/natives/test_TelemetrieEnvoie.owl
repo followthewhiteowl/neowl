@@ -1,0 +1,29 @@
+// @sujet : TélémétrieEnvoie
+// @résumé : Force l'envoi immédiat des événements de télémétrie en attente, sans attendre le cycle d'envoi automatique. Utile avant l'arrêt d'un programme pour ne pas perdre les derniers événements capturés.
+
+
+// Cas canonique : flusher sans configuration ni activation préalable
+// (rien en attente) ne déclenche pas d'erreur.
+PROCEDURE PUBLIQUE scenario_envoie_sans_rien_en_attente()
+	TélémétrieEnvoie()
+	dbgVérifieFaux(ErreurDétectée, "flusher sans rien en attente ne déclenche pas d'erreur")
+FIN
+
+
+// Cas canonique : flusher après activation ne déclenche pas d'erreur non
+// plus — la télémétrie reste pilotable pendant qu'elle est active.
+PROCEDURE PUBLIQUE scenario_envoie_pendant_activation()
+	TélémétrieActive()
+	TélémétrieEnvoie()
+	dbgVérifieFaux(ErreurDétectée, "flusher pendant que la télémétrie est active ne déclenche pas d'erreur")
+	TélémétrieDésactive()
+FIN
+
+
+// Cas limite défensif : flusher deux fois d'affilée ne déclenche pas
+// d'erreur (pas d'état invalide après un premier flush).
+PROCEDURE PRIVÉE scenario_edge_envoie_deux_fois()
+	TélémétrieEnvoie()
+	TélémétrieEnvoie()
+	dbgVérifieFaux(ErreurDétectée, "deux flushs consécutifs ne déclenchent pas d'erreur")
+FIN

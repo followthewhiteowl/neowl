@@ -27,6 +27,12 @@ typedef struct {
                          * exception-context snapshots pushed by this frame
                          * (notably general-form handlers that never OP_END_TRY)
                          * are unwound + restored on return. */
+    uint64_t telemetrie_start_us; /*  — horodatage monotone (µs) pose a
+                         * l'entree de la frame quand l'auto-capture telemetrie
+                         * est active (hook != NULL), sinon laisse a 0. Scalaire
+                         * PLAT : pas une racine GC (aucun marquage gc.c). Par
+                         * frame -> recursion/imbrication gerees naturellement
+                         * (chaque frame son propre start). */
 } CallFrame;
 
 /* ================================================================
@@ -199,6 +205,28 @@ InterpretResult vm_call_reentrant(Value callee, int argCount);
  * l'envoi. Posé par stdlib_oauth_init (target = impl de HTTPEnvoie). Gaté par
  * comparaison de pointeur : aucun coût pour les autres natives. */
 void vm_set_http_presend_hook(NativeFn target, int (*hook)(int, Value*));
+
+/*  — auto-capture de telemetrie DANS la VM. Deux hooks gated par
+ * pointeur (meme modele que http_presend) : coût NUL quand inactif (pointeur
+ * NULL -> aucune lecture d'horloge, aucun aplatissement).
+ *
+ *  - `proc`     : tire a la SORTIE de chaque procedure OWL utilisateur
+ *                 (frame ObjFunction nommee). Recoit le nom APLATI, la duree
+ *                 d'execution en µs et un timestamp unix en ns. Le top-level
+ *                 du script (ObjFunction sans nom) n'est pas instrumente.
+ *  - `anomalie` : tire au chokepoint runtime_error(), avec le message rendu.
+ *
+ * Le hook tourne sur le THREAD VM : il PEUT lire les objets OWL (nom de la
+ * procedure) pour les aplatir, mais ne doit retenir aucun pointeur objet OWL
+ * au-dela de la copie immediate (contrat ). Sa signature `proc` est
+ * exactement celle d'owl_telemetrie_push_event : la couche d'activation
+ * (projet.owl, ticket ulterieur) la branche directement. Passer (NULL, NULL)
+ * desactive et restaure le coût zero. */
+typedef void (*OwlTelemetrieProcHook)(const char* nom, uint64_t duree_us,
+                                      uint64_t timestamp_unix_ns);
+typedef void (*OwlTelemetrieAnomalieHook)(const char* message);
+void vm_set_telemetrie_hooks(OwlTelemetrieProcHook proc,
+                             OwlTelemetrieAnomalieHook anomalie);
 
 /* DSL Fenetre v1 : enregistrement et lookup des declarations top-level.
  * register prend ownership du pointeur (libere par vm_free). En cas de

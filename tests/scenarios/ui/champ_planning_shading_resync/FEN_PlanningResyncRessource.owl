@@ -1,0 +1,25 @@
+// Fenêtre voisine — idem FEN_PlanningResyncHeures mais la plage est posée par
+// ressource (PlanningHeureOuvrableRessource) APRÈS l'ouverture. Sert à mesurer
+// la re-synchronisation du shading de la variante par ressource.
+
+FEN_PlanningResyncRessource est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning heures ressource posées après ouverture"
+		Disposition = dispLibre
+		Largeur     = 700
+		Hauteur     = 460
+	FIN
+
+	PLN_ResyncRes est un Champ Planning
+		PROPRIETES
+			X             = 10
+			Y             = 10
+			Largeur       = 660
+			Hauteur       = 400
+			ModeAffichage = plnModeJournée
+		FIN
+	FIN
+
+	PlanningAjouteRessource(PLN_ResyncRes, "Salle A")
+	PlanningPosition(PLN_ResyncRes, "20260615")
+FIN

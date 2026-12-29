@@ -1,0 +1,33 @@
+// Fenêtre voisine — un champ Planning à deux ressources et trois rendez-vous
+// posés à des heures connues, configuré dans le TOP-LEVEL de la fenêtre (donc
+// AVANT le montage du widget). Support de
+// test_champ_planning_grille_horizontale.owl, qui lit le placement HORIZONTAL
+// rendu (widget monté), pas le store.
+
+FEN_PlanningGrille est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning grille horizontale"
+		Disposition = dispLibre
+		Largeur     = 900
+		Hauteur     = 460
+	FIN
+
+	PLN_Grille est un Champ Planning
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 860
+			Hauteur = 400
+		FIN
+	FIN
+
+	// Top-level fenêtre : configuration posée avant le montage du widget.
+	PlanningAjouteRessource(PLN_Grille, "Salle Atlas")
+	PlanningAjouteRessource(PLN_Grille, "Salle Orion")
+
+	// Plage horaire d'affichage non imposée => plage par défaut 08:00–18:00
+	// (600 minutes), repère de calcul des positions horizontales en pour-mille.
+	PlanningAjouteRendezVous(PLN_Grille, "Salle Atlas", "Comité de pilotage", "20260615090000", "20260615100000")
+	PlanningAjouteRendezVous(PLN_Grille, "Salle Orion", "Revue budgétaire", "20260615140000", "20260615153000")
+	PlanningAjouteRendezVous(PLN_Grille, "Salle Atlas", "Clôture de séance", "20260615160000", "20260615170000")
+FIN

@@ -1,0 +1,48 @@
+// Etat voisin — ressource pour test_etat_calcul_coercion_non_numerique.owl.
+// Vérifie qu'une ligne dont la valeur imprimée n'est pas convertible en
+// nombre est coercée à zéro par iCalcul(calcSommeTotale, ...), sans erreur
+// d'exécution.
+
+ETAT_CalculCoercionNonNumerique est un État
+	PROPRIETES
+		Format      = formatA4
+		Orientation = orientPortrait
+	FIN
+
+	sValeurLigne est une chaîne = ""
+
+	ligne est un Corps
+		LIG_Montant est un Champ Libellé
+			PROPRIETES
+				X       = 0
+				Y       = 0
+				Largeur = 40
+				Hauteur = 6
+			FIN
+		FIN
+		LIG_Montant..Libellé = sValeurLigne
+	FIN
+
+	totalDoc est une FinDeDocument
+		LIB_Total est un Champ Libellé
+			PROPRIETES
+				X       = 0
+				Y       = 0
+				Largeur = 60
+				Hauteur = 6
+			FIN
+		FIN
+		LIB_Total..Libellé = "Total : " + iCalcul(calcSommeTotale, LIG_Montant)
+		callback_calc("total:" + iCalcul(calcSommeTotale, LIG_Montant))
+	FIN
+
+	PROCEDURE Lecture()
+		sValeurLigne = "100"
+		iImprimeBloc("ligne")
+
+		sValeurLigne = "pas-un-nombre"
+		iImprimeBloc("ligne")
+
+		sValeurLigne = "50" // dernière ligne : captée par le rendu automatique final
+	FIN
+FIN

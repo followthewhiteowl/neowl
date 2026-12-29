@@ -8,6 +8,10 @@
 #include <string.h>
 #include <stdlib.h>
 
+#include <mbedtls/md.h>
+#include <mbedtls/pkcs5.h>
+#include <mbedtls/base64.h>
+
 #ifdef _WIN32
   #include <winsock2.h>
   #include <ws2tcpip.h>
@@ -247,6 +251,166 @@ static bool mock_recv_msg(mock_socket_t s, char* out_type,
 }
 
 /* ================================================================
+ * SCRAM-SHA-256 cote serveur (sous-ensemble mock)
+ *
+ * Secret partage = m->expected_password. Salt et iter fixes (le but
+ * est d'exercer la machine d'etat du client, pas d'etre un vrai PG).
+ * ================================================================ */
+
+#define MOCK_SCRAM_SALT "mockSALT12345678"  /* 16 octets salt brut */
+#define MOCK_SCRAM_ITER 4096
+#define MOCK_SCRAM_SNONCE "serverNONCE0123456789"
+
+static int mock_hmac_sha256(const uint8_t* key, size_t key_len,
+                             const uint8_t* msg, size_t msg_len,
+                             uint8_t out[32]) {
+    const mbedtls_md_info_t* info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+    if (!info) return -1;
+    return mbedtls_md_hmac(info, key, key_len, msg, msg_len, out);
+}
+
+/* Envoie un AuthenticationXxx message a sous-code SASL (10/11/12) avec
+ * les octets `data` en suffixe. */
+static void mock_send_sasl(mock_socket_t s, uint32_t subcode,
+                           const void* data, size_t data_len) {
+    OwlBeBuffer out; owl_be_buffer_init(&out, 64);
+    size_t off = postgres_msg_begin(&out, 'R');
+    owl_be_buffer_write_u32(&out, subcode);
+    if (data_len > 0) owl_be_buffer_write_bytes(&out, data, data_len);
+    postgres_msg_end(&out, off);
+    send_buffer_free(s, &out);
+}
+
+/* AuthenticationSASL : liste de mechanisms (cstrings) + terminator. */
+static void mock_send_sasl_offer(mock_socket_t s) {
+    OwlBeBuffer out; owl_be_buffer_init(&out, 64);
+    size_t off = postgres_msg_begin(&out, 'R');
+    owl_be_buffer_write_u32(&out, POSTGRES_AUTH_SASL);
+    owl_be_buffer_write_cstring(&out, "SCRAM-SHA-256");
+    owl_be_buffer_write_u8(&out, 0);  /* terminator de liste */
+    postgres_msg_end(&out, off);
+    send_buffer_free(s, &out);
+}
+
+/* Lit un message 'p' client (SASLInitialResponse / SASLResponse). Copie
+ * le payload brut dans out (NUL-termine). Retourne la longueur, -1 si KO. */
+static int mock_recv_p(mock_socket_t s, char* out, size_t out_size) {
+    char type;
+    uint8_t* payload = NULL; uint32_t plen = 0;
+    if (!mock_recv_msg(s, &type, &payload, &plen)) return -1;
+    if (type != 'p') { free(payload); return -1; }
+    size_t cp = plen;
+    if (cp >= out_size) cp = out_size - 1;
+    if (cp > 0) memcpy(out, payload, cp);
+    out[cp] = '\0';
+    free(payload);
+    return (int)cp;
+}
+
+/* Deroule le cote serveur SCRAM selon m->auth_mode. Renvoie true si le
+ * handshake doit continuer vers ParameterStatus/ReadyForQuery (serveur
+ * a envoye AuthOK), false si le flux s'arrete (client va rejeter). */
+static bool mock_do_scram(PostgresMockServer* m, mock_socket_t cli) {
+    mock_send_sasl_offer(cli);
+
+    /* 1. SASLInitialResponse : mechanism cstring + i32 len + client-first. */
+    char initial[1024];
+    int ilen = mock_recv_p(cli, initial, sizeof(initial));
+    if (ilen < 0) return false;
+
+    /* Parse : [mechanism\0][i32 len][client-first bytes]. */
+    OwlBeBuffer in; owl_be_buffer_attach_read(&in, (uint8_t*)initial, (size_t)ilen);
+    const char* mech = owl_be_buffer_read_cstring(&in); (void)mech;
+    int32_t cf_len = 0;
+    if (!owl_be_buffer_read_i32(&in, &cf_len) || cf_len <= 0) return false;
+    if (in.pos + (size_t)cf_len > in.length) return false;
+    char client_first[512];
+    size_t cfn = (size_t)cf_len;
+    if (cfn >= sizeof(client_first)) cfn = sizeof(client_first) - 1;
+    memcpy(client_first, initial + in.pos, cfn);
+    client_first[cfn] = '\0';
+
+    /* Rogue : AuthOK immediatement, sans jamais prouver le mot de passe. */
+    if (m->auth_mode == POSTGRES_MOCK_SCRAM_SKIP_FINAL) {
+        mock_send_auth_ok(cli);
+        return true;
+    }
+
+    /* client-first-bare = client-first sans le GS2 header "n,,". */
+    const char* bare = client_first;
+    if (strncmp(bare, "n,,", 3) == 0) bare += 3;
+    /* client nonce = apres "r=" dans le bare (dernier champ). */
+    const char* rp = strstr(bare, "r=");
+    if (!rp) return false;
+    const char* cnonce = rp + 2;
+    const char* cnonce_end = strchr(cnonce, ',');
+    size_t cnonce_len = cnonce_end ? (size_t)(cnonce_end - cnonce) : strlen(cnonce);
+
+    /* 2. server-first = "r=<cnonce><snonce>,s=<salt_b64>,i=<iter>". */
+    char salt_b64[64]; size_t salt_b64_len = 0;
+    mbedtls_base64_encode((unsigned char*)salt_b64, sizeof(salt_b64), &salt_b64_len,
+                          (const unsigned char*)MOCK_SCRAM_SALT,
+                          sizeof(MOCK_SCRAM_SALT) - 1);
+    salt_b64[salt_b64_len] = '\0';
+    char server_first[256];
+    int sf = snprintf(server_first, sizeof(server_first),
+                      "r=%.*s%s,s=%s,i=%d",
+                      (int)cnonce_len, cnonce, MOCK_SCRAM_SNONCE,
+                      salt_b64, MOCK_SCRAM_ITER);
+    if (sf < 0 || (size_t)sf >= sizeof(server_first)) return false;
+    mock_send_sasl(cli, POSTGRES_AUTH_SASL_CONTINUE, server_first, (size_t)sf);
+
+    /* 3. SASLResponse : client-final "c=biws,r=<combined>,p=<proof>". */
+    char client_final[512];
+    if (mock_recv_p(cli, client_final, sizeof(client_final)) < 0) return false;
+    /* client-final-without-proof = tout jusqu'a ",p=". */
+    char* pp = strstr(client_final, ",p=");
+    if (!pp) return false;
+    size_t cf_wo_len = (size_t)(pp - client_final);
+
+    /* AuthMessage = client-first-bare + "," + server-first + "," + cf_wo_proof. */
+    char auth_msg[1536];
+    int am = snprintf(auth_msg, sizeof(auth_msg), "%s,%s,%.*s",
+                      bare, server_first, (int)cf_wo_len, client_final);
+    if (am < 0 || (size_t)am >= sizeof(auth_msg)) return false;
+
+    /* SaltedPassword = PBKDF2(password, salt, iter). */
+    uint8_t salted[32];
+    if (mbedtls_pkcs5_pbkdf2_hmac_ext(MBEDTLS_MD_SHA256,
+            (const uint8_t*)m->expected_password, strlen(m->expected_password),
+            (const uint8_t*)MOCK_SCRAM_SALT, sizeof(MOCK_SCRAM_SALT) - 1,
+            MOCK_SCRAM_ITER, 32, salted) != 0) return false;
+    /* ServerKey = HMAC(SaltedPassword, "Server Key"). */
+    uint8_t server_key[32];
+    if (mock_hmac_sha256(salted, 32, (const uint8_t*)"Server Key", 10, server_key) != 0)
+        return false;
+    /* ServerSignature = HMAC(ServerKey, AuthMessage). */
+    uint8_t server_sig[32];
+    if (mock_hmac_sha256(server_key, 32, (const uint8_t*)auth_msg, (size_t)am, server_sig) != 0)
+        return false;
+
+    if (m->auth_mode == POSTGRES_MOCK_SCRAM_BAD_SIG) {
+        /* Corrompt la signature : le client doit rejeter. */
+        server_sig[0] ^= 0xFF;
+    }
+
+    char sig_b64[64]; size_t sig_b64_len = 0;
+    mbedtls_base64_encode((unsigned char*)sig_b64, sizeof(sig_b64), &sig_b64_len,
+                          server_sig, 32);
+    sig_b64[sig_b64_len] = '\0';
+    char server_final[128];
+    int sfn = snprintf(server_final, sizeof(server_final), "v=%s", sig_b64);
+    mock_send_sasl(cli, POSTGRES_AUTH_SASL_FINAL, server_final, (size_t)sfn);
+
+    if (m->auth_mode == POSTGRES_MOCK_SCRAM_BAD_SIG) {
+        /* Client va rejeter sur la verif ; inutile d'envoyer AuthOK. */
+        return false;
+    }
+    mock_send_auth_ok(cli);
+    return true;
+}
+
+/* ================================================================
  * Thread principal du mock
  * ================================================================ */
 
@@ -281,6 +445,12 @@ static void mock_serve_client(PostgresMockServer* m, mock_socket_t cli) {
             mock_send_auth_ok(cli);
             break;
         }
+
+        case POSTGRES_MOCK_SCRAM_OK:
+        case POSTGRES_MOCK_SCRAM_BAD_SIG:
+        case POSTGRES_MOCK_SCRAM_SKIP_FINAL:
+            if (!mock_do_scram(m, cli)) return;
+            break;
 
         case POSTGRES_MOCK_AUTH_OK:
         default:

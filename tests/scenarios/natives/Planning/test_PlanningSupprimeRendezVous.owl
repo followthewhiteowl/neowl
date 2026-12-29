@@ -1,0 +1,76 @@
+// @sujet : PlanningSupprimeRendezVous, SchedulerDeleteAppointment
+// @résumé : retire un rendez-vous d'un champ Planning par son indice (le
+// premier rendez-vous ajouté a l'indice 1) ; vérifié en relisant le champ via
+// PlanningListeRendezVous. Divergence canon à noter : contrairement au champ
+// Agenda (identité), le champ Planning retire par indice.
+//
+// Ressources DSL : FEN_Planning.owl (FR) et FEN_PlanningEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_planningSupprimeRendezVous_retire_le_rdv_vise()
+	Ouvre(FEN_Planning)
+
+	indice est un entier = PlanningAjouteRendezVous(PLN_Principal, "Salle Atlas", "À retirer", "20260615100000", "20260615110000")
+
+	PlanningSupprimeRendezVous(PLN_Principal, indice)
+
+	tabRdv est un tableau de RendezVous = PlanningListeRendezVous(PLN_Principal)
+	dbgVérifieEgalité(tabRdv..Occurrence, 0, "le rendez-vous supprimé par son indice n'apparaît plus dans la liste")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Supprimer un rendez-vous ne touche pas les autres rendez-vous du champ.
+PROCEDURE PUBLIQUE scenario_planningSupprimeRendezVous_preserve_les_autres()
+	Ouvre(FEN_Planning)
+
+	indiceGarde  est un entier = PlanningAjouteRendezVous(PLN_Principal, "Salle Atlas", "Conservé", "20260615090000", "20260615093000")
+	indiceRetire est un entier = PlanningAjouteRendezVous(PLN_Principal, "Salle Atlas", "Retiré", "20260615100000", "20260615110000")
+
+	PlanningSupprimeRendezVous(PLN_Principal, indiceRetire)
+
+	tabRdv est un tableau de RendezVous = PlanningListeRendezVous(PLN_Principal)
+	dbgVérifieEgalité(tabRdv..Occurrence, 1, "un seul rendez-vous retiré : l'autre reste présent")
+	dbgVérifieEgalité(tabRdv[1]..Titre, "Conservé", "le rendez-vous restant est bien celui qui n'a pas été visé par la suppression")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Forme anglaise : SchedulerDeleteAppointment mirrore le même comportement.
+PROCEDURE PUBLIQUE scenario_schedulerDeleteAppointment_bilingue()
+	Ouvre(FEN_PlanningEN)
+
+	indice est un entier = SchedulerAddAppointment(PLN_EN, "Meeting room A", "Status update", "20260618090000", "20260618093000")
+
+	SchedulerDeleteAppointment(PLN_EN, indice)
+
+	tabRdv est un tableau de Appointment = SchedulerListAppointment(PLN_EN)
+	dbgCheckEqual(tabRdv..Count, 0, "SchedulerDeleteAppointment mirrors PlanningSupprimeRendezVous")
+
+	Ferme(FEN_PlanningEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Supprimer avec un indice hors bornes (jamais attribué) n'altère pas le
+// champ et ne plante pas.
+PROCEDURE PRIVÉE scenario_edge_planningSupprimeRendezVous_indice_hors_bornes_sans_effet()
+	Ouvre(FEN_Planning)
+
+	PlanningAjouteRendezVous(PLN_Principal, "Salle Atlas", "Présent", "20260615100000", "20260615110000")
+
+	PlanningSupprimeRendezVous(PLN_Principal, 99)
+
+	tabRdv est un tableau de RendezVous = PlanningListeRendezVous(PLN_Principal)
+	dbgVérifieEgalité(tabRdv..Occurrence, 1, "un indice hors bornes ne retire aucun rendez-vous existant")
+
+	Ferme(FEN_Planning)
+FIN

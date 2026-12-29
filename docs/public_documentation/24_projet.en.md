@@ -220,6 +220,45 @@ control (same result as the `FontLoad` function). A missing or unreadable
 path **stops startup** with an error pointing to the offending path — no
 silent failure.
 
+### 3.7 Telemetry
+
+The `Telemetry` field carries an instance of `TelemetrySettings` that
+configures application observability for the whole project. Set with
+`Enabled = True`, it starts collection at project launch. Two equivalent
+spellings: a **grouped literal** between braces, or a **cascade**
+sub-field by sub-field with the property operator `..`.
+
+```owl
+// project.owl — literal form
+MyApplication is a Project
+	PROPERTIES
+		Languages = [languageFrench]
+		Telemetry = {
+			Server  = "https://otel.internal:4318",
+			Service = "billing",
+			Capture = treatmentTimes + anomalies,
+			Enabled = True
+		}
+	END
+END
+```
+
+```owl
+// project.owl — cascade form (equivalent)
+MyApplication is a Project
+	PROPERTIES
+		Languages          = [languageFrench]
+		Telemetry..Server  = "https://otel.internal:4318"
+		Telemetry..Service = "billing"
+		Telemetry..Capture = treatmentTimes + anomalies
+		Telemetry..Enabled = True
+	END
+END
+```
+
+The detail of the fields, of activation by code and of export is described
+in `50_telemetrie.en.md`.
+
 ## 4. Cascading access
 
 The project identifier is a global reachable from any file of the

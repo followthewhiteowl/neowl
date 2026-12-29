@@ -17,8 +17,9 @@
  * dynamiquement par l'OS (bind sur 0) → pas de conflit en CI.
  * Single-shot : accepte UNE connexion puis se termine.
  *
- * Pas SCRAM cote serveur (tres lourd à coder, ~500 lignes). Sera
- * teste contre un vrai PG en V2.1.
+ * Supporte aussi SCRAM-SHA-256 cote serveur (sous-ensemble suffisant
+ * pour valider la machine d'etat du client : derivation PBKDF2 +
+ * HMAC via mbedTLS, salt/iter fixes, pas de channel binding).
  * ================================================================ */
 
 #include "common.h"
@@ -27,6 +28,12 @@ typedef enum {
     POSTGRES_MOCK_AUTH_OK,         /* AuthenticationOK direct (pas de password) */
     POSTGRES_MOCK_AUTH_CLEARTEXT,  /* AuthenticationCleartextPassword + valide  */
     POSTGRES_MOCK_AUTH_FAIL,       /* ErrorResponse "auth failed" */
+    /* SCRAM-SHA-256 cote serveur (RFC 5802/7677). expected_password sert
+     * de secret partage pour la derivation PBKDF2. */
+    POSTGRES_MOCK_SCRAM_OK,        /* flux SCRAM complet, server-signature valide */
+    POSTGRES_MOCK_SCRAM_BAD_SIG,   /* SASLFinal avec server-signature bidon      */
+    POSTGRES_MOCK_SCRAM_SKIP_FINAL,/* serveur rogue : AuthOK sans SASLFinal
+                                    * (ne prouve jamais le mot de passe)        */
 } PostgresMockAuthMode;
 
 typedef struct PostgresMockServer PostgresMockServer;

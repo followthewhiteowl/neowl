@@ -1,0 +1,94 @@
+// @sujet : PlanningHeureOuvrableRessource, SchedulerWorkingHourResource
+// @résumé : fixe la plage horaire travaillée (matin + après-midi, format
+// "HHMM") d'une ressource précise d'un champ Planning, globalement ou pour un
+// jour de semaine donné (1 à 7 ; omis ou 0 = tous les jours). Vérifié via
+// __DebugPlanningHeureOuvrable(planning, ressource, jourSemaine) — cf. spec
+// complète dans test_PlanningHeureOuvrable.owl.
+//
+// Ressources DSL : FEN_Planning.owl (FR) et FEN_PlanningEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_planningHeureOuvrableRessource_tous_les_jours()
+	Ouvre(FEN_Planning)
+
+	PlanningAjouteRessource(PLN_Principal, "Salle Atlas")
+	PlanningHeureOuvrableRessource(PLN_Principal, "Salle Atlas", "0900", "1230", "1330", "1730")
+
+	dbgVérifieEgalité(__DebugPlanningHeureOuvrable(PLN_Principal, "Salle Atlas", 1), "0900-1230|1330-1730",
+	"sans jourSemaine, la plage de la ressource s'applique au lundi")
+	dbgVérifieEgalité(__DebugPlanningHeureOuvrable(PLN_Principal, "Salle Atlas", 6), "0900-1230|1330-1730",
+	"sans jourSemaine, la plage de la ressource s'applique aussi au samedi")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Une plage posée pour une ressource ne concerne pas les autres ressources :
+// une ressource voisine sans réglage propre reste sans plage effective.
+PROCEDURE PUBLIQUE scenario_planningHeureOuvrableRessource_ne_deborde_pas_sur_une_autre_ressource()
+	Ouvre(FEN_Planning)
+
+	PlanningAjouteRessource(PLN_Principal, "Salle Atlas")
+	PlanningAjouteRessource(PLN_Principal, "Salle Orion")
+	PlanningHeureOuvrableRessource(PLN_Principal, "Salle Atlas", "1000", "1100")
+
+	dbgVérifieEgalité(__DebugPlanningHeureOuvrable(PLN_Principal, "Salle Atlas", 2), "1000-1100",
+	"la ressource visée reçoit sa plage propre")
+	dbgVérifieEgalité(__DebugPlanningHeureOuvrable(PLN_Principal, "Salle Orion", 2), "",
+	"une autre ressource sans réglage propre n'a aucune plage effective")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Forme anglaise : SchedulerWorkingHourResource mirrore le même comportement.
+PROCEDURE PUBLIQUE scenario_schedulerWorkingHourResource_bilingue()
+	Ouvre(FEN_PlanningEN)
+
+	SchedulerAddResource(PLN_EN, "Meeting room A")
+	SchedulerWorkingHourResource(PLN_EN, "Meeting room A", "0900", "1230")
+
+	dbgCheckEqual(__DebugPlanningHeureOuvrable(PLN_EN, "Meeting room A", 1), "0900-1230",
+	"SchedulerWorkingHourResource mirrors PlanningHeureOuvrableRessource")
+
+	Ferme(FEN_PlanningEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Poser une plage pour une ressource ciblée sur un seul jour de semaine ne
+// s'applique qu'à ce jour-là pour cette ressource.
+PROCEDURE PRIVÉE scenario_edge_planningHeureOuvrableRessource_jour_specifique()
+	Ouvre(FEN_Planning)
+
+	PlanningAjouteRessource(PLN_Principal, "Salle Véga")
+	PlanningHeureOuvrableRessource(PLN_Principal, "Salle Véga", "0800", "1200", "", "", 5)
+
+	dbgVérifieEgalité(__DebugPlanningHeureOuvrable(PLN_Principal, "Salle Véga", 5), "0800-1200",
+	"le jour visé (5) reçoit la plage posée pour la ressource")
+	dbgVérifieEgalité(__DebugPlanningHeureOuvrable(PLN_Principal, "Salle Véga", 1), "",
+	"un autre jour (1) n'a aucune plage effective pour cette ressource")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Poser une plage pour un nom de ressource jamais ajouté au champ ne doit
+// pas crasher et reste interrogeable sans erreur.
+PROCEDURE PRIVÉE scenario_edge_planningHeureOuvrableRessource_nom_jamais_ajoute()
+	Ouvre(FEN_Planning)
+
+	PlanningHeureOuvrableRessource(PLN_Principal, "Salle Fantôme", "0800", "1200")
+
+	dbgVérifieVrai(ErreurDétectée = Faux, "poser une plage pour un nom de ressource inconnu ne déclenche pas d'erreur")
+	dbgVérifieEgalité(__DebugPlanningHeureOuvrable(PLN_Principal, "Salle Fantôme", 1), "0800-1200",
+	"la plage posée reste interrogeable même sans ajout préalable de la ressource")
+
+	Ferme(FEN_Planning)
+FIN

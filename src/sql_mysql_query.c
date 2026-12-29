@@ -80,6 +80,14 @@ static bool parse_column_def(uint8_t* payload, uint32_t plen,
  * On retient le payload entier dans payload_slabs (ownership transfere).
  * ================================================================ */
 
+/* Point d'injection de test : force l'echec de la croissance du
+ * tableau `rows` sans dependre d'un OOM reel. Piloté par le self-test
+ * uniquement ; vaut false en fonctionnement normal. */
+static bool g_my_force_rows_grow_fail = false;
+void owl_mysql_query_test_force_rows_grow_fail(bool on) {
+    g_my_force_rows_grow_fail = on;
+}
+
 static bool parse_data_row(uint8_t* payload, uint32_t plen,
                             OwlMysqlResult* out) {
     OwlLeBuffer in;
@@ -106,7 +114,19 @@ static bool parse_data_row(uint8_t* payload, uint32_t plen,
         values[i].data   = d;
     }
 
-    /* Stocke le slab : on transfere l'ownership du payload. */
+    /* Reserve la capacite des DEUX vecteurs AVANT tout transfert d'ownership.
+     * Un realloc qui echoue ne doit pas laisser le payload a la fois retenu
+     * dans payload_slabs ET libere par le caller (double-free, CWE-415) : tant
+     * qu'on peut encore renvoyer false, le payload reste owned par le caller. */
+    if (out->row_count >= out->row_capacity) {
+        int newCap = out->row_capacity == 0 ? 16 : out->row_capacity * 2;
+        OwlMysqlValue** nr = g_my_force_rows_grow_fail ? NULL :
+            (OwlMysqlValue**)realloc(out->rows,
+                                     sizeof(OwlMysqlValue*) * newCap);
+        if (!nr) { free(values); return false; }
+        out->rows         = nr;
+        out->row_capacity = newCap;
+    }
     if (out->payload_count >= out->payload_capacity) {
         int newCap = out->payload_capacity == 0 ? 16 : out->payload_capacity * 2;
         uint8_t** ns = (uint8_t**)realloc(out->payload_slabs,
@@ -115,19 +135,18 @@ static bool parse_data_row(uint8_t* payload, uint32_t plen,
         out->payload_slabs    = ns;
         out->payload_capacity = newCap;
     }
+    /* Capacites garanties : transfert d'ownership du payload + append de la
+     * row, sans aucun return intercale. Le caller ne free plus le payload. */
     out->payload_slabs[out->payload_count++] = payload;
-
-    /* Append la row. */
-    if (out->row_count >= out->row_capacity) {
-        int newCap = out->row_capacity == 0 ? 16 : out->row_capacity * 2;
-        OwlMysqlValue** nr = (OwlMysqlValue**)realloc(out->rows,
-                                                       sizeof(OwlMysqlValue*) * newCap);
-        if (!nr) { free(values); return false; }
-        out->rows         = nr;
-        out->row_capacity = newCap;
-    }
     out->rows[out->row_count++] = values;
     return true;
+}
+
+/* Expose parse_data_row (text mode) au self-test : seul chemin
+ * pour exercer l'ownership du payload sur echec de croissance. */
+bool owl_mysql_parse_data_row_for_test(uint8_t* payload, uint32_t plen,
+                                       OwlMysqlResult* out) {
+    return parse_data_row(payload, plen, out);
 }
 
 /* ================================================================

@@ -1,0 +1,38 @@
+// Fenêtre voisine — ressource pour test_champ_planning_vue_mois_deplacement.owl.
+//
+// Un champ Planning à deux ressources ("Salle Atlas", "Salle Orion") et un
+// unique rendez-vous 09:00-10:00 le 15 décembre 2026 sur "Salle Atlas". En vue
+// MOIS, glisser le bloc d'une cellule (ressource × jour) à une autre déplace le
+// rendez-vous de façon DISCRÈTE : nouveau jour = colonne cible, heure-de-jour et
+// durée CONSERVÉES ; nouvelle ressource = ligne cible. Le modèle est muté,
+// re-synchronisé, et surDéplacementRendezVous est déclenché avec le rendez-vous
+// déjà muté. Le handler relaie l'état reçu vers un observateur défini côté test.
+
+FEN_PlanningMoisDeplace est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning — déplacement vue mois"
+		Disposition = dispLibre
+		Largeur     = 900
+		Hauteur     = 460
+	FIN
+
+	PLN_MoisDep est un Champ Planning
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 860
+			Hauteur = 400
+		FIN
+
+		// Déclenché au relâchement d'un déplacement : le modèle est déjà muté
+		// quand le handler reçoit le rendez-vous.
+		PROCEDURE surDéplacementRendezVous(rendezVous est un RendezVous)
+			planning_mois_observe(rendezVous..DateDébut, rendezVous..DateFin,
+			rendezVous..Ressource)
+		FIN
+	FIN
+
+	PlanningAjouteRessource(PLN_MoisDep, "Salle Atlas")
+	PlanningAjouteRessource(PLN_MoisDep, "Salle Orion")
+	PlanningAjouteRendezVous(PLN_MoisDep, "Salle Atlas", "Comité", "20261215090000", "20261215100000")
+FIN

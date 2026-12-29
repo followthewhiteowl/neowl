@@ -1,0 +1,38 @@
+// Fenêtre voisine — un Champ Planning à deux ressources et deux rendez-vous
+// posés dans le TOP-LEVEL (avant que le widget n'existe). Chaque rendez-vous
+// reçoit à l'ajout une identité unique stable (rdv-1, rdv-2, dans l'ordre du
+// store) : c'est cette identité, et non un indice positionnel, qui désigne la
+// carte lors d'un déplacement.
+//
+// Indices des rendez-vous (ordre du store, 1-based) :
+//   1 = "Point API"           sur Salle Atlas, 09:00-10:00  (identité rdv-1)
+//   2 = "Revue Trimestrielle" sur Salle Orion, 11:00-12:30  (identité rdv-2)
+//
+// Plage d'affichage par défaut 08:00-18:00 (600 minutes). Placements rendus :
+//   carte 1 -> lane=0|x0=100|x1=200   (09:00..10:00)
+//   carte 2 -> lane=1|x0=300|x1=450   (11:00..12:30)
+
+FEN_PlanningDragIdentite est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning — identité du glissement"
+		Disposition = dispLibre
+		Largeur     = 900
+		Hauteur     = 460
+	FIN
+
+	PLN_Ident est un Champ Planning
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 860
+			Hauteur = 400
+		FIN
+	FIN
+
+	PlanningAjouteRessource(PLN_Ident, "Salle Atlas")
+	PlanningAjouteRessource(PLN_Ident, "Salle Orion")
+	PlanningChangeMode(PLN_Ident, plnModeNbJourPersonnalisé, 1)
+
+	PlanningAjouteRendezVous(PLN_Ident, "Salle Atlas", "Point API", "20260615090000", "20260615100000")
+	PlanningAjouteRendezVous(PLN_Ident, "Salle Orion", "Revue Trimestrielle", "20260615110000", "20260615123000")
+FIN

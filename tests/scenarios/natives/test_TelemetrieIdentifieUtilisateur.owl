@@ -1,0 +1,29 @@
+// @sujet : TélémétrieIdentifieUtilisateur
+// @résumé : Associe un identifiant utilisateur opt-in aux événements envoyés par la télémétrie applicative. Sert à relier des événements à une même personne sans l'anonymat par défaut — appel explicite, jamais automatique.
+
+
+// Cas canonique : identifier un utilisateur n'est pas une opération qui
+// échoue sur une chaîne non vide.
+PROCEDURE PUBLIQUE scenario_identifie_utilisateur_simple()
+	TélémétrieIdentifieUtilisateur("utilisateur-42")
+	dbgVérifieFaux(ErreurDétectée, "identifier un utilisateur avec un nom non vide ne déclenche pas d'erreur")
+FIN
+
+
+// Changer d'identité en cours de route (nouvel appel) ne déclenche pas
+// d'erreur non plus — la dernière identification posée fait foi.
+PROCEDURE PUBLIQUE scenario_reidentifie_remplace_la_precedente()
+	TélémétrieIdentifieUtilisateur("utilisateur-42")
+	dbgVérifieFaux(ErreurDétectée, "première identification acceptée sans erreur")
+
+	TélémétrieIdentifieUtilisateur("utilisateur-99")
+	dbgVérifieFaux(ErreurDétectée, "réidentification acceptée sans erreur")
+FIN
+
+
+// Cas limite défensif : une chaîne vide est acceptée sans déclencher
+// d'erreur (pas de validation de contenu côté langage).
+PROCEDURE PRIVÉE scenario_edge_identifiant_vide()
+	TélémétrieIdentifieUtilisateur("")
+	dbgVérifieFaux(ErreurDétectée, "une chaîne vide ne déclenche pas d'erreur")
+FIN

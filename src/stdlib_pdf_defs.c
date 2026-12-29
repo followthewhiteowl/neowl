@@ -125,6 +125,19 @@ static const OwlSignature sig_imprime_bloc[] = {
     {1, p_imprime_bloc, "booleen", "Vrai si le bloc a ete trouve et imprime"},
     {0}
 };
+/*  — iCalcul(<type> est un etatCalcul [, <champ>]) : agregat courant
+ * d'un champ calcule d'Etat. Le 2e arg (reference d'un champ du Corps) est requis
+ * pour Somme/Moyenne, omis pour les Compteurs. */
+static const OwlParam p_i_calcul[] = {
+    {"type","entier","Agregat a calculer : calcSommeRupture, calcSommeTotale, calcCompteurRupture, calcCompteurTotal, calcMoyenneRupture, calcMoyenneTotale", &E_EtatCalcul, NULL},
+    {"champ","tout","Champ du Corps dont la valeur est agregee (coercee reel). Requis sauf pour les compteurs."},
+    {0}
+};
+static const OwlSignature sig_i_calcul[] = {
+    {1, p_i_calcul, "entier", "Agregat courant (Compteur, sans champ)"},
+    {2, p_i_calcul, "reel",   "Agregat courant du champ (Somme / Moyenne)"},
+    {0}
+};
 static const OwlParam p_etat_fond_rect[] = {
     {"etat","chaine","Nom de l'État dont on lit le rectangle de fond composité"},
     {0}
@@ -475,6 +488,11 @@ static OwlNativeDef DEFS[] = {
       .descFR="Imprime manuellement un bloc nommé de l'État en cours d'impression. Utilisé typiquement depuis PROCEDURE Lecture pour répéter le Corps sur N enregistrements, ou pour déclencher un bloc Itération libre. Ne peut être appelé que pendant l'exécution d'un État (code d'initialisation, Lecture, Filtre, sous-bloc, Fermeture).",
       .descEN="Manually prints a named block of the Report currently printing. Typically used from PROCEDURE Read to repeat the Body over N records, or to trigger a free Iteration block. Can only be called during Report execution (initialization code, Read, Filter, sub-block, Closing).",
       .signatures=sig_imprime_bloc },
+    { .canonical="iCalcul",       .nameEN="iCalc",
+      .category="Etats",
+      .descFR="Renvoie l'agrégat courant d'un champ calculé d'État : Somme, Compteur ou Moyenne de la valeur d'un champ du Corps imprimé. Le 1er argument (etatCalcul) choisit l'opération et la portée : '…Rupture' est remis à zéro à chaque rupture (à appeler depuis une bande DébutDeRupture ou FinDeRupture), '…Totale/Total' cumule sur tout le document. Le 2e argument référence le champ du Corps dont la valeur (coercée en réel, zéro si non convertible) est agrégée à chaque impression de Corps ; il est omis pour les compteurs. L'accumulateur est propre à chaque site d'appel.",
+      .descEN="Returns the current aggregate of a Report calculated field: Sum, Count or Average of a printed Body field value. The first argument (etatCalcul) selects the operation and scope: '…Break' resets on each break (call it from a BreakHeader or BreakFooter band), '…Total' accumulates over the whole document. The second argument references the Body field whose value (coerced to a real, zero if not convertible) is aggregated on each Body print; it is omitted for counters. The accumulator is private to each call site.",
+      .signatures=sig_i_calcul },
     { .canonical="i\xc3\x89tatFondRect", .canonicalAscii="iEtatFondRect",
       .nameEN="iReportBackgroundRect",
       .category="Etats",

@@ -1,0 +1,27 @@
+// Fenêtre voisine — ressource pour test_champ_planning_premier_jour_montage.owl.
+//
+// Aucun réglage de premier jour : le défaut lundi est conservé. En vue Semaine,
+// la première colonne de l'axe temps partagé démarre au lundi de la semaine
+// ancrée (non-régression du comportement historique).
+
+FEN_PlanningPremierJourDefaut est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning premier jour défaut"
+		Disposition = dispLibre
+		Largeur     = 700
+		Hauteur     = 460
+	FIN
+
+	PLN_Defaut est un Champ Planning
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 660
+			Hauteur = 400
+		FIN
+	FIN
+
+	PlanningAjouteRessource(PLN_Defaut, "Salle Atlas")
+	PlanningChangeMode(PLN_Defaut, plnModeSemaine)
+	PlanningPosition(PLN_Defaut, ChaîneVersDate("20260617"))
+FIN

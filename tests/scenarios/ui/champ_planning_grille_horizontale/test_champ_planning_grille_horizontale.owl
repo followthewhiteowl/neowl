@@ -1,0 +1,70 @@
+// @sujet : Champ Planning, Scheduler
+// @résumé : rendu natif en GRILLE HORIZONTALE du champ Planning — les
+// ressources sont des LIGNES et l'axe temps est HORIZONTAL (partagé). Une carte
+// de rendez-vous est posée dans la ligne de sa ressource, à la position
+// horizontale correspondant à sa plage horaire : plus l'heure de début est
+// tardive, plus la carte est à droite. Mesuré via __DebugPlanningCardBox, qui
+// renvoie "lane=L|x0=P|x1=Q" où P et Q sont les positions de début et de fin en
+// pour-mille de la plage horaire visible (indépendant de la taille pixel et du
+// jour affiché). Lit le widget monté, pas le store.
+//
+// Repère : plage d'affichage par défaut 08:00–18:00 (600 minutes). Un
+// rendez-vous 09:00–10:00 commence à (540-480)/600 = 100 pour-mille et finit à
+// (600-480)/600 = 200 pour-mille.
+//
+// Ressources DSL : FEN_PlanningGrille.owl (voisine).
+//
+// Note : TestModeHeadless(Faux) est requis pour monter le widget réel (hors
+// écran). En headless pur le widget est NULL et le rendu ne peut pas être
+// mesuré.
+
+TestModeHeadless(Faux)
+
+
+PROCEDURE PUBLIQUE scenario_planning_grille_carte_position_horizontale()
+	OuvreSoeur(FEN_PlanningGrille)
+	Temporise(50)
+
+	// Salle Atlas, 09:00–10:00 => ligne 0, 100‰ à 200‰ de la plage visible.
+	dbgVérifieEgalité(__DebugPlanningCardBox(PLN_Grille, 1), "lane=0|x0=100|x1=200",
+	"la carte 09:00–10:00 de Salle Atlas est sur la ligne 0, positionnée horizontalement par son heure")
+
+	// Salle Orion, 14:00–15:30 => ligne 1, 600‰ à 750‰.
+	dbgVérifieEgalité(__DebugPlanningCardBox(PLN_Grille, 2), "lane=1|x0=600|x1=750",
+	"la carte 14:00–15:30 de Salle Orion est sur la ligne 1, plus à droite car plus tardive")
+
+	Ferme(FEN_PlanningGrille)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planning_grille_axe_temps_horizontal_ordonne()
+	OuvreSoeur(FEN_PlanningGrille)
+	Temporise(50)
+
+	// Deux rendez-vous de la MÊME ressource (ligne 0) à des heures différentes :
+	// le plus tardif est strictement plus à droite (axe temps horizontal).
+	dbgVérifieEgalité(__DebugPlanningCardBox(PLN_Grille, 1), "lane=0|x0=100|x1=200",
+	"la carte du matin reste à gauche")
+	dbgVérifieEgalité(__DebugPlanningCardBox(PLN_Grille, 3), "lane=0|x0=800|x1=900",
+	"la carte 16:00–17:00 de la même ligne est à droite de celle du matin : temps horizontal")
+
+	Ferme(FEN_PlanningGrille)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Un indice de rendez-vous hors plage ne fait planter ni le rendu ni la
+// mesure : le placement renvoyé est une chaîne vide.
+PROCEDURE PRIVÉE scenario_edge_planning_grille_carte_box_indice_invalide()
+	OuvreSoeur(FEN_PlanningGrille)
+	Temporise(50)
+
+	dbgVérifieEgalité(__DebugPlanningCardBox(PLN_Grille, 99), "",
+	"un indice de rendez-vous hors plage renvoie un placement vide, pas de crash")
+
+	Ferme(FEN_PlanningGrille)
+FIN

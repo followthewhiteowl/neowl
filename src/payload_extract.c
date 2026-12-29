@@ -30,6 +30,7 @@ int owl_error_render_lang_is_en(void);
 #include <stdint.h>
 #include <string.h>
 #include <time.h>
+#include <errno.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
@@ -41,6 +42,7 @@ int owl_error_render_lang_is_en(void);
 #else
 #  include <unistd.h>
 #  include <dirent.h>
+#  include <fcntl.h>
 #  define MKDIR(p) mkdir((p), 0755)
 #  define PATH_SEP '/'
 #endif
@@ -165,9 +167,101 @@ static int mkdirs(const char* path) {
 #endif
 }
 
-static int file_exists_local(const char* path) {
+/* Cree ou valide en SECURITE le repertoire de cache d'extraction.
+ *
+ * Modele de menace : le cache <TEMP>/owl-build-<size_hex> a un nom PREVISIBLE
+ * (cle = taille du payload seule, identique pour toute copie d'une release).
+ * Sur un /tmp POSIX partage (world-writable + sticky), un attaquant local peut
+ * pre-creer ce dossier (ou un symlink) et y planter une toolchain malveillante
+ * (zig, owl-build interne). Sans garde, owl-build voit un cache "deja la",
+ * saute l'extraction et EXECUTE cet arbre comme toolchain (RCE). Variante : le
+ * chemin est un symlink qu'un fopen suivrait.
+ *
+ * Digue : on ne fait confiance au contenu d'un cache que si (a) on vient de le
+ * creer soi-meme en EXCLUSIVITE (mkdir atomique qui echoue si quoi que ce soit
+ * existe au chemin, symlink inclus), OU (b) il pre-existe ET c'est un VRAI
+ * dossier (pas un symlink), possede par l'uid courant, non accessible en
+ * ecriture par group/other.
+ *
+ * Retour : 1 = cree a neuf (nous le possedons, vide, mode 0700) ;
+ *          0 = pre-existant ET valide (reutilisation saine du cache) ;
+ *         -1 = refus (symlink, type non-dossier, possede par autrui, accessible
+ *              en ecriture par autrui) ou erreur irrecuperable.
+ *
+ * Portee de la verification de symlink : seul le dernier composant est
+ * controle (lstat). Les parents (tempVar, typiquement /tmp) sont des dossiers
+ * systeme a sticky bit ; sous un tel parent, le seul composant qu'un attaquant
+ * non privilegie peut planter est precisement notre leaf owl-build-<size>. */
+static int secure_cache_dir(const char* path) {
+#ifdef _WIN32
+    /* %TEMP% est per-user sur Windows : la menace du /tmp partage ne s'applique
+     * pas. On garde malgre tout la creation exclusive + le refus d'un reparse
+     * point (jonction/symlink) pour ne jamais suivre un lien plante. Pas de
+     * check d'ownership SID (hors menace, cout disproportionne). */
+    wchar_t wpath[4096];
+    if (to_wide_path(path, wpath, sizeof(wpath) / sizeof(wpath[0])) != 0) return -1;
+    if (CreateDirectoryW(wpath, NULL)) return 1;         /* cree a neuf */
+    if (GetLastError() != ERROR_ALREADY_EXISTS) return -1;
+    DWORD attr = GetFileAttributesW(wpath);
+    if (attr == INVALID_FILE_ATTRIBUTES) return -1;
+    if (attr & FILE_ATTRIBUTE_REPARSE_POINT) return -1;  /* jonction/symlink : refus */
+    if (!(attr & FILE_ATTRIBUTE_DIRECTORY)) return -1;   /* fichier : refus */
+    return 0;                                            /* reutilisation */
+#else
+    if (mkdir(path, 0700) == 0) return 1;                /* cree en exclusivite */
+    if (errno != EEXIST) return -1;
     struct stat st;
-    return stat(path, &st) == 0;
+    if (lstat(path, &st) != 0) return -1;
+    if (!S_ISDIR(st.st_mode)) return -1;                 /* symlink ou fichier : refus */
+    if (st.st_uid != geteuid()) return -1;               /* possede par autrui : refus */
+    if (st.st_mode & (S_IWGRP | S_IWOTH)) return -1;     /* ecrivable par autrui : refus */
+    return 0;                                            /* reutilisation saine */
+#endif
+}
+
+/* Existence d'un marqueur de completion, en refusant d'adopter un marqueur
+ * qui ne serait pas un VRAI fichier regulier possede par l'uid courant (un
+ * symlink ou un fichier plante par autrui est traite comme absent -> force une
+ * re-extraction propre, jamais une adoption silencieuse). */
+static int marker_exists_secure(const char* path) {
+#ifdef _WIN32
+    wchar_t wpath[4096];
+    if (to_wide_path(path, wpath, sizeof(wpath) / sizeof(wpath[0])) != 0) return 0;
+    DWORD attr = GetFileAttributesW(wpath);
+    if (attr == INVALID_FILE_ATTRIBUTES) return 0;
+    if (attr & FILE_ATTRIBUTE_REPARSE_POINT) return 0;
+    if (attr & FILE_ATTRIBUTE_DIRECTORY) return 0;
+    return 1;
+#else
+    struct stat st;
+    if (lstat(path, &st) != 0) return 0;                 /* absent */
+    if (!S_ISREG(st.st_mode)) return 0;                  /* symlink/dir : pas un marqueur */
+    if (st.st_uid != geteuid()) return 0;                /* possede par autrui : ignore */
+    return 1;
+#endif
+}
+
+/* Ecrit un marqueur de completion sans jamais suivre un lien pre-plante :
+ * creation exclusive (O_EXCL + O_NOFOLLOW cote POSIX, CREATE_NEW cote Windows).
+ * Un echec (marqueur deja present via course, ou refus) est non fatal : au pire
+ * une re-extraction de plus au prochain lancement, jamais un build casse. */
+static void write_marker_secure(const char* path) {
+#ifdef _WIN32
+    wchar_t wpath[4096];
+    if (to_wide_path(path, wpath, sizeof(wpath) / sizeof(wpath[0])) != 0) return;
+    HANDLE hf = CreateFileW(wpath, GENERIC_WRITE, 0, NULL, CREATE_NEW,
+                            FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hf == INVALID_HANDLE_VALUE) return;
+    DWORD wr = 0;
+    WriteFile(hf, "ok\n", 3, &wr, NULL);
+    CloseHandle(hf);
+#else
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+    if (fd < 0) return;
+    ssize_t rc = write(fd, "ok\n", 3);
+    (void)rc;
+    close(fd);
+#endif
 }
 
 /* Suppression recursive d'un dossier, portable, non fatale : une entree
@@ -442,16 +536,44 @@ int owl_payload_extract(const char* self_path,
                 errors++;
             }
 #else
-            if (!mz_zip_reader_extract_to_file(&zip, (mz_uint)i, outpath, 0)) {
+            /* Extraction en memoire puis ecriture via open(O_NOFOLLOW) : un
+             * symlink pre-plante a la cible n'est JAMAIS suivi (open echoue
+             * ELOOP), contrairement a mz_zip_reader_extract_to_file qui passe
+             * par fopen (suit les liens). Pas d'O_EXCL ici : une re-extraction
+             * apres crash doit pouvoir ecraser un fichier partiel legitime —
+             * O_TRUNC, pas un refus. m_uncomp_size == 0 = entree vide legitime
+             * (data peut etre NULL sans erreur). */
+            size_t ucs = 0;
+            void* data = mz_zip_reader_extract_to_heap(&zip, (mz_uint)i, &ucs, 0);
+            int ok = 0;
+            if (data != NULL || st.m_uncomp_size == 0) {
+                int fd = open(outpath, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW,
+                              0755);
+                if (fd >= 0) {
+                    ok = 1;
+                    if (data != NULL && ucs > 0) {
+                        const unsigned char* p = (const unsigned char*)data;
+                        size_t remaining = ucs;
+                        while (remaining > 0) {
+                            ssize_t wr = write(fd, p, remaining);
+                            if (wr <= 0) { ok = 0; break; }
+                            p += wr;
+                            remaining -= (size_t)wr;
+                        }
+                    }
+                    /* zip ne preserve pas les modes ; force l'exec bit pour les
+                     * binaires (zig, owl-build interne...). fchmod sur le fd :
+                     * cible le fichier qu'on vient de creer, pas un chemin
+                     * re-resolu. .a / .h a 0755 est sans impact runtime. */
+                    fchmod(fd, 0755);
+                    close(fd);
+                }
+            }
+            if (data != NULL) mz_free(data);
+            if (!ok) {
                 fprintf(stderr, "owl-build: extract failed for %s\n", st.m_filename);
                 errors++;
             }
-            /* Restore exec bit pour tout fichier extrait sur POSIX.
-             * zip ne preserve pas les modes par defaut, et les binaires
-             * (zig, owl-build interne, etc.) doivent etre executables.
-             * Pas grave que les .a / .h soient aussi 0755, c'est sans
-             * impact runtime. */
-            chmod(outpath, 0755);
 #endif
         }
         written += st.m_uncomp_size;
@@ -529,24 +651,44 @@ int owl_payload_setup(const char* target, char* out_root, size_t cap) {
     snprintf(marker_common, sizeof(marker_common), "%s%c.complete.common",
              temp_dir, PATH_SEP);
 
-    if (!file_exists_local(marker_target)) {
-        int need_common = !file_exists_local(marker_common);
+    /* Securise le repertoire de cache AVANT de faire confiance a quoi que ce
+     * soit dedans : creation exclusive, ou validation ownership/type si le dir
+     * pre-existe. Un dir hostile (symlink, possede par autrui, world-writable)
+     * est refuse net — sinon un attaquant local le pre-remplirait avec une
+     * toolchain et owl-build l'adopterait via les marqueurs. */
+    int cache_state = secure_cache_dir(temp_dir);
+    if (cache_state < 0) {
+        fprintf(stderr, owl_error_render_lang_is_en()
+            ? "owl-build: refusing to use cache directory %s — it is a symlink, "
+              "owned by another user, or writable by others. Remove it or set "
+              "TMPDIR to a directory you own.\n"
+            : "owl-build: refus d'utiliser le répertoire de cache %s — lien "
+              "symbolique, appartenant à un autre utilisateur, ou accessible en "
+              "écriture par d'autres. Supprimez-le ou définissez TMPDIR vers un "
+              "répertoire vous appartenant.\n",
+            temp_dir);
+        fflush(stderr);
+        return -1;
+    }
+
+    /* cache_state == 1 (dir cree a neuf, forcement vide) => les marqueurs ne
+     * peuvent exister : on extrait. Sinon on consulte les marqueurs (securises
+     * contre l'adoption d'un symlink/fichier d'autrui). */
+    if (cache_state == 1 || !marker_exists_secure(marker_target)) {
+        int need_common = !marker_exists_secure(marker_common);
         printf(owl_error_render_lang_is_en()
                ? "owl-build: extracting payload (target=%s) to %s ...\n"
                : "owl-build: extraction du contenu (cible=%s) vers %s ...\n",
                target ? target : "all", temp_dir);
         fflush(stdout);
-        mkdirs(temp_dir);
         if (owl_payload_extract(self_path, offset, size, temp_dir,
                                 target, need_common) != 0) {
             return -1;
         }
         if (need_common) {
-            FILE* mc = fopen(marker_common, "w");
-            if (mc) { fputs("ok\n", mc); fclose(mc); }
+            write_marker_secure(marker_common);
         }
-        FILE* mt = fopen(marker_target, "w");
-        if (mt) { fputs("ok\n", mt); fclose(mt); }
+        write_marker_secure(marker_target);
 
         /* GC des versions precedentes : UNIQUEMENT quand une nouvelle version
          * vient d'etre posee (need_common vrai = .complete.common etait absent).

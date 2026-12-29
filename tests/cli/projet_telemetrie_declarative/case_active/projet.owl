@@ -1,0 +1,23 @@
+//  — activation déclarative de la télémétrie : la configuration
+// est renseignée dans le bloc PROPRIETES et Activée = Vrai démarre la
+// capture au lancement, sans aucun appel natif dans le code métier.
+// Cas nominal : config lisible en cascade + état observable actif dès le
+// démarrage + teardown atteint sans incident.
+AppTelemetrieActive est un Projet
+	PROPRIETES
+		Langues    = [langueFrançais]
+		Télémétrie = {
+			Serveur       = "https://otel.local:4318",
+			Service       = "appTelemetrieActive",
+			Environnement = "test",
+			Activée       = Vrai
+		}
+	FIN
+
+	PROCEDURE Fermeture()
+		dbgVérifieVrai(Vrai, "teardown atteint sans incident avec la télémétrie active")
+	FIN
+
+	dbgVérifieVrai(TélémétrieEstActive(), "Activée = Vrai au lancement du projet active la télémétrie sans appel natif")
+	dbgVérifieEgalité(AppTelemetrieActive..Télémétrie..Serveur, "https://otel.local:4318", "la configuration déclarée est lisible en cascade")
+FIN

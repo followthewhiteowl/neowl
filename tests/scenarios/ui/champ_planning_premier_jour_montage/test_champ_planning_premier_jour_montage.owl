@@ -1,0 +1,43 @@
+// @sujet : Champ Planning, Organizer
+// @résumé : le premier jour de semaine d'un Champ Planning est configurable via
+// la propriété Num1erJourDeLaSemaine (valeur jourSemaine). En vue Semaine, la
+// première colonne de l'axe temps partagé démarre à ce jour au lieu du lundi
+// imposé. Le test lit l'axe EFFECTIF du widget monté (__DebugPlanningLaneAxe,
+// pas le store) : premier jour dimanche => l'axe démarre au dimanche de la
+// semaine ancrée ; sans réglage => lundi (défaut conservé, non-régression).
+//
+// Ressources DSL voisines : FEN_PlanningPremierJour.owl (premier jour dimanche)
+// et FEN_PlanningPremierJourDefaut.owl (aucun réglage, défaut lundi).
+//
+// Note : TestModeHeadless(Faux) est requis pour monter le widget réel (hors
+// écran). En headless pur le widget est NULL et l'axe effectif serait invisible.
+
+TestModeHeadless(Faux)
+
+
+PROCEDURE PUBLIQUE scenario_planning_premier_jour_dimanche()
+	OuvreSoeur(FEN_PlanningPremierJour)
+	Temporise(50)
+
+	// Vue semaine ancrée au mercredi 2026-06-17, premier jour = dimanche
+	// => l'axe partagé démarre au dimanche 2026-06-14, 7 jours.
+	sAxe est une chaîne = __DebugPlanningLaneAxe(PLN_Dimanche, 1)
+	dbgVérifieEgalité(sAxe, "debut=20260614|jours=7",
+	"premier jour dimanche : l'axe partagé démarre au dimanche de la semaine ancrée")
+
+	Ferme(FEN_PlanningPremierJour)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planning_premier_jour_defaut_lundi()
+	OuvreSoeur(FEN_PlanningPremierJourDefaut)
+	Temporise(50)
+
+	// Aucun réglage : le défaut lundi est conservé. Vue semaine ancrée au
+	// mercredi 2026-06-17 => l'axe démarre au lundi 2026-06-15, 7 jours.
+	sAxe est une chaîne = __DebugPlanningLaneAxe(PLN_Defaut, 1)
+	dbgVérifieEgalité(sAxe, "debut=20260615|jours=7",
+	"sans réglage : le premier jour reste lundi (défaut conservé)")
+
+	Ferme(FEN_PlanningPremierJourDefaut)
+FIN

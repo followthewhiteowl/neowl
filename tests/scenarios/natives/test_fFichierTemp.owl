@@ -1,0 +1,67 @@
+// @sujet : fFichierTemp
+// @résumé : Produit un chemin de fichier temporaire unique et imprévisible.
+// Rend un chemin SANS créer le fichier : à l'appelant de le créer s'il le
+// souhaite.
+
+// ============================================
+// Cas pedagogiques (publics)
+// ============================================
+
+PROCEDURE PUBLIQUE scenario_chemin_non_vide()
+	// Le chemin temporaire est toujours renseigné.
+	chemin est une chaîne = fFichierTemp()
+	dbgVérifieVrai(Taille(chemin) > 0, "le chemin temporaire est non vide")
+FIN
+
+PROCEDURE PUBLIQUE scenario_ne_cree_pas_le_fichier()
+	// Contrat : fFichierTemp produit un chemin mais NE crée PAS le fichier.
+	chemin est une chaîne = fFichierTemp()
+	dbgVérifieEgalité(fFichierExiste(chemin), Faux, "fFichierTemp ne crée pas le fichier")
+FIN
+
+PROCEDURE PUBLIQUE scenario_appels_distincts()
+	// Deux appels successifs produisent deux chemins différents (nom unique).
+	c1 est une chaîne = fFichierTemp()
+	c2 est une chaîne = fFichierTemp()
+	dbgVérifieDifférence(c1, c2, "deux appels produisent des chemins distincts")
+FIN
+
+PROCEDURE PUBLIQUE scenario_prefixe()
+	// Le préfixe fourni se retrouve dans le nom généré.
+	chemin est une chaîne = fFichierTemp("monapp")
+	dbgVérifieVrai(Position(chemin, "monapp") > 0, "le préfixe apparaît dans le chemin")
+FIN
+
+PROCEDURE PUBLIQUE scenario_utilisable_par_appelant()
+	// Témoin : le chemin rendu est réellement utilisable — l'appelant peut y
+	// écrire puis relire son contenu, puis nettoyer.
+	chemin est une chaîne = fFichierTemp("owltest")
+	fSauveTexte(chemin, "contenu-temoin")
+	relu est une chaîne = fChargeTexte(chemin)
+	dbgVérifieEgalité(relu, "contenu-temoin", "le fichier temp est écrivable/relisible")
+	fSupprime(chemin)
+FIN
+
+// ============================================
+// Robustesse : nom imprévisible (sécurité, CWE-377)
+// ============================================
+
+PROCEDURE PUBLIQUE scenario_nom_imprevisible()
+	// Le nom ne doit pas se réduire à un compteur trivial : N appels donnent
+	// N chemins tous distincts. Verrouille l'imprévisibilité face à un symlink
+	// pré-planté sur un chemin deviné (temp partagé).
+	n       est un entier             = 8
+	chemins est un tableau de chaînes
+	POUR i = 1 À n
+		chemins.Ajoute(fFichierTemp("collision"))
+	FIN
+	tousDistincts est un booléen = Vrai
+	POUR j = 1 À n
+		POUR k = j + 1 À n
+			SI chemins[j] = chemins[k] ALORS
+				tousDistincts = Faux
+			FIN
+		FIN
+	FIN
+	dbgVérifieVrai(tousDistincts, "8 appels produisent 8 chemins distincts")
+FIN

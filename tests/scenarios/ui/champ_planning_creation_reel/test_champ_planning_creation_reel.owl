@@ -1,0 +1,127 @@
+// @sujet : Champ Planning
+// @résumé : un glisser sur une plage VIDE (vue jour/semaine) ou un clic sur une
+// cellule vide (vue mois) d'un Champ Planning déclenche
+// surCréationRendezVous(ressource, début, fin). Mirror du Champ Agenda
+// (surCréationRendezVous(début, fin)), enrichi de la RESSOURCE : le Planning
+// ajoute la lane où le geste a eu lieu comme premier argument de l'événement. Un
+// clic simple (sans déplacement horizontal) crée un créneau d'un pas de
+// granularité. Le modèle n'est pas muté par le champ : la création est déléguée
+// à l'application hôte (pas d'éditeur natif).
+//
+// CONTRAT : __DebugPlanningAppliqueCreation(planning, pressXPm, pressYPm,
+// releaseXPm, releaseYPm) applique un glisser sur plage vide (vue jour/semaine)
+// — la ressource est la lane de SAISIE (pressYPm), la plage l'intervalle de
+// temps saisie→relâchement sur l'axe horizontal (aimanté à la granularité) —,
+// déclenche surCréationRendezVous via owl_planning_on_create_rdv et renvoie le
+// descripteur appliqué "ressource|débutKey|finKey".
+// __DebugPlanningMoisAppliqueCreation(planning, cibleXPm, cibleYPm) fait de même
+// pour un clic sur une cellule vide de la vue mois (ressource = ligne,
+// jour = colonne ; créneau par défaut au début de plage, un pas de granularité).
+//
+// Ressource DSL : FEN_PlanningCreation.owl (voisine) — 2 ressources, aucun
+// rendez-vous, vue 1 jour (08:00-18:00, 600 min) ancrée au 15/06/2026. Repère
+// grille partagé : x = pour-mille de l'axe temps, y = pour-mille de la hauteur
+// (lane i sur n centrée à (i+0,5)*1000/n => lane 0 à y=250, lane 1 à y=750).
+// x=100 -> 09:00, x=200 -> 10:00, x=300 -> 11:00 (480 + xPm*600/1000 minutes).
+//
+// Note : TestModeHeadless(Faux) monte le widget réel (hors écran). Les scénarios
+// sont ROUGES tant que le câblage (glisser-vide + event + pont) n'existe pas.
+
+TestModeHeadless(Faux)
+
+// Observateur alimenté par le handler surCréationRendezVous de la fenêtre voisine.
+gCrea_nb    est un entier  = 0
+gCrea_res   est une chaîne = ""
+gCrea_debut est une chaîne = ""
+gCrea_fin   est une chaîne = ""
+
+PROCEDURE planning_creation_observe(sRes est une chaîne, sDebut est une chaîne, sFin est une chaîne)
+	gCrea_nb += 1
+	gCrea_res   = sRes
+	gCrea_debut = sDebut
+	gCrea_fin   = sFin
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_glisser_vide_jour_tire_creation_avec_ressource()
+	OuvreSoeur(FEN_PlanningCreation)
+	Temporise(50)
+	gCrea_nb = 0
+
+	// Glisser de x=100 (09:00) à x=200 (10:00) sur la lane 1 (Salle Orion, y=750).
+	sRes est une chaîne = __DebugPlanningAppliqueCreation(PLN_Crea, 100, 750, 200, 750)
+	dbgVérifieEgalité(sRes, "Salle Orion|20260615090000|20260615100000",
+	"création appliquée : ressource de la lane de saisie + plage 09:00–10:00 aimantée")
+
+	// L'événement a été déclenché exactement une fois, avec les bons arguments.
+	dbgVérifieEgalité(gCrea_nb, 1, "surCréationRendezVous déclenché une fois")
+	dbgVérifieEgalité(gCrea_res, "Salle Orion", "le handler reçoit la ressource de la lane survolée")
+	dbgVérifieEgalité(gCrea_debut, "20260615090000", "le handler reçoit le début de la plage (09:00)")
+	dbgVérifieEgalité(gCrea_fin, "20260615100000", "le handler reçoit la fin de la plage (10:00)")
+
+	Ferme(FEN_PlanningCreation)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_clic_simple_vide_cree_un_creneau_granularite()
+	OuvreSoeur(FEN_PlanningCreation)
+	Temporise(50)
+	gCrea_nb = 0
+
+	// Clic simple (saisie = relâchement) à x=300 (11:00) sur la lane 0 (Salle Atlas).
+	sRes est une chaîne = __DebugPlanningAppliqueCreation(PLN_Crea, 300, 250, 300, 250)
+	dbgVérifieEgalité(sRes, "Salle Atlas|20260615110000|20260615111500",
+	"clic simple : créneau d'un pas de granularité (15 min) sur la lane de saisie")
+
+	dbgVérifieEgalité(gCrea_nb, 1, "surCréationRendezVous déclenché une fois")
+	dbgVérifieEgalité(gCrea_res, "Salle Atlas", "le handler reçoit la ressource de la lane cliquée")
+	dbgVérifieEgalité(gCrea_debut, "20260615110000", "début du créneau (11:00)")
+	dbgVérifieEgalité(gCrea_fin, "20260615111500", "fin du créneau = début + granularité (11:15)")
+
+	Ferme(FEN_PlanningCreation)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_clic_cellule_vide_mois_cree_sur_ressource_jour()
+	OuvreSoeur(FEN_PlanningCreation)
+	Temporise(50)
+	PlanningChangeMode(PLN_Crea, plnModeMois)
+	PlanningPosition(PLN_Crea, ChaîneVersDate("20260615"))
+	Temporise(20)
+	gCrea_nb = 0
+
+	// Cellule vide : jour 20 (colonne 19 sur 30 => xPm ≈ 650), lane 1 (Salle Orion, y=750).
+	sRes est une chaîne = __DebugPlanningMoisAppliqueCreation(PLN_Crea, 650, 750)
+	dbgVérifieEgalité(sRes, "Salle Orion|20260620080000|20260620081500",
+	"création mois : ressource = ligne, jour = colonne, créneau par défaut au début de plage")
+
+	dbgVérifieEgalité(gCrea_nb, 1, "surCréationRendezVous déclenché une fois (vue mois)")
+	dbgVérifieEgalité(gCrea_res, "Salle Orion", "le handler reçoit la ressource de la ligne")
+	dbgVérifieEgalité(gCrea_debut, "20260620080000", "le handler reçoit le jour cible au début de plage")
+
+	Ferme(FEN_PlanningCreation)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Un glisser dont la saisie verticale tombe hors des lanes (y négatif borné à 0,
+// donc lane 0) reste valide : la création est toujours ancrée à une ressource.
+PROCEDURE PRIVÉE scenario_edge_creation_lane_haute_borne_sur_premiere()
+	OuvreSoeur(FEN_PlanningCreation)
+	Temporise(50)
+	gCrea_nb = 0
+
+	// y=10 (tout en haut) => lane 0 (Salle Atlas).
+	sRes est une chaîne = __DebugPlanningAppliqueCreation(PLN_Crea, 100, 10, 200, 10)
+	dbgVérifieEgalité(sRes, "Salle Atlas|20260615090000|20260615100000",
+	"saisie en tête de grille : création sur la première ressource")
+	dbgVérifieEgalité(gCrea_nb, 1, "surCréationRendezVous déclenché une fois")
+
+	Ferme(FEN_PlanningCreation)
+FIN
+
+dbgBilanTest()

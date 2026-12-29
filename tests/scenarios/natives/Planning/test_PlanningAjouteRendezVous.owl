@@ -1,0 +1,113 @@
+// @sujet : PlanningAjouteRendezVous, SchedulerAddAppointment
+// @résumé : ajoute un rendez-vous dans un champ Planning, sous 2 formes —
+// forme courte (ressource, titre, date de début donnés directement) et forme
+// objet (variable RendezVous, la ressource est lue sur ..Ressource). Renvoie
+// l'indice du rendez-vous ajouté (1 pour le premier ajout). Si la ressource
+// nommée n'existe pas encore dans le champ, elle est automatiquement créée.
+//
+// Ressources DSL : FEN_Planning.owl (FR) et FEN_PlanningEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+// Forme courte : ressource donnée en chaîne directement.
+PROCEDURE PUBLIQUE scenario_planningAjouteRendezVous_forme_courte_indice_1()
+	Ouvre(FEN_Planning)
+
+	indice est un entier = PlanningAjouteRendezVous(PLN_Principal, "Salle Atlas", "Comité de pilotage", "20260615090000")
+	dbgVérifieEgalité(indice, 1, "le premier rendez-vous ajouté reçoit l'indice 1")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Forme objet : la ressource est lue sur ..Ressource de la variable
+// RendezVous, pas donnée en paramètre séparé.
+PROCEDURE PUBLIQUE scenario_planningAjouteRendezVous_forme_objet_ressource_lue_sur_rdv()
+	Ouvre(FEN_Planning)
+
+	rdv est un RendezVous
+	rdv..Ressource = "Salle Orion"
+	rdv..Titre     = "Revue budgétaire"
+	rdv..DateDébut = "20260616140000"
+	rdv..DateFin   = "20260616150000"
+
+	indice est un entier = PlanningAjouteRendezVous(PLN_Principal, rdv)
+	dbgVérifieEgalité(indice, 1, "le premier rendez-vous ajouté (forme objet) reçoit l'indice 1")
+
+	tabRdv est un tableau de RendezVous = PlanningListeRendezVous(PLN_Principal, "Salle Orion")
+	dbgVérifieEgalité(tabRdv..Occurrence, 1, "le rendez-vous est bien retrouvé sous la ressource lue sur ..Ressource")
+	dbgVérifieEgalité(tabRdv[1]..Titre, "Revue budgétaire", "..Titre du rendez-vous retrouvé restitué tel qu'écrit")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Point critique du lot : une ressource qui n'existe pas encore dans le
+// champ est automatiquement créée par l'ajout du rendez-vous.
+PROCEDURE PUBLIQUE scenario_planningAjouteRendezVous_ressource_inexistante_auto_creee()
+	Ouvre(FEN_Planning)
+
+	dbgVérifieEgalité(__DebugPlanningRessources(PLN_Principal), "", "aucune ressource déclarée avant l'ajout")
+
+	PlanningAjouteRendezVous(PLN_Principal, "Salle Nouvelle", "Lancement", "20260617090000")
+
+	dbgVérifieEgalité(__DebugPlanningRessources(PLN_Principal), "Salle Nouvelle",
+	"la ressource nommée dans l'ajout, absente du champ, a été automatiquement créée")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Deux ajouts distincts reçoivent des indices distincts et croissants.
+PROCEDURE PUBLIQUE scenario_planningAjouteRendezVous_deux_rdv_indices_distincts()
+	Ouvre(FEN_Planning)
+
+	indice1 est un entier = PlanningAjouteRendezVous(PLN_Principal, "Salle Atlas", "Point équipe", "20260617090000")
+	indice2 est un entier = PlanningAjouteRendezVous(PLN_Principal, "Salle Atlas", "Entretien candidat", "20260617110000")
+
+	dbgVérifieEgalité(indice1, 1, "premier ajout : indice 1")
+	dbgVérifieEgalité(indice2, 2, "deuxième ajout : indice 2")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Forme anglaise : SchedulerAddAppointment mirrore le même comportement.
+PROCEDURE PUBLIQUE scenario_schedulerAddAppointment_bilingue()
+	Ouvre(FEN_PlanningEN)
+
+	indice est un entier = SchedulerAddAppointment(PLN_EN, "Meeting room A", "Status update", "20260618090000")
+	dbgCheckEqual(indice, 1, "SchedulerAddAppointment mirrors PlanningAjouteRendezVous")
+
+	Ferme(FEN_PlanningEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Forme courte sans date de fin : accepté sans erreur (durée par défaut
+// d'une heure documentée côté canon, non vérifiée ici — seul le fait que
+// l'ajout ne plante pas est verrouillé).
+PROCEDURE PRIVÉE scenario_edge_planningAjouteRendezVous_sans_dateFin_ne_plante_pas()
+	Ouvre(FEN_Planning)
+
+	PlanningAjouteRendezVous(PLN_Principal, "Salle Atlas", "Appel rapide", "20260619090000")
+	dbgVérifieVrai(ErreurDétectée = Faux, "ajouter un rendez-vous sans date de fin ne déclenche pas d'erreur")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Forme courte avec catégorie précisée (dernier paramètre optionnel).
+PROCEDURE PRIVÉE scenario_edge_planningAjouteRendezVous_avec_categorie()
+	Ouvre(FEN_Planning)
+
+	indice est un entier = PlanningAjouteRendezVous(PLN_Principal, "Salle Atlas", "Comité", "20260620090000", "20260620100000", "Interne")
+	dbgVérifieEgalité(indice, 1, "l'ajout avec catégorie explicite n'échoue pas et renvoie un indice")
+
+	Ferme(FEN_Planning)
+FIN

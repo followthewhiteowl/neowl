@@ -2,7 +2,8 @@
 
 L'apparence d'un champ visuel se décrit avec un **objet de style typé**. Chaque
 famille de champ a son propre type — `styleSaisie` pour une zone de saisie,
-`styleTable` pour un tableau, `styleAgenda` pour un planning, et ainsi de suite.
+`styleTable` pour un tableau, `styleAgenda` pour un Champ Agenda,
+`stylePlanning` pour un Champ Planning, et ainsi de suite.
 Le type expose, de façon explicite et vérifiée à la compilation, les seules
 propriétés que ce champ sait rendre : pas de dictionnaire libre, pas de clé
 inventée silencieusement ignorée.
@@ -499,6 +500,20 @@ Champ Agenda (planning jour/semaine). Appliqué via `AGE_X..Style = STY_Y`.
 | `CarteSélectionnée` | `SelectedCard` | `styleAgendaCarteEtat` | Carte sélectionnée. |
 | `Aperçu` | `Preview` | `styleAgendaApercu` | Aperçu d'un geste en cours (création, déplacement, redimensionnement). |
 
+### `stylePlanning`
+
+Champ Planning (planning multi-ressources, une colonne par ressource). Appliqué
+via `PLN_X..Style = STY_Y`. La plage ouvrable est teintée dès le départ, même sans
+borne posée.
+
+| Field FR | Field EN | Type | Rôle |
+|---|---|---|---|
+| `Grille` | `Grid` | `stylePlanningGrille` | Grille horaire (fonds, traits, plage ouvrable). |
+| `Entête` | `Header` | `stylePlanningEntete` | En-tête des colonnes-jours. |
+| `Carte` | `Card` | `stylePlanningCarte` | Carte de rendez-vous (état de base). |
+| `CarteSélectionnée` | `SelectedCard` | `stylePlanningCarteEtat` | Carte sélectionnée. |
+| `Aperçu` | `Preview` | `stylePlanningApercu` | Aperçu d'un geste en cours (création, déplacement, redimensionnement). |
+
 ### `styleCalendrier`
 
 Champ Calendrier. Chaque catégorie de cellule se règle séparément. Coexiste avec
@@ -596,6 +611,57 @@ défaut ») ; seules les feuilles posées surchargent le rendu.
 | `CouleurBordure` | `BorderColor` | `entier` | Couleur du cadre d'accent de la carte sélectionnée (format `Couleur` ; -1 = défaut). |
 
 ### `styleAgendaApercu`
+
+| Field FR | Field EN | Type | Rôle |
+|---|---|---|---|
+| `CouleurFond` | `BackgroundColor` | `entier` | Remplissage léger de l'aperçu (format `Couleur` ; -1 = défaut). |
+| `CouleurBordure` | `BorderColor` | `entier` | Couleur du cadre plein de l'aperçu (format `Couleur` ; -1 = défaut). |
+| `CouleurTexte` | `TextColor` | `entier` | Couleur du texte de l'aperçu, heure et titre du candidat (format `Couleur` ; -1 = défaut). |
+
+### `stylePlanningGrille`
+
+| Field FR | Field EN | Type | Rôle |
+|---|---|---|---|
+| `CouleurGouttiere` | `GutterColor` | `entier` | Fond de la gouttière des heures, colonne de gauche (format `Couleur` ; -1 = défaut). |
+| `CouleurFond` | `BackgroundColor` | `entier` | Fond des cellules de la grille (format `Couleur` ; -1 = défaut). |
+| `CouleurHorsPlage` | `OffHoursColor` | `entier` | Teinte des heures hors de la plage ouvrable (format `Couleur` ; -1 = défaut). |
+| `DébutPlage` | `RangeStart` | `entier` | Début de la plage ouvrable en minutes depuis minuit (-1 = défaut). |
+| `FinPlage` | `RangeEnd` | `entier` | Fin de la plage ouvrable en minutes depuis minuit (-1 = défaut). |
+| `CouleurTraitHeure` | `HourLineColor` | `entier` | Couleur du trait horaire plein (format `Couleur` ; -1 = défaut). |
+| `CouleurTraitDemiHeure` | `HalfHourLineColor` | `entier` | Couleur du trait de demi-heure atténué (format `Couleur` ; -1 = défaut). |
+| `CouleurTraitColonne` | `ColumnLineColor` | `entier` | Couleur du trait vertical entre colonnes-jours (format `Couleur` ; -1 = défaut). |
+
+### `stylePlanningEntete`
+
+| Field FR | Field EN | Type | Rôle |
+|---|---|---|---|
+| `CouleurJour` | `DayColor` | `entier` | Couleur du nom du jour, étage haut (format `Couleur` ; -1 = défaut). |
+| `CouleurDate` | `DateColor` | `entier` | Couleur du numéro de date, étage bas (format `Couleur` ; -1 = défaut). |
+| `CouleurFondAujourdhui` | `TodayBackgroundColor` | `entier` | Teinte du fond de la colonne du jour courant (format `Couleur` ; -1 = défaut). |
+| `CouleurAujourdhui` | `TodayColor` | `entier` | Couleur d'accent du jour courant, date et trait d'heure (format `Couleur` ; -1 = défaut). |
+| `Hauteur` | `Height` | `entier` | Hauteur du bandeau d'en-tête en pixels (-1 = défaut). |
+| `LargeurGouttière` | `GutterWidth` | `entier` | Largeur de la gouttière des heures en pixels (-1 = défaut). |
+| `CouleurHeure` | `HourColor` | `entier` | Couleur des libellés d'heures dans la gouttière (format `Couleur` ; -1 = défaut). |
+
+### `stylePlanningCarte`
+
+| Field FR | Field EN | Type | Rôle |
+|---|---|---|---|
+| `CouleurFond` | `BackgroundColor` | `entier` | Fond par défaut de la carte, sans catégorie (format `Couleur` ; -1 = défaut). |
+| `CouleurBordure` | `BorderColor` | `entier` | Couleur du cadre de la carte (format `Couleur` ; -1 = défaut). |
+| `Arrondi` | `CornerRadius` | `entier` | Rayon des coins de la carte en pixels (-1 = défaut). |
+| `CouleurAccent` | `AccentColor` | `entier` | Couleur d'accent par défaut, bande de gauche sans catégorie (format `Couleur` ; -1 = défaut). |
+| `CouleurTitre` | `TitleColor` | `entier` | Couleur du titre du rendez-vous (format `Couleur` ; -1 = défaut). |
+| `CouleurHeure` | `HourColor` | `entier` | Couleur de la ligne d'heure sous le titre (format `Couleur` ; -1 = défaut). |
+| `PourcentageTeinte` | `TintPercent` | `entier` | Pourcentage de teinte de l'accent vers la surface pour le fond de carte (-1 = défaut). |
+
+### `stylePlanningCarteEtat`
+
+| Field FR | Field EN | Type | Rôle |
+|---|---|---|---|
+| `CouleurBordure` | `BorderColor` | `entier` | Couleur du cadre d'accent de la carte sélectionnée (format `Couleur` ; -1 = défaut). |
+
+### `stylePlanningApercu`
 
 | Field FR | Field EN | Type | Rôle |
 |---|---|---|---|
@@ -724,13 +790,25 @@ Un agenda dont on réduit la plage ouvrable à 8 h – 18 h et où l'on teinte l
 cartes :
 
 ```owl
-STY_Planning est un styleAgenda
-STY_Planning..Grille..DébutPlage = 480
-STY_Planning..Grille..FinPlage = 1080
+STY_AgendaBleu est un styleAgenda
+STY_AgendaBleu..Grille..DébutPlage = 480
+STY_AgendaBleu..Grille..FinPlage = 1080
+STY_AgendaBleu..Carte..CouleurAccent = Bleu
+STY_AgendaBleu..Carte..PourcentageTeinte = 12
+
+AGE_Semaine..Style = STY_AgendaBleu
+```
+
+Un planning dont on teinte les heures hors plage et le fond du jour courant :
+
+```owl
+STY_Planning est un stylePlanning
+STY_Planning..Grille..CouleurHorsPlage = GrisClair
+STY_Planning..Entête..CouleurFondAujourdhui = BleuPastel
 STY_Planning..Carte..CouleurAccent = Bleu
 STY_Planning..Carte..PourcentageTeinte = 12
 
-AGE_Semaine..Style = STY_Planning
+PLN_Semaine..Style = STY_Planning
 ```
 
 Un style peut aussi se retoucher après son application, directement à travers le

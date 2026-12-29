@@ -1,0 +1,52 @@
+// Fixture  — origine qui redirige. Deux routes :
+//   /redirige-cross : saut vers target_service.owl (port 18997, AUTRE
+//                      origine) — c'est le cas à risque (fuite de credential).
+//   /redirige-same  : saut vers /echo-same, ICI MÊME (port 18996, MÊME
+//                      origine) — témoin non-régression : un hôte/port
+//                      inchangé doit continuer de recevoir les credentials.
+// Les ports sont en dur (18996/18997) : ils doivent correspondre à ceux
+// passés en --port par le harnais tests/cli/http_redirect_cross_origin_credentials/run.sh.
+ServiceOrigineRedirection est un ServiceREST
+	PROPRIETES
+		UrlBase = []
+	FIN
+
+	RedirigeCross est une OpérationHTTP
+		PROPRIETES
+			Méthode  = httpGet
+			Chemin   = ["redirige-cross"]
+			Réponses = [httpTrouvé]
+			CodeÉtat = httpTrouvé
+		FIN
+		PROCEDURE surRequête() : chaîne
+			MoiMême..Réponse..Entêtes["Location"] = "http://127.0.0.1:18997/echo"
+			RENVOYER ""
+		FIN
+	FIN
+
+	RedirigeSame est une OpérationHTTP
+		PROPRIETES
+			Méthode  = httpGet
+			Chemin   = ["redirige-same"]
+			Réponses = [httpTrouvé]
+			CodeÉtat = httpTrouvé
+		FIN
+		PROCEDURE surRequête() : chaîne
+			MoiMême..Réponse..Entêtes["Location"] = "http://127.0.0.1:18996/echo-same"
+			RENVOYER ""
+		FIN
+	FIN
+
+	EchoSame est une OpérationHTTP
+		PROPRIETES
+			Méthode  = httpGet
+			Chemin   = ["echo-same"]
+			Réponses = [httpOK]
+			CodeÉtat = httpOK
+		FIN
+		PROCEDURE surRequête() : chaîne
+			sAuth est une chaîne = MoiMême..Requête..Entêtes["Authorization"]
+			RENVOYER "AUTHORIZATION=[" + sAuth + "]"
+		FIN
+	FIN
+FIN

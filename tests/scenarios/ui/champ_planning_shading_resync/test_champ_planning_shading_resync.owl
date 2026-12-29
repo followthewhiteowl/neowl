@@ -1,0 +1,84 @@
+// @sujet : Champ Planning, Scheduler
+// @résumé : poser une plage d'heures ouvrables APRÈS l'ouverture d'un Champ
+// Planning (widget déjà monté) repeint le shading. Au montage, même sans
+// heures posées explicitement, la plage ouvrable par défaut (09:00-17:00) est
+// déjà visible : la position 10:30 est dans la plage par défaut, teintée
+// différemment de 08:30 (hors-plage). Une fois PlanningHeureOuvrable (ou sa
+// variante par ressource) appelée sur le widget affiché, la plage explicite
+// (09:00-12:00) remplace la plage par défaut — la tranche travaillée (10:30)
+// reste teintée distinctement des tranches hors-plage (08:30 / 15:30) — le
+// shading est re-synchronisé.
+//
+// Le crochet __DebugPlanningPixelGrille échantillonne la couleur RÉELLEMENT
+// peinte à une position de la grille. Ressources DSL voisines :
+// FEN_PlanningResyncHeures.owl et FEN_PlanningResyncRessource.owl (toutes deux
+// sans heures posées au montage).
+//
+// Note : TestModeHeadless(Faux) monte le widget réel (hors écran). En headless
+// pur le widget est NULL et le pixel mesuré serait -1.
+
+TestModeHeadless(Faux)
+
+
+// Positions en pour-mille de la grille (plage affichée 08:00-18:00, 600 min) :
+//   08:30 -> 50, 10:30 -> 250, 15:30 -> 750 (entre les lignes d'heures).
+// y=500 = milieu de la lane unique.
+PROCEDURE PUBLIQUE scenario_planning_shading_resync_heures()
+	OuvreSoeur(FEN_PlanningResyncHeures)
+	Temporise(50)
+
+	// Avant la pose : la plage ouvrable par défaut (09:00-17:00) est déjà
+	// visible — 10:30 est dedans, 08:30 est dehors.
+	nAvantWork est un entier = __DebugPlanningPixelGrille(PLN_Resync, 250, 500)
+	nAvantOff  est un entier = __DebugPlanningPixelGrille(PLN_Resync, 50, 500)
+	dbgVérifieVrai(nAvantWork <> nAvantOff,
+	"avant toute pose explicite, la plage ouvrable par défaut est déjà visible (10:30 dans, 08:30 hors)")
+
+	// Pose APRÈS ouverture : le widget est déjà monté.
+	PlanningHeureOuvrable(PLN_Resync, "0900", "1200")
+	Temporise(50)
+
+	nOffMatin     est un entier = __DebugPlanningPixelGrille(PLN_Resync, 50, 500)
+	nWork         est un entier = __DebugPlanningPixelGrille(PLN_Resync, 250, 500)
+	nOffApresMidi est un entier = __DebugPlanningPixelGrille(PLN_Resync, 750, 500)
+
+	// Le shading s'est re-synchronisé : la tranche travaillée se distingue des
+	// tranches hors-plage.
+	dbgVérifieVrai(nWork <> nOffMatin,
+	"après pose, la tranche travaillée est teintée différemment de la tranche hors-plage du matin")
+	dbgVérifieVrai(nWork <> nOffApresMidi,
+	"après pose, la tranche travaillée est teintée différemment de la tranche hors-plage de l'après-midi")
+	dbgVérifieEgalité(nOffMatin, nOffApresMidi,
+	"les deux tranches hors-plage prennent le même gris hors-plage")
+
+	Ferme(FEN_PlanningResyncHeures)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planning_shading_resync_ressource()
+	OuvreSoeur(FEN_PlanningResyncRessource)
+	Temporise(50)
+
+	nAvantWork est un entier = __DebugPlanningPixelGrille(PLN_ResyncRes, 250, 500)
+	nAvantOff  est un entier = __DebugPlanningPixelGrille(PLN_ResyncRes, 50, 500)
+	dbgVérifieVrai(nAvantWork <> nAvantOff,
+	"avant toute pose explicite, la plage ouvrable par défaut est déjà visible (10:30 dans, 08:30 hors)")
+
+	PlanningHeureOuvrableRessource(PLN_ResyncRes, "Salle A", "0900", "1200")
+	Temporise(50)
+
+	nOffMatin     est un entier = __DebugPlanningPixelGrille(PLN_ResyncRes, 50, 500)
+	nWork         est un entier = __DebugPlanningPixelGrille(PLN_ResyncRes, 250, 500)
+	nOffApresMidi est un entier = __DebugPlanningPixelGrille(PLN_ResyncRes, 750, 500)
+
+	dbgVérifieVrai(nWork <> nOffMatin,
+	"après pose ressource, la tranche travaillée est teintée différemment de la tranche hors-plage du matin")
+	dbgVérifieVrai(nWork <> nOffApresMidi,
+	"après pose ressource, la tranche travaillée est teintée différemment de la tranche hors-plage de l'après-midi")
+	dbgVérifieEgalité(nOffMatin, nOffApresMidi,
+	"les deux tranches hors-plage prennent le même gris hors-plage")
+
+	Ferme(FEN_PlanningResyncRessource)
+FIN
+
+dbgBilanTest()

@@ -58,20 +58,20 @@ static void ensure_capacity(OwlLeBuffer* buf, size_t needed) {
 
 void owl_le_buffer_write_u8(OwlLeBuffer* buf, uint8_t v) {
     ensure_capacity(buf, buf->length + 1);
-    if (buf->length + 1 > buf->capacity) return;
+    if (buf->capacity - buf->length < 1) return;
     buf->data[buf->length++] = v;
 }
 
 void owl_le_buffer_write_u16(OwlLeBuffer* buf, uint16_t v) {
     ensure_capacity(buf, buf->length + 2);
-    if (buf->length + 2 > buf->capacity) return;
+    if (buf->capacity - buf->length < 2) return;
     buf->data[buf->length++] = (uint8_t)( v        & 0xFF);
     buf->data[buf->length++] = (uint8_t)((v >> 8 ) & 0xFF);
 }
 
 void owl_le_buffer_write_u24(OwlLeBuffer* buf, uint32_t v) {
     ensure_capacity(buf, buf->length + 3);
-    if (buf->length + 3 > buf->capacity) return;
+    if (buf->capacity - buf->length < 3) return;
     buf->data[buf->length++] = (uint8_t)( v        & 0xFF);
     buf->data[buf->length++] = (uint8_t)((v >> 8 ) & 0xFF);
     buf->data[buf->length++] = (uint8_t)((v >> 16) & 0xFF);
@@ -79,7 +79,7 @@ void owl_le_buffer_write_u24(OwlLeBuffer* buf, uint32_t v) {
 
 void owl_le_buffer_write_u32(OwlLeBuffer* buf, uint32_t v) {
     ensure_capacity(buf, buf->length + 4);
-    if (buf->length + 4 > buf->capacity) return;
+    if (buf->capacity - buf->length < 4) return;
     buf->data[buf->length++] = (uint8_t)( v        & 0xFF);
     buf->data[buf->length++] = (uint8_t)((v >> 8 ) & 0xFF);
     buf->data[buf->length++] = (uint8_t)((v >> 16) & 0xFF);
@@ -88,7 +88,7 @@ void owl_le_buffer_write_u32(OwlLeBuffer* buf, uint32_t v) {
 
 void owl_le_buffer_write_u64(OwlLeBuffer* buf, uint64_t v) {
     ensure_capacity(buf, buf->length + 8);
-    if (buf->length + 8 > buf->capacity) return;
+    if (buf->capacity - buf->length < 8) return;
     for (int i = 0; i < 8; i++) {
         buf->data[buf->length++] = (uint8_t)((v >> (i * 8)) & 0xFF);
     }
@@ -107,7 +107,7 @@ void owl_le_buffer_write_i64(OwlLeBuffer* buf, int64_t v) {
 void owl_le_buffer_write_bytes(OwlLeBuffer* buf, const void* src, size_t n) {
     if (n == 0) return;
     ensure_capacity(buf, buf->length + n);
-    if (buf->length + n > buf->capacity) return;
+    if (buf->capacity - buf->length < n) return;
     memcpy(buf->data + buf->length, src, n);
     buf->length += n;
 }
@@ -115,7 +115,7 @@ void owl_le_buffer_write_bytes(OwlLeBuffer* buf, const void* src, size_t n) {
 void owl_le_buffer_write_cstring(OwlLeBuffer* buf, const char* s) {
     size_t len = (s != NULL) ? strlen(s) : 0;
     ensure_capacity(buf, buf->length + len + 1);
-    if (buf->length + len + 1 > buf->capacity) return;
+    if (len + 1 < len || buf->capacity - buf->length < len + 1) return;
     if (len > 0) memcpy(buf->data + buf->length, s, len);
     buf->length += len;
     buf->data[buf->length++] = 0;
@@ -142,7 +142,7 @@ void owl_le_buffer_write_lenenc_str(OwlLeBuffer* buf, const char* s, size_t len)
 }
 
 void owl_le_buffer_patch_u24(OwlLeBuffer* buf, size_t offset, uint32_t v) {
-    if (offset + 3 > buf->length) return;
+    if (buf->length < offset || buf->length - offset < 3) return;
     buf->data[offset    ] = (uint8_t)( v        & 0xFF);
     buf->data[offset + 1] = (uint8_t)((v >> 8 ) & 0xFF);
     buf->data[offset + 2] = (uint8_t)((v >> 16) & 0xFF);
@@ -151,13 +151,13 @@ void owl_le_buffer_patch_u24(OwlLeBuffer* buf, size_t offset, uint32_t v) {
 /* ---------- Read ---------- */
 
 bool owl_le_buffer_read_u8(OwlLeBuffer* buf, uint8_t* out) {
-    if (buf->pos + 1 > buf->length) return false;
+    if (buf->length - buf->pos < 1) return false;
     *out = buf->data[buf->pos++];
     return true;
 }
 
 bool owl_le_buffer_read_u16(OwlLeBuffer* buf, uint16_t* out) {
-    if (buf->pos + 2 > buf->length) return false;
+    if (buf->length - buf->pos < 2) return false;
     *out = ((uint16_t)buf->data[buf->pos    ])
          | ((uint16_t)buf->data[buf->pos + 1] << 8);
     buf->pos += 2;
@@ -165,7 +165,7 @@ bool owl_le_buffer_read_u16(OwlLeBuffer* buf, uint16_t* out) {
 }
 
 bool owl_le_buffer_read_u24(OwlLeBuffer* buf, uint32_t* out) {
-    if (buf->pos + 3 > buf->length) return false;
+    if (buf->length - buf->pos < 3) return false;
     *out = ((uint32_t)buf->data[buf->pos    ])
          | ((uint32_t)buf->data[buf->pos + 1] <<  8)
          | ((uint32_t)buf->data[buf->pos + 2] << 16);
@@ -174,7 +174,7 @@ bool owl_le_buffer_read_u24(OwlLeBuffer* buf, uint32_t* out) {
 }
 
 bool owl_le_buffer_read_u32(OwlLeBuffer* buf, uint32_t* out) {
-    if (buf->pos + 4 > buf->length) return false;
+    if (buf->length - buf->pos < 4) return false;
     *out = ((uint32_t)buf->data[buf->pos    ])
          | ((uint32_t)buf->data[buf->pos + 1] <<  8)
          | ((uint32_t)buf->data[buf->pos + 2] << 16)
@@ -184,7 +184,7 @@ bool owl_le_buffer_read_u32(OwlLeBuffer* buf, uint32_t* out) {
 }
 
 bool owl_le_buffer_read_u64(OwlLeBuffer* buf, uint64_t* out) {
-    if (buf->pos + 8 > buf->length) return false;
+    if (buf->length - buf->pos < 8) return false;
     uint64_t v = 0;
     for (int i = 0; i < 8; i++) {
         v |= ((uint64_t)buf->data[buf->pos + i]) << (i * 8);
@@ -208,14 +208,14 @@ bool owl_le_buffer_read_i64(OwlLeBuffer* buf, int64_t* out) {
 }
 
 bool owl_le_buffer_read_bytes(OwlLeBuffer* buf, void* dst, size_t n) {
-    if (buf->pos + n > buf->length) return false;
+    if (buf->length - buf->pos < n) return false;
     if (n > 0) memcpy(dst, buf->data + buf->pos, n);
     buf->pos += n;
     return true;
 }
 
 bool owl_le_buffer_read_skip(OwlLeBuffer* buf, size_t n) {
-    if (buf->pos + n > buf->length) return false;
+    if (buf->length - buf->pos < n) return false;
     buf->pos += n;
     return true;
 }
@@ -284,7 +284,7 @@ const uint8_t* owl_le_buffer_read_lenenc_str(OwlLeBuffer* buf, size_t* out_len) 
         if (out_len) *out_len = 0;
         return NULL;
     }
-    if (buf->pos + (size_t)len > buf->length) {
+    if ((uint64_t)(buf->length - buf->pos) < len) {
         buf->pos = savedPos;
         return NULL;
     }

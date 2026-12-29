@@ -1,0 +1,28 @@
+// Fenêtre voisine — précédence du mode natif sur le mode déclaratif. Le champ
+// déclare ModeAffichage = plnModeSemaine en PROPRIETES, PUIS un appel
+// PlanningChangeMode(..., plnModeJournée) pose le mode par l'API : le mode natif
+// doit l'emporter sur le déclaratif.
+
+FEN_PlanningPrecedence est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning précédence natif sur déclaratif"
+		Disposition = dispLibre
+		Largeur     = 900
+		Hauteur     = 460
+	FIN
+
+	PLN_Prec est un Champ Planning
+		PROPRIETES
+			X             = 10
+			Y             = 10
+			Largeur       = 860
+			Hauteur       = 400
+			ModeAffichage = plnModeSemaine
+		FIN
+	FIN
+
+	// Top-level fenêtre : ancre sur le lundi connu, puis le mode natif journée.
+	PlanningPosition(PLN_Prec, "20260615")
+	PlanningAjouteRessource(PLN_Prec, "Salle Atlas")
+	PlanningChangeMode(PLN_Prec, plnModeJournée)
+FIN

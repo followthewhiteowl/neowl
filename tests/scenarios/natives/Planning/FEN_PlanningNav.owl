@@ -1,0 +1,26 @@
+// Fenêtre voisine — un champ Planning à deux ressources, sans rendez-vous ni
+// mode/position imposés : chaque scénario de test_PlanningAxePartage.owl pose
+// son propre mode et sa propre date d'ancrage avant de mesurer l'axe temps
+// rendu sur chaque lane.
+
+FEN_PlanningNav est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning navigation"
+		Disposition = dispLibre
+		Largeur     = 700
+		Hauteur     = 460
+	FIN
+
+	PLN_Nav est un Champ Planning
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 660
+			Hauteur = 400
+		FIN
+	FIN
+
+	// Top-level fenêtre : ressources posées avant le montage du widget.
+	PlanningAjouteRessource(PLN_Nav, "Salle Atlas")
+	PlanningAjouteRessource(PLN_Nav, "Salle Orion")
+FIN

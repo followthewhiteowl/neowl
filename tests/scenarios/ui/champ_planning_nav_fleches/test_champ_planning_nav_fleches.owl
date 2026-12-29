@@ -1,0 +1,85 @@
+// @sujet : Champ Planning, Scheduler
+// @résumé : flèches de navigation INTRINSÈQUES au champ Planning — précédent et
+// suivant sont peintes DANS le champ (coin de la gouttière), cliquables, et
+// décalent la période affichée comme PlanningAffichePériodeSuivante /
+// Précédente. Mesuré via __DebugPlanningClicNavigation, qui simule un clic au
+// centre de la flèche (sens < 0 précédente, > 0 suivante) via le VRAI hit-test
+// du widget monté, puis renvoie la plage visible résultante
+// "debut=AAAAMMJJ|jours=N". Lit le widget, pas le store.
+//
+// Ressources DSL : FEN_PlanningNavFleches.owl (voisine).
+//
+// Note : TestModeHeadless(Faux) est requis pour monter le widget réel (hors
+// écran). En headless pur le widget est NULL et les flèches ne peuvent pas être
+// cliquées.
+
+TestModeHeadless(Faux)
+
+
+PROCEDURE PUBLIQUE scenario_planning_fleche_suivante_avance_la_periode()
+	OuvreSoeur(FEN_PlanningNavFleches)
+	Temporise(50)
+
+	PlanningChangeMode(PLN_Nav, plnModeJournée)
+	PlanningPosition(PLN_Nav, ChaîneVersDate("20260615"))
+
+	// Clic sur la flèche « suivante » (sens positif) : la journée affichée
+	// avance d'un jour.
+	dbgVérifieEgalité(__DebugPlanningClicNavigation(PLN_Nav, 1), "debut=20260616|jours=1",
+	"le clic sur la flèche suivante avance la période d'un jour en vue jour")
+
+	Ferme(FEN_PlanningNavFleches)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planning_fleche_precedente_recule_la_periode()
+	OuvreSoeur(FEN_PlanningNavFleches)
+	Temporise(50)
+
+	PlanningChangeMode(PLN_Nav, plnModeJournée)
+	PlanningPosition(PLN_Nav, ChaîneVersDate("20260615"))
+
+	// Clic sur la flèche « précédente » (sens négatif) : recul d'un jour.
+	dbgVérifieEgalité(__DebugPlanningClicNavigation(PLN_Nav, -1), "debut=20260614|jours=1",
+	"le clic sur la flèche précédente recule la période d'un jour en vue jour")
+
+	Ferme(FEN_PlanningNavFleches)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planning_fleche_suivante_vue_semaine_avance_sept_jours()
+	OuvreSoeur(FEN_PlanningNavFleches)
+	Temporise(50)
+
+	PlanningChangeMode(PLN_Nav, plnModeSemaine)
+	PlanningPosition(PLN_Nav, ChaîneVersDate("20260615"))
+
+	// Repère : 2026-06-15 est un lundi, premier jour de semaine par défaut, donc
+	// la plage démarre le 15. La flèche suivante avance de 7 jours.
+	dbgVérifieEgalité(__DebugPlanningClicNavigation(PLN_Nav, 1), "debut=20260622|jours=7",
+	"le clic sur la flèche suivante avance d'une semaine complète en vue semaine")
+
+	Ferme(FEN_PlanningNavFleches)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Suivante puis précédente ramène exactement à la période de départ : les deux
+// flèches sont strictement symétriques.
+PROCEDURE PRIVÉE scenario_edge_planning_fleches_aller_retour_neutre()
+	OuvreSoeur(FEN_PlanningNavFleches)
+	Temporise(50)
+
+	PlanningChangeMode(PLN_Nav, plnModeJournée)
+	PlanningPosition(PLN_Nav, ChaîneVersDate("20260615"))
+
+	__DebugPlanningClicNavigation(PLN_Nav, 1)
+	dbgVérifieEgalité(__DebugPlanningClicNavigation(PLN_Nav, -1), "debut=20260615|jours=1",
+	"suivante puis précédente ramène à la période de départ")
+
+	Ferme(FEN_PlanningNavFleches)
+FIN

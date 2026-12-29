@@ -751,6 +751,80 @@ static void test_parse_no_done_rejected(void) {
 }
 
 /* ================================================================
+ * Parse : flux adversarial multi-COLMETADATA (CWE-787 + CWE-401)
+ *
+ * Un serveur hostile (ou compromis) peut enchainer plusieurs result sets
+ * dans une meme reponse. Chaque COLMETADATA ouvre un nouveau result set.
+ * Le piege : si un 2e COLMETADATA declare PLUS de colonnes que le 1er sans
+ * que row_count / row_cap / row_buf soient remis a plat, la ligne suivante
+ * s'ecrit a row_buf + row_count*column_count avec le NOUVEAU column_count
+ * dans un buffer dimensionne pour l'ANCIEN -> ecriture OwlMssqlCell hors
+ * limites pilotee serveur (CWE-787). Et l'ancien r->columns, reassigne sans
+ * free, fuit (CWE-401).
+ *
+ * Note : DONEINPROC (0xFF) NE termine PAS la boucle (seul DONE 0xFD le
+ * fait), donc le 2e COLMETADATA est bien atteint apres la 1ere ligne.
+ * ================================================================ */
+
+static void write_int4_col(OwlLeBuffer* b) {
+    owl_le_buffer_write_u32(b, 0);         /* usertype */
+    owl_le_buffer_write_u16(b, 0x0009);    /* flags (nullable) */
+    owl_le_buffer_write_u8(b, 0x38);       /* INT4 (FIXEDLEN 4) */
+    owl_le_buffer_write_u8(b, 1);          /* namelen = 1 char */
+    owl_le_buffer_write_u8(b, 'x');
+    owl_le_buffer_write_u8(b, 0);
+}
+
+static void test_parse_multi_colmetadata_oob(void) {
+    enum { ADV_COLS = 600 };
+    OwlLeBuffer b;
+    owl_le_buffer_init(&b, 8192);
+
+    /* --- Result set 1 : 1 colonne INT4, 1 ligne, puis DONEINPROC. --- */
+    owl_le_buffer_write_u8(&b, 0x81);          /* COLMETADATA */
+    owl_le_buffer_write_u16(&b, 1);            /* count = 1 */
+    write_int4_col(&b);
+    owl_le_buffer_write_u8(&b, 0xD1);          /* ROW */
+    owl_le_buffer_write_u32(&b, 42);           /* INT4 = 42 */
+    owl_le_buffer_write_u8(&b, 0xFF);          /* DONEINPROC (ne termine PAS) */
+    owl_le_buffer_write_u16(&b, 0x0000);       /* status */
+    owl_le_buffer_write_u16(&b, 0x0000);       /* cur_cmd */
+    owl_le_buffer_write_u64(&b, 1);            /* rowcount */
+
+    /* --- Result set 2 adversarial : 600 colonnes INT4, 1 ligne. --- */
+    owl_le_buffer_write_u8(&b, 0x81);          /* COLMETADATA */
+    owl_le_buffer_write_u16(&b, ADV_COLS);     /* count = 600 (croissant) */
+    for (int i = 0; i < ADV_COLS; ++i) write_int4_col(&b);
+    owl_le_buffer_write_u8(&b, 0xD1);          /* ROW (600 cellules INT4) */
+    for (int i = 0; i < ADV_COLS; ++i) owl_le_buffer_write_u32(&b, (uint32_t)(i + 1));
+    owl_le_buffer_write_u8(&b, 0xFD);          /* DONE (termine la boucle) */
+    owl_le_buffer_write_u16(&b, 0x0000);
+    owl_le_buffer_write_u16(&b, 0x0000);
+    owl_le_buffer_write_u64(&b, 1);
+
+    OwlMssqlResult r;
+    char err[128];
+    /* Avant fix : row_count(1)/row_cap(16) non reinitialises au 2e
+     * COLMETADATA -> la ligne du 2e set ecrit hors de row_buf (OOB), heap
+     * corrompu (crash probable au free, sinon donnees garbage). */
+    bool ok = owl_mssql_query_parse_response(b.data, b.length, &r, err);
+    CHECK(ok,                              "multi-colmeta: parse sans corruption");
+    /* Le dernier result set gagne : 600 colonnes. */
+    CHECK(r.column_count == ADV_COLS,      "multi-colmeta: dernier set = 600 cols");
+    /* Cle du fix : row_count remis a plat au 2e COLMETADATA. Avant fix = 2
+     * (accumule les 2 sets) ; apres fix = 1 (seule la ligne du 2e set). */
+    CHECK(r.row_count == 1,                "multi-colmeta: row_count remis a plat");
+    if (ok && r.row_count >= 1 && r.column_count == ADV_COLS) {
+        CHECK(!r.cells[0].is_null && r.cells[0].len == 4 && r.cells[0].data[0] == 0x01,
+                                           "multi-colmeta: 1ere cellule du 2e set = 1");
+        CHECK(r.cells[ADV_COLS - 1].data[0] == (uint8_t)(ADV_COLS & 0xFF),
+                                           "multi-colmeta: derniere cellule coherente");
+    }
+    owl_mssql_result_free(&r);
+    owl_le_buffer_free(&b);
+}
+
+/* ================================================================
  * Parse : token non supporte -> erreur claire
  * ================================================================ */
 
@@ -1042,6 +1116,7 @@ int sql_mssql_query_self_test_run(void) {
     test_parse_plp_null();
     test_parse_text_null();
     test_parse_no_done_rejected();
+    test_parse_multi_colmetadata_oob();
     test_parse_unsupported_token();
     test_parse_row_without_metadata();
     test_parse_envchange_skipped();

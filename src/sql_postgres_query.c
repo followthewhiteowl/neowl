@@ -48,27 +48,58 @@ static bool parse_row_description(const uint8_t* payload, uint32_t plen,
 
     for (uint16_t i = 0; i < n; i++) {
         const char* name = owl_be_buffer_read_cstring(&in);
-        if (!name) { free(cols); return false; }
+        if (!name) goto fail;
         cols[i].name = strdup(name);
 
         uint32_t tableOid; int16_t colNum;
         uint32_t typeOid;  int16_t typeLen;
         uint32_t typeMod;  int16_t fmt;
-        if (!owl_be_buffer_read_u32(&in, &tableOid))  { free(cols); return false; }
-        if (!owl_be_buffer_read_i16(&in, &colNum))    { free(cols); return false; }
-        if (!owl_be_buffer_read_u32(&in, &typeOid))   { free(cols); return false; }
-        if (!owl_be_buffer_read_i16(&in, &typeLen))   { free(cols); return false; }
-        if (!owl_be_buffer_read_u32(&in, &typeMod))   { free(cols); return false; }
-        if (!owl_be_buffer_read_i16(&in, &fmt))       { free(cols); return false; }
+        if (!owl_be_buffer_read_u32(&in, &tableOid))  goto fail;
+        if (!owl_be_buffer_read_i16(&in, &colNum))    goto fail;
+        if (!owl_be_buffer_read_u32(&in, &typeOid))   goto fail;
+        if (!owl_be_buffer_read_i16(&in, &typeLen))   goto fail;
+        if (!owl_be_buffer_read_u32(&in, &typeMod))   goto fail;
+        if (!owl_be_buffer_read_i16(&in, &fmt))       goto fail;
         (void)tableOid; (void)colNum; (void)typeLen; (void)typeMod;
 
         cols[i].type_oid = typeOid;
         cols[i].format   = fmt;
     }
 
+    /* RowDescription peut arriver plusieurs fois (multi-statement, ou serveur
+     * hostile) : libère l'ancien schema avant de le remplacer (CWE-401). */
+    if (out->columns) {
+        for (int k = 0; k < out->column_count; k++) free(out->columns[k].name);
+        free(out->columns);
+    }
     out->columns      = cols;
     out->column_count = n;
     return true;
+
+fail:
+    /* Chemin d'erreur unique : libère les noms déjà strdup'd avant le tableau
+     * (les entrées non atteintes sont calloc'd à NULL, free(NULL) est sûr). */
+    for (uint16_t k = 0; k < n; k++) free(cols[k].name);
+    free(cols);
+    return false;
+}
+
+/* Expose parse_row_description au self-test : exercer le
+ * remplacement de schema (RowDescription répété) et le chemin d'erreur
+ * tronqué sans dépendre d'un mock serveur. */
+bool owl_postgres_parse_row_description_for_test(const uint8_t* payload,
+                                                 uint32_t plen,
+                                                 OwlPostgresResult* out) {
+    return parse_row_description(payload, plen, out);
+}
+
+/* Point d'injection de test : force l'echec de la croissance du
+ * tableau `rows` sans dependre d'un OOM reel — non deterministe, et
+ * l'overcommit Linux peut empecher un gros realloc d'echouer. Piloté par le
+ * self-test uniquement ; vaut false en fonctionnement normal. */
+static bool g_pg_force_rows_grow_fail = false;
+void owl_postgres_query_test_force_rows_grow_fail(bool on) {
+    g_pg_force_rows_grow_fail = on;
 }
 
 /* DataRow payload :
@@ -102,7 +133,19 @@ static bool parse_data_row(uint8_t* payload, uint32_t plen,
         }
     }
 
-    /* Stocke le slab pour que les data pointers survivent. */
+    /* Réserve la capacité des DEUX vecteurs AVANT tout transfert d'ownership.
+     * Un realloc qui échoue ne doit pas laisser le payload à la fois retenu
+     * dans payload_slabs ET libéré par le caller (double-free, CWE-415) : tant
+     * qu'on peut encore renvoyer false, le payload reste owned par le caller. */
+    if (out->row_count >= out->row_capacity) {
+        int newCap = out->row_capacity == 0 ? 16 : out->row_capacity * 2;
+        OwlPostgresValue** nr = g_pg_force_rows_grow_fail ? NULL :
+            (OwlPostgresValue**)realloc(out->rows,
+                                        sizeof(OwlPostgresValue*) * newCap);
+        if (!nr) { free(values); return false; }
+        out->rows         = nr;
+        out->row_capacity = newCap;
+    }
     if (out->payload_count >= out->payload_capacity) {
         int newCap = out->payload_capacity == 0 ? 16 : out->payload_capacity * 2;
         uint8_t** ns = (uint8_t**)realloc(out->payload_slabs,
@@ -111,21 +154,18 @@ static bool parse_data_row(uint8_t* payload, uint32_t plen,
         out->payload_slabs    = ns;
         out->payload_capacity = newCap;
     }
+    /* Capacités garanties : transfert d'ownership du payload + append de la
+     * row, sans aucun return intercalé. Le caller ne free plus le payload. */
     out->payload_slabs[out->payload_count++] = payload;
-    /* Note : on transfère ownership du payload — caller ne doit plus
-     * le free. */
-
-    /* Append la row au vecteur rows. */
-    if (out->row_count >= out->row_capacity) {
-        int newCap = out->row_capacity == 0 ? 16 : out->row_capacity * 2;
-        OwlPostgresValue** nr = (OwlPostgresValue**)realloc(out->rows,
-                                                  sizeof(OwlPostgresValue*) * newCap);
-        if (!nr) { free(values); return false; }
-        out->rows         = nr;
-        out->row_capacity = newCap;
-    }
     out->rows[out->row_count++] = values;
     return true;
+}
+
+/* Expose parse_data_row au self-test : seul chemin pour exercer
+ * le comportement d'ownership du payload sur echec de croissance. */
+bool owl_postgres_parse_data_row_for_test(uint8_t* payload, uint32_t plen,
+                                          OwlPostgresResult* out) {
+    return parse_data_row(payload, plen, out);
 }
 
 /* ================================================================

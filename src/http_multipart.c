@@ -8,14 +8,6 @@
 #include <ctype.h>
 #include <stdint.h>
 
-#ifdef _WIN32
-#include <process.h>   /* _getpid */
-#define OWL_MP_GETPID _getpid
-#else
-#include <unistd.h>    /* getpid */
-#define OWL_MP_GETPID getpid
-#endif
-
 /* Recherche de motif dans un buffer BORNE (pas de dependance a memmem, absent
  * de certaines libc). Retourne l'index de la 1re occurrence >= from, ou -1. */
 static long mp_find(const char* hay, size_t haylen,
@@ -237,26 +229,17 @@ void owl_multipart_free(OwlMultipartForm* form) {
 
 int owl_multipart_write_temp(const char* data, size_t len,
                              char* outPath, size_t cap) {
-    const char* dir = owl_getenv("TMPDIR");
-    if (dir == NULL || *dir == '\0') dir = owl_getenv("TEMP");
-    if (dir == NULL || *dir == '\0') dir = owl_getenv("TMP");
-    if (dir == NULL || *dir == '\0') dir = ".";
-
-    /* Nom GENERE : pid + sequence process-globale + bits de l'adresse source.
-     * Aucun octet ne vient du nom client (potentiellement hostile). Slash avant
-     * (accepte sous Windows comme sous POSIX ; un separateur redondant si `dir`
-     * en porte deja un est tolere par l'OS). */
-    static unsigned long g_seq = 0;
-    unsigned long seq = ++g_seq;
-    unsigned long pid = (unsigned long)OWL_MP_GETPID();
-    unsigned long salt = (unsigned long)(uintptr_t)data;
-
-    int n = snprintf(outPath, cap, "%s/owl_upload_%lu_%lu_%lx.tmp",
-                     dir, pid, seq, salt);
-    if (n <= 0 || (size_t)n >= cap) return -1;
+    /* La donnee ecrite vient du client (potentiellement hostile). Le chemin
+     * doit donc etre imprevisible et sa reservation atomique, sinon un symlink
+     * pre-plante sur un nom devinable detourne l'ecriture (CWE-377, /tmp
+     * partage POSIX). owl_fichier_temp_cree cree un fichier VIDE a nom CSPRNG
+     * par creation exclusive (O_EXCL|O_NOFOLLOW / CREATE_NEW) ; on le reecrit
+     * ensuite PAR CHEMIN — c'est l'imprevisibilite du nom qui protege ce
+     * reopen (aucun tiers ne peut planter un lien au chemin entre-temps). */
+    if (!owl_fichier_temp_cree("owl_upload", "tmp", outPath, cap)) return -1;
 
     FILE* f = owl_fopen(outPath, "wb");
-    if (f == NULL) return -1;
+    if (f == NULL) { owl_remove(outPath); return -1; }
     if (len > 0 && fwrite(data, 1, len, f) != len) {
         fclose(f);
         owl_remove(outPath);

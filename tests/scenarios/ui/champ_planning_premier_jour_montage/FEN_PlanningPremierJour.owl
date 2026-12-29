@@ -1,0 +1,31 @@
+// Fenêtre voisine — ressource pour test_champ_planning_premier_jour_montage.owl.
+//
+// Le Champ Planning fixe son premier jour de semaine sur DIMANCHE via la
+// propriété déclarative Num1erJourDeLaSemaine. En vue Semaine, la première
+// colonne de l'axe temps partagé doit alors démarrer au dimanche de la semaine
+// ancrée, et non au lundi (défaut).
+
+FEN_PlanningPremierJour est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning premier jour dimanche"
+		Disposition = dispLibre
+		Largeur     = 700
+		Hauteur     = 460
+	FIN
+
+	PLN_Dimanche est un Champ Planning
+		PROPRIETES
+			X                     = 10
+			Y                     = 10
+			Largeur               = 660
+			Hauteur               = 400
+			Num1erJourDeLaSemaine = jourDimanche
+		FIN
+	FIN
+
+	// 2026-06-17 est un mercredi ; le dimanche de sa semaine est le 2026-06-14
+	// (le lundi serait le 2026-06-15, cf. défaut).
+	PlanningAjouteRessource(PLN_Dimanche, "Salle Atlas")
+	PlanningChangeMode(PLN_Dimanche, plnModeSemaine)
+	PlanningPosition(PLN_Dimanche, ChaîneVersDate("20260617"))
+FIN

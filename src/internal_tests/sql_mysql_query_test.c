@@ -12,6 +12,7 @@
 #include "value.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int g_pass = 0;
@@ -510,10 +511,56 @@ static void test_simple_select_42(void) {
     mysql_mock_server_free(m);
 }
 
+/*  — double-free (CWE-415) du payload DataRow sur echec de croissance
+ * du tableau `rows` (jumeau Postgres). Meme pattern : l'ownership du payload
+ * est transfere dans out->payload_slabs AVANT le realloc de `rows` ; sur echec,
+ * parse_data_row renvoie false en laissant le payload dans le slab, puis le
+ * caller (owl_mysql_simple_query) le free une 2e fois.
+ *
+ * Injection deterministe de l'echec de croissance de `rows` ; on verifie
+ * l'invariant d'ownership (payload retenu dans le slab QUE si la row est
+ * ajoutee). Sur echec, payload_count doit rester 0. */
+extern void owl_mysql_query_test_force_rows_grow_fail(bool on);
+extern bool owl_mysql_parse_data_row_for_test(uint8_t* payload, uint32_t plen,
+                                              OwlMysqlResult* out);
+
+static void test_datarow_no_double_free_on_rows_grow_fail(void) {
+    /* DataRow text mode : 1 colonne, lenenc_str length=2 "42". */
+    uint8_t* payload = (uint8_t*)malloc(3);
+    CHECK(payload != NULL, "alloc payload de test");
+    if (!payload) return;
+    payload[0] = 0x02;                 /* lenenc len = 2 */
+    payload[1] = '4'; payload[2] = '2';
+
+    OwlMysqlResult r;
+    owl_mysql_result_init(&r);
+    r.column_count = 1;
+    r.payload_capacity = 16;
+    r.payload_slabs = (uint8_t**)calloc(16, sizeof(uint8_t*));
+    CHECK(r.payload_slabs != NULL, "alloc slab de test");
+
+    owl_mysql_query_test_force_rows_grow_fail(true);
+    bool ok = owl_mysql_parse_data_row_for_test(payload, 3, &r);
+    owl_mysql_query_test_force_rows_grow_fail(false);
+
+    CHECK(!ok, "parse_data_row renvoie false sur echec de croissance rows");
+    CHECK(r.row_count == 0, "aucune row ajoutee apres echec (MySQL)");
+    CHECK(r.payload_count == 0,
+          "payload NON retenu dans le slab sur echec -> free caller unique (MySQL)");
+
+    free(payload);
+    r.payload_count = 0;
+    free(r.payload_slabs);
+    r.payload_slabs = NULL;
+    r.rows = NULL; r.row_count = 0; r.row_capacity = 0;
+    owl_mysql_result_free(&r);
+}
+
 int sql_mysql_query_self_test_run(void) {
     g_pass = 0;
     g_fail = 0;
     test_simple_select_42();
+    test_datarow_no_double_free_on_rows_grow_fail();
     test_param_insert_basic();
     test_param_bilingual_aliases();
     test_param_types_coverage();

@@ -1,0 +1,19 @@
+//  — l'activation déclarative doit cohabiter avec les natives
+// runtime : désactiver puis réactiver manuellement après le démarrage
+// déclaratif ne doit pas casser l'état (pas de double-init cassant).
+AppTelemetrieCoherence est un Projet
+	PROPRIETES
+		Langues    = [langueFrançais]
+		Télémétrie = {
+			Serveur = "https://otel.local:4318",
+			Service = "appTelemetrieCoherence",
+			Activée = Vrai
+		}
+	FIN
+
+	dbgVérifieVrai(TélémétrieEstActive(), "activation déclarative initiale observable")
+	TélémétrieDésactive()
+	dbgVérifieVrai(TélémétrieEstActive() = Faux, "Désactive() après activation déclarative coupe bien l'état")
+	TélémétrieActive()
+	dbgVérifieVrai(TélémétrieEstActive(), "Active() réarme la télémétrie après désactivation manuelle, sans casser l'état déclaratif")
+FIN

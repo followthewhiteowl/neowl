@@ -412,6 +412,10 @@ static const PublicDocAlias PUBLIC_DOC_ALIASES[] = {
     { "style",        "49_styles_de_champ" },
     { "fieldstyles",  "49_styles_de_champ" },
     { "fieldstyle",   "49_styles_de_champ" },
+    { "telemetrie",   "50_telemetrie" },
+    { "telemetry",    "50_telemetrie" },
+    { "observabilite","50_telemetrie" },
+    { "observability","50_telemetrie" },
     { NULL, NULL }
 };
 

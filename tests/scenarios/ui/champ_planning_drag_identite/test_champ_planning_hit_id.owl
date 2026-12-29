@@ -1,0 +1,49 @@
+// @sujet : PlanningHitId, SchedulerHitId
+// @résumé : au centre d'une carte rendue, le hit-test par IDENTITÉ retrouve
+// l'identité stable du rendez-vous couvrant ce point (pas celle d'un voisin,
+// pas un indice qui se décale). C'est l'oracle de la désignation du glissement :
+// la carte saisie à la souris est identifiée par cette même identité, puis le
+// déplacement est appliqué par identité. Deux cartes distinctes -> deux
+// identités distinctes et non vides ; hors de toute carte -> identité vide.
+//
+// Mesuré via __DebugPlanningHitId(planning, xPm, yPm) -> identité (chaîne) de la
+// carte couvrant la position, dans le MÊME repère per-mille que
+// __DebugPlanningCardBox (x = pour-mille de la plage horaire visible, y =
+// pour-mille de la hauteur du champ, lignes de ressource réparties également).
+//
+// Ressource DSL : FEN_PlanningDragIdentite.owl (voisine) — identités attendues
+// rdv-1 (carte 1) et rdv-2 (carte 2), dans l'ordre du store.
+
+TestModeHeadless(Faux)
+
+
+PROCEDURE PUBLIQUE scenario_hitId_centreCarte_retrouve_identite_du_rendezVous()
+	OuvreSoeur(FEN_PlanningDragIdentite)
+	Temporise(50)
+
+	// Centre de la carte 1 : x = milieu de x0=100/x1=200 ; y = centre de la 1re
+	// des 2 lignes (indice 0) = 250 pour-mille.
+	dbgVérifieEgalité(__DebugPlanningHitId(PLN_Ident, 150, 250), "rdv-1",
+	"au centre de la carte 1, le hit-test par identité retrouve rdv-1")
+
+	// Centre de la carte 2 : x = milieu de x0=300/x1=450 (375) ; y = centre de la
+	// 2e ligne (indice 1) = 750 pour-mille.
+	dbgVérifieEgalité(__DebugPlanningHitId(PLN_Ident, 375, 750), "rdv-2",
+	"au centre de la carte 2, le hit-test par identité retrouve rdv-2 (pas rdv-1)")
+
+	Ferme(FEN_PlanningDragIdentite)
+FIN
+
+
+// Hors de toute carte (lane 1 mais plage horaire vide) : identité vide.
+PROCEDURE PRIVÉE scenario_edge_hitId_hors_carte_identite_vide()
+	OuvreSoeur(FEN_PlanningDragIdentite)
+	Temporise(50)
+
+	dbgVérifieEgalité(__DebugPlanningHitId(PLN_Ident, 150, 750), "",
+	"sur la 2e ligne mais à l'heure de la carte 1 (aucune carte) : identité vide")
+
+	Ferme(FEN_PlanningDragIdentite)
+FIN
+
+dbgBilanTest()

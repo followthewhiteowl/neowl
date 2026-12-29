@@ -1,0 +1,117 @@
+// @sujet : PlanningListeRendezVous, SchedulerListAppointment
+// @résumé : renvoie les rendez-vous d'un champ Planning, filtrés
+// optionnellement par ressource puis par période (date de début / date de
+// fin). Sans aucun argument supplémentaire, tous les rendez-vous de toutes
+// les ressources sont renvoyés.
+//
+// Ressources DSL : FEN_Planning.owl (FR) et FEN_PlanningEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+// Sans argument supplémentaire : tous les rendez-vous de toutes les
+// ressources sont renvoyés.
+PROCEDURE PUBLIQUE scenario_planningListeRendezVous_sans_filtre_renvoie_tout()
+	Ouvre(FEN_Planning)
+
+	PlanningAjouteRendezVous(PLN_Principal, "Salle Atlas", "Comité de pilotage", "20260615100000", "20260615110000")
+	PlanningAjouteRendezVous(PLN_Principal, "Salle Orion", "Revue budgétaire", "20260616140000", "20260616150000")
+
+	tabRdv est un tableau de RendezVous = PlanningListeRendezVous(PLN_Principal)
+	dbgVérifieEgalité(tabRdv..Occurrence, 2, "sans filtre, les rendez-vous des deux ressources sont renvoyés")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Filtré par ressource : seuls les rendez-vous de la ressource nommée sont
+// renvoyés.
+PROCEDURE PUBLIQUE scenario_planningListeRendezVous_filtre_par_ressource()
+	Ouvre(FEN_Planning)
+
+	PlanningAjouteRendezVous(PLN_Principal, "Salle Atlas", "Comité de pilotage", "20260615100000", "20260615110000")
+	PlanningAjouteRendezVous(PLN_Principal, "Salle Orion", "Revue budgétaire", "20260616140000", "20260616150000")
+
+	tabRdv est un tableau de RendezVous = PlanningListeRendezVous(PLN_Principal, "Salle Atlas")
+	dbgVérifieEgalité(tabRdv..Occurrence, 1, "seul le rendez-vous de la ressource demandée est renvoyé")
+	dbgVérifieEgalité(tabRdv[1]..Titre, "Comité de pilotage", "..Titre du rendez-vous retrouvé restitué tel qu'écrit")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Ressource vide ("") équivaut à ne pas filtrer par ressource : tous les
+// rendez-vous de toutes les ressources sont renvoyés.
+PROCEDURE PUBLIQUE scenario_planningListeRendezVous_ressource_vide_equivaut_a_tout()
+	Ouvre(FEN_Planning)
+
+	PlanningAjouteRendezVous(PLN_Principal, "Salle Atlas", "Comité de pilotage", "20260615100000", "20260615110000")
+	PlanningAjouteRendezVous(PLN_Principal, "Salle Orion", "Revue budgétaire", "20260616140000", "20260616150000")
+
+	tabRdv est un tableau de RendezVous = PlanningListeRendezVous(PLN_Principal, "")
+	dbgVérifieEgalité(tabRdv..Occurrence, 2, "une ressource vide équivaut à aucun filtre de ressource")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Filtré par ressource ET période : seul le rendez-vous qui satisfait les
+// deux critères est renvoyé.
+PROCEDURE PUBLIQUE scenario_planningListeRendezVous_filtre_ressource_et_periode()
+	Ouvre(FEN_Planning)
+
+	PlanningAjouteRendezVous(PLN_Principal, "Salle Atlas", "Dedans", "20260615100000", "20260615110000")
+	PlanningAjouteRendezVous(PLN_Principal, "Salle Atlas", "Dehors", "20260620100000", "20260620110000")
+
+	tabRdv est un tableau de RendezVous = PlanningListeRendezVous(PLN_Principal, "Salle Atlas", "20260615000000", "20260616000000")
+	dbgVérifieEgalité(tabRdv..Occurrence, 1, "seul le rendez-vous compris dans la période demandée est renvoyé")
+	dbgVérifieEgalité(tabRdv[1]..Titre, "Dedans", "le rendez-vous renvoyé est bien celui de la période demandée")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Champ vide : tableau vide, pas d'erreur.
+PROCEDURE PUBLIQUE scenario_planningListeRendezVous_champ_vide_tableau_vide()
+	Ouvre(FEN_Planning)
+
+	tabRdv est un tableau de RendezVous = PlanningListeRendezVous(PLN_Principal)
+	dbgVérifieEgalité(tabRdv..Occurrence, 0, "aucun rendez-vous ajouté : tableau vide")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Forme anglaise : SchedulerListAppointment mirrore le même comportement.
+PROCEDURE PUBLIQUE scenario_schedulerListAppointment_bilingue()
+	Ouvre(FEN_PlanningEN)
+
+	SchedulerAddAppointment(PLN_EN, "Meeting room A", "Status update", "20260618090000", "20260618093000")
+
+	tabRdv est un tableau de Appointment = SchedulerListAppointment(PLN_EN)
+	dbgCheckEqual(tabRdv..Count, 1, "SchedulerListAppointment mirrors PlanningListeRendezVous")
+	dbgCheckEqual(tabRdv[1]..Title, "Status update", "..Title read back as written")
+
+	Ferme(FEN_PlanningEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Un rendez-vous d'une autre ressource que celle demandée est filtré même
+// s'il tombe dans la période demandée.
+PROCEDURE PRIVÉE scenario_edge_planningListeRendezVous_autre_ressource_exclue_malgre_periode()
+	Ouvre(FEN_Planning)
+
+	PlanningAjouteRendezVous(PLN_Principal, "Salle Atlas", "Dans la bonne salle", "20260615100000", "20260615110000")
+	PlanningAjouteRendezVous(PLN_Principal, "Salle Orion", "Dans une autre salle", "20260615100000", "20260615110000")
+
+	tabRdv est un tableau de RendezVous = PlanningListeRendezVous(PLN_Principal, "Salle Atlas", "20260615000000", "20260616000000")
+	dbgVérifieEgalité(tabRdv..Occurrence, 1, "le rendez-vous de l'autre ressource est exclu malgré une période compatible")
+	dbgVérifieEgalité(tabRdv[1]..Titre, "Dans la bonne salle", "le rendez-vous renvoyé appartient à la ressource demandée")
+
+	Ferme(FEN_Planning)
+FIN

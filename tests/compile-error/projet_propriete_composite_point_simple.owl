@@ -1,0 +1,13 @@
+//  — le bloc PROPRIETES d'un Projet refuse le point SIMPLE sur une
+// propriété composite (Télémétrie.Serveur). L'invariant 6 réserve le point
+// simple au membre (champ de structure, méthode...) ; la propriété d'un
+// type composite s'écrit en cascade DOUBLE point (Télémétrie..Serveur), déjà
+// la forme de lecture (MonApp..Télémétrie..Serveur). Snapshot à régénérer si
+// l'implémentation pose un message dédié distinguant explicitement ce refus
+// de l'échec générique actuel (cascade projet pas encore câblée).
+AppCascadePointSimple est un Projet
+	PROPRIETES
+		Langues = [langueFrançais]
+		Télémétrie.Serveur = "https://otel.local:4318"
+	FIN
+FIN

@@ -1,0 +1,25 @@
+// Fenêtre voisine — un champ Planning en vue journée, une date positionnée, prêt
+// à recevoir une ressource et un rendez-vous coloré par programmation. Sert à
+// mesurer que le fond d'une carte prend RÉELLEMENT la couleur posée sur le
+// rendez-vous (CouleurFond), échantillonné sur le widget monté.
+
+FEN_PlanningCarteCouleur est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning carte colorée"
+		Disposition = dispLibre
+		Largeur     = 700
+		Hauteur     = 460
+	FIN
+
+	PLN_Couleur est un Champ Planning
+		PROPRIETES
+			X             = 10
+			Y             = 10
+			Largeur       = 660
+			Hauteur       = 400
+			ModeAffichage = plnModeJournée
+		FIN
+	FIN
+
+	PlanningPosition(PLN_Couleur, "20260615")
+FIN

@@ -285,6 +285,67 @@ static void test_parse_envchange_packetsize(void) {
 }
 
 /* ================================================================
+ * Validation du packet size negocie (anti CWE-835)
+ * ================================================================ */
+
+static void test_validate_packet_size_range(void) {
+    /* Hors plage [512, 32767] -> ramene au defaut 4096. */
+    CHECK(owl_mssql_login_validate_packet_size(8)     == 4096, "pkt 8 (==header) -> defaut");
+    CHECK(owl_mssql_login_validate_packet_size(0)     == 4096, "pkt 0 -> defaut");
+    CHECK(owl_mssql_login_validate_packet_size(511)   == 4096, "pkt 511 (borne basse-1) -> defaut");
+    CHECK(owl_mssql_login_validate_packet_size(32768) == 4096, "pkt 32768 (borne haute+1) -> defaut");
+    /* Dans la plage -> adopte tel quel. */
+    CHECK(owl_mssql_login_validate_packet_size(512)   == 512,   "pkt 512 (borne basse) adopte");
+    CHECK(owl_mssql_login_validate_packet_size(4096)  == 4096,  "pkt 4096 adopte");
+    CHECK(owl_mssql_login_validate_packet_size(8192)  == 8192,  "pkt 8192 adopte");
+    CHECK(owl_mssql_login_validate_packet_size(32767) == 32767, "pkt 32767 (borne haute) adopte");
+    /* Invariant loop-safety : max_payload = size - header(8) toujours > 0,
+     * meme en partant de la valeur serveur hostile 8. */
+    CHECK((owl_mssql_login_validate_packet_size(8) - 8u) > 0, "max_payload>0 apres validation de 8");
+}
+
+static void test_envchange_malicious_packetsize_8(void) {
+    /* Serveur annonce ENVCHANGE PACKET_SIZE="8" (== taille du header TDS),
+     * old="4096". Sans durcissement, c->packet_size=8 -> max_payload=0 ->
+     * chunk=0 a chaque tour -> boucle d'envoi non-terminante.
+     *   Length = 1 (type) + 1 (newLen) + 1*2 ("8") + 1 (oldLen) + 4*2 ("4096") = 13
+     */
+    uint8_t payload[] = {
+        0xE3,
+        0x0D, 0x00,                            /* Length = 13 */
+        0x04,                                   /* Type = PACKET_SIZE */
+        0x01,                                   /* newLen = 1 char */
+        '8',0,
+        0x04,                                   /* oldLen = 4 */
+        '4',0, '0',0, '9',0, '6',0,
+        /* LOGINACK minimal pour valider la suite */
+        0xAD,
+        0x1E, 0x00,
+        0x01,
+        0x74, 0x00, 0x00, 0x04,
+        0x0A,
+        'S',0, 'Q',0, 'L',0, ' ',0,
+        'S',0, 'e',0, 'r',0, 'v',0, 'e',0, 'r',0,
+        0x0C, 0x00, 0x10, 0x04,
+        /* DONE */
+        0xFD,
+        0x00, 0x00, 0x00, 0x00,
+        0,0,0,0,0,0,0,0,
+    };
+
+    OwlMssqlLoginResponse r;
+    char err[128];
+    CHECK(owl_mssql_login_parse_response(payload, sizeof(payload), &r, err),
+                                                          "parse envchange=8 OK");
+    CHECK(r.packet_size_changed,                           "packet_size_changed=true");
+    /* Parse fidele au fil : la valeur brute 8 est lue telle quelle. */
+    CHECK(r.negotiated_packet_size == 8,                   "parse fidele : 8 brut");
+    /* Adoption durcie : la valeur serveur hostile est neutralisee. */
+    CHECK(owl_mssql_login_validate_packet_size(r.negotiated_packet_size) == 4096,
+                                                          "adoption de 8 -> defaut 4096");
+}
+
+/* ================================================================
  * Parse : token inconnu -> erreur
  * ================================================================ */
 
@@ -366,6 +427,8 @@ int sql_mssql_login_self_test_run(void) {
     test_parse_success();
     test_parse_error();
     test_parse_envchange_packetsize();
+    test_validate_packet_size_range();
+    test_envchange_malicious_packetsize_8();
     test_parse_unknown_token();
     test_parse_truncated();
     test_parse_info_then_success();

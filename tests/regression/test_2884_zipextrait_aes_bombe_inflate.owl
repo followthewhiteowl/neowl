@@ -1,0 +1,82 @@
+// @sujet : audit sécurité #5, finding F4 (CWE-409) — aes_zip_extract_at_offset
+// déchiffre puis appelle tinfl_decompress_mem_to_heap(...) sans plafond APRÈS
+// le gate mot de passe. Le test plain_len != uncomp_size existant n'est pas
+// un cap : l'allocation intégrale a déjà eu lieu avant cette comparaison, et
+// uncomp_size est contrôlé par l'attaquant (entête local ZIP). Atténué par
+// l'exigence du mot de passe, mais même racine que F2/F3.
+//
+// @résumé : même seam de test que F2/F3 (__DecompressionLimiteTest). L'entrée
+// AES-2 est produite légitimement via zipCrée + zipMotDePasse +
+// zipAjouteFichier + zipFerme (pas de fabrication d'octets bruts).
+//
+// RED ATTENDU tant que le seam n'existe pas (symbole inconnu). Une fois
+// câblé, RED ATTENDU jusqu'à ce que aes_zip_extract_at_offset applique
+// réellement le plafond (scenario_aes_bombe_depassement_plafond_est_rejetee
+// rougit pour la bonne raison : extraction réussie avec décompression
+// intégrale au lieu d'une erreur propre).
+
+RACINE est une chaîne = "_tmp_2884_aes_bombe"
+
+PROCEDURE avantChaqueTest()
+	ErreurRAZ()
+	__DecompressionLimiteTest(0)
+	fRépertoireSupprime(RACINE, Vrai)
+	fRépertoireCrée(RACINE)
+FIN
+
+PROCEDURE nettoyerSandbox()
+	__DecompressionLimiteTest(0)
+	fRépertoireSupprime(RACINE, Vrai)
+FIN
+
+
+// Une entrée AES-2 chiffrée dont le contenu clair fait 3 000 000 octets de
+// zéros : une fois le bon mot de passe fourni et le déflate décrypté,
+// l'inflate gonfle largement au-delà d'un plafond de test posé à
+// 1 000 000 octets. zipExtraitFichier doit échouer proprement (Null +
+// ErreurInfo), pas allouer la décompression intégrale.
+PROCEDURE PUBLIQUE scenario_aes_bombe_depassement_plafond_est_rejetee()
+	cheminZip est une chaîne     = RACINE + "/bombe_aes.zip"
+	arch      est une zipArchive = zipCrée(cheminZip)
+	zipMotDePasse(arch, "motDePasseBombe")
+	zipAjouteFichier(arch, Répète("0", 3000000), zipEnMémoire, "bombe.bin")
+	zipFerme(arch)
+
+	__DecompressionLimiteTest(1000000)
+	lecture est une zipArchive = zipOuvre(cheminZip)
+	zipMotDePasse(lecture, "motDePasseBombe")
+	bRestau est un buffer = zipExtraitFichier(lecture, 1, zipEnMémoire)
+
+	dbgVérifieVrai(EstNul(bRestau), "dépassement du plafond de test : zipExtraitFichier (AES-2) renvoie Null au lieu de la sortie intégrale")
+	dbgVérifieVrai(ErreurInfo() <> "", "dépassement du plafond de test : ErreurInfo renseigné")
+
+	zipFerme(lecture)
+	nettoyerSandbox()
+FIN
+
+
+// Témoin : sous le même plafond de test bas, une entrée AES-2 légitime
+// (contenu décompressé de quelques dizaines d'octets) continue de se
+// déchiffrer et de restituer son contenu intégralement avec le bon mot de
+// passe.
+PROCEDURE PUBLIQUE scenario_temoin_aes_sous_plafond_contenu_integral()
+	cheminZip est une chaîne     = RACINE + "/legit_aes.zip"
+	arch      est une zipArchive = zipCrée(cheminZip)
+	zipMotDePasse(arch, "motDePasseLegit")
+	zipAjouteFichier(arch, "Contenu confidentiel légitime éàü", zipEnMémoire, "secret.txt")
+	zipFerme(arch)
+
+	__DecompressionLimiteTest(1000000)
+	lecture est une zipArchive = zipOuvre(cheminZip)
+	zipMotDePasse(lecture, "motDePasseLegit")
+	buf     est un buffer  = zipExtraitFichier(lecture, 1, zipEnMémoire)
+	sRestau est une chaîne = BufferVersChaîne(buf)
+
+	dbgVérifieEgalité(sRestau, "Contenu confidentiel légitime éàü", "sous le plafond de test, le contenu AES-2 déchiffré est restitué intégralement")
+
+	zipFerme(lecture)
+	nettoyerSandbox()
+FIN
+
+
+dbgBilanTest()

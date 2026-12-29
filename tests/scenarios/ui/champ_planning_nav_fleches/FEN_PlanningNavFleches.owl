@@ -1,0 +1,26 @@
+// Fenêtre voisine — un champ Planning avec une ressource, support de
+// test_champ_planning_nav_fleches.owl. Les flèches de navigation sont
+// INTRINSÈQUES au champ (peintes dans le coin de la gouttière) : un clic
+// simulé au centre d'une flèche décale la période affichée, comme
+// PlanningAffichePériodeSuivante / Précédente.
+
+FEN_PlanningNavFleches est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning navigation flèches"
+		Disposition = dispLibre
+		Largeur     = 900
+		Hauteur     = 460
+	FIN
+
+	PLN_Nav est un Champ Planning
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 860
+			Hauteur = 400
+		FIN
+	FIN
+
+	// Au moins une ressource : l'axe de lane est lu par ligne (indice 1-based).
+	PlanningAjouteRessource(PLN_Nav, "Salle Atlas")
+FIN

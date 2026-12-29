@@ -1,0 +1,102 @@
+//  : injection CRLF dans les en-têtes construits par EmailConstruitSource
+// (sujet, en-tête personnalisé nom/valeur, adresses From/To). Une valeur contenant
+// un retour chariot + saut de ligne forge une ligne d'en-tête supplémentaire ou
+// scinde le corps du message — la native écrit ces valeurs telles quelles.
+// Verrouille : aucune des valeurs injectées ne doit atteindre la source brute
+// comme en-tête indépendant.
+
+// Sujet contenant CRLF : ne doit pas forger un en-tête X-Injected-Sujet distinct.
+PROCEDURE PUBLIQUE test_email_injection_sujet_crlf_rejette_entete_injecte()
+	e est un Email
+	e..Expéditeur   = "alice@example.org"
+	e..Destinataire = ["bob@example.org"]
+	e..Sujet        = "Réunion" + CRLF + "X-Injected-Sujet: valeur-piegee"
+	e..Message      = "Corps du message."
+
+	EmailConstruitSource(e)
+	dbgVérifieEgalité(Position(e..Source, "X-Injected-Sujet"), 0, "aucun en-tête X-Injected-Sujet forgé via le Sujet")
+FIN
+
+// En-tête personnalisé : CRLF dans le NOM ne doit pas forger un 2e en-tête.
+PROCEDURE PUBLIQUE test_email_injection_entete_custom_nom_crlf_rejette()
+	ent est un emailEntête
+	ent..Nom    = "X-Legitime" + CRLF + "X-Injected-Nom: valeur-piegee"
+	ent..Valeur = "abc"
+
+	e est un Email
+	e..Expéditeur   = "alice@example.org"
+	e..Destinataire = ["bob@example.org"]
+	e..Sujet        = "Suivi"
+	e..Message      = "Corps du message."
+	e..Entête       = [ent]
+
+	EmailConstruitSource(e)
+	dbgVérifieEgalité(Position(e..Source, "X-Injected-Nom"), 0, "aucun en-tête X-Injected-Nom forgé via le NOM d'un en-tête personnalisé")
+FIN
+
+// En-tête personnalisé : CRLF dans la VALEUR ne doit pas forger un 2e en-tête.
+PROCEDURE PUBLIQUE test_email_injection_entete_custom_valeur_crlf_rejette()
+	ent est un emailEntête
+	ent..Nom    = "X-Legitime"
+	ent..Valeur = "ok" + CRLF + "X-Injected-Valeur: valeur-piegee"
+
+	e est un Email
+	e..Expéditeur   = "alice@example.org"
+	e..Destinataire = ["bob@example.org"]
+	e..Sujet        = "Suivi"
+	e..Message      = "Corps du message."
+	e..Entête       = [ent]
+
+	EmailConstruitSource(e)
+	dbgVérifieEgalité(Position(e..Source, "X-Injected-Valeur"), 0, "aucun en-tête X-Injected-Valeur forgé via la VALEUR d'un en-tête personnalisé")
+FIN
+
+// Adresse d'expéditeur (From:) : CRLF ne doit pas forger un en-tête Bcc caché.
+PROCEDURE PUBLIQUE test_email_injection_adresse_expediteur_crlf_rejette()
+	e est un Email
+	e..Expéditeur   = "alice@example.org" + CRLF + "Bcc: espion@evil.org"
+	e..Destinataire = ["bob@example.org"]
+	e..Sujet        = "Suivi"
+	e..Message      = "Corps du message."
+
+	EmailConstruitSource(e)
+	dbgVérifieEgalité(Position(e..Source, "Bcc: espion@evil.org"), 0, "aucun en-tête Bcc forgé via l'adresse d'expéditeur")
+FIN
+
+// Adresse de destinataire (To:) : CRLF ne doit pas forger un en-tête distinct
+// ni scinder le corps du message.
+PROCEDURE PUBLIQUE test_email_injection_adresse_destinataire_crlf_rejette()
+	e est un Email
+	e..Expéditeur   = "alice@example.org"
+	e..Destinataire = ["bob@example.org" + CRLF + "X-Injected-To: valeur-piegee"]
+	e..Sujet        = "Suivi"
+	e..Message      = "Corps du message."
+
+	EmailConstruitSource(e)
+	dbgVérifieEgalité(Position(e..Source, "X-Injected-To"), 0, "aucun en-tête X-Injected-To forgé via une adresse de destinataire")
+FIN
+
+// Témoin : un email légitime (sujet accentué, multi-destinataires, en-tête
+// personnalisé valide) reste construit sans altération — non-régression à
+// garder vert avant ET après le correctif.
+PROCEDURE PUBLIQUE test_email_temoin_legitime_non_affecte()
+	ent est un emailEntête
+	ent..Nom    = "X-Campagne-ID"
+	ent..Valeur = "camp-2026-42"
+
+	e est un Email
+	e..Expéditeur   = "alice@example.org"
+	e..Destinataire = ["bob@example.org", "carla@example.org"]
+	e..Cc           = ["dave@example.org"]
+	e..Sujet        = "Réunion budgétaire"
+	e..Message      = "Merci de confirmer votre présence."
+	e..Entête       = [ent]
+
+	ok est un booléen = EmailConstruitSource(e)
+	dbgVérifieVrai(ok, "EmailConstruitSource réussit sur un email légitime")
+	dbgVérifieVrai(Position(e..Source, "Subject: Réunion budgétaire") > 0, "le sujet accentué légitime apparaît intact")
+	dbgVérifieVrai(Position(e..Source, "From: alice@example.org") > 0, "l'expéditeur légitime apparaît intact")
+	dbgVérifieVrai(Position(e..Source, "To: bob@example.org, carla@example.org") > 0, "les destinataires légitimes apparaissent intacts")
+	dbgVérifieVrai(Position(e..Source, "Cc: dave@example.org") > 0, "la copie légitime apparaît intacte")
+	dbgVérifieVrai(Position(e..Source, "X-Campagne-ID: camp-2026-42") > 0, "l'en-tête personnalisé légitime apparaît intact")
+FIN

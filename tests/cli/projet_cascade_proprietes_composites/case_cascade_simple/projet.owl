@@ -1,0 +1,24 @@
+//  — cascade `..` sur une propriété composite du bloc Projet
+// (mécanisme déjà disponible sur les widgets, étendu ici au contexte
+// projet). Chaque ligne cascade une racine partagée (Télémétrie), comme
+// pour un littéral groupé équivalent. Les valeurs attendues sont celles
+// déjà verrouillées en forme littérale par
+// tests/cli/projet_telemetrie_declarative/case_active — l'égalité des
+// deux jeux de valeurs démontre l'équivalence cascade / littéral.
+//
+// ROUGE attendu tant que  n'est pas implémenté : le bloc
+// PROPRIETES du Projet ne route pas encore la cascade `..`, seul le
+// littéral groupé `Télémétrie = { ... }` compile aujourd'hui.
+AppCascadeTelemetrie est un Projet
+	PROPRIETES
+		Langues                   = [langueFrançais]
+		Télémétrie..Serveur       = "https://otel.local:4318"
+		Télémétrie..Service       = "appCascadeTelemetrie"
+		Télémétrie..Environnement = "test"
+		Télémétrie..Activée       = Vrai
+	FIN
+
+	dbgVérifieVrai(TélémétrieEstActive(), "la cascade Télémétrie..Activée = Vrai active la télémétrie sans appel natif")
+	dbgVérifieEgalité(AppCascadeTelemetrie..Télémétrie..Serveur, "https://otel.local:4318", "Serveur écrit en cascade est lisible en cascade")
+	dbgVérifieEgalité(AppCascadeTelemetrie..Télémétrie..Service, "appCascadeTelemetrie", "Service écrit en cascade est lisible en cascade")
+FIN

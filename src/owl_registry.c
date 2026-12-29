@@ -440,6 +440,7 @@ const OwlEnum* owl_registry_enum_find(const char* name) {
         const OwlEnum* e = (const OwlEnum*)g_enums.items[i];
         if (e->name      && owl_name_matches(e->name,      q)) return e;
         if (e->nameAscii && owl_name_matches(e->nameAscii, q)) return e;
+        if (e->nameEN    && owl_name_matches(e->nameEN,    q)) return e;
     }
     return NULL;
 }

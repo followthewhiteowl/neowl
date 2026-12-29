@@ -1,0 +1,46 @@
+// @sujet : PlanningCouleurFond, SchedulerBackgroundColor
+// @résumé : fixe une couleur de fond sur une plage horaire d'un champ
+// Planning (déjeuner, jour férié...), globalement ou pour une ressource
+// précise. Aucun observable de relecture documenté : smoke test de
+// non-erreur, à l'identique du champ Agenda dont la machinerie est
+// réutilisée.
+//
+// Ressources DSL : FEN_Planning.owl (FR) et FEN_PlanningEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_planningCouleurFond_plage_toutes_ressources()
+	Ouvre(FEN_Planning)
+
+	PlanningCouleurFond(PLN_Principal, "1200", "1400", "", GrisClair)
+
+	dbgVérifieVrai(ErreurDétectée = Faux, "poser une couleur de fond sur une plage, pour toutes les ressources, ne déclenche pas d'erreur")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// La couleur de fond peut aussi viser une ressource précise.
+PROCEDURE PUBLIQUE scenario_planningCouleurFond_plage_ressource_ciblee()
+	Ouvre(FEN_Planning)
+
+	PlanningAjouteRessource(PLN_Principal, "Salle Atlas")
+	PlanningCouleurFond(PLN_Principal, "0800", "0900", "Salle Atlas", GrisClair)
+
+	dbgVérifieVrai(ErreurDétectée = Faux, "poser une couleur de fond sur une plage, pour une ressource ciblée, ne déclenche pas d'erreur")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Forme anglaise : SchedulerBackgroundColor mirrore le même comportement.
+PROCEDURE PUBLIQUE scenario_schedulerBackgroundColor_bilingue()
+	Ouvre(FEN_PlanningEN)
+
+	SchedulerBackgroundColor(PLN_EN, "1200", "1400", "", LightGray)
+
+	dbgCheckEqual(ErreurDétectée, Faux, "SchedulerBackgroundColor mirrors PlanningCouleurFond")
+
+	Ferme(FEN_PlanningEN)
+FIN

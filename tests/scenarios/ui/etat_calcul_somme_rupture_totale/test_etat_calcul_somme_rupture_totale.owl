@@ -1,0 +1,37 @@
+// @sujet : Champ calculé Somme — sur rupture et sur total
+// @résumé : iCalcul(calcSommeRupture, <champ>) cumule la valeur du champ de
+// Corps imprimé pour le groupe courant et se remet à zéro à chaque rupture.
+// iCalcul(calcSommeTotale, <champ>) cumule la même valeur sur tout le
+// document, sans jamais se réinitialiser. Les deux appels portent sur le
+// même champ, prouvant que leurs accumulateurs sont indépendants.
+//
+// RED attendu avant implémentation : ni la native iCalcul ni l'énumération
+// etatCalcul n'existent, le fichier voisin ne compile pas.
+//
+// Ressource voisine : ETAT_CalculSommeRuptureTotale.owl.
+
+TestModeHeadless(Vrai)
+
+sSequence est une chaîne = ""
+
+PROCEDURE callback_calc(sEvenement est une chaîne)
+	SI sSequence <> "" ALORS
+		sSequence += "|"
+	FIN
+	sSequence += sEvenement
+FIN
+
+PROCEDURE PUBLIQUE scenario_somme_rupture_remise_a_zero_et_total_cumule()
+	sChemin est une chaîne = fRépertoireTemp() + "\owl_test_etat_calcul_somme_rupture_totale.pdf"
+	sSequence = ""
+
+	iDestination(iPDFGénérique, sChemin)
+	iImprimeEtat(ETAT_CalculSommeRuptureTotale)
+	iFinImprime()
+
+	dbgVérifieEgalité(sSequence,
+	"sous_total:150|sous_total:60|total:210",
+	"La somme sur rupture se remet à zéro par groupe (Paris=150, Lyon=60) et la somme totale cumule l'ensemble des lignes (210), sans effet de bord entre les deux appels")
+FIN
+
+dbgBilanTest()

@@ -1,0 +1,78 @@
+// @sujet : Champ Planning
+// @résumé : un déplacement appliqué à une carte mute EXACTEMENT cette carte, pas
+// une autre. Le geste est désigné par l'IDENTITÉ du rendez-vous saisi : déplacer
+// la 2e carte doit déplacer la 2e carte (et laisser la 1re intacte), même quand
+// les deux cartes partagent le même état par défaut. C'est le verrou du défaut
+// « on dirait que c'est une autre carte qui a été déplacée » : sans identité
+// unique par rendez-vous, l'application retombait toujours sur la 1re carte.
+//
+// CONTRAT ABSOLU (, remplace le contrat pour-mille CARTE-RELATIVE de
+// ) : __DebugPlanningAppliqueDeplacement(planning, indiceRdv,
+// pressXPm, pressYPm, releaseXPm, releaseYPm) prend des positions dans le
+// repère GRILLE PARTAGÉ (même repère que __DebugPlanningCardBox) — x = pour-
+// mille de l'axe temps horizontal affiché, y = pour-mille de la hauteur
+// totale du champ. Le delta réel appliqué est la différence de date-heure
+// entre relâchement et saisie sur cet axe (indépendant de la durée propre de
+// la carte visée), appliqué au pont de production owl_planning_on_move_rdv
+// qui résout le rendez-vous par IDENTITÉ — pas par géométrie de carte.
+//
+// Ressource DSL : FEN_PlanningDragIdentite.owl (voisine) — 2 ressources,
+// 2 rendez-vous. TestModeHeadless(Faux) monte le widget réel (hors écran).
+// Plage d'affichage par défaut 08:00-18:00 (600 minutes, 1 seul jour visible) :
+//   carte 1 (Point API, Salle Atlas, 09:00-10:00)       -> lane=0|x0=100|x1=200
+//   carte 2 (Revue Trimestrielle, Salle Orion, 11:00-12:30) -> lane=1|x0=300|x1=450
+// Centres de corps (hors bords) : carte 1 x=150, carte 2 x=375. Lane 0
+// centrée à y=250, lane 1 à y=750.
+
+TestModeHeadless(Faux)
+
+
+PROCEDURE PUBLIQUE scenario_deplacer_la_2e_carte_ne_touche_pas_la_1re()
+	OuvreSoeur(FEN_PlanningDragIdentite)
+	Temporise(50)
+
+	// État de départ : deux cartes à des positions distinctes.
+	dbgVérifieEgalité(__DebugPlanningCardBox(PLN_Ident, 1), "lane=0|x0=100|x1=200",
+	"repère : carte 1 (Point API) rendue sur Salle Atlas, 09:00-10:00")
+	dbgVérifieEgalité(__DebugPlanningCardBox(PLN_Ident, 2), "lane=1|x0=300|x1=450",
+	"repère : carte 2 (Revue Trimestrielle) rendue sur Salle Orion, 11:00-12:30")
+
+	// Déplacement horizontal appliqué à la CARTE 2 (saisie au corps x=375,
+	// relâchement à x=475 : +100 pour-mille grille = +1 h réelle, indépendante
+	// de la durée propre de la carte 2 (90 min) — c'est précisément le point
+	// de rupture avec l'ancien contrat, qui aurait scalé le delta par cette
+	// durée. 11:00-12:30 décalé de +1 h => 12:00-13:30.
+	sRes est une chaîne = __DebugPlanningAppliqueDeplacement(PLN_Ident, 2, 375, 750, 475, 750)
+	dbgVérifieEgalité(sRes, "Salle Orion|20260615120000|20260615133000",
+	"le geste candidat applique le même delta temporel réel, quelle que soit la durée propre de la carte 2")
+
+	// VERROU : c'est la carte 2 qui a bougé, la carte 1 est intacte.
+	dbgVérifieEgalité(__DebugPlanningCardBox(PLN_Ident, 2), "lane=1|x0=400|x1=550",
+	"la carte 2 est désormais rendue décalée de +1 h : c'est bien ELLE qui a bougé")
+	dbgVérifieEgalité(__DebugPlanningCardBox(PLN_Ident, 1), "lane=0|x0=100|x1=200",
+	"la carte 1 n'a PAS bougé : aucune confusion d'identité au drop")
+
+	Ferme(FEN_PlanningDragIdentite)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_deplacer_la_1re_carte_ne_touche_pas_la_2e()
+	OuvreSoeur(FEN_PlanningDragIdentite)
+	Temporise(50)
+
+	// Déplacement horizontal appliqué à la CARTE 1 (saisie au corps x=150,
+	// relâchement à x=250 : +100 pour-mille grille = +1 h réelle). Durée 60
+	// min : 09:00-10:00 décalé de +60 min => 10:00-11:00.
+	sRes est une chaîne = __DebugPlanningAppliqueDeplacement(PLN_Ident, 1, 150, 250, 250, 250)
+	dbgVérifieEgalité(sRes, "Salle Atlas|20260615100000|20260615110000",
+	"le geste candidat applique le delta temporel réel à la carte 1")
+
+	dbgVérifieEgalité(__DebugPlanningCardBox(PLN_Ident, 1), "lane=0|x0=200|x1=300",
+	"la carte 1 a bougé de +1 h")
+	dbgVérifieEgalité(__DebugPlanningCardBox(PLN_Ident, 2), "lane=1|x0=300|x1=450",
+	"la carte 2 n'a PAS bougé")
+
+	Ferme(FEN_PlanningDragIdentite)
+FIN
+
+dbgBilanTest()

@@ -1,0 +1,23 @@
+// Fenêtre voisine — aucun mode posé (ni déclaratif, ni natif). Le champ doit
+// retomber sur le mode par défaut : vue semaine.
+
+FEN_PlanningDefaut est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning mode par défaut"
+		Disposition = dispLibre
+		Largeur     = 900
+		Hauteur     = 460
+	FIN
+
+	PLN_Def est un Champ Planning
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 860
+			Hauteur = 400
+		FIN
+	FIN
+
+	PlanningPosition(PLN_Def, "20260615")
+	PlanningAjouteRessource(PLN_Def, "Salle Atlas")
+FIN

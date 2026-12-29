@@ -172,7 +172,46 @@ qui leur soit propre :
 canonique de son type déclenche un avertissement non bloquant. La charte
 complète des préfixes est décrite dans `12_prefixes_de_nommage.md`.
 
-### 3.5 Exemple des champs avancés
+### 3.5 Télémétrie
+
+Le champ `Télémétrie` porte une instance de `TélémétrieParamètres` qui
+configure l'observabilité applicative pour tout le projet. Posé avec
+`Activée = Vrai`, il démarre la collecte au lancement du projet. Deux
+écritures équivalentes : un **littéral groupé** entre accolades, ou une
+**cascade** sous-champ par sous-champ avec l'opérateur de propriété `..`.
+
+```owl
+// projet.owl — forme littérale
+MonApplication est un Projet
+	PROPRIETES
+		Langues    = [langueFrançais]
+		Télémétrie = {
+			Serveur = "https://otel.interne:4318",
+			Service = "facturation",
+			Capture = tempsTraitements + anomalies,
+			Activée = Vrai
+		}
+	FIN
+FIN
+```
+
+```owl
+// projet.owl — forme cascade (équivalente)
+MonApplication est un Projet
+	PROPRIETES
+		Langues             = [langueFrançais]
+		Télémétrie..Serveur = "https://otel.interne:4318"
+		Télémétrie..Service = "facturation"
+		Télémétrie..Capture = tempsTraitements + anomalies
+		Télémétrie..Activée = Vrai
+	FIN
+FIN
+```
+
+Le détail des champs, de l'activation par code et de l'export est décrit
+dans `50_telemetrie.md`.
+
+### 3.6 Exemple des champs avancés
 
 Un `projet.owl` qui ouvre une fenêtre au lancement et active la
 vérification de nommage :
@@ -198,7 +237,7 @@ fichier compagnon du projet ; la référence s'écrit **sans guillemets**.
 La graphie bilingue de chaque champ (forme anglaise incluse) est donnée
 par `owl explain Projet`.
 
-### 3.6 Polices embarquées
+### 3.7 Polices embarquées
 
 `Polices` liste des fichiers de police vendorés par le projet, chargés au
 démarrage **avant** l'exécution du programme. C'est un **tableau de

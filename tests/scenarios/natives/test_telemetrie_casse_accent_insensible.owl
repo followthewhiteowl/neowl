@@ -1,0 +1,63 @@
+// @sujet : TélémétrieActive, TélémétrieDésactive, TélémétrieEstActive, TélémétrieConfigure, TélémétrieIdentifieUtilisateur, TélémétrieEnvoie
+// @résumé : Les natives, le type et l'OwlEnum de la télémétrie applicative restent accessibles quelle que soit la casse ou la présence d'accents utilisées à l'appel — comme tout le reste du langage.
+// fmt-check: skip — ce test prouve l'insensibilité casse/accent au runtime ; ses identifiants sont volontairement non-canon, les canoniser effacerait l'intention du test (Règle 2).
+
+
+// Invariant 1 (casse-insensible) : appeler la native tout en minuscules,
+// avec les accents conservés, résout vers la même native que la forme
+// canon.
+PROCEDURE PUBLIQUE scenario_native_minuscule_avec_accents()
+	télémétriedésactive()
+	dbgVérifieEgalité(télémétrieestactive(), TélémétrieEstActive(), "forme minuscule accentuée == forme canon")
+FIN
+
+
+// Invariant 1 (casse-insensible) : appeler la native tout en majuscules
+// résout aussi vers la même native.
+PROCEDURE PUBLIQUE scenario_native_majuscule()
+	TÉLÉMÉTRIEDÉSACTIVE()
+	dbgVérifieEgalité(TÉLÉMÉTRIEESTACTIVE(), TélémétrieEstActive(), "forme tout majuscule == forme canon")
+FIN
+
+
+// Invariant 2 (accent-insensible) : appeler la native en ASCII strippé
+// (sans aucun accent, casse canon conservée) résout vers la même native.
+PROCEDURE PUBLIQUE scenario_native_sans_accent()
+	TelemetrieDesactive()
+	dbgVérifieEgalité(TelemetrieEstActive(), TélémétrieEstActive(), "forme sans accent == forme canon")
+FIN
+
+
+// Invariants 1 + 2 combinés : minuscule ET sans accent.
+PROCEDURE PUBLIQUE scenario_native_minuscule_sans_accent()
+	telemetriedesactive()
+	dbgVérifieEgalité(telemetrieestactive(), TélémétrieEstActive(), "forme minuscule sans accent == forme canon")
+FIN
+
+
+// Le nom de type suit le même invariant : déclarer avec un type écrit en
+// minuscules et sans accent fonctionne identiquement à la forme canon.
+PROCEDURE PUBLIQUE scenario_type_minuscule_sans_accent()
+	p1 est un TélémétrieParamètres
+	p1..Service = "service-canon"
+
+	p2 est un telemetrieparametres
+	p2..service = "service-non-canon"
+
+	dbgVérifieEgalité(p2..Service, "service-non-canon", "le type déclaré en casse/accent non-canon se comporte comme la forme canon")
+FIN
+
+
+// Les constantes de l'OwlEnum Capture suivent le même invariant. On
+// compare le résultat de deux affectations (jamais les constantes brutes
+// entre elles) pour vérifier que la forme non-canon désigne la même
+// valeur que la forme canon.
+PROCEDURE PUBLIQUE scenario_enum_constante_sans_accent()
+	p1 est un TélémétrieParamètres
+	p1..Capture = matériel
+
+	p2 est un TélémétrieParamètres
+	p2..Capture = materiel
+
+	dbgVérifieEgalité(p2..Capture, p1..Capture, "constante d'enum sans accent == constante canon")
+FIN

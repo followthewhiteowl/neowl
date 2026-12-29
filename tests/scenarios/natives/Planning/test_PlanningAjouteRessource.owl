@@ -1,0 +1,69 @@
+// @sujet : PlanningAjouteRessource, SchedulerAddResource
+// @résumé : ajoute une ressource (salle, employé, machine...) dans un champ
+// Planning et renvoie son indice (1 pour le premier ajout, puis incrémenté).
+// L'ordre d'ajout est préservé, vérifié via __DebugPlanningRessources (liste
+// des noms de ressources dans l'ordre, séparés par "|").
+//
+// Ressources DSL : FEN_Planning.owl (FR) et FEN_PlanningEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_planningAjouteRessource_premier_ajout_indice_1()
+	Ouvre(FEN_Planning)
+
+	indice est un entier = PlanningAjouteRessource(PLN_Principal, "Salle Atlas")
+	dbgVérifieEgalité(indice, 1, "le premier ajout reçoit l'indice 1")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Deux ajouts successifs reçoivent des indices croissants, et l'ordre
+// d'ajout est préservé dans le store du champ.
+PROCEDURE PUBLIQUE scenario_planningAjouteRessource_ordre_preserve()
+	Ouvre(FEN_Planning)
+
+	indice1 est un entier = PlanningAjouteRessource(PLN_Principal, "Salle Atlas")
+	indice2 est un entier = PlanningAjouteRessource(PLN_Principal, "Salle Orion")
+
+	dbgVérifieEgalité(indice1, 1, "premier ajout : indice 1")
+	dbgVérifieEgalité(indice2, 2, "deuxième ajout : indice 2")
+	dbgVérifieEgalité(__DebugPlanningRessources(PLN_Principal), "Salle Atlas|Salle Orion",
+	"l'ordre d'ajout des ressources est préservé dans le store du champ")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Forme anglaise : SchedulerAddResource mirrore le même comportement.
+PROCEDURE PUBLIQUE scenario_schedulerAddResource_bilingue()
+	Ouvre(FEN_PlanningEN)
+
+	indice est un entier = SchedulerAddResource(PLN_EN, "Meeting room A")
+	dbgCheckEqual(indice, 1, "SchedulerAddResource mirrors PlanningAjouteRessource")
+
+	Ferme(FEN_PlanningEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Trois ajouts successifs : l'ordre d'insertion reste intégralement
+// préservé, pas seulement sur les deux premiers éléments.
+PROCEDURE PRIVÉE scenario_edge_planningAjouteRessource_trois_ressources_ordre_integral()
+	Ouvre(FEN_Planning)
+
+	PlanningAjouteRessource(PLN_Principal, "Salle Atlas")
+	PlanningAjouteRessource(PLN_Principal, "Salle Orion")
+	indice3 est un entier = PlanningAjouteRessource(PLN_Principal, "Salle Véga")
+
+	dbgVérifieEgalité(indice3, 3, "troisième ajout : indice 3")
+	dbgVérifieEgalité(__DebugPlanningRessources(PLN_Principal), "Salle Atlas|Salle Orion|Salle Véga",
+	"l'ordre d'insertion des trois ressources est intégralement préservé")
+
+	Ferme(FEN_Planning)
+FIN

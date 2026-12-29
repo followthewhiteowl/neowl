@@ -1,0 +1,176 @@
+// @sujet : stylePlanning, Planning..Style
+// @résumé : le descripteur stylePlanning personnalise l'apparence d'un Champ
+// Planning via 5 sous-éléments — Grille, Entête, Carte, CarteSélectionnée et
+// Aperçu — posé par affectation à Planning..Style (mirror styleAgenda).
+//
+// Ressource DSL : FEN_PlanningStyle.owl (voisin).
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_style_planning_sous_elements_se_declarent_et_se_relisent()
+	STY_Planning est un stylePlanning
+
+	STY_Planning..Grille..CouleurGouttiere      = GrisClair
+	STY_Planning..Grille..CouleurFond           = Blanc
+	STY_Planning..Grille..CouleurHorsPlage      = GrisClair
+	STY_Planning..Grille..DébutPlage            = 540
+	STY_Planning..Grille..FinPlage              = 1020
+	STY_Planning..Grille..CouleurTraitHeure     = GrisFoncé
+	STY_Planning..Grille..CouleurTraitDemiHeure = GrisClair
+	STY_Planning..Grille..CouleurTraitColonne   = GrisClair
+
+	STY_Planning..Entête..CouleurJour           = GrisFoncé
+	STY_Planning..Entête..CouleurDate           = Noir
+	STY_Planning..Entête..CouleurFondAujourdhui = JauneClair
+	STY_Planning..Entête..CouleurAujourdhui     = Bleu
+	STY_Planning..Entête..Hauteur               = 64
+	STY_Planning..Entête..LargeurGouttière      = 150
+	STY_Planning..Entête..CouleurHeure          = GrisFoncé
+
+	STY_Planning..Carte..CouleurFond       = Blanc
+	STY_Planning..Carte..CouleurBordure    = GrisFoncé
+	STY_Planning..Carte..Arrondi           = 10
+	STY_Planning..Carte..CouleurAccent     = Bleu
+	STY_Planning..Carte..CouleurTitre      = Noir
+	STY_Planning..Carte..CouleurHeure      = GrisFoncé
+	STY_Planning..Carte..PourcentageTeinte = 20
+
+	STY_Planning..CarteSélectionnée..CouleurBordure = Rouge
+
+	STY_Planning..Aperçu..CouleurFond    = BleuClair
+	STY_Planning..Aperçu..CouleurBordure = Bleu
+	STY_Planning..Aperçu..CouleurTexte   = Noir
+
+	dbgVérifieEgalité(STY_Planning..Grille..CouleurGouttiere, GrisClair, "stylePlanning : Grille..CouleurGouttiere posée")
+	dbgVérifieEgalité(STY_Planning..Grille..CouleurFond, Blanc, "stylePlanning : Grille..CouleurFond posée")
+	dbgVérifieEgalité(STY_Planning..Grille..CouleurHorsPlage, GrisClair, "stylePlanning : Grille..CouleurHorsPlage posée")
+	dbgVérifieEgalité(STY_Planning..Grille..DébutPlage, 540, "stylePlanning : Grille..DébutPlage posée")
+	dbgVérifieEgalité(STY_Planning..Grille..FinPlage, 1020, "stylePlanning : Grille..FinPlage posée")
+	dbgVérifieEgalité(STY_Planning..Grille..CouleurTraitHeure, GrisFoncé, "stylePlanning : Grille..CouleurTraitHeure posée")
+	dbgVérifieEgalité(STY_Planning..Grille..CouleurTraitDemiHeure, GrisClair, "stylePlanning : Grille..CouleurTraitDemiHeure posée")
+	dbgVérifieEgalité(STY_Planning..Grille..CouleurTraitColonne, GrisClair, "stylePlanning : Grille..CouleurTraitColonne posée")
+
+	dbgVérifieEgalité(STY_Planning..Entête..CouleurJour, GrisFoncé, "stylePlanning : Entête..CouleurJour posée")
+	dbgVérifieEgalité(STY_Planning..Entête..CouleurDate, Noir, "stylePlanning : Entête..CouleurDate posée")
+	dbgVérifieEgalité(STY_Planning..Entête..CouleurFondAujourdhui, JauneClair, "stylePlanning : Entête..CouleurFondAujourdhui posée")
+	dbgVérifieEgalité(STY_Planning..Entête..CouleurAujourdhui, Bleu, "stylePlanning : Entête..CouleurAujourdhui posée")
+	dbgVérifieEgalité(STY_Planning..Entête..Hauteur, 64, "stylePlanning : Entête..Hauteur posée")
+	dbgVérifieEgalité(STY_Planning..Entête..LargeurGouttière, 150, "stylePlanning : Entête..LargeurGouttière posée")
+	dbgVérifieEgalité(STY_Planning..Entête..CouleurHeure, GrisFoncé, "stylePlanning : Entête..CouleurHeure posée")
+
+	dbgVérifieEgalité(STY_Planning..Carte..CouleurFond, Blanc, "stylePlanning : Carte..CouleurFond posée")
+	dbgVérifieEgalité(STY_Planning..Carte..CouleurBordure, GrisFoncé, "stylePlanning : Carte..CouleurBordure posée")
+	dbgVérifieEgalité(STY_Planning..Carte..Arrondi, 10, "stylePlanning : Carte..Arrondi posée")
+	dbgVérifieEgalité(STY_Planning..Carte..CouleurAccent, Bleu, "stylePlanning : Carte..CouleurAccent posée")
+	dbgVérifieEgalité(STY_Planning..Carte..CouleurTitre, Noir, "stylePlanning : Carte..CouleurTitre posée")
+	dbgVérifieEgalité(STY_Planning..Carte..CouleurHeure, GrisFoncé, "stylePlanning : Carte..CouleurHeure posée")
+	dbgVérifieEgalité(STY_Planning..Carte..PourcentageTeinte, 20, "stylePlanning : Carte..PourcentageTeinte posée")
+
+	dbgVérifieEgalité(STY_Planning..CarteSélectionnée..CouleurBordure, Rouge, "stylePlanning : CarteSélectionnée..CouleurBordure posée")
+
+	dbgVérifieEgalité(STY_Planning..Aperçu..CouleurFond, BleuClair, "stylePlanning : Aperçu..CouleurFond posée")
+	dbgVérifieEgalité(STY_Planning..Aperçu..CouleurBordure, Bleu, "stylePlanning : Aperçu..CouleurBordure posée")
+	dbgVérifieEgalité(STY_Planning..Aperçu..CouleurTexte, Noir, "stylePlanning : Aperçu..CouleurTexte posée")
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_style_planning_applique_au_champ_et_round_trip()
+	STY_Planning est un stylePlanning
+	STY_Planning..Carte..Arrondi = 10
+
+	Ouvre(FEN_PlanningStyle)
+	PLN_Style..Style = STY_Planning
+	dbgVérifieVrai(Vrai, "stylePlanning appliqué à Planning..Style sans crash")
+
+	PLN_Style..Style..Carte..Arrondi = 3
+	dbgVérifieEgalité(PLN_Style..Style..Carte..Arrondi, 3, "Planning..Style..Carte..Arrondi round-trip")
+
+	PLN_Style..Style..Entête..Hauteur = 70
+	dbgVérifieEgalité(PLN_Style..Style..Entête..Hauteur, 70, "Planning..Style..Entête..Hauteur round-trip")
+
+	PLN_Style..Style..CarteSélectionnée..CouleurBordure = Vert
+	dbgVérifieEgalité(PLN_Style..Style..CarteSélectionnée..CouleurBordure, Vert, "Planning..Style..CarteSélectionnée..CouleurBordure round-trip")
+
+	PLN_Style..Style..Grille..DébutPlage = 480
+	dbgVérifieEgalité(PLN_Style..Style..Grille..DébutPlage, 480, "Planning..Style..Grille..DébutPlage round-trip")
+
+	Ferme(FEN_PlanningStyle)
+FIN
+
+
+// Formes EN : stylePlanning (type racine Planning ⇄ Scheduler), ses
+// sous-éléments et leurs propriétés mirrorent leur alias anglais.
+PROCEDURE PUBLIQUE scenario_style_planning_bilingue()
+	styP est un schedulerStyle
+
+	styP..Grid..GutterColor         = LightGray
+	styP..Grid..RangeStart          = 540
+	styP..Grid..RangeEnd            = 1020
+	styP..Header..DayColor          = DarkGray
+	styP..Header..Height            = 64
+	styP..Card..CornerRadius        = 10
+	styP..Card..AccentColor         = Blue
+	styP..SelectedCard..BorderColor = Red
+	styP..Preview..BackgroundColor  = LightBlue
+
+	dbgCheckEqual(styP..Grid..GutterColor, LightGray, "stylePlanning EN : Grid..GutterColor posée")
+	dbgCheckEqual(styP..Grid..RangeStart, 540, "stylePlanning EN : Grid..RangeStart posée")
+	dbgCheckEqual(styP..Grid..RangeEnd, 1020, "stylePlanning EN : Grid..RangeEnd posée")
+	dbgCheckEqual(styP..Header..DayColor, DarkGray, "stylePlanning EN : Header..DayColor posée")
+	dbgCheckEqual(styP..Header..Height, 64, "stylePlanning EN : Header..Height posée")
+	dbgCheckEqual(styP..Card..CornerRadius, 10, "stylePlanning EN : Card..CornerRadius posée")
+	dbgCheckEqual(styP..Card..AccentColor, Blue, "stylePlanning EN : Card..AccentColor posée")
+	dbgCheckEqual(styP..SelectedCard..BorderColor, Red, "stylePlanning EN : SelectedCard..BorderColor posée")
+	dbgCheckEqual(styP..Preview..BackgroundColor, LightBlue, "stylePlanning EN : Preview..BackgroundColor posée")
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Une instance fraîche, sans aucune propriété posée, ne doit pas crasher à la
+// lecture : chaque sous-élément reste accessible avec ses défauts.
+PROCEDURE PRIVÉE scenario_edge_style_planning_instance_neuve_lecture_sans_crash()
+	STY_Neuf est un stylePlanning
+
+	dbgVérifieVrai(Vrai, "stylePlanning neuf : Grille accessible sans crash")
+	Trace(STY_Neuf..Grille..CouleurFond)
+	Trace(STY_Neuf..Entête..CouleurJour)
+	Trace(STY_Neuf..Carte..CouleurAccent)
+	Trace(STY_Neuf..CarteSélectionnée..CouleurBordure)
+	Trace(STY_Neuf..Aperçu..CouleurFond)
+	dbgVérifieVrai(Vrai, "stylePlanning neuf : tous les sous-éléments lus sans crash")
+FIN
+
+
+// Le round-trip Grille passe aussi par le champ, pas seulement par le
+// descripteur autonome.
+PROCEDURE PRIVÉE scenario_edge_style_planning_grille_round_trip_sur_champ()
+	STY_Planning est un stylePlanning
+
+	Ouvre(FEN_PlanningStyle)
+	PLN_Style..Style = STY_Planning
+
+	PLN_Style..Style..Grille..CouleurHorsPlage = JauneFoncé
+	dbgVérifieEgalité(PLN_Style..Style..Grille..CouleurHorsPlage, JauneFoncé, "Planning..Style..Grille..CouleurHorsPlage round-trip")
+
+	Ferme(FEN_PlanningStyle)
+FIN
+
+
+// Le round-trip CarteSélectionnée passe aussi par le champ, pas seulement
+// par le descripteur autonome.
+PROCEDURE PRIVÉE scenario_edge_style_planning_carte_selectionnee_round_trip_sur_champ()
+	STY_Planning est un stylePlanning
+
+	Ouvre(FEN_PlanningStyle)
+	PLN_Style..Style = STY_Planning
+
+	PLN_Style..Style..CarteSélectionnée..CouleurBordure = JauneFoncé
+	dbgVérifieEgalité(PLN_Style..Style..CarteSélectionnée..CouleurBordure, JauneFoncé, "Planning..Style..CarteSélectionnée..CouleurBordure round-trip")
+
+	Ferme(FEN_PlanningStyle)
+FIN

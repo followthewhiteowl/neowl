@@ -1,0 +1,23 @@
+// Window neighbor — English-only declaration form, a single resource and
+// a single appointment, for the bilingual mirror scenarios.
+
+FEN_PlanningSelectionInfoXYEN is a Window
+	PROPERTIES
+		Title  = "Scheduler selection + InfoXY"
+		Layout = dispFree
+		Width  = 900
+		Height = 460
+	END
+
+	PLN_SelInfoEN is a Field Scheduler
+		PROPERTIES
+			X      = 10
+			Y      = 10
+			Width  = 860
+			Height = 400
+		END
+	END
+
+	SchedulerAddResource(PLN_SelInfoEN, "Meeting room A")
+	SchedulerAddAppointment(PLN_SelInfoEN, "Meeting room A", "Status update", "20260615090000", "20260615100000")
+END

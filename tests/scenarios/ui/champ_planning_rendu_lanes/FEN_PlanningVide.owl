@@ -1,0 +1,20 @@
+// Fenêtre voisine — un champ Planning sans aucune ressource ni rendez-vous,
+// pour vérifier l'état vide du rendu multi-ressources.
+
+FEN_PlanningVide est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning vide"
+		Disposition = dispLibre
+		Largeur     = 500
+		Hauteur     = 360
+	FIN
+
+	PLN_Vide est un Champ Planning
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 460
+			Hauteur = 300
+		FIN
+	FIN
+FIN

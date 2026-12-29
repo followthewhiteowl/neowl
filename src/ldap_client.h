@@ -32,6 +32,15 @@
 #include "net_tcp_tls.h"
 #include "ldap_pdu.h"
 
+/* Bornes par defaut d'une recherche (anti-accumulation non bornee, CWE-770).
+ * Un serveur hostile/MITM peut streamer des SearchResultEntry sans jamais
+ * emettre de SearchResultDone -> OOM client. On borne le nombre d'entrees ET
+ * les octets agreges. Valeurs generales : couvrent un gros sous-arbre reel
+ * sans casser une recherche legitime (0 => illimite, override possible via
+ * les champs search_max_* du client). */
+#define OWL_LDAP_DEFAULT_MAX_ENTRIES      100000u
+#define OWL_LDAP_DEFAULT_MAX_RESP_BYTES   (128u * 1024u * 1024u)  /* 128 MiB */
+
 typedef struct {
     bool          connected;
     bool          use_tls;
@@ -40,6 +49,12 @@ typedef struct {
     int           next_message_id;  /* compteur incremental (demarre a 1) */
     int           timeout_ms;    /* I/O socket (0/negatif => defaut OS) */
     char          last_error[256];
+
+    /* Caps agreges d'une recherche (anti-DoS, cf. OWL_LDAP_DEFAULT_MAX_*).
+     * Poses par owl_ldap_client_init, modifiables avant une recherche.
+     * 0 => borne desactivee. */
+    size_t        search_max_entries;     /* nb max d'entrees accumulees */
+    size_t        search_max_resp_bytes;  /* octets max de resp_buf */
 
     /* Resultat de recherche courant + son buffer de reponse possede.
      * Les entrees de `result` pointent DANS `resp_buf` (zero-copie). */

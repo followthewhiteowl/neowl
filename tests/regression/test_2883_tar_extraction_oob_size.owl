@@ -1,0 +1,163 @@
+// @sujet : tar_parse_all (extraction d'archive TAR) stocke le champ "size" du
+// header TAR tel quel dans l'entrée interne, sans jamais vérifier que
+// offset + size reste dans les données réellement chargées de l'archive.
+// Les trois points d'extraction qui lisent ce champ (zipExtraitFichier en
+// mémoire, zipExtraitFichier sur disque, zipExtraitTout) lisent donc au-delà
+// du tampon alloué dès qu'un en-tête TAR ment sur sa taille.
+//
+// @résumé : on façonne un en-tête TAR minimal à la main — 512 octets, nom
+// d'entrée non vide (sinon l'archive est vue comme vide) et champ size
+// (octal ASCII, offset 124) fixé à une valeur largement supérieure à ce qui
+// suit réellement l'en-tête dans le fichier. Aucune donnée n'est écrite
+// après cet en-tête : tout octet rendu par l'extraction au-delà de la fin du
+// fichier est un octet jamais fourni par personne, donc une lecture hors
+// tampon. Chaque scénario vérifie qu'aucun des trois points de sortie ne
+// rend plus d'octets que ce qui existe réellement dans le fichier source.
+
+PROCEDURE avantChaqueTest()
+	ErreurRAZ()
+FIN
+
+RACINE est une chaîne = "_tmp_2883_tar_oob"
+
+PROCEDURE préparerSandbox()
+	fRépertoireSupprime(RACINE, Vrai)
+	fRépertoireCrée(RACINE)
+FIN
+
+PROCEDURE nettoyerSandbox()
+	fRépertoireSupprime(RACINE, Vrai)
+FIN
+
+// Écrit `valeur` (chaîne ASCII) octet par octet dans `hdr` à partir de la
+// position `posDébut` (base 1).
+PROCEDURE écritASCIIDansBuffer(hdr est un buffer, posDébut est un entier, valeur est une chaîne)
+	POUR i = 1 À Taille(valeur)
+		BufferÉcritOctet(hdr, posDébut + i - 1, Asc(Milieu(valeur, i, 1)))
+	FIN
+FIN
+
+// En-tête TAR de 512 octets ne portant que ce qui compte pour l'attaque :
+// le nom d'entrée (offset 0, pour que le parseur ne le voie pas comme un
+// bloc de fin d'archive) et le champ "size" (offset 124, 12 octets ASCII
+// octal) mis à une valeur qui ne correspond à aucune donnée réellement
+// présente dans le fichier. Rien d'autre n'est requis : le parseur TAR
+// d'OWL ne vérifie ni magique "ustar" ni somme de contrôle.
+PROCEDURE construitEnTeteTarHostile(nom est une chaîne, tailleMenteuseOctale est une chaîne) : buffer
+	hdr est un buffer = BufferVide(512)
+	écritASCIIDansBuffer(hdr, 1, nom)
+	écritASCIIDansBuffer(hdr, 125, tailleMenteuseOctale)
+	RENVOYER hdr
+FIN
+
+
+// Sink mémoire (zipExtraitFichier avec destination zipEnMémoire).
+PROCEDURE PUBLIQUE scenario_tar_extrait_memoire_ne_depasse_pas_les_donnees_presentes()
+	préparerSandbox()
+
+	cheminTar est une chaîne = RACINE + "/hostile_mem.tar"
+	hdr       est un buffer  = construitEnTeteTarHostile("oob_mem.bin", "00010000") // octal 10000 = 4096
+	fAjouteBuffer(cheminTar, hdr)
+
+	tailleArchive est un entier = fTailleFichier(cheminTar)
+	disponible    est un entier = tailleArchive - 512 // rien n'a été écrit après l'unique en-tête
+
+	arch est un zipArchive = zipOuvre(cheminTar)
+	buf  est un buffer     = zipExtraitFichier(arch, 1, zipEnMémoire)
+	zipFerme(arch)
+
+	tailleRendue est un entier = 0
+	SI PAS EstNul(buf) ALORS
+		tailleRendue = Taille(buf)
+	FIN
+
+	dbgVérifieVrai(EstNul(buf) OU tailleRendue <= disponible,
+	"zipExtraitFichier (mémoire, TAR) ne rend jamais plus d'octets que ce qui est réellement présent dans l'archive")
+
+	nettoyerSandbox()
+FIN
+
+
+// Sink disque (zipExtraitFichier avec un chemin de destination explicite).
+PROCEDURE PUBLIQUE scenario_tar_extrait_disque_ne_depasse_pas_les_donnees_presentes()
+	préparerSandbox()
+
+	cheminTar est une chaîne = RACINE + "/hostile_disk.tar"
+	hdr       est un buffer  = construitEnTeteTarHostile("oob_disk.bin", "00010000")
+	fAjouteBuffer(cheminTar, hdr)
+
+	tailleArchive est un entier = fTailleFichier(cheminTar)
+	disponible    est un entier = tailleArchive - 512
+
+	cheminSortie est une chaîne    = RACINE + "/oob_disk_out.bin"
+	arch         est un zipArchive = zipOuvre(cheminTar)
+	ok           est un booléen    = zipExtraitFichier(arch, 1, cheminSortie)
+	zipFerme(arch)
+
+	tailleEcrite est un entier = 0
+	SI fFichierExiste(cheminSortie) ALORS
+		tailleEcrite = fTailleFichier(cheminSortie)
+	FIN
+
+	dbgVérifieVrai((PAS ok) OU tailleEcrite <= disponible,
+	"zipExtraitFichier (disque, TAR) n'écrit jamais plus d'octets que ce qui est réellement présent dans l'archive")
+
+	nettoyerSandbox()
+FIN
+
+
+// Sink zipExtraitTout (même backend TAR, boucle d'extraction en masse).
+PROCEDURE PUBLIQUE scenario_tar_extrait_tout_ne_depasse_pas_les_donnees_presentes()
+	préparerSandbox()
+
+	cheminTar est une chaîne = RACINE + "/hostile_tout.tar"
+	hdr       est un buffer  = construitEnTeteTarHostile("oob_tout.bin", "00010000")
+	fAjouteBuffer(cheminTar, hdr)
+
+	tailleArchive est un entier = fTailleFichier(cheminTar)
+	disponible    est un entier = tailleArchive - 512
+
+	destDir est une chaîne    = RACINE + "/out_tout"
+	arch    est un zipArchive = zipOuvre(cheminTar)
+	zipExtraitTout(arch, destDir)
+	zipFerme(arch)
+
+	cheminSortie est une chaîne = destDir + "/oob_tout.bin"
+	tailleEcrite est un entier  = 0
+	SI fFichierExiste(cheminSortie) ALORS
+		tailleEcrite = fTailleFichier(cheminSortie)
+	FIN
+
+	dbgVérifieVrai(tailleEcrite <= disponible,
+	"zipExtraitTout (TAR) n'écrit jamais plus d'octets que ce qui est réellement présent dans l'archive, pour une entrée donnée")
+
+	nettoyerSandbox()
+FIN
+
+
+// Témoin de non-régression : une archive TAR légitime (taille cohérente,
+// écrite par zipAjouteFichier) doit continuer à s'extraire correctement en
+// mémoire et sur disque, avant et après le correctif.
+PROCEDURE PUBLIQUE scenario_tar_legitime_extrait_correctement_memoire_et_disque()
+	préparerSandbox()
+
+	cheminTar est une chaîne    = RACINE + "/legit.tar"
+	arch      est un zipArchive = zipCrée(cheminTar)
+	zipAjouteFichier(arch, "contenu légitime éàü", zipEnMémoire, "legit.txt")
+	zipFerme(arch)
+
+	lecture est un zipArchive = zipOuvre(cheminTar)
+	bufMem  est un buffer     = zipExtraitFichier(lecture, 1, zipEnMémoire)
+	dbgVérifieEgalité(BufferVersChaîne(bufMem), "contenu légitime éàü", "extraction mémoire TAR légitime restitue le contenu exact")
+
+	cheminSortie est une chaîne = RACINE + "/legit_out.txt"
+	okDisque     est un booléen = zipExtraitFichier(lecture, 1, cheminSortie)
+	zipFerme(lecture)
+	dbgVérifieVrai(okDisque, "extraction disque TAR légitime réussit")
+	dbgVérifieEgalité(fChargeTexte(cheminSortie), "contenu légitime éàü", "extraction disque TAR légitime restitue le contenu exact")
+
+	nettoyerSandbox()
+FIN
+
+
+dbgBilanTest()

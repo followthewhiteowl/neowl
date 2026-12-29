@@ -1,0 +1,122 @@
+// @sujet : PlanningChangeMode, PlanningPosition, PlanningAjouteRendezVous
+// @résumé : le décompte de rendez-vous affiché par ressource (sous-titre
+// « N rendez-vous » de la colonne de gauche) ne compte QUE les rendez-vous de
+// la période réellement visible. Basculer de vue (jour / semaine / mois) ou
+// naviguer d'une période à l'autre recalcule ce décompte : une vue jour ne
+// montre que les rendez-vous du jour, une vue semaine ceux de la semaine, une
+// vue mois ceux du mois — jamais le total du modèle.
+//
+// Mesuré via __DebugPlanningLaneCompte : même source que le sous-titre rendu
+// (widget monté, pas le store).
+//
+// Ressource DSL : FEN_PlanningNav.owl (voisine), deux ressources — Salle Atlas
+// (lane 1) et Salle Orion (lane 2).
+//
+// Note : TestModeHeadless(Faux) est requis pour monter le widget réel (hors
+// écran). En headless pur le widget est NULL et le rendu ne peut pas être
+// mesuré.
+
+TestModeHeadless(Faux)
+
+
+// Pose cinq rendez-vous sur Salle Atlas, répartis pour distinguer chaque vue :
+//   20260615 ×2 et 20260617 ×1   -> semaine du 15 au 21 juin
+//   20260625 ×1                  -> juin, hors de cette semaine
+//   20260705 ×1                  -> juillet, hors du mois de juin
+// Salle Orion reste sans rendez-vous (lane de contrôle, toujours 0).
+PROCEDURE PRIVÉE poseRendezVousAtlas()
+	PlanningAjouteRendezVous(PLN_Nav, "Salle Atlas", "Comité", "20260615090000", "20260615100000")
+	PlanningAjouteRendezVous(PLN_Nav, "Salle Atlas", "Revue", "20260615140000", "20260615150000")
+	PlanningAjouteRendezVous(PLN_Nav, "Salle Atlas", "Point", "20260617110000", "20260617120000")
+	PlanningAjouteRendezVous(PLN_Nav, "Salle Atlas", "Atelier", "20260625160000", "20260625170000")
+	PlanningAjouteRendezVous(PLN_Nav, "Salle Atlas", "Rétro", "20260705090000", "20260705100000")
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planning_decompte_vue_jour()
+	OuvreSoeur(FEN_PlanningNav)
+	Temporise(50)
+	poseRendezVousAtlas()
+
+	PlanningChangeMode(PLN_Nav, plnModeJournée)
+	PlanningPosition(PLN_Nav, ChaîneVersDate("20260617"))
+	Temporise(20)
+
+	dbgVérifieEgalité(__DebugPlanningLaneCompte(PLN_Nav, 1), 1, "vue jour : seul le rendez-vous du 17 juin est compté sur Salle Atlas")
+	dbgVérifieEgalité(__DebugPlanningLaneCompte(PLN_Nav, 2), 0, "vue jour : Salle Orion sans rendez-vous reste à zéro")
+
+	Ferme(FEN_PlanningNav)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planning_decompte_vue_semaine()
+	OuvreSoeur(FEN_PlanningNav)
+	Temporise(50)
+	poseRendezVousAtlas()
+
+	PlanningChangeMode(PLN_Nav, plnModeSemaine)
+	PlanningPosition(PLN_Nav, ChaîneVersDate("20260617"))
+	Temporise(20)
+
+	dbgVérifieEgalité(__DebugPlanningLaneCompte(PLN_Nav, 1), 3, "vue semaine : les trois rendez-vous du 15 au 21 juin sont comptés (pas celui du 25, ni celui de juillet)")
+	dbgVérifieEgalité(__DebugPlanningLaneCompte(PLN_Nav, 2), 0, "vue semaine : Salle Orion reste à zéro")
+
+	Ferme(FEN_PlanningNav)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planning_decompte_vue_mois()
+	OuvreSoeur(FEN_PlanningNav)
+	Temporise(50)
+	poseRendezVousAtlas()
+
+	PlanningChangeMode(PLN_Nav, plnModeMois)
+	PlanningPosition(PLN_Nav, ChaîneVersDate("20260617"))
+	Temporise(20)
+
+	dbgVérifieEgalité(__DebugPlanningLaneCompte(PLN_Nav, 1), 4, "vue mois : les quatre rendez-vous de juin sont comptés (pas celui de juillet)")
+	dbgVérifieEgalité(__DebugPlanningLaneCompte(PLN_Nav, 2), 0, "vue mois : Salle Orion reste à zéro")
+
+	Ferme(FEN_PlanningNav)
+FIN
+
+
+// Le décompte suit aussi la NAVIGATION : à mode constant, changer de période
+// affichée recalcule le compte. Vue jour positionnée sur juillet -> seul le
+// rendez-vous du 5 juillet compte.
+PROCEDURE PUBLIQUE scenario_planning_decompte_suit_navigation()
+	OuvreSoeur(FEN_PlanningNav)
+	Temporise(50)
+	poseRendezVousAtlas()
+
+	PlanningChangeMode(PLN_Nav, plnModeJournée)
+	PlanningPosition(PLN_Nav, ChaîneVersDate("20260617"))
+	Temporise(20)
+	dbgVérifieEgalité(__DebugPlanningLaneCompte(PLN_Nav, 1), 1, "vue jour au 17 juin : un rendez-vous")
+
+	PlanningPosition(PLN_Nav, ChaîneVersDate("20260705"))
+	Temporise(20)
+	dbgVérifieEgalité(__DebugPlanningLaneCompte(PLN_Nav, 1), 1, "après navigation au 5 juillet : le décompte suit la nouvelle période (le rendez-vous de juillet)")
+
+	PlanningPosition(PLN_Nav, ChaîneVersDate("20260610"))
+	Temporise(20)
+	dbgVérifieEgalité(__DebugPlanningLaneCompte(PLN_Nav, 1), 0, "après navigation à un jour sans rendez-vous : le décompte retombe à zéro")
+
+	Ferme(FEN_PlanningNav)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Un indice de lane hors plage renvoie -1 (sentinelle), sans crash.
+PROCEDURE PRIVÉE scenario_edge_planning_decompte_lane_hors_plage()
+	OuvreSoeur(FEN_PlanningNav)
+	Temporise(50)
+
+	dbgVérifieEgalité(__DebugPlanningLaneCompte(PLN_Nav, 99), -1, "lane hors plage : sentinelle -1")
+
+	Ferme(FEN_PlanningNav)
+FIN

@@ -95,6 +95,12 @@ int  owl_tcp_conn_ecrit(OwlTcpConn* c, const void* buf, size_t len, int timeout_
 
 void owl_tcp_conn_ferme(OwlTcpConn* c);
 
+/* Fermeture IMMEDIATE sans drain anti-RST : reservee aux fermetures sur le
+ * thread reacteur mono-thread ou AUCUNE reponse n'est en vol (connexion garee
+ * idle, service control inline coupe sans reponse). Y drainer gelerait le
+ * reacteur jusqu'a 500 ms (, ). */
+void owl_tcp_conn_ferme_immediat(OwlTcpConn* c);
+
 /* Attente d'un evenement sur un descripteur. lecture != 0 -> lecture,
  * sinon ecriture. 1 = pret, 0 = echeance atteinte, -1 = erreur.
  * Expose pour que le handshake TLS re-polle sur le BON SENS sans que
@@ -340,6 +346,14 @@ size_t owl_tcp_pool_pic_simultanees(const OwlTcpPool* p);
  * reelle du data-plane async (l'ex-`pic` des workers ne mesure plus que la
  * fenetre de SETUP). */
 size_t owl_tcp_pool_pic_reac_tenue(const OwlTcpPool* p);
+/* Front reacteur : connexions TENUES AVANT service (pending + file de dispatch
+ * + garees keep-alive idle). `connexions_max` ne borne que le service des
+ * workers ; ce compteur + son plafond dur bornent le tas/les fd que le front
+ * tient face a un flux de connexions muettes. `_max` est le plafond derive de
+ * connexions_max ; au-dela, l'accept est refuse (fermeture immediate). */
+size_t owl_tcp_pool_front_tenues(const OwlTcpPool* p);
+size_t owl_tcp_pool_pic_front_tenues(const OwlTcpPool* p);
+size_t owl_tcp_pool_front_tenues_max(const OwlTcpPool* p);
 size_t owl_tcp_pool_nb_workers(const OwlTcpPool* p);
 /* Connexions dont le handshake TLS n'a pas abouti (echeance depassee,
  * pair en clair, protocole invalide). Elles comptent aussi dans

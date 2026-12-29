@@ -1,0 +1,77 @@
+// @sujet : Champ Planning, Scheduler
+// @résumé : plage temporelle affichée par un champ Planning — 5 constantes
+// plnMode* (Journée, Semaine, Mois, NbJourPersonnalisé, SelonRdv). Round-trip
+// lecture/écriture sur la propriété ..ModeAffichage du champ, chaque constante
+// relue telle qu'écrite.
+//
+// Ressource DSL : FEN_PlanningMode.owl (voisine), un champ Planning vide.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_modeAffichage_journee()
+	Ouvre(FEN_PlanningMode)
+
+	PLN_Principal..ModeAffichage = plnModeJournée
+	dbgVérifieEgalité(PLN_Principal..ModeAffichage, plnModeJournée, "plnModeJournée relu tel qu'écrit")
+
+	Ferme(FEN_PlanningMode)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_modeAffichage_semaine()
+	Ouvre(FEN_PlanningMode)
+
+	PLN_Principal..ModeAffichage = plnModeSemaine
+	dbgVérifieEgalité(PLN_Principal..ModeAffichage, plnModeSemaine, "plnModeSemaine relu tel qu'écrit")
+
+	Ferme(FEN_PlanningMode)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_modeAffichage_mois()
+	Ouvre(FEN_PlanningMode)
+
+	PLN_Principal..ModeAffichage = plnModeMois
+	dbgVérifieEgalité(PLN_Principal..ModeAffichage, plnModeMois, "plnModeMois relu tel qu'écrit")
+
+	Ferme(FEN_PlanningMode)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_modeAffichage_nbJourPersonnalise()
+	Ouvre(FEN_PlanningMode)
+
+	PLN_Principal..ModeAffichage = plnModeNbJourPersonnalisé
+	dbgVérifieEgalité(PLN_Principal..ModeAffichage, plnModeNbJourPersonnalisé, "plnModeNbJourPersonnalisé relu tel qu'écrit")
+
+	Ferme(FEN_PlanningMode)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_modeAffichage_selonRdv()
+	Ouvre(FEN_PlanningMode)
+
+	PLN_Principal..ModeAffichage = plnModeSelonRdv
+	dbgVérifieEgalité(PLN_Principal..ModeAffichage, plnModeSelonRdv, "plnModeSelonRdv relu tel qu'écrit")
+
+	Ferme(FEN_PlanningMode)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Reposer un nouveau mode change la valeur lue (pas de valeur figée).
+PROCEDURE PRIVÉE scenario_edge_modeAffichage_suit_le_dernier_pose()
+	Ouvre(FEN_PlanningMode)
+
+	PLN_Principal..ModeAffichage = plnModeJournée
+	PLN_Principal..ModeAffichage = plnModeMois
+
+	dbgVérifieEgalité(PLN_Principal..ModeAffichage, plnModeMois, "..ModeAffichage reflète le dernier mode posé")
+
+	Ferme(FEN_PlanningMode)
+FIN

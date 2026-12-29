@@ -906,6 +906,21 @@ bool owl_mssql_query_parse_response(const uint8_t* payload, size_t len,
                     r->kind = TDS_RESULT_EMPTY;
                     break;
                 }
+                /* Nouveau result set : un serveur peut enchainer plusieurs
+                 * COLMETADATA dans la meme reponse. On repart a zero —
+                 * libere l'ancien tableau de colonnes (sinon fuite, CWE-401)
+                 * et remet a plat le dimensionnement des lignes. Sans ce
+                 * reset, un COLMETADATA avec un column_count croissant laisse
+                 * row_buf dimensionne pour l'ancien count : au ROW suivant
+                 * `row_buf + row_count*column_count` sort du buffer (ecriture
+                 * OwlMssqlCell hors limites pilotee serveur, CWE-787). */
+                free(r->columns);
+                r->columns = NULL;
+                r->column_count = 0;
+                free(row_buf);
+                row_buf = NULL;
+                row_cap = 0;
+                r->row_count = 0;
                 r->columns = (OwlMssqlColumn*)calloc(count, sizeof(OwlMssqlColumn));
                 if (!r->columns) {
                     if (parse_err) snprintf(parse_err, 128, "OOM columns");

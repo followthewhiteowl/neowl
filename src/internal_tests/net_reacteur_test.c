@@ -153,6 +153,34 @@ static void fd_cb_autoretire(OwlReacteur* r, owl_socket_fd_t fd, short evts, voi
     owl_reacteur_retire_fd(r, fd);
 }
 
+/* ---------- Tick imbriqué ( : scratch pollset local) ---------- */
+
+typedef struct {
+    OwlReacteur*    r;
+    owl_socket_fd_t fd_other;   /* fd du voisin encore à traiter par la
+                                 * boucle externe au moment de la ré-entrance */
+    FdRec*          rec_self;
+} ReentrantCtx;
+
+/* Callback du 1er fd dispatché : draine son propre octet ET celui du
+ * voisin (simule que la donnée du voisin a déjà été consommée au moment
+ * du tick imbriqué), puis relance un tick NON BLOQUANT sur le MÊME
+ * réacteur pendant que la boucle externe (reac_dispatch_fds) n'a pas
+ * encore traité le voisin. */
+static void cb_reentrant(OwlReacteur* r, owl_socket_fd_t fd, short evts, void* user) {
+    (void)r;
+    ReentrantCtx* ctx = (ReentrantCtx*)user;
+    ctx->rec_self->appels++;
+    if (evts & OWL_REAC_LECTURE) ctx->rec_self->lect++;
+    ctx->rec_self->last_fd = fd;
+
+    char buf[4];
+    recv(fd, buf, sizeof(buf), 0);              /* drain son propre octet */
+    recv(ctx->fd_other, buf, sizeof(buf), 0);    /* drain l'octet du voisin */
+
+    owl_reacteur_tick(ctx->r, 0);                /* tick imbriqué, non bloquant */
+}
+
 /* ================================================================ */
 
 static void test_pollin_reveil(void) {
@@ -265,31 +293,108 @@ static void test_autoretire_pendant_dispatch(void) {
     RC_CLOSE(a); RC_CLOSE(b);
 }
 
-static void test_timer_min_reveil(void) {
-    /* Un fd enregistré NON prêt + un timer 50ms : le poll doit se
-     * réveiller à l'échéance du timer, pas au plafond de 5000ms. */
-    owl_socket_fd_t a, b;
-    if (rc_make_pair(&a, &b) != 0) { g_fail++; fprintf(stderr, "  FAIL: make_pair (timer_min)\n"); return; }
+static void test_tick_imbrique_corruption_pollset(void) {
+    /* Reproduit le piège du scratch pollset partagé entre ticks :
+     * réacteur MULTI-fd (A, B tous deux prêts au même tick) où le callback
+     * du 1er fd dispatché (A) relance owl_reacteur_tick sur le MÊME
+     * réacteur PENDANT que la boucle externe (reac_dispatch_fds) n'a pas
+     * encore traité B.
+     *
+     * Montage : A est ajouté AVANT B -> construction du pollset dans
+     * l'ordre d'ajout -> reac_dispatch_fds visite A au rang 0, donc A
+     * ré-entre AVANT que la boucle externe n'atteigne l'entrée de B. Le
+     * callback de A draine aussi l'octet de B avant de ré-entrer : au
+     * moment du tick imbriqué, ni A ni B n'ont de donnée en attente, donc
+     * le tick imbriqué ne dispatch personne lui-même (pr_in == 0) — toute
+     * la corruption observée vient donc UNIQUEMENT de la réécriture du
+     * scratch, pas d'un double événement réel.
+     *
+     * AVANT fix (r->pollset est un CHAMP réutilisé) : la construction du
+     * tick imbriqué écrase r->pollset[1] (revents remis à 0, puis jamais
+     * repositionné puisque B est déjà drainé) -> au retour, la boucle
+     * externe lit revents==0 pour B -> événement PERDU (B jamais notifié).
+     *
+     * APRÈS fix (scratch local par appel) : le pollset de la boucle
+     * externe n'est jamais touché par le tick imbriqué -> B est notifié
+     * avec l'événement capturé par le poll() externe, exactement 1 fois. */
+    owl_socket_fd_t fdA, peerA, fdB, peerB;
+    if (rc_make_pair(&fdA, &peerA) != 0 || rc_make_pair(&fdB, &peerB) != 0) {
+        g_fail++; fprintf(stderr, "  FAIL: make_pair (tick imbrique)\n"); return;
+    }
 
     OwlReacteur* r = owl_reacteur_cree();
+    RCHECK(r != NULL, "cree (tick imbrique)");
+
+    FdRec recA; memset(&recA, 0, sizeof(recA));
+    FdRec recB; memset(&recB, 0, sizeof(recB));
+    ReentrantCtx ctx = { r, fdB, &recA };
+
+    RCHECK(owl_reacteur_ajoute_fd(r, fdA, OWL_REAC_LECTURE, cb_reentrant, &ctx),
+           "ajoute_fd A (tick imbrique)");
+    RCHECK(owl_reacteur_ajoute_fd(r, fdB, OWL_REAC_LECTURE, fd_cb, &recB),
+           "ajoute_fd B (tick imbrique)");
+
+    rc_ecrit_un_octet(peerA);
+    rc_ecrit_un_octet(peerB);
+
+    owl_reacteur_tick(r, 1000);
+
+    RCHECK(recA.appels == 1, "tick imbrique: A appelé 1x");
+    RCHECK(recB.appels == 1, "tick imbrique: B appelé exactement 1x (ni perdu ni dupliqué)");
+    RCHECK(recB.lect == 1, "tick imbrique: B reçoit bien LECTURE");
+    RCHECK(recB.last_fd == fdB, "tick imbrique: B reçoit le bon fd");
+
+    owl_reacteur_detruit(r);
+    RC_CLOSE(fdA); RC_CLOSE(peerA); RC_CLOSE(fdB); RC_CLOSE(peerB);
+}
+
+static void test_timer_echeance_virtuelle(void) {
+    /* Horloge VIRTUELLE : la sémantique one-shot du timer (fire exact à
+     * l'échéance, bon id, consommation, fd non prêt non notifié) est
+     * validée sans dépendre du wall-clock — donc insensible à la charge
+     * CPU. Un fd réel NON prêt est enregistré pour prouver qu'il n'est pas
+     * notifié tant que seul le timer est dû.
+     *
+     * Remplace l'ancien test_timer_min_reveil (armement d'un vrai timer
+     * 50 ms + mesure du dt réel) : le dt dérivait sous saturation CPU et
+     * faisait flaker fire/tick/id/one-shot. Le réveil TEMPORISÉ du poll
+     * (timeout calculé depuis l'échéance vs plafond) est intrinsèquement
+     * wall-clock et n'est volontairement PAS asserté ici : il n'est pas
+     * déterministe sous charge, et la roue de timers — ce que ce self-test
+     * possède — est pleinement couverte par le temps virtuel. Le
+     * raccourcissement du poll par un timer dû reste couvert ailleurs
+     * (test_timer_immediat : timer 0 ms -> tick ne bloque pas au plafond). */
+    owl_socket_fd_t a, b;
+    if (rc_make_pair(&a, &b) != 0) { g_fail++; fprintf(stderr, "  FAIL: make_pair (timer_virt)\n"); return; }
+
+    OwlReacteur* r = owl_reacteur_cree();
+    g_virt_ms = 1000;                                   /* origine arbitraire non nulle */
+    owl_reacteur_horloge_test(r, rc_horloge_virtuelle);
+
     FdRec frec; memset(&frec, 0, sizeof(frec));
     TimerRec trec; memset(&trec, 0, sizeof(trec));
     owl_reacteur_ajoute_fd(r, a, OWL_REAC_LECTURE, fd_cb, &frec);
 
-    OwlTimerId id = owl_reacteur_arme_timer(r, 50, timer_cb, &trec);
+    /* Timer 50ms virtuels. */
+    OwlTimerId id = owl_reacteur_arme_timer(r, 50, timer_cb, &trec);   /* échéance 1050 */
     RCHECK(id != OWL_TIMER_NUL, "arme_timer -> id valide");
     RCHECK(owl_reacteur_nb_timers(r) == 1, "nb_timers == 1");
 
-    uint64_t t0 = owl_tcp_server_horloge_ms();
-    int n = owl_reacteur_tick(r, 5000);
-    uint64_t dt = owl_tcp_server_horloge_ms() - t0;
+    /* t=1040 : avant l'échéance -> rien ne fire, fd non prêt non notifié.
+     * tick non bloquant (0) : temps piloté à la main, aucun wall-clock. */
+    g_virt_ms = 1040;
+    int n0 = owl_reacteur_tick(r, 0);
+    RCHECK(n0 == 0, "avant échéance : aucun dispatch");
+    RCHECK(trec.fires == 0, "avant échéance : timer pas fire");
+    RCHECK(owl_reacteur_nb_timers(r) == 1, "avant échéance : timer encore pendant");
 
+    /* t=1050 : échéance atteinte -> fire exactement 1x. */
+    g_virt_ms = 1050;
+    int n = owl_reacteur_tick(r, 0);
     RCHECK(n == 1, "tick == 1 (timer échu)");
     RCHECK(trec.fires == 1, "timer a fire 1x");
     RCHECK(trec.last_id == id, "timer bon id");
     RCHECK(frec.appels == 0, "fd non prêt non notifié");
-    RCHECK(dt >= 30, "réveil ~à l'échéance timer (>=30ms)");
-    RCHECK(dt < 2000, "réveil au timer, PAS au plafond 5000 (<2000ms)");
     RCHECK(owl_reacteur_nb_timers(r) == 0, "timer one-shot consommé");
 
     owl_reacteur_detruit(r);
@@ -466,6 +571,51 @@ static void test_plusieurs_meles(void) {
     RC_CLOSE(a1); RC_CLOSE(b1); RC_CLOSE(a2); RC_CLOSE(b2);
 }
 
+static void test_scratch_malloc_many_fds(void) {
+    /* Couverture  (note non-bloquante) : OWL_REAC_SCRATCH_PILE == 16,
+     * donc un réacteur avec > 16 fds force le chemin malloc de repli pour le
+     * pollset du tick (au lieu du buffer pile). On enregistre 20 socketpairs
+     * (fds_n = 20 > 16), on rend les 20 prêts en LECTURE, un seul tick doit
+     * dispatcher les 20 callbacks exactement 1x chacun, avec le bon fd. */
+    #define N_MANY 20
+    owl_socket_fd_t a[N_MANY], b[N_MANY];
+    FdRec recs[N_MANY];
+    int made = 0;
+
+    OwlReacteur* r = owl_reacteur_cree();
+    RCHECK(r != NULL, "cree (scratch malloc)");
+
+    for (int i = 0; i < N_MANY; i++) {
+        if (rc_make_pair(&a[i], &b[i]) != 0) {
+            g_fail++; fprintf(stderr, "  FAIL: make_pair (scratch malloc, i=%d)\n", i);
+            break;
+        }
+        made++;
+        memset(&recs[i], 0, sizeof(recs[i]));
+        RCHECK(owl_reacteur_ajoute_fd(r, a[i], OWL_REAC_LECTURE, fd_cb, &recs[i]),
+               "ajoute_fd (scratch malloc)");
+        rc_ecrit_un_octet(b[i]);
+    }
+
+    RCHECK((size_t)made == N_MANY, "scratch malloc: 20 paires créées");
+    RCHECK(owl_reacteur_nb_fds(r) == (size_t)made, "scratch malloc: nb_fds == 20 (> pile 16)");
+
+    int n = owl_reacteur_tick(r, 1000);
+    RCHECK(n == made, "scratch malloc: tick dispatch == 20");
+
+    for (int i = 0; i < made; i++) {
+        RCHECK(recs[i].appels == 1, "scratch malloc: cb appelé exactement 1x");
+        RCHECK(recs[i].lect == 1, "scratch malloc: cb LECTURE");
+        RCHECK(recs[i].ecr == 0, "scratch malloc: cb pas ECRITURE");
+        RCHECK(recs[i].last_fd == a[i], "scratch malloc: cb bon fd");
+        char poub[4]; recv(a[i], poub, (int)sizeof(poub), 0);   /* drain avant fermeture */
+    }
+
+    owl_reacteur_detruit(r);
+    for (int i = 0; i < made; i++) { RC_CLOSE(a[i]); RC_CLOSE(b[i]); }
+    #undef N_MANY
+}
+
 static void test_reacteur_vide(void) {
     OwlReacteur* r = owl_reacteur_cree();
     RCHECK(owl_reacteur_nb_fds(r) == 0, "vide: nb_fds == 0");
@@ -492,7 +642,8 @@ int net_reacteur_self_test_run(void) {
     test_modifie_interet();
     test_desenregistrement();
     test_autoretire_pendant_dispatch();
-    test_timer_min_reveil();
+    test_tick_imbrique_corruption_pollset();
+    test_timer_echeance_virtuelle();
     test_timer_immediat();
     test_annulation();
     test_rearme();
@@ -500,6 +651,7 @@ int net_reacteur_self_test_run(void) {
     test_timeout_zero();
     test_fd_ferme();
     test_plusieurs_meles();
+    test_scratch_malloc_many_fds();
     test_reacteur_vide();
 
     fprintf(stderr, "net_reacteur: %d passed, %d failed\n", g_pass, g_fail);

@@ -1,0 +1,20 @@
+// Window neighbor — English-only declaration form, a single empty Scheduler
+// field for the bilingual mirror scenarios.
+
+FEN_PlanningEN is a Window
+	PROPERTIES
+		Title  = "Planning"
+		Layout = dispFree
+		Width  = 600
+		Height = 420
+	END
+
+	PLN_EN is a Field Scheduler
+		PROPERTIES
+			X      = 10
+			Y      = 10
+			Width  = 560
+			Height = 360
+		END
+	END
+END

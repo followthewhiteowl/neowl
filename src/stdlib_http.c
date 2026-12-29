@@ -174,6 +174,9 @@ typedef struct {
     char domain[256];   /* effective domain (lowercase) */
     char path[256];
     int  secure;
+    int  host_only;     /* 1 si pose SANS attribut Domain (RFC 6265 §5.4
+                         * etape 1) : ne repart qu'a l'hote exact emetteur,
+                         * jamais a un sous-domaine. */
     int  is_set;        /* 1 if slot is occupied */
     /* Expiration (RFC 6265 §5.3 etape 3). a_expiration = 0 : cookie de
      * session, il vit tant que le processus vit. Un drapeau separe plutot
@@ -216,6 +219,60 @@ static int tls_ensure_global(void) {
     }
     g_tls_initialized = 1;
     return 0;
+}
+
+/* Hook de test (internal_tests/http_tls_ignore_scope_test.c) : ajoute un
+ * certificat PEM aux ancres de confiance du client. g_cacert etant static,
+ * c'est le seul moyen de rendre un cert auto-signe de test « fiable » et
+ * d'exercer positivement la relaxation granulaire (mismatch de nom, expiration)
+ * sans embarquer un vrai CA. Hors chemin de production. Retourne 0 si ok. */
+int owl_http_tls_test_trust_ca(const char* pem_z) {
+    if (tls_ensure_global() != 0) return -1;
+    /* mbedtls_x509_crt_parse attend une longueur incluant le '\0' final. */
+    return mbedtls_x509_crt_parse(&g_cacert, (const unsigned char*)pem_z,
+                                  strlen(pem_z) + 1) < 0 ? -1 : 0;
+}
+
+/* ================================================================
+ * Garde d'injection CRLF (request splitting / header smuggling)
+ * ----------------------------------------------------------------
+ * Trois points recopiaient des octets non fiables dans la requete sortante
+ * sans les neutraliser : en-tetes (Entete / headers_obj), path d'URL, et
+ * metadonnees multipart (name / filename / content_type). Un CR, LF ou NUL y
+ * forge une fin de ligne / fin d'en-tete et injecte un champ ou une requete.
+ *
+ * Choix : REJET, pas de strip silencieux. Amputer l'octet produirait une
+ * requete differente de celle demandee a l'insu de l'appelant ; on echoue
+ * franchement et on laisse l'appelant corriger sa donnee.
+ * ================================================================ */
+
+/* Vrai si `s` ne contient aucun octet susceptible de casser la structure de la
+ * requete : CR, LF, NUL. `interdire_quote` ajoute le double-quote au jeu
+ * interdit, pour une valeur ecrite entre guillemets (Content-Disposition
+ * multipart name / filename). */
+static int http_octets_entete_sains(const char* s, int len, int interdire_quote) {
+    for (int i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c == '\r' || c == '\n' || c == '\0') return 0;
+        if (interdire_quote && c == '"') return 0;
+    }
+    return 1;
+}
+
+/* Vrai si `s` est un nom de champ conforme au token RFC 7230 §3.2.6 : au moins
+ * un caractere, et chaque caractere dans le jeu tchar. Rejette l'espace, ':' et
+ * les octets de controle (CR/LF/NUL inclus), qui n'ont rien a faire dans un nom
+ * d'en-tete et signalent une tentative d'injection. */
+static int http_nom_entete_valide(const char* s, int len) {
+    if (len <= 0) return 0;
+    for (int i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)s[i];
+        int ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                 (c >= '0' && c <= '9') ||
+                 (c && strchr("!#$%&'*+-.^_`|~", (char)c) != NULL);
+        if (!ok) return 0;
+    }
+    return 1;
 }
 
 /* ================================================================
@@ -271,6 +328,9 @@ static int parse_url(const char* url, int urllen, ParsedURL* out) {
     if (p < end) {
         int plen = (int)(end - p);
         if (plen >= (int)sizeof(out->path)) return -1;
+        /* Le path part verbatim dans la request-line : un CR/LF/NUL y forge une
+         * fin de ligne et injecte un en-tete ou une requete (F14). */
+        if (!http_octets_entete_sains(p, plen, 0)) return -1;
         memcpy(out->path, p, plen);
         out->path[plen] = '\0';
     }
@@ -357,6 +417,17 @@ static int resolve_redirect(const ParsedURL* base, const char* loc, int loc_len,
     return 0;
 }
 
+/* Deux URL partagent-elles la meme origine (scheme + host + port) ? Le host
+ * se compare sans tenir compte de la casse (RFC 3986 §3.2.2). Le port compare
+ * est le port EFFECTIF (deja resolu au defaut du scheme par parse_url), donc
+ * http://h et http://h:80 sont bien la meme origine. Un downgrade HTTPS->HTTP
+ * differe par le scheme, c'est donc aussi un changement d'origine. */
+static int meme_origine(const ParsedURL* a, const ParsedURL* b) {
+    return a->is_https == b->is_https &&
+           a->port == b->port &&
+           strcasecmp(a->host, b->host) == 0;
+}
+
 /* ================================================================
  * Connection abstraction: plain socket or TLS-wrapped
  * ================================================================ */
@@ -369,6 +440,10 @@ typedef struct {
     /* mTLS: owned client cert + key (NULL when not using mTLS). */
     mbedtls_x509_crt*   client_cert;
     mbedtls_pk_context* client_key;
+    /* Relaxation granulaire du verify TLS (bits BADCERT a effacer) : stockee
+     * ici parce que le callback mbedtls_ssl_conf_verify en recoit l'adresse et
+     * doit la lire pendant tout le handshake. 0 = aucune relaxation. */
+    uint32_t            tls_relax_mask;
 } HttpConn;
 
 static void conn_init(HttpConn* c) {
@@ -376,6 +451,7 @@ static void conn_init(HttpConn* c) {
     c->is_tls = 0;
     c->client_cert = NULL;
     c->client_key  = NULL;
+    c->tls_relax_mask = 0;
     mbedtls_ssl_init(&c->ssl);
     mbedtls_ssl_config_init(&c->ssl_conf);
 }
@@ -723,9 +799,25 @@ static int tls_version_string_to_bits(const char* v) {
     return 0;
 }
 
+/* Callback de verification granulaire : efface SEULEMENT les flags BADCERT
+ * nommes par le masque (mismatch de nom, expiration), laissant intacts tous
+ * les autres — en particulier BADCERT_NOT_TRUSTED : une chaine non fiable
+ * reste rejetee. Appele a chaque profondeur de la chaine ; p_vrfy pointe vers
+ * le masque stocke dans HttpConn (valide pendant tout le handshake). */
+static int tls_relax_verify_cb(void* p_vrfy, mbedtls_x509_crt* crt, int depth,
+                                uint32_t* flags) {
+    (void)crt; (void)depth;
+    const uint32_t mask = *(const uint32_t*)p_vrfy;
+    *flags &= ~mask;
+    return 0;
+}
+
 /* Run TLS handshake on an already-connected socket (c->sock).
- * Used for both direct HTTPS connect and HTTPS-via-proxy after CONNECT. */
+ * Used for both direct HTTPS connect and HTTPS-via-proxy after CONNECT.
+ * relax_mask : bits BADCERT a tolerer quand verify est actif (relaxation
+ * granulaire IgnoreErreur). 0 = verification pleine. Ignore si verify==0. */
 static int tls_handshake_on(HttpConn* c, const char* host, int verify,
+                             uint32_t relax_mask,
                              const char* client_cert_path,
                              const char* client_key_path,
                              const char* client_key_password,
@@ -740,6 +832,15 @@ static int tls_handshake_on(HttpConn* c, const char* host, int verify,
         verify ? MBEDTLS_SSL_VERIFY_REQUIRED : MBEDTLS_SSL_VERIFY_NONE);
     mbedtls_ssl_conf_ca_chain(&c->ssl_conf, &g_cacert, NULL);
     mbedtls_ssl_conf_rng(&c->ssl_conf, mbedtls_ctr_drbg_random, &g_drbg);
+
+    /* Relaxation granulaire : la chaine est toujours validee (REQUIRED), mais
+     * le callback efface les seuls flags nommes (CN mismatch, expiration). Une
+     * chaine non fiable (NOT_TRUSTED) reste donc rejetee. */
+    if (verify && relax_mask != 0) {
+        c->tls_relax_mask = relax_mask;
+        mbedtls_ssl_conf_verify(&c->ssl_conf, tls_relax_verify_cb,
+                                &c->tls_relax_mask);
+    }
 
     /* Optional min/max TLS version (VersionSSL field). */
     {
@@ -785,15 +886,16 @@ static int tls_handshake_on(HttpConn* c, const char* host, int verify,
 
 static int tls_connect(HttpConn* c, const char* host, int port,
                         int connect_timeout_ms, int io_timeout_ms,
-                        int verify,
+                        int verify, uint32_t relax_mask,
                         const char* client_cert_path,
                         const char* client_key_path,
                         const char* client_key_password,
                         int tls_version_bits) {
     c->sock = connect_tcp(host, port, connect_timeout_ms, io_timeout_ms);
     if (c->sock == OWL_INVALID_SOCKET) return -1;
-    return tls_handshake_on(c, host, verify, client_cert_path, client_key_path,
-                             client_key_password, tls_version_bits);
+    return tls_handshake_on(c, host, verify, relax_mask, client_cert_path,
+                             client_key_path, client_key_password,
+                             tls_version_bits);
 }
 
 /* ================================================================
@@ -1392,10 +1494,31 @@ static void cookie_jar_set(const char* host, const char* val, int val_len) {
     /* RFC 6265 §5.3 etape 6 : un attribut Domain que l'hote emetteur ne
      * couvre pas fait rejeter le cookie ENTIEREMENT — pas de repli en
      * host-only. C'est ce qui empeche un hote d'en cookie-iser un autre,
-     * en particulier a travers une redirection.
-     * Non couvert ici : l'etape 5 (Domain valant un suffixe public),
-     * faute de liste de suffixes publics embarquee. */
+     * en particulier a travers une redirection. */
     if (domain[0] != '\0' && !cookie_domain_matches(host, domain)) return;
+
+    /* RFC 6265 §5.3 etape 5 (suffixe public), mitigation PARTIELLE : un
+     * Domain mono-label — aucun point interne : « com », « org », « net »
+     * (le '.' de tete est deja retire) — est un suffixe public candidat.
+     * Stocke tel quel, il matcherait tout *.com du jar PARTAGE au
+     * processus : un cookie pose par evil.com avec Domain=com repartirait
+     * vers api.partner.com, fuite entre voisins qui ne partagent que le
+     * TLD. On le rejette, SAUF s'il est identique a l'hote emetteur — cas
+     * ou l'attribut est inoffensif (il se degraderait en host-only), ce
+     * qui preserve un single-label legitime comme Domain=localhost pose
+     * par localhost.
+     * Limite RESIDUELLE : les suffixes MULTI-labels (co.uk, com.au)
+     * portent un point interne et passent cette garde. Les couvrir
+     * demande une Public Suffix List embarquee -> follow-up. */
+    if (domain[0] != '\0' && strchr(domain, '.') == NULL &&
+        strcmp(domain, host) != 0) return;
+
+    /* Un Set-Cookie sans attribut Domain est host-only (§5.3 etape 6,
+     * host-only-flag) : il reste colle a l'hote exact emetteur. Le
+     * drapeau se decide ICI, avant que le domaine effectif ne soit rempli
+     * avec l'hote — apres, la distinction « pas de Domain » / « Domain
+     * egal a l'hote » serait perdue. */
+    int host_only = (domain[0] == '\0');
 
     /* Default domain = request host (host-only cookie) */
     if (domain[0] == '\0') {
@@ -1434,6 +1557,7 @@ static void cookie_jar_set(const char* host, const char* val, int val_len) {
     strcpy(g_jar[slot].domain, domain);
     strcpy(g_jar[slot].path, path);
     g_jar[slot].secure = secure;
+    g_jar[slot].host_only = host_only;
 
     /* §5.3 etape 3 : Max-Age l'emporte sur Expires quand les deux sont
      * presents (« Otherwise, if the cookie-attribute-list contains an
@@ -1540,7 +1664,16 @@ static void cookie_jar_build(ByteBuf* req, const char* host, const char* path, i
         Cookie* c = &g_jar[i];
         if (!c->is_set) continue;
         if (c->secure && !is_https) continue;
-        if (!cookie_domain_matches(host, c->domain)) continue;
+        /* RFC 6265 §5.4 etape 1 : un cookie host-only n'est rendu que si
+         * l'hote de la requete est IDENTIQUE a son domaine. La regle de
+         * suffixe (§5.1.3) reste reservee aux cookies a Domain explicite,
+         * sans quoi un cookie pose par example.com fuiterait vers
+         * uploads.example.com. */
+        if (c->host_only) {
+            if (strcmp(host, c->domain) != 0) continue;
+        } else if (!cookie_domain_matches(host, c->domain)) {
+            continue;
+        }
         if (!cookie_path_matches(path, c->path)) continue;
         if (first) {
             bb_append(req, "Cookie: ", 8);
@@ -1563,6 +1696,16 @@ static void cookie_jar_clear(void) {
  * gzip / deflate decompression (via miniz)
  * ================================================================ */
 
+/* Plafond absolu sur la sortie DECOMPRESSEE d'une reponse. MAX_RESP_BODY
+ * (32 Mo, plus bas) ne borne que le corps COMPRESSE recu sur le fil : sans
+ * ce second plafond, un flux a tres fort ratio (bombe gzip/deflate) proche
+ * de 32 Mo compresse expanserait a des dizaines de Go et epuiserait la RAM.
+ * 64 Mo = deux fois le plafond compresse : large pour toute reponse
+ * legitime (le corps tient de toute facon en memoire comme une seule chaine
+ * OWL), tout en bornant l'expansion. L'abort est incremental (cf. inflate_to),
+ * donc l'allocation ne depasse jamais ce plafond + un bloc. */
+#define MAX_DECODED_BODY (64 * 1024 * 1024)
+
 /* Inflate a raw deflate stream (or zlib-wrapped if window_bits > 0). */
 static int inflate_to(ByteBuf* out, const unsigned char* in, int in_len, int window_bits) {
     mz_stream s;
@@ -1577,9 +1720,17 @@ static int inflate_to(ByteBuf* out, const unsigned char* in, int in_len, int win
         s.avail_out = sizeof(chunk);
         int rc = mz_inflate(&s, MZ_NO_FLUSH);
         int got = (int)(sizeof(chunk) - s.avail_out);
-        if (got > 0 && bb_append(out, (char*)chunk, got) != 0) {
-            mz_inflateEnd(&s);
-            return -1;
+        if (got > 0) {
+            /* Abort avant d'ajouter le bloc qui ferait franchir le plafond :
+             * l'accumule reste <= MAX_DECODED_BODY, aucune allocation geante. */
+            if (out->len > MAX_DECODED_BODY - got) {
+                mz_inflateEnd(&s);
+                return -1;
+            }
+            if (bb_append(out, (char*)chunk, got) != 0) {
+                mz_inflateEnd(&s);
+                return -1;
+            }
         }
         if (rc == MZ_STREAM_END) break;
         if (rc != MZ_OK && rc != MZ_BUF_ERROR) {
@@ -1989,7 +2140,7 @@ int owl_http_get_borne(const char* url, int timeout_ms,
     if (c.sock == OWL_INVALID_SOCKET) { conn_close(&c); return -1; }
 
     if (u.is_https) {
-        if (tls_handshake_on(&c, u.host, 1 /* verify plein */,
+        if (tls_handshake_on(&c, u.host, 1 /* verify plein */, 0,
                              NULL, NULL, NULL, 0) != 0) {
             conn_close(&c);
             return -1;
@@ -2070,9 +2221,19 @@ struct HttpOpts {
     int         tls_version_bits;
     /* IgnoreErreur bitmask — which HTTP/TLS errors to silently ignore. */
     int         ignore_errors;
+    /* Relaxation granulaire du verify TLS (flags BADCERT a effacer), derivee
+     * des bits « cibles » d'IgnoreErreur dans fn_http_envoie. 0 = verif pleine.
+     * Distinct de verify_tls=0 (opt-out total, bit httpIgnoreCertificatInvalide). */
+    uint32_t    tls_relax_mask;
     /* Redirect downgrade policies (set from IgnoreErreur bits in fn_http_envoie). */
     int         block_downgrade_http;   /* HTTPS→HTTP cross-scheme redirect */
     int         block_downgrade_https;  /* HTTP→HTTPS cross-scheme redirect */
+    /* Pose des qu'une redirection quitte l'origine de depart (host, scheme ou
+     * port) : les en-tetes porteurs de secret (Authorization, Cookie,
+     * Proxy-Authorization) ne doivent plus repartir vers une autre origine.
+     * Colle une fois pose — on ne rejoue jamais les credentials d'origine, meme
+     * si un saut ulterieur revenait par hasard a l'origine de depart. */
+    int         strip_credentials;
     /* Owned buffer for body assembled from form/multipart (must be freed). */
     char*       owned_body;
     /* Owned buffer for content_type when set by form/multipart builders. */
@@ -2092,6 +2253,11 @@ static void http_opts_default(HttpOpts* o) {
     o->verify_tls = 1;
     o->accept_gzip = 1;
     o->cookies = g_cookies_auto;
+    /* Par defaut on refuse une redirection qui retrograde HTTPS->HTTP : des
+     * credentials poses en TLS ne doivent pas repartir en clair. L'appelant
+     * reautorise ce renvoi via le bit httpIgnoreRenvoiHTTP (cf fn_http_envoie).
+     * Couvre aussi le chemin simple HTTPRequete(url) qui n'a pas d'IgnoreErreur. */
+    o->block_downgrade_http = 1;
 }
 
 static void http_opts_free(HttpOpts* o) {
@@ -2256,6 +2422,9 @@ static char* build_multipart_body(ObjJson* mp, int* out_len, char** out_boundary
         for (int i = 0; i < fields->as.objectVal.count; i++) {
             ObjString* k = fields->as.objectVal.keys[i];
             ObjJson*   v = fields->as.objectVal.values[i];
+            /* Le nom est ecrit entre guillemets : rejet du CR/LF/NUL et du
+             * double-quote qui fermerait la valeur du Content-Disposition (F17). */
+            if (!http_octets_entete_sains(k->chars, k->length, 1)) goto fail;
             if (bb_printf(&b, "--%s\r\n", boundary) != 0) goto fail;
             if (bb_printf(&b, "Content-Disposition: form-data; name=\"%.*s\"\r\n\r\n",
                           k->length, k->chars) != 0) goto fail;
@@ -2309,6 +2478,13 @@ static char* build_multipart_body(ObjJson* mp, int* out_len, char** out_boundary
             if (filename == NULL) { filename = "file"; fnl = 4; }
             if (ctype == NULL) { ctype = "application/octet-stream"; ctl = 24; }
             if (body == NULL) { free(loaded); continue; }
+
+            /* name / filename sont ecrits entre guillemets (quote interdit) ;
+             * content_type sans guillemets mais tous trois forgeraient une fin
+             * d'en-tete avec un CR/LF (F17). */
+            if (!http_octets_entete_sains(name, nl, 1) ||
+                !http_octets_entete_sains(filename, fnl, 1) ||
+                !http_octets_entete_sains(ctype, ctl, 0)) { free(loaded); goto fail; }
 
             if (bb_printf(&b, "--%s\r\n", boundary) != 0) { free(loaded); goto fail; }
             if (bb_printf(&b, "Content-Disposition: form-data; name=\"%.*s\"; filename=\"%.*s\"\r\n",
@@ -2417,6 +2593,47 @@ static int finalize_body(HttpOpts* o) {
  * Core HTTP request (single call, no redirect handling)
  * ================================================================ */
 
+/* En-tete porteur de secret, a ne jamais rejouer vers une autre origine sur
+ * une redirection. Le nom est compare sans tenir compte de la casse (RFC 9110
+ * §5.1 : les noms de champ sont insensibles a la casse). */
+static int http_entete_sensible(const char* nom, int nom_len) {
+    static const char* const sensibles[] = {
+        "authorization", "cookie", "proxy-authorization"
+    };
+    for (size_t i = 0; i < sizeof(sensibles) / sizeof(sensibles[0]); i++) {
+        int sl = (int)strlen(sensibles[i]);
+        if (nom_len == sl && strncasecmp(nom, sensibles[i], (size_t)sl) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+/* Recopie le bloc d'en-tetes bruts `src` dans `req`, en sautant les lignes
+ * dont le nom est sensible. Utilise quand l'origine a change au cours d'une
+ * redirection : le bloc d'origine peut porter un Authorization/Cookie pose par
+ * l'appelant pour la premiere origine. Les lignes sont delimitees par LF ; le
+ * nom va jusqu'au premier ':'. */
+static int bb_append_raw_sans_sensibles(ByteBuf* req, const char* src, int src_len) {
+    const char* p = src;
+    const char* end = src + src_len;
+    while (p < end) {
+        const char* nl = memchr(p, '\n', (size_t)(end - p));
+        const char* ligne_fin = nl ? nl + 1 : end;   /* LF inclus */
+        const char* colon = memchr(p, ':', (size_t)(ligne_fin - p));
+        int garder = 1;
+        if (colon) {
+            int nom_len = (int)(colon - p);
+            /* Nom sans espace de tete/queue avant le ':'. */
+            while (nom_len > 0 && (p[nom_len - 1] == ' ' || p[nom_len - 1] == '\t'))
+                nom_len--;
+            if (http_entete_sensible(p, nom_len)) garder = 0;
+        }
+        if (garder && bb_append(req, p, (int)(ligne_fin - p)) != 0) return -1;
+        p = ligne_fin;
+    }
+    return 0;
+}
+
 static int do_http_request(const ParsedURL* u, HttpOpts* o, ByteBuf* resp_body) {
     /* Une tentative = un verdict : le motif d'une reponse malformee ne doit
      * pas survivre a la requete suivante, ni a un maillon de redirection. */
@@ -2451,7 +2668,7 @@ static int do_http_request(const ParsedURL* u, HttpOpts* o, ByteBuf* resp_body) 
             if (proxy_connect_tunnel(c.sock, &px, u->host, u->port) != 0) {
                 conn_close(&c); return -1;
             }
-            if (tls_handshake_on(&c, u->host, o->verify_tls,
+            if (tls_handshake_on(&c, u->host, o->verify_tls, o->tls_relax_mask,
                                   o->client_cert_path, o->client_key_path,
                                   o->client_key_password,
                                   o->tls_version_bits) != 0) {
@@ -2460,7 +2677,7 @@ static int do_http_request(const ParsedURL* u, HttpOpts* o, ByteBuf* resp_body) 
         }
     } else if (u->is_https) {
         if (tls_connect(&c, u->host, u->port, o->connect_timeout_ms, o->recv_timeout_ms,
-                         o->verify_tls,
+                         o->verify_tls, o->tls_relax_mask,
                          o->client_cert_path, o->client_key_path,
                          o->client_key_password, o->tls_version_bits) != 0) {
             conn_close(&c); return -1;
@@ -2551,7 +2768,8 @@ static int do_http_request(const ParsedURL* u, HttpOpts* o, ByteBuf* resp_body) 
     }
 
     /* Basic auth */
-    if (o->auth_basic_user_len > 0 || o->auth_basic_pass_len > 0) {
+    if (!o->strip_credentials &&
+        (o->auth_basic_user_len > 0 || o->auth_basic_pass_len > 0)) {
         char userpass[512];
         int upl = snprintf(userpass, sizeof(userpass), "%.*s:%.*s",
                            o->auth_basic_user_len, o->auth_basic_user ? o->auth_basic_user : "",
@@ -2570,7 +2788,7 @@ static int do_http_request(const ParsedURL* u, HttpOpts* o, ByteBuf* resp_body) 
     }
 
     /* Bearer auth (overrides Basic if both set — by design) */
-    if (o->auth_bearer_len > 0) {
+    if (!o->strip_credentials && o->auth_bearer_len > 0) {
         if (bb_printf(&req, "Authorization: Bearer %.*s\r\n",
                       o->auth_bearer_len, o->auth_bearer) != 0) {
             bb_free(&req); conn_close(&c); return -1;
@@ -2584,6 +2802,15 @@ static int do_http_request(const ParsedURL* u, HttpOpts* o, ByteBuf* resp_body) 
             ObjString* k = h->as.objectVal.keys[i];
             ObjJson*   v = h->as.objectVal.values[i];
             if (v->jtype != JSON_T_STRING) continue;
+            if (o->strip_credentials && http_entete_sensible(k->chars, k->length))
+                continue;
+            /* Nom = token RFC 7230, valeur sans CR/LF/NUL : sinon injection
+             * d'un en-tete force dans la requete (F8, chemin headers_obj). */
+            if (!http_nom_entete_valide(k->chars, k->length) ||
+                !http_octets_entete_sains(v->as.strVal->chars,
+                                          v->as.strVal->length, 0)) {
+                bb_free(&req); conn_close(&c); return -1;
+            }
             if (bb_printf(&req, "%.*s: %.*s\r\n",
                           k->length, k->chars,
                           v->as.strVal->length, v->as.strVal->chars) != 0) {
@@ -2594,7 +2821,10 @@ static int do_http_request(const ParsedURL* u, HttpOpts* o, ByteBuf* resp_body) 
 
     /* Raw headers */
     if (o->headers_raw_len > 0) {
-        if (bb_append(&req, o->headers_raw, o->headers_raw_len) != 0) {
+        int raw_rc = o->strip_credentials
+            ? bb_append_raw_sans_sensibles(&req, o->headers_raw, o->headers_raw_len)
+            : bb_append(&req, o->headers_raw, o->headers_raw_len);
+        if (raw_rc != 0) {
             bb_free(&req); conn_close(&c); return -1;
         }
         if (req.len < 2 ||
@@ -2677,7 +2907,15 @@ static int do_http_request(const ParsedURL* u, HttpOpts* o, ByteBuf* resp_body) 
         const char* ce = find_header(rp.entetes.data, rp.entetes.len,
                                       "Content-Encoding", &ce_len);
         if (ce != NULL && ce_len > 0) {
-            (void)apply_content_encoding(resp_body, ce, ce_len);
+            if (apply_content_encoding(resp_body, ce, ce_len) != 0) {
+                /* Flux compresse illisible, ou sortie decompressee au-dela du
+                 * plafond (bombe) : la reponse est inexploitable. On la traite
+                 * comme non conforme plutot que de rendre un corps compresse
+                 * brut ou tronque en pretendant que tout va bien. */
+                snprintf(g_resp_malformee, sizeof(g_resp_malformee), "%s",
+                         "Decompressed body exceeds limit");
+                rc = -1;
+            }
         }
     }
 
@@ -2754,6 +2992,13 @@ static int do_http_request_with_redirects(ParsedURL* u, HttpOpts* o, ByteBuf* re
         if (o->block_downgrade_http  && u->is_https && !next.is_https) return 0;
         if (o->block_downgrade_https && !u->is_https && next.is_https) return 0;
 
+        /* Des que le saut quitte l'origine de depart (host, scheme ou port), on
+         * cesse de rejouer les credentials : un Authorization/Cookie pose pour
+         * la premiere origine n'a rien a faire chez une autre. Un downgrade
+         * HTTPS->HTTP differe par le scheme, il tombe donc sous la meme garde et
+         * les secrets ne partent jamais en clair. Same-origin -> conserves. */
+        if (!meme_origine(u, &next)) o->strip_credentials = 1;
+
         *u = next;
 
         /* RFC 7231: 301/302/303 rewrite to GET with empty body;
@@ -2795,6 +3040,8 @@ static const char* motif_malforme_fr(const char* motif) {
           "caractère interdit dans une valeur d'entête" },
         { "Header block too large",
           "bloc d'entêtes trop volumineux" },
+        { "Decompressed body exceeds limit",
+          "corps décompressé au-delà de la limite autorisée" },
     };
     for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++)
         if (strcmp(motif, table[i].en) == 0) return table[i].fr;
@@ -2974,7 +3221,7 @@ static Value fn_http_envoie_soap(int argCount, Value* args) {
 /* Forward declarations — implementations are in the HTTPEnvoie section below. */
 static Value inst_field_or(ObjInstance* inst, const char* name, Value def);
 static const char* method_field_to_string(Value vM, int* out_len);
-static void envoie_build_headers(HttpOpts* o, ObjAssocArray* entete);
+static int envoie_build_headers(HttpOpts* o, ObjAssocArray* entete);
 static void envoie_fill_response_headers(ObjAssocArray* dest);
 static ObjInstance* clone_template(const char* tname);
 static ObjInstance* clone_reponse(const char* native);
@@ -3033,7 +3280,13 @@ static Value fn_http_transfere_fichier(int argCount, Value* args) {
             }
         }
         Value vEn = inst_field_or(req, "Entete", NIL_VAL);
-        if (IS_ASSOC_ARRAY(vEn)) envoie_build_headers(&opts, AS_ASSOC_ARRAY(vEn));
+        if (IS_ASSOC_ARRAY(vEn) &&
+            envoie_build_headers(&opts, AS_ASSOC_ARRAY(vEn)) != 0) {
+            http_opts_free(&opts);
+            owl_emit_native_error(E_NATIVE_HTTP_ENTETE_INVALIDE, "HTTPTransfereFichier",
+                                  "native", "HTTPTransfereFichier", NULL);
+            return NIL_VAL;
+        }
 
         Value vCC = inst_field_or(req, "CertificatClient", NIL_VAL);
         if (IS_STRING(vCC) && AS_STRING(vCC)->length > 0) {
@@ -3380,9 +3633,12 @@ static const char* method_field_to_string(Value vM, int* out_len) {
     return "GET";
 }
 
-/* Build HttpOpts.headers_raw buffer from the Entete assoc array. */
-static void envoie_build_headers(HttpOpts* o, ObjAssocArray* entete) {
-    if (entete == NULL || entete->count <= 0) return;
+/* Build HttpOpts.headers_raw buffer from the Entete assoc array.
+ * Retourne 0 si ok, -1 si une cle ou une valeur injecte une fin de ligne ou
+ * n'est pas un nom de champ valide (F8) : l'appelant doit alors echouer la
+ * requete, aucun en-tete n'est produit. */
+static int envoie_build_headers(HttpOpts* o, ObjAssocArray* entete) {
+    if (entete == NULL || entete->count <= 0) return 0;
     /* Estimate capacity: each entry ~ 64 bytes + key.length + value.length */
     int cap = 64;
     for (int i = 0; i < entete->count; i++) {
@@ -3391,7 +3647,7 @@ static void envoie_build_headers(HttpOpts* o, ObjAssocArray* entete) {
         else cap += 16;
     }
     char* buf = malloc((size_t)cap);
-    if (!buf) return;
+    if (!buf) return 0;
     int pos = 0;
     for (int i = 0; i < entete->count; i++) {
         const char* kc = entete->keys[i]->chars;
@@ -3402,11 +3658,18 @@ static void envoie_build_headers(HttpOpts* o, ObjAssocArray* entete) {
         if (IS_STRING(v)) { vc = AS_STRING(v)->chars; vl = AS_STRING(v)->length; }
         else if (IS_INTEGER(v)) { vl = snprintf(tmp, sizeof(tmp), "%lld", (long long)AS_INTEGER(v)); vc = tmp; }
         else if (IS_BOOL(v))    { if (AS_BOOL(v)) { vc = "true"; vl = 4; } else { vc = "false"; vl = 5; } }
+        /* Nom = token RFC 7230 ; valeur sans CR/LF/NUL (seul le cas STRING est
+         * non fiable — INT/BOOL sont surs par construction). */
+        if (!http_nom_entete_valide(kc, kl) ||
+            (IS_STRING(v) && !http_octets_entete_sains(vc, vl, 0))) {
+            free(buf);
+            return -1;
+        }
         int need = kl + 2 + vl + 2 + 1;
         if (pos + need >= cap) {
             cap = (pos + need) * 2;
             char* nb = realloc(buf, (size_t)cap);
-            if (!nb) { free(buf); return; }
+            if (!nb) { free(buf); return 0; }
             buf = nb;
         }
         memcpy(buf + pos, kc, kl); pos += kl;
@@ -3417,6 +3680,92 @@ static void envoie_build_headers(HttpOpts* o, ObjAssocArray* entete) {
     o->owned_headers_raw = buf;
     o->headers_raw = buf;
     o->headers_raw_len = pos;
+    return 0;
+}
+
+/* ================================================================
+ * Hooks de test (internal_tests/http_injection_crlf_test.c, )
+ * ----------------------------------------------------------------
+ * Exercent les gardes d'injection CRLF sur les trois points d'ecriture
+ * d'octets non fiables dans la requete sortante. Marshalent une entree simple
+ * vers la vraie fonction static ; hors chemin de production. Tournent sous
+ * vm_init (Entete = assoc array, multipart = JSON).
+ * ================================================================ */
+
+/* Construit le bloc headers_raw depuis une Entete {cle: val} via la vraie
+ * envoie_build_headers, copie le resultat NUL-termine dans `out`. Retourne la
+ * longueur produite, ou -1 si la construction a ete refusee (aucun buffer). */
+int owl_http_test_entete_build(const char* cle, int cl,
+                               const char* val, int vl,
+                               char* out, int out_cap) {
+    ObjAssocArray* a = obj_new_assoc(ASSOC_KEY_STRING, ASSOC_OPT_SANS_CASSE,
+                                     ASSOC_VALUE_CHAINE);
+    vm_push(OBJ_VAL(a));
+    Value vs = OBJ_VAL(obj_copy_string(val, vl));
+    vm_push(vs);
+    obj_assoc_put_cstr(a, cle, cl, vs);
+    vm_pop();
+    HttpOpts o; http_opts_default(&o);
+    envoie_build_headers(&o, a);
+    int ret;
+    if (o.headers_raw == NULL || o.headers_raw_len <= 0) {
+        ret = -1;
+    } else if (o.headers_raw_len < out_cap) {
+        memcpy(out, o.headers_raw, (size_t)o.headers_raw_len);
+        out[o.headers_raw_len] = '\0';
+        ret = o.headers_raw_len;
+    } else {
+        ret = -2;
+    }
+    http_opts_free(&o);
+    vm_pop();
+    return ret;
+}
+
+/* Construit un corps multipart avec une seule partie fichier (body="X") via la
+ * vraie build_multipart_body, copie le resultat dans `out`. Retourne la
+ * longueur produite, ou -1 si la construction a ete refusee. */
+int owl_http_test_multipart_build(const char* name, const char* filename,
+                                  const char* ctype, char* out, int out_cap) {
+    ObjJson* mp = obj_new_json(JSON_T_OBJECT);
+    vm_push(OBJ_VAL(mp));
+    ObjJson* files = obj_new_json(JSON_T_ARRAY);
+    obj_json_object_set(mp, obj_copy_string("files", 5), files);
+    ObjJson* f = obj_new_json(JSON_T_OBJECT);
+    obj_json_array_push(files, f);
+    obj_json_object_set(f, obj_copy_string("name", 4),
+        obj_new_json_string(obj_copy_string(name, (int)strlen(name))));
+    obj_json_object_set(f, obj_copy_string("filename", 8),
+        obj_new_json_string(obj_copy_string(filename, (int)strlen(filename))));
+    obj_json_object_set(f, obj_copy_string("content_type", 12),
+        obj_new_json_string(obj_copy_string(ctype, (int)strlen(ctype))));
+    obj_json_object_set(f, obj_copy_string("body", 4),
+        obj_new_json_string(obj_copy_string("X", 1)));
+    int blen = 0; char* boundary = NULL;
+    char* body = build_multipart_body(mp, &blen, &boundary);
+    vm_pop();
+    if (body == NULL) { free(boundary); return -1; }
+    int ret;
+    if (blen < out_cap) {
+        memcpy(out, body, (size_t)blen);
+        out[blen] = '\0';
+        ret = blen;
+    } else {
+        ret = -2;
+    }
+    free(body); free(boundary);
+    return ret;
+}
+
+/* Parse une URL via la vraie parse_url, copie le path resultant dans
+ * `out_path`. Retourne 0 si accepte, -1 si rejete. */
+int owl_http_test_url_parse(const char* url, int urllen,
+                            char* out_path, int out_cap) {
+    ParsedURL u;
+    if (parse_url(url, urllen, &u) != 0) return -1;
+    int n = (int)strlen(u.path);
+    if (n < out_cap) { memcpy(out_path, u.path, (size_t)n); out_path[n] = '\0'; }
+    return 0;
 }
 
 /* Populate headers_assoc in response instance from g_last_headers. */
@@ -3592,8 +3941,12 @@ static Value fn_http_envoie(int argCount, Value* args) {
 
         /* Entete (assoc array) -> headers_raw string */
         Value vEn = inst_field_or(req, "Entete", NIL_VAL);
-        if (IS_ASSOC_ARRAY(vEn)) {
-            envoie_build_headers(&opts, AS_ASSOC_ARRAY(vEn));
+        if (IS_ASSOC_ARRAY(vEn) &&
+            envoie_build_headers(&opts, AS_ASSOC_ARRAY(vEn)) != 0) {
+            http_opts_free(&opts);
+            owl_emit_native_error(E_NATIVE_HTTP_ENTETE_INVALIDE, "HTTPEnvoie",
+                                  "native", "HTTPEnvoie", NULL);
+            return NIL_VAL;
         }
 
         /* Timeouts distincts (ms), champ > 0 override. TimeoutConnexion borne
@@ -3640,12 +3993,26 @@ static Value fn_http_envoie(int argCount, Value* args) {
         if (IS_INTEGER(vIGE)) {
             int bits = (int)AS_INTEGER(vIGE);
             opts.ignore_errors = bits;
-            /* bits 1|2|4|64 = all cert-check related → turn off TLS verify. */
-            if (bits & (1 | 2 | 4 | 64)) opts.verify_tls = 0;
+            /* Portee des bits TLS « cibles » — chacun ne relache QUE son erreur
+             * nommee, jamais toute la validation (finding F11) :
+             *   bit 1  httpIgnoreCertificatInvalide : opt-out TOTAL (VERIFY_NONE).
+             *   bit 2  httpIgnoreNomCertificatInvalide : tolere le seul mismatch
+             *          de nom (CN/SAN) ; chaine non fiable toujours rejetee.
+             *   bit 4  httpIgnoreCertificatExpire : tolere la seule date
+             *          (expire/pas-encore-valide) ; chaine non fiable rejetee.
+             *   bit 64 httpIgnoreRevocation : no-op. mbedTLS ne verifie pas la
+             *          revocation par defaut (CRL=NULL), ignorer la revocation
+             *          ne change rien — il NE DOIT PAS eteindre la validation. */
+            if (bits & 1)  opts.verify_tls = 0;
+            if (bits & 2)  opts.tls_relax_mask |= MBEDTLS_X509_BADCERT_CN_MISMATCH;
+            if (bits & 4)  opts.tls_relax_mask |= (MBEDTLS_X509_BADCERT_EXPIRED |
+                                                   MBEDTLS_X509_BADCERT_FUTURE);
             /* bit 8 = ignore redirections (don't follow). */
             if (bits & 8) opts.follow_redirects = 0;
-            /* bits 16|32 = block cross-scheme redirect downgrade/upgrade. */
-            if (bits & 16) opts.block_downgrade_http  = 1;
+            /* bit 16 (httpIgnoreRenvoiHTTP) = AUTORISE le renvoi vers un
+             * serveur non securise : il leve le blocage HTTPS->HTTP pose par
+             * defaut (http_opts_default). bit 32 = blocage upgrade HTTP->HTTPS. */
+            if (bits & 16) opts.block_downgrade_http  = 0;
             if (bits & 32) opts.block_downgrade_https = 1;
         }
     } else {
@@ -4026,7 +4393,7 @@ static const OwlConstDef HTTP_CONSTS[] = {
     C_HTTP("httpIgnoreNomCertificatInvalide",   2,   "ignore nom CN invalide", "skip invalid CN", "httpIgnoreInvalidCertificateName"),
     C_HTTP("httpIgnoreCertificatExpire",        4,   "ignore cert expiré", "skip expired cert", "httpIgnoreExpiredCertificate"),
     C_HTTP("httpIgnoreRedirection",             8,   "ignore redirections", "ignore redirects", "httpIgnoreRedirection"),
-    C_HTTP("httpIgnoreRenvoiHTTP",              16,  "bloque downgrade HTTPS→HTTP", "block HTTPS→HTTP downgrade", "httpIgnoreRedirectToHTTP"),
+    C_HTTP("httpIgnoreRenvoiHTTP",              16,  "autorise un renvoi vers un serveur non sécurisé (HTTPS→HTTP)", "allow redirect to a non-secure server (HTTPS→HTTP)", "httpIgnoreRedirectToHTTP"),
     C_HTTP("httpIgnoreRenvoiHTTPS",             32,  "bloque upgrade HTTP→HTTPS", "block HTTP→HTTPS upgrade", "httpIgnoreRedirectToHTTPS"),
     C_HTTP("httpIgnoreRevocation",              64,  "ignore révocation cert", "skip cert revocation check", "httpIgnoreRevocation"),
     /* Codes de statut HTTP — valeurs entieres = codes reels du protocole.

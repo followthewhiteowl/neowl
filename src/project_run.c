@@ -22,6 +22,42 @@
 /* owl_service_static_mount_* : enumeration des montages statiques a embarquer
  * dans l'exe serveur. */
 #include "http_service_runtime.h"
+/*  — OwlTelemetrieConfig + flush de teardown pour l'activation
+ * declarative de la telemetrie (bloc Projet..Télémétrie). */
+#include "owl_telemetrie.h"
+
+/*  — active la telemetrie depuis la config declarative du bloc Projet
+ * (definie dans stdlib_telemetrie.c). Declare ici pour eviter de tirer
+ * owl_stdlib.h complet, comme owl_i18n_set_project_source. */
+extern void stdlib_telemetrie_boot(const OwlTelemetrieConfig* cfg);
+
+/*  — si projet.owl a declare `Télémétrie = { ... Activée = Vrai }`,
+ * mappe la capture compile-time vers la config moteur et arme la telemetrie
+ * AVANT le top-level du projet (dependance avant orchestrateur, ). No-op
+ * si aucun bloc Télémétrie, ou Activée = Faux (defaut OFF preserve). */
+static void owl_boot_project_telemetrie(void) {
+    bool active = false;
+    int  capture = 0;
+    char serveur[512] = "", service[128] = "", env[64] = "";
+    char proxy[512] = "", noproxy[512] = "", ca[512] = "";
+    if (!compiler_projet_telemetrie(&active, &capture,
+            serveur, (int)sizeof serveur, service, (int)sizeof service,
+            env, (int)sizeof env, proxy, (int)sizeof proxy,
+            noproxy, (int)sizeof noproxy, ca, (int)sizeof ca))
+        return;                     /* aucun bloc Télémétrie declare */
+    if (!active) return;            /* Activée = Faux : defaut OFF preserve */
+
+    OwlTelemetrieConfig cfg;
+    owl_telemetrie_config_defaut(&cfg);
+    snprintf(cfg.endpoint,      sizeof cfg.endpoint,      "%s", serveur);
+    snprintf(cfg.service_nom,   sizeof cfg.service_nom,   "%s", service);
+    snprintf(cfg.environnement, sizeof cfg.environnement, "%s", env);
+    snprintf(cfg.proxy,         sizeof cfg.proxy,         "%s", proxy);
+    snprintf(cfg.no_proxy,      sizeof cfg.no_proxy,      "%s", noproxy);
+    snprintf(cfg.ca_path,       sizeof cfg.ca_path,       "%s", ca);
+    cfg.capture = capture;      /* gate les attributs materiel (declaratif) */
+    stdlib_telemetrie_boot(&cfg);
+}
 
 /* boot i18n depuis les metadonnees de projet.owl (defini dans stdlib_i18n.c).
  * Declare ici pour eviter de tirer owl_stdlib.h complet.  : pose la
@@ -385,6 +421,10 @@ static InterpretResult project_run_ex(Project* project, bool runTeardown,
          * RENVOYER de Fermeture() (teardown, joue en dernier) qui le porte -> la
          * fenetre de capture s'ouvre autour de call_project_teardown. */
         bool entryIsProjectLaunch = project->isProjectMode && entryIsProjet;
+        /*  — activation declarative de la telemetrie AVANT le top-level
+         * (dependance avant orchestrateur). Branche projet mono-fichier (sans
+         * collection) : symetrie du site multi-fichier plus bas. */
+        if (entryIsProjectLaunch) owl_boot_project_telemetrie();
         vm.capture_exit_code = !entryIsProjectLaunch;
         InterpretResult r = vm_execute(fn);
         vm.capture_exit_code = false;
@@ -394,6 +434,8 @@ static InterpretResult project_run_ex(Project* project, bool runTeardown,
             vm.capture_exit_code = true;
             InterpretResult tr = call_project_teardown();
             vm.capture_exit_code = false;
+            /*  — auto-flush de la telemetrie au teardown du projet. */
+            owl_telemetrie_flush();
             return tr;
         }
         return r;
@@ -776,6 +818,12 @@ static InterpretResult project_run_ex(Project* project, bool runTeardown,
      * compagnons 2.a) et apres le code propre du fichier lance (2.b).  :
      * avant, le corps projet-compagnon jouait AVANT l'entree — il mutait les
      * globales de collection que l'entree lisait ensuite (ordre incoherent). */
+    /*  — activation declarative de la telemetrie : armee APRES l'init
+     * des dependances (collections 2.pre, compagnons 2.a) et AVANT le top-level
+     * du projet (2.c), pour que `TélémétrieEstActive()` soit deja Vrai des la
+     * premiere ligne du programme, sans aucun appel natif. */
+    if (projetIdx >= 0) owl_boot_project_telemetrie();
+
     if (projetIdx >= 0 && !split_fn_is_empty(projetBodyFn)) {
         /*  — en mode projet, le top-level de projet.owl EST le programme
          * (/) MAIS ne porte PAS le code de sortie : c'est le
@@ -844,6 +892,12 @@ static InterpretResult project_run_ex(Project* project, bool runTeardown,
             result = vm_execute(AS_FUNCTION(termFns->elements.values[i]));
         }
     }
+
+    /*  — auto-flush de la telemetrie au teardown du projet : tout
+     * evenement en attente (y compris ceux poses par Fermeture()/les compagnons)
+     * est draine avant la sortie. No-op si la telemetrie est inactive ; borne par
+     * une deadline cote moteur, ne gele jamais le teardown. */
+    if (project->isProjectMode && runTeardown) owl_telemetrie_flush();
 
     /* Racines persistantes (bodyFns, termFns, corps différés) plus necessaires. */
     while (rootCount-- > 0) vm_pop();

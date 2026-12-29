@@ -1,0 +1,30 @@
+// Fenêtre voisine — un champ Planning peuplé de trois ressources et de deux
+// rendez-vous, configuré dans le TOP-LEVEL de la fenêtre (donc AVANT que le
+// widget n'existe). Support de test_champ_planning_rendu_lanes.owl, qui lit
+// l'état RENDU (widget monté), pas le store.
+
+FEN_PlanningRendu est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning rendu"
+		Disposition = dispLibre
+		Largeur     = 700
+		Hauteur     = 460
+	FIN
+
+	PLN_Rendu est un Champ Planning
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 660
+			Hauteur = 400
+		FIN
+	FIN
+
+	// Top-level fenêtre : configuration posée avant le montage du widget.
+	PlanningAjouteRessource(PLN_Rendu, "Salle Atlas")
+	PlanningAjouteRessource(PLN_Rendu, "Salle Orion")
+	PlanningAjouteRessource(PLN_Rendu, "Salle Véga")
+
+	PlanningAjouteRendezVous(PLN_Rendu, "Salle Atlas", "Comité de pilotage", "20260615090000", "20260615100000")
+	PlanningAjouteRendezVous(PLN_Rendu, "Salle Orion", "Revue budgétaire", "20260615140000", "20260615150000")
+FIN

@@ -32,7 +32,8 @@ FIN
 
 
 // Les objets et tableaux imbriqués sont navigables par combinaison de notation
-// pointée et d'index. La profondeur d'imbrication n'est pas limitée.
+// pointée et d'index. La profondeur d'imbrication supporte largement les cas
+// réels (un plafond de sécurité protège contre les documents pathologiques).
 PROCEDURE scenario_objet_imbrique()
 	sJSON est une chaîne = `{"user":{"nom":"Alice","tags":["admin","dev"]}}`
 	j     est un JSON    = ChaîneVersJSON(sJSON)

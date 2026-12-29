@@ -1,0 +1,130 @@
+// @sujet : Champ Planning, Scheduler
+// @résumé : la vue MOIS du champ Planning est une grille HORIZONTALE couvrant le
+// mois entier (du 1er au dernier jour), rendue par le même chemin que les vues
+// jour/semaine — et non plus un corps blanc vide. Mesuré via
+// __DebugPlanningLaneAxe, qui renvoie le descripteur de l'axe temps partagé
+// "debut=AAAAMMJJ|jours=N" : en vue mois, l'axe démarre le 1er du mois et couvre
+// 28 à 31 jours selon le mois (plus de sentinelle « mois »). Lit le widget
+// monté, pas le store.
+//
+// Ressources DSL : FEN_PlanningVueMois.owl (voisine).
+//
+// Note : TestModeHeadless(Faux) est requis pour monter le widget réel (hors
+// écran). En headless pur le widget est NULL et l'axe ne peut pas être mesuré.
+
+TestModeHeadless(Faux)
+
+
+PROCEDURE PUBLIQUE scenario_planning_vue_mois_axe_couvre_le_mois_entier()
+	OuvreSoeur(FEN_PlanningVueMois)
+	Temporise(50)
+
+	PlanningChangeMode(PLN_Mois, plnModeMois)
+	PlanningPosition(PLN_Mois, ChaîneVersDate("20261215"))
+
+	// Décembre 2026 : grille horizontale du 1er au 31 (31 jours), plus de corps
+	// blanc. L'axe de lane démarre le 1er du mois.
+	dbgVérifieEgalité(__DebugPlanningLaneAxe(PLN_Mois, 1), "debut=20261201|jours=31",
+	"la vue mois rend une grille couvrant le mois entier (31 jours en décembre)")
+
+	Ferme(FEN_PlanningVueMois)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planning_vue_mois_nombre_de_jours_selon_le_mois()
+	OuvreSoeur(FEN_PlanningVueMois)
+	Temporise(50)
+
+	PlanningChangeMode(PLN_Mois, plnModeMois)
+
+	// Février 2026 (non bissextile) : 28 jours.
+	PlanningPosition(PLN_Mois, ChaîneVersDate("20260210"))
+	dbgVérifieEgalité(__DebugPlanningLaneAxe(PLN_Mois, 1), "debut=20260201|jours=28",
+	"février 2026 couvre 28 jours")
+
+	// Avril 2026 : 30 jours.
+	PlanningPosition(PLN_Mois, ChaîneVersDate("20260418"))
+	dbgVérifieEgalité(__DebugPlanningLaneAxe(PLN_Mois, 1), "debut=20260401|jours=30",
+	"avril couvre 30 jours")
+
+	Ferme(FEN_PlanningVueMois)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planning_vue_mois_navigation_decale_le_mois()
+	OuvreSoeur(FEN_PlanningVueMois)
+	Temporise(50)
+
+	PlanningChangeMode(PLN_Mois, plnModeMois)
+	PlanningPosition(PLN_Mois, ChaîneVersDate("20261215"))
+
+	// Les flèches intrinsèques décalent la grille au mois suivant (janvier 2027,
+	// 31 jours) : l'axe mois est bien piloté par la navigation.
+	dbgVérifieEgalité(__DebugPlanningClicNavigation(PLN_Mois, 1), "debut=20270101|jours=31",
+	"la navigation suivante en vue mois décale la grille au 1er du mois suivant")
+
+	Ferme(FEN_PlanningVueMois)
+FIN
+
+
+// Vue mois DÉDIÉE : chaque cellule (ressource × jour) empile les rendez-vous du
+// jour en petits blocs colorés. Mesuré via __DebugPlanningMoisCellule, qui rend
+// le contenu rendu d'une cellule « total=T|visible=V|plus=P » (T = RDV du jour
+// pour la ressource, V = blocs effectivement peints, P = masqués par le badge
+// « +P »). Ici un seul rendez-vous dans la cellule (Salle Atlas, 15 déc.) : il
+// tient en entier, aucun débordement.
+PROCEDURE PUBLIQUE scenario_planning_vue_mois_cellule_rend_un_bloc()
+	OuvreSoeur(FEN_PlanningVueMois)
+	Temporise(50)
+
+	PlanningChangeMode(PLN_Mois, plnModeMois)
+	PlanningPosition(PLN_Mois, ChaîneVersDate("20261215"))
+
+	dbgVérifieEgalité(__DebugPlanningMoisCellule(PLN_Mois, 1, 15), "total=1|visible=1|plus=0",
+	"la cellule du 15 décembre rend son unique rendez-vous en un bloc, sans débordement")
+
+	// Une cellule sans rendez-vous est vide (aucun bloc).
+	dbgVérifieEgalité(__DebugPlanningMoisCellule(PLN_Mois, 1, 10), "total=0|visible=0|plus=0",
+	"une cellule sans rendez-vous ne rend aucun bloc")
+
+	Ferme(FEN_PlanningVueMois)
+FIN
+
+
+// Débordement : une cellule avec plus de rendez-vous que sa hauteur ne peut en
+// afficher tronque la pile et pose un badge « +P ». La fenêtre dense force une
+// ligne-ressource basse (capacité de 4 blocs) ; 10 rendez-vous le même jour pour
+// la même ressource ⇒ 3 blocs peints + badge « +7 ».
+PROCEDURE PUBLIQUE scenario_planning_vue_mois_overflow_badge()
+	OuvreSoeur(FEN_PlanningMoisDense)
+	Temporise(50)
+
+	PlanningChangeMode(PLN_Dense, plnModeMois)
+	PlanningPosition(PLN_Dense, ChaîneVersDate("20261205"))
+
+	dbgVérifieEgalité(__DebugPlanningMoisCellule(PLN_Dense, 1, 5), "total=10|visible=3|plus=7",
+	"une cellule saturée tronque la pile de blocs et affiche un badge de débordement +7")
+
+	Ferme(FEN_PlanningMoisDense)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// La vue jour n'est pas régressée par le rendu mois : elle couvre un seul jour
+// ancré à la position, pas le mois.
+PROCEDURE PRIVÉE scenario_edge_planning_vue_jour_non_regressee()
+	OuvreSoeur(FEN_PlanningVueMois)
+	Temporise(50)
+
+	PlanningChangeMode(PLN_Mois, plnModeJournée)
+	PlanningPosition(PLN_Mois, ChaîneVersDate("20261215"))
+
+	dbgVérifieEgalité(__DebugPlanningLaneAxe(PLN_Mois, 1), "debut=20261215|jours=1",
+	"la vue jour reste une grille d'un seul jour (pas de régression du rendu mois)")
+
+	Ferme(FEN_PlanningVueMois)
+FIN

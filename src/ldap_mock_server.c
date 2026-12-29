@@ -28,6 +28,12 @@ struct LdapMockServer {
     char       bind_dn[256];
     char       bind_password[256];
 
+    const unsigned char* bind_fail_diag;      /* non possede (cf. header) */
+    size_t               bind_fail_diag_len;
+
+    int        search_flood_entries;          /* cf. header */
+    int        search_stall;
+
     /* captures (lisibles apres join) */
     char       last_bind_dn[256];
     char       last_base[256];
@@ -128,10 +134,12 @@ static int lm_send(OwlTcpConn* conn, const OwlBerWriter* w) {
  * LDAPMessage de message_id. Ecriture a rebours : les champs sont ecrits
  * dans l'ordre inverse de leur ordre wire. */
 static bool lm_build_result(OwlBerWriter* w, int message_id,
-                            unsigned char app_tag, int result_code) {
+                            unsigned char app_tag, int result_code,
+                            const unsigned char* diag, size_t diag_len) {
     owl_ber_writer_init(w);
     size_t mark = owl_ber_writer_len(w);
-    if (!owl_ber_write_octet_string(w, (const unsigned char*)"", 0)) return false; /* diag */
+    if (!owl_ber_write_octet_string(w, diag ? diag : (const unsigned char*)"",
+                                    diag ? diag_len : 0)) return false;           /* diag */
     if (!owl_ber_write_octet_string(w, (const unsigned char*)"", 0)) return false; /* matchedDN */
     if (!owl_ber_write_enumerated(w, result_code)) return false;                   /* resultCode */
     if (!owl_ber_wrap(w, app_tag, owl_ber_writer_len(w) - mark)) return false;
@@ -220,8 +228,14 @@ static void lm_handle_bind(LdapMockServer* m, OwlTcpConn* conn,
                  && (pw_len == 0 || memcmp(pw, m->bind_password, pw_len) == 0);
     int rc = (dn_ok && pw_ok) ? OWL_LDAP_SUCCESS : OWL_LDAP_INVALID_CREDENTIALS;
 
+    /* Diag serveur uniquement sur un bind refuse (comme un annuaire reel qui
+     * joint un sous-code au resultCode 49). */
+    const unsigned char* diag = rc == OWL_LDAP_SUCCESS ? NULL : m->bind_fail_diag;
+    size_t diag_len = rc == OWL_LDAP_SUCCESS ? 0 : m->bind_fail_diag_len;
+
     OwlBerWriter w;
-    if (lm_build_result(&w, hdr->messageID, OWL_LDAP_OP_BIND_RESPONSE, rc))
+    if (lm_build_result(&w, hdr->messageID, OWL_LDAP_OP_BIND_RESPONSE, rc,
+                        diag, diag_len))
         lm_send(conn, &w);
     owl_ber_writer_free(&w);
 }
@@ -244,9 +258,22 @@ static void lm_handle_search(LdapMockServer* m, OwlTcpConn* conn,
         m->last_base[cp] = '\0';
     }
 
-    /* Matching grossier : une entree canned des que le baseObject est
-     * non vide (le but est de tester le client, pas l'annuaire). */
-    if (have_base && vlen > 0) {
+    /* Stall : ne repond rien, laisse le client attendre (timeout de lecture). */
+    if (m->search_stall)
+        return;
+
+    if (m->search_flood_entries > 0) {
+        /* Flux hostile : N entrees d'affilee puis le Done. Un client sans
+         * borne agrege les N ; un client borne coupe avant le Done. */
+        for (int i = 0; i < m->search_flood_entries; i++) {
+            OwlBerWriter we;
+            if (lm_build_entry(&we, hdr->messageID))
+                lm_send(conn, &we);
+            owl_ber_writer_free(&we);
+        }
+    } else if (have_base && vlen > 0) {
+        /* Matching grossier : une entree canned des que le baseObject est
+         * non vide (le but est de tester le client, pas l'annuaire). */
         OwlBerWriter we;
         if (lm_build_entry(&we, hdr->messageID))
             lm_send(conn, &we);
@@ -255,7 +282,7 @@ static void lm_handle_search(LdapMockServer* m, OwlTcpConn* conn,
 
     OwlBerWriter wd;
     if (lm_build_result(&wd, hdr->messageID, OWL_LDAP_OP_SEARCH_RESULT_DONE,
-                        OWL_LDAP_SUCCESS))
+                        OWL_LDAP_SUCCESS, NULL, 0))
         lm_send(conn, &wd);
     owl_ber_writer_free(&wd);
 }
@@ -337,6 +364,10 @@ LdapMockServer* ldap_mock_server_start(const LdapMockConfig* cfg) {
     snprintf(m->bind_dn, sizeof(m->bind_dn), "%s", cfg->bind_dn ? cfg->bind_dn : "");
     snprintf(m->bind_password, sizeof(m->bind_password), "%s",
              cfg->bind_password ? cfg->bind_password : "");
+    m->bind_fail_diag     = cfg->bind_fail_diag;
+    m->bind_fail_diag_len = cfg->bind_fail_diag_len;
+    m->search_flood_entries = cfg->search_flood_entries;
+    m->search_stall         = cfg->search_stall;
 
 #ifdef _WIN32
     m->thread = CreateThread(NULL, 0, lm_thread_fn, m, 0, NULL);

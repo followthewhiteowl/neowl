@@ -1,0 +1,178 @@
+// @sujet : PlanningSelectPlus, PlanningSelectMoins, PlanningPlageSélectionnée,
+// SchedulerSelectPlus, SchedulerSelectMinus, SchedulerSelectedRange
+// @résumé : sélection de rendez-vous d'un champ Planning — mirror direct des
+// natives Agenda équivalentes (tests/scenarios/natives/Agenda/test_AgendaSelection.owl
+// et test_AgendaPlageSelectionnee.owl). PlanningSelectPlus sélectionne un
+// rendez-vous (par indice ou par variable RendezVous) : SÉLECTION UNIQUE,
+// un appel remplace la précédente, comme l'Agenda. PlanningSelectMoins
+// désélectionne ; sans second argument, vide la sélection courante ; avec un
+// indice qui ne correspond pas à la sélection courante, sans effet.
+// PlanningPlageSélectionnée relit la date-heure de début ou de fin de la
+// PLAGE HORAIRE sélectionnée (souris) — indépendante des rendez-vous
+// sélectionnés, comme pour l'Agenda, pas une étendue calculée à partir de la
+// sélection de rendez-vous.
+//
+// Mesuré via __DebugPlanningSelection(planning) -> chaîne, contrat posé par
+// ce ticket (native absente à ce stade, même famille que les __Debug*
+// Planning déjà existants, __DebugPlanningCardBox/__DebugPlanningCardLane) :
+// indice 1-based du rendez-vous actuellement sélectionné (sélection unique),
+// ou "" si aucune sélection. Lit l'état store, pas le widget (une sélection
+// existe que le widget soit monté ou non).
+//
+// Ressources DSL : FEN_PlanningSelectionInfoXY.owl (FR, 2 rendez-vous déjà
+// posés en top-level) et FEN_PlanningSelectionInfoXYEN.owl (EN), voisines.
+//
+// Note : TestModeHeadless(Vrai) suffit, la sélection est un état store pur.
+// Rouge tant que PlanningSelectPlus / PlanningSelectMoins /
+// PlanningPlageSélectionnée / __DebugPlanningSelection ne sont pas
+// implémentées.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_selectPlus_par_indice_selectionne_le_rdv()
+	Ouvre(FEN_PlanningSelectionInfoXY)
+
+	PlanningSelectPlus(PLN_SelInfo, 1)
+	dbgVérifieEgalité(__DebugPlanningSelection(PLN_SelInfo), "1", "après SelectPlus, la sélection contient l'indice visé")
+
+	Ferme(FEN_PlanningSelectionInfoXY)
+FIN
+
+
+// Sélectionner un second rendez-vous REMPLACE la sélection précédente
+// (sélection unique, comme AgendaSelectPlus — correction du cadrage initial
+// qui supposait à tort une sélection multiple).
+PROCEDURE PUBLIQUE scenario_selectPlus_reselection_remplace_la_precedente()
+	Ouvre(FEN_PlanningSelectionInfoXY)
+
+	PlanningSelectPlus(PLN_SelInfo, 1)
+	PlanningSelectPlus(PLN_SelInfo, 2)
+
+	dbgVérifieEgalité(__DebugPlanningSelection(PLN_SelInfo), "2", "une seule sélection à la fois : la seconde remplace la première")
+
+	Ferme(FEN_PlanningSelectionInfoXY)
+FIN
+
+
+// PlanningSelectPlus accepte aussi une variable de type RendezVous.
+PROCEDURE PUBLIQUE scenario_selectPlus_par_variable_rendezvous()
+	Ouvre(FEN_PlanningSelectionInfoXY)
+
+	tabRdv est un tableau de RendezVous = PlanningListeRendezVous(PLN_SelInfo)
+	PlanningSelectPlus(PLN_SelInfo, tabRdv[2])
+
+	dbgVérifieEgalité(__DebugPlanningSelection(PLN_SelInfo), "2", "SelectPlus(planning, rdv) sélectionne le rendez-vous désigné par la variable")
+
+	Ferme(FEN_PlanningSelectionInfoXY)
+FIN
+
+
+// PlanningSelectMoins sans second argument vide la sélection courante.
+PROCEDURE PUBLIQUE scenario_selectMoins_sans_argument_vide_la_selection_courante()
+	Ouvre(FEN_PlanningSelectionInfoXY)
+
+	PlanningSelectPlus(PLN_SelInfo, 1)
+	PlanningSelectMoins(PLN_SelInfo)
+
+	dbgVérifieEgalité(__DebugPlanningSelection(PLN_SelInfo), "", "SelectMoins sans argument vide la sélection courante")
+
+	Ferme(FEN_PlanningSelectionInfoXY)
+FIN
+
+
+// Sans aucune sélection, PlanningPlageSélectionnée renvoie Null (sentinelle
+// d'absence, mirror exact de AgendaPlageSélectionnée).
+PROCEDURE PUBLIQUE scenario_planningPlageSelectionnee_aucuneSelection_rendDebutAbsent()
+	Ouvre(FEN_PlanningSelectionInfoXY)
+
+	résultat est une dateheure = PlanningPlageSélectionnée(PLN_SelInfo, plnDateDébut)
+	dbgVérifieNull(résultat, "aucune sélection de plage : PlanningPlageSélectionnée(plnDateDébut) rend Null")
+
+	Ferme(FEN_PlanningSelectionInfoXY)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planningPlageSelectionnee_aucuneSelection_rendFinAbsente()
+	Ouvre(FEN_PlanningSelectionInfoXY)
+
+	résultat est une dateheure = PlanningPlageSélectionnée(PLN_SelInfo, plnDateFin)
+	dbgVérifieNull(résultat, "aucune sélection de plage : PlanningPlageSélectionnée(plnDateFin) rend Null")
+
+	Ferme(FEN_PlanningSelectionInfoXY)
+FIN
+
+
+// Forme anglaise : SchedulerSelectPlus / SchedulerSelectMinus mirrorent le
+// même comportement single-select (relu via __DebugPlanningSelection, la
+// forme anglaise de cette native interne n'étant pas enregistrée).
+PROCEDURE PUBLIQUE scenario_schedulerSelectPlusMinus_bilingue()
+	Ouvre(FEN_PlanningSelectionInfoXYEN)
+
+	SchedulerSelectPlus(PLN_SelInfoEN, 1)
+	dbgCheckEqual(__DebugPlanningSelection(PLN_SelInfoEN), "1", "SchedulerSelectPlus mirrors PlanningSelectPlus")
+
+	SchedulerSelectMinus(PLN_SelInfoEN)
+	dbgCheckEqual(__DebugPlanningSelection(PLN_SelInfoEN), "", "SchedulerSelectMinus mirrors PlanningSelectMoins")
+
+	Ferme(FEN_PlanningSelectionInfoXYEN)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_schedulerSelectedRange_bilingue_aucuneSelection()
+	Ouvre(FEN_PlanningSelectionInfoXYEN)
+
+	résultat est une dateheure = SchedulerSelectedRange(PLN_SelInfoEN, plnDateDébut)
+	dbgVérifieNull(résultat, "SchedulerSelectedRange mirrors PlanningPlageSélectionnée")
+
+	Ferme(FEN_PlanningSelectionInfoXYEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Un indice hors plage ne fait planter ni ajouter à la sélection.
+PROCEDURE PRIVÉE scenario_edge_selectPlus_indice_hors_plage_sans_effet()
+	Ouvre(FEN_PlanningSelectionInfoXY)
+
+	PlanningSelectPlus(PLN_SelInfo, 99)
+	dbgVérifieEgalité(__DebugPlanningSelection(PLN_SelInfo), "", "un indice hors plage ne modifie pas la sélection, pas de crash")
+
+	Ferme(FEN_PlanningSelectionInfoXY)
+FIN
+
+
+// Désélectionner avec un indice qui ne correspond pas à la sélection en
+// cours est sans effet (la sélection reste), mirror exact de
+// AgendaSelectMoins.
+PROCEDURE PRIVÉE scenario_edge_selectMoins_indice_non_correspondant_sans_effet()
+	Ouvre(FEN_PlanningSelectionInfoXY)
+
+	PlanningSelectPlus(PLN_SelInfo, 1)
+	PlanningSelectMoins(PLN_SelInfo, 2)
+
+	dbgVérifieEgalité(__DebugPlanningSelection(PLN_SelInfo), "1", "un indice ne correspondant pas à la sélection courante n'a aucun effet")
+
+	Ferme(FEN_PlanningSelectionInfoXY)
+FIN
+
+
+// Désélectionner alors qu'aucun rendez-vous n'est sélectionné ne plante pas.
+PROCEDURE PRIVÉE scenario_edge_selectMoins_sans_selection_prealable_sans_effet()
+	Ouvre(FEN_PlanningSelectionInfoXY)
+
+	PlanningSelectMoins(PLN_SelInfo)
+	dbgVérifieEgalité(__DebugPlanningSelection(PLN_SelInfo), "", "désélectionner sans sélection préalable ne plante pas et ne sélectionne rien")
+
+	Ferme(FEN_PlanningSelectionInfoXY)
+FIN
+
+
+// Note : le 2e argument facultatif de PlanningPlageSélectionnée (<Début ou
+// fin de la plage>) n'a pas de défaut spécifié ici (même réserve que pour
+// AgendaPlageSélectionnée) — pas de scénario « appel sans argument », une
+// assertion sans connaître le défaut réel serait une tautologie. Remonté au
+// coordinator.

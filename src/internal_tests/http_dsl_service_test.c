@@ -341,10 +341,10 @@ extern void compiler_reset_poo_state(void);
  * Comptage
  * ================================================================ */
 
-#define OWL_DSL_SERVICE_NB_FAMILLES 30
+#define OWL_DSL_SERVICE_NB_FAMILLES 31
 
-static int g_pass[OWL_DSL_SERVICE_NB_FAMILLES] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-static int g_fail[OWL_DSL_SERVICE_NB_FAMILLES] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+static int g_pass[OWL_DSL_SERVICE_NB_FAMILLES] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+static int g_fail[OWL_DSL_SERVICE_NB_FAMILLES] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 static int g_famille = 0;
 
 static void compte(int ok, const char* label, int ligne) {
@@ -7187,6 +7187,179 @@ static void famille_29_raison_echec_auth_log_serveur(void) {
     owl_http_executeur_libere(xa);
 }
 
+/* ================================================================
+ * FAMILLE 30 — longueur de valeur d'en-tete de reponse
+ *
+ * Racine du bug mesure par le dev : `RepEntete.valeur` est un buffer FIXE
+ * de 192 octets (http_exec.c, `RepEntete`) -- toute valeur d'en-tete de
+ * reponse de 192 caracteres ou plus est refusee par
+ * `owl_http_rep_ajoute_entete` (`strlen(valeur) >= sizeof(e->valeur)`), et
+ * ce refus (-1) est jete silencieusement au point d'emission DSL (code de
+ * retour ignore). Une CSP realiste (~230 car.) s'evapore donc sans JAMAIS
+ * produire ni erreur ni code non-200.
+ *
+ * ROUGE ATTENDU tant que `RepEntete.valeur` reste un buffer fixe <192 : les
+ * longueurs 192/230/500/2048 doivent survivre sur le fil apres le futur
+ * passage a une allocation dynamique bornee par une constante genereuse
+ * (reco coordinator : `OWL_HTTP_REP_VALEUR_MAX` ~8 Ko). 191 (deja sous le
+ * seuil actuel) et la longueur HORS BORNE (tres au-dela de 8 Ko) restent
+ * VERTS avant ET apres -- la premiere est deja OK aujourd'hui (temoin de
+ * non-regression), la seconde doit rester un skip propre (jamais de
+ * troncature muette d'une valeur qui serait pourtant sous la nouvelle
+ * borne) -- cf. criteres d'acceptation du ticket.
+ *
+ * Chaque route pose UN SEUL en-tete `X-Long` dont la valeur est une suite
+ * de 'A' de la longueur visee, generee dynamiquement (un literal source de
+ * plusieurs Ko n'a pas sa place recopie a la main dans ce fichier).
+ * Patron e2e socket exclusif (seul moyen de prouver que les octets ont
+ * VRAIMENT traverse le transport, meme patron que la famille 8).
+ * ================================================================ */
+
+/* Construit la source d'un service a une route dont le handler pose
+ * MoiMeme..Reponse..Entetes["X-Long"] a une valeur de `n` caracteres 'A'.
+ * Buffer alloue, a liberer par l'appelant -- source_owl est COPIE par
+ * owl_http_executeur_cree (cf. copie_chaine), donc liberable des que
+ * l'executeur est cree. */
+static char* construit_source_entete_longue(const char* chemin, size_t n) {
+    const char* gabarit_tete =
+        "ServiceEnteteLongue est un ServiceREST\n"
+        "    Op est une OperationHTTP\n"
+        "        PROPRIETES\n"
+        "            Methode  = httpGet\n"
+        "            Chemin   = [\"%s\"]\n"
+        "            Reponses = [httpOK]\n"
+        "            CodeEtat = httpOK\n"
+        "        FIN\n"
+        "        PROCEDURE surRequete()\n"
+        "            MoiMeme..Reponse..Entetes[\"X-Long\"] = \"";
+    const char* gabarit_queue =
+        "\"\n"
+        "            MoiMeme..Reponse..CodeEtat = httpOK\n"
+        "            MoiMeme..Reponse..Corps = \"ok\"\n"
+        "        FIN\n"
+        "    FIN\n"
+        "FIN\n";
+
+    size_t marge = strlen(gabarit_tete) + strlen(gabarit_queue) + strlen(chemin) + 1;
+    char* src = (char*)malloc(marge + n + 1);
+    if (!src) return NULL;
+
+    int pos = snprintf(src, marge + n + 1, gabarit_tete, chemin);
+    if (pos < 0) { free(src); return NULL; }
+    memset(src + pos, 'A', n);
+    pos += (int)n;
+    snprintf(src + pos, strlen(gabarit_queue) + 1, "%s", gabarit_queue);
+    return src;
+}
+
+/* Joue UNE requete GET sur un service mono-route construit par
+ * construit_source_entete_longue, et rend la valeur de X-Long lue sur le
+ * fil (chaine vide si absent). `dst`/`cap` doivent etre dimensionnes pour
+ * la longueur visee + marge. `out_statut` (optionnel, peut etre NULL)
+ * recoit le code de statut HTTP observe -- separe de "entete trouve" pour
+ * pouvoir distinguer "200 mais entete absent" (skip propre vise) de
+ * "requete n'a jamais abouti" (crash, a ne jamais confondre avec un skip).
+ * Rend 0 si l'executeur n'a pas demarre ou si la requete n'a pas abouti du
+ * tout (statut non lu) ; rend 1 si la requete a abouti, QUE l'entete soit
+ * present ou non -- c'est a l'appelant de lire `dst` et `*out_statut`. */
+static int joue_longueur_entete(size_t n, char* dst, size_t cap, int* out_statut) {
+    dst[0] = '\0';
+    if (out_statut) *out_statut = 0;
+
+    char* src = construit_source_entete_longue("longue", n);
+    if (!src) return 0;
+
+    compiler_reset_poo_state();
+
+    OwlHttpExecConfig cfg;
+    owl_http_exec_config_defaut(&cfg);
+    cfg.file_profondeur    = 8;
+    cfg.plafond_attente_ms = 5000;
+    cfg.source_owl         = src;
+    cfg.service_mode       = 1;
+
+    OwlHttpExecuteur* x = owl_http_executeur_cree(&cfg);
+    free(src); /* copie par copie_chaine a la creation : liberable ici */
+    if (!x) return 0;
+
+    int demarre = owl_http_executeur_demarre(x);
+    int aboutie = 0;
+    if (demarre) {
+        EchangeE2E e = joue_e2e("GET /longue HTTP/1.1\r\nHost: a\r\n\r\n", x);
+        if (e.statut != 0) {
+            aboutie = 1;
+            if (out_statut) *out_statut = e.statut;
+            entete_ligne_valeur(e.reponse, "X-Long", dst, cap);
+        }
+    }
+
+    owl_http_executeur_arrete(x);
+    owl_http_executeur_libere(x);
+    return demarre && aboutie;
+}
+
+static void famille_30_entetes_reponse_longueur(void) {
+    g_famille = 30;
+
+    char dst[3000];
+
+    /* --- 1. 191 caracteres : deja SOUS le seuil actuel (192 octets fixes,
+     * NUL compris -> 191 caracteres utiles). Temoin de non-regression :
+     * doit rester VERT avant ET apres le fix. --- */
+    {
+        int statut = 0;
+        int ok = joue_longueur_entete(191, dst, sizeof(dst), &statut);
+        CHECK(ok && statut == 200 && strlen(dst) == 191, "longueur_191_deja_ok_non_regression");
+    }
+
+    /* --- 2. 192 caracteres : premiere longueur qui casse AUJOURD'HUI
+     * (`strlen(valeur) >= sizeof(e->valeur)` avec sizeof == 192). ROUGE
+     * ATTENDU : l'en-tete doit survivre apres le fix. --- */
+    {
+        int statut = 0;
+        int ok = joue_longueur_entete(192, dst, sizeof(dst), &statut);
+        CHECK(ok && statut == 200 && strlen(dst) == 192, "longueur_192_survit_apres_fix");
+    }
+
+    /* --- 3. ~230 caracteres : taille CSP realiste qui a declenche le bug
+     * (cf. demande dev). ROUGE ATTENDU. --- */
+    {
+        int statut = 0;
+        int ok = joue_longueur_entete(230, dst, sizeof(dst), &statut);
+        CHECK(ok && statut == 200 && strlen(dst) == 230, "longueur_230_type_csp_survit_apres_fix");
+    }
+
+    /* --- 4. 500 caracteres. ROUGE ATTENDU. --- */
+    {
+        int statut = 0;
+        int ok = joue_longueur_entete(500, dst, sizeof(dst), &statut);
+        CHECK(ok && statut == 200 && strlen(dst) == 500, "longueur_500_survit_apres_fix");
+    }
+
+    /* --- 5. ~2 Ko (2048 caracteres) : palier explicitement vise par la
+     * decision coordinator (CSP/Set-Cookie/Link longs y tiennent large).
+     * ROUGE ATTENDU. --- */
+    {
+        int statut = 0;
+        int ok = joue_longueur_entete(2048, dst, sizeof(dst), &statut);
+        CHECK(ok && statut == 200 && strlen(dst) == 2048, "longueur_2048_survit_apres_fix");
+    }
+
+    /* --- 6. Tres au-dela de toute borne haute raisonnable (20000
+     * caracteres, largement > les ~8 Ko reco coordinator) : doit rester
+     * un SKIP PROPRE -- en-tete absent, statut 200 quand meme, pas de
+     * crash -- AVANT et APRES le fix. Ce n'est PAS un rouge attendu : la
+     * borne haute existe deja aujourd'hui (192) et existera encore demain
+     * (reco ~8 Ko), le comportement de refus au-dela ne change pas. --- */
+    {
+        char gros[128];
+        int statut = 0;
+        int ok = joue_longueur_entete(20000, gros, sizeof(gros), &statut);
+        CHECK(ok && statut == 200, "longueur_20000_hors_borne_requete_aboutit_sans_crash");
+        CHECK(strlen(gros) == 0, "longueur_20000_hors_borne_entete_absent_skip_propre");
+    }
+}
+
 int http_dsl_service_self_test_run(void) {
     printf("== DSL service — fondation runtime (feat/1856) ==\n");
 
@@ -7220,6 +7393,7 @@ int http_dsl_service_self_test_run(void) {
     famille_27_jwt_claims_aud_nbf();
     famille_28_jwks_rotation_cles();
     famille_29_raison_echec_auth_log_serveur();
+    famille_30_entetes_reponse_longueur();
 
     int tp = 0, tf = 0;
     for (int i = 0; i < OWL_DSL_SERVICE_NB_FAMILLES; i++) { tp += g_pass[i]; tf += g_fail[i]; }
@@ -7254,6 +7428,7 @@ int http_dsl_service_self_test_run(void) {
     printf("   f27 claims JWT aud/nbf (2038) : %d/%d\n", g_pass[27], g_pass[27] + g_fail[27]);
     printf("   f28 jwks rotation cles (2044) : %d/%d\n", g_pass[28], g_pass[28] + g_fail[28]);
     printf("   f29 raison echec auth log serveur (2056) : %d/%d\n", g_pass[29], g_pass[29] + g_fail[29]);
+    printf("   f30 entetes reponse longueur (2795) : %d/%d\n", g_pass[30], g_pass[30] + g_fail[30]);
     printf("   TOTAL DSL service          : %d/%d\n", tp, tp + tf);
     return tf;
 }

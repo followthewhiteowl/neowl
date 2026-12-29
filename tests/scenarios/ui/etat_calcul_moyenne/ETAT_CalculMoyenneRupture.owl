@@ -1,0 +1,68 @@
+// Etat voisin — ressource pour test_etat_calcul_moyenne.owl.
+// Vérifie qu'iCalcul(calcMoyenneRupture, <champ>) renvoie la moyenne
+// (somme / compteur) des valeurs du champ imprimées dans le groupe courant,
+// y compris quand cette moyenne n'est pas un entier.
+
+ETAT_CalculMoyenneRupture est un État
+	PROPRIETES
+		Format      = formatA4
+		Orientation = orientPortrait
+	FIN
+
+	sGroupePrec    est une chaîne = ""
+	sGroupeCourant est une chaîne = ""
+	rMontantLigne  est un réel    = 0
+
+	debGroupe est un DébutDeRupture "Groupe"
+		PROCEDURE ValeurDeRupture() : booléen
+			RENVOYER sGroupeCourant <> sGroupePrec
+		FIN
+		sGroupePrec = sGroupeCourant
+	FIN
+
+	ligne est un Corps
+		LIG_Montant est un Champ Libellé
+			PROPRIETES
+				X       = 0
+				Y       = 0
+				Largeur = 40
+				Hauteur = 6
+			FIN
+		FIN
+		LIG_Montant..Libellé = rMontantLigne
+	FIN
+
+	finGroupe est une FinDeRupture "Groupe"
+		LIB_Moyenne est un Champ Libellé
+			PROPRIETES
+				X       = 0
+				Y       = 10
+				Largeur = 60
+				Hauteur = 6
+			FIN
+		FIN
+		LIB_Moyenne..Libellé = "Moyenne : " + iCalcul(calcMoyenneRupture, LIG_Montant)
+		callback_calc("moyenne_groupe:" + iCalcul(calcMoyenneRupture, LIG_Montant))
+	FIN
+
+	PROCEDURE Lecture()
+		sGroupeCourant = "A"
+		rMontantLigne  = 10
+		iImprimeBloc("ligne")
+
+		rMontantLigne = 15
+		iImprimeBloc("ligne")
+
+		sGroupeCourant = "B"
+		rMontantLigne  = 1
+		iImprimeBloc("ligne")
+
+		rMontantLigne = 2
+		iImprimeBloc("ligne")
+
+		rMontantLigne = 3
+		iImprimeBloc("ligne")
+
+		rMontantLigne = 4 // dernière ligne : captée par le rendu automatique final
+	FIN
+FIN

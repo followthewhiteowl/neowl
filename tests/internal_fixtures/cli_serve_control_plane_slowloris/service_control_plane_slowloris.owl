@@ -1,0 +1,13 @@
+// Fixture  -- slowloris plan de controle sur le thread reacteur.
+// ServiceREST minimal (montage FichiersStatiques, , zero VM), comme
+// . Les routes /health, /sante, /v1/models sont CLASSIFIEES plan de
+// controle par owl_http_route_est_controle (http_server.c) independamment de
+// toute route declaree ici : la classification se fait sur la ligne de
+// requete, avant tout routage applicatif. Aucune route /health explicite
+// n'est necessaire pour reproduire le bug de service inline bloquant.
+ServiceControle est un ServiceREST
+	PROPRIETES
+		UrlBase           = ["api"]
+		FichiersStatiques = {PréfixeUrl: ["static"], DossierSource: "assets"}
+	FIN
+FIN

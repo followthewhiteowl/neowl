@@ -110,10 +110,13 @@ size_t owl_tds_packet_sender_emit_full(OwlTdsPacketSender* s,
 
 void owl_tds_packet_reassembler_init(OwlTdsPacketReassembler* r) {
     owl_le_buffer_init(&r->payload, 4096);
-    r->msg_type = 0;
-    r->complete = false;
-    r->started  = false;
-    r->error[0] = '\0';
+    r->msg_type          = 0;
+    r->complete          = false;
+    r->started           = false;
+    r->packet_count      = 0;
+    r->max_total_payload = TDS_REASM_MAX_TOTAL;
+    r->max_packets       = TDS_REASM_MAX_PACKETS;
+    r->error[0]          = '\0';
 }
 
 void owl_tds_packet_reassembler_free(OwlTdsPacketReassembler* r) {
@@ -126,10 +129,12 @@ void owl_tds_packet_reassembler_free(OwlTdsPacketReassembler* r) {
 
 void owl_tds_packet_reassembler_reset(OwlTdsPacketReassembler* r) {
     owl_le_buffer_reset(&r->payload);
-    r->msg_type = 0;
-    r->complete = false;
-    r->started  = false;
-    r->error[0] = '\0';
+    r->msg_type     = 0;
+    r->complete     = false;
+    r->started      = false;
+    r->packet_count = 0;
+    /* max_total_payload / max_packets conserves : plafonds configures. */
+    r->error[0]     = '\0';
 }
 
 bool owl_tds_packet_reassembler_push(OwlTdsPacketReassembler* r,
@@ -143,6 +148,17 @@ bool owl_tds_packet_reassembler_push(OwlTdsPacketReassembler* r,
     if (h.length > packet_len) {
         snprintf(r->error, sizeof(r->error),
                  "length declare %u > recu %zu", h.length, packet_len);
+        return false;
+    }
+
+    /* Plafond anti-DoS sur le nombre de paquets. Attrape un flux non-EOM a
+     * payload nul (zero octet accumule, le plafond d'octets ne declenche
+     * jamais) qui ferait boucler le recv_message a l'infini. */
+    size_t max_packets = r->max_packets ? r->max_packets : TDS_REASM_MAX_PACKETS;
+    if (++r->packet_count > max_packets) {
+        snprintf(r->error, sizeof(r->error),
+                 "trop de paquets sans EOM (%zu > %zu)",
+                 r->packet_count, max_packets);
         return false;
     }
 
@@ -160,9 +176,31 @@ bool owl_tds_packet_reassembler_push(OwlTdsPacketReassembler* r,
     /* Accumule le payload (h.length - TDS_HEADER_SIZE octets). */
     size_t payload_len = h.length - TDS_HEADER_SIZE;
     if (payload_len > 0) {
+        /* Plafond anti-DoS sur le total reassemble. Verifie AVANT l'append
+         * (calcul sans debordement) : un serveur qui stream du payload
+         * volumineux ferait croitre r->payload sans borne. */
+        size_t max_total = r->max_total_payload ? r->max_total_payload
+                                                 : TDS_REASM_MAX_TOTAL;
+        if (payload_len > max_total || r->payload.length > max_total - payload_len) {
+            snprintf(r->error, sizeof(r->error),
+                     "taille reassemblee depasse le plafond (%zu + %zu > %zu)",
+                     r->payload.length, payload_len, max_total);
+            return false;
+        }
+
+        /* L'append peut echouer silencieusement si realloc OOM (ensure_capacity
+         * est un no-op muet). On le traite comme une ERREUR DURE : sinon push
+         * renvoie true, complete n'est jamais atteint, et recv_message boucle
+         * a l'infini. On verifie que le buffer a bien cru de payload_len. */
+        size_t before = r->payload.length;
         owl_le_buffer_write_bytes(&r->payload,
                                     packet + TDS_HEADER_SIZE,
                                     payload_len);
+        if (r->payload.length != before + payload_len) {
+            snprintf(r->error, sizeof(r->error),
+                     "echec allocation reassemblage (%zu octets)", payload_len);
+            return false;
+        }
     }
 
     if (h.status & TDS_STATUS_EOM) {

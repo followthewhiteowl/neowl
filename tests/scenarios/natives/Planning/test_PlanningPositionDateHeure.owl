@@ -1,0 +1,95 @@
+// @sujet : PlanningPositionDateHeure, SchedulerPositionDateTime
+// @résumé : positionne la vue d'un champ Planning à une dateheure. Le jour de
+// la dateheure devient le jour d'ancrage (l'heure est une précision
+// secondaire) ; la position se relit ensuite avec PlanningPosition. Deux
+// formes équivalentes : la fonction PlanningPositionDateHeure(PLN, dateheure)
+// et la méthode préfixe PLN.PositionDateHeure(dateheure).
+//
+// Ressources DSL : FEN_Planning.owl (FR) et FEN_PlanningEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+// Forme fonction : la dateheure "AAAAMMJJHHMMSS" positionne le jour d'ancrage.
+PROCEDURE PUBLIQUE scenario_fonction_positionne_le_jour_de_la_dateheure()
+	Ouvre(FEN_Planning)
+
+	PlanningChangeMode(PLN_Principal, plnModeJournée)
+	PlanningPositionDateHeure(PLN_Principal, "20260617093000")
+
+	dPosition est une date = PlanningPosition(PLN_Principal)
+	dbgVérifieEgalité(dPosition, ChaîneVersDate("20260617"), "en mode jour, PlanningPositionDateHeure ancre le jour de la dateheure")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Forme méthode préfixe : même effet que la fonction (même implémentation).
+PROCEDURE PUBLIQUE scenario_methode_prefixe_equivalente()
+	Ouvre(FEN_Planning)
+
+	PlanningChangeMode(PLN_Principal, plnModeJournée)
+	PLN_Principal.PositionDateHeure("20260617093000")
+
+	dPosition est une date = PlanningPosition(PLN_Principal)
+	dbgVérifieEgalité(dPosition, ChaîneVersDate("20260617"), "la méthode PLN.PositionDateHeure ancre le même jour que la fonction")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Les deux formes posent exactement la même position.
+PROCEDURE PUBLIQUE scenario_fonction_et_methode_convergent()
+	Ouvre(FEN_Planning)
+
+	PlanningChangeMode(PLN_Principal, plnModeJournée)
+	PlanningPositionDateHeure(PLN_Principal, "20260101120000")
+	dFonction est une date = PlanningPosition(PLN_Principal)
+
+	PLN_Principal.PositionDateHeure("20260101235959")
+	dMethode est une date = PlanningPosition(PLN_Principal)
+
+	dbgVérifieEgalité(dMethode, dFonction, "fonction et méthode préfixe posent la même position, quelle que soit l'heure")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Forme anglaise : SchedulerPositionDateTime + méthode .PositionDateTime.
+PROCEDURE PUBLIQUE scenario_bilingue_schedulerPositionDateTime()
+	Ouvre(FEN_PlanningEN)
+
+	SchedulerChangeMode(PLN_EN, schModeDay)
+	SchedulerPositionDateTime(PLN_EN, "20260704180000")
+	dFonction est une date = SchedulerPosition(PLN_EN)
+	dbgCheckEqual(dFonction, ChaîneVersDate("20260704"), "SchedulerPositionDateTime anchors the day of the datetime")
+
+	PLN_EN.PositionDateTime("20260704000000")
+	dMethode est une date = SchedulerPosition(PLN_EN)
+	dbgCheckEqual(dMethode, dFonction, "the .PositionDateTime method mirrors the function form")
+
+	Ferme(FEN_PlanningEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Une date simple "AAAAMMJJ" (8 chiffres, sans heure) est acceptée : le jour
+// est pris tel quel, comme une dateheure à minuit.
+PROCEDURE PRIVÉE scenario_edge_date_sans_heure_acceptee()
+	Ouvre(FEN_Planning)
+
+	PlanningChangeMode(PLN_Principal, plnModeJournée)
+	PlanningPositionDateHeure(PLN_Principal, "20260815")
+
+	dPosition est une date = PlanningPosition(PLN_Principal)
+	dbgVérifieEgalité(dPosition, ChaîneVersDate("20260815"), "une date sans heure est ancrée sur le jour fourni")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+dbgBilanTest()

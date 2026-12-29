@@ -1,0 +1,35 @@
+// @sujet : Champ calculé Somme — coercion d'une valeur non numérique
+// @résumé : Quand la valeur imprimée du champ référencé n'est pas
+// convertible en nombre, iCalcul la traite comme zéro et poursuit le
+// cumul sans erreur d'exécution.
+//
+// RED attendu avant implémentation : ni la native iCalcul ni l'énumération
+// etatCalcul n'existent, le fichier voisin ne compile pas.
+//
+// Ressource voisine : ETAT_CalculCoercionNonNumerique.owl.
+
+TestModeHeadless(Vrai)
+
+sSequence est une chaîne = ""
+
+PROCEDURE callback_calc(sEvenement est une chaîne)
+	SI sSequence <> "" ALORS
+		sSequence += "|"
+	FIN
+	sSequence += sEvenement
+FIN
+
+PROCEDURE PUBLIQUE scenario_valeur_non_numerique_coercee_a_zero()
+	sChemin est une chaîne = fRépertoireTemp() + "\owl_test_etat_calcul_coercion_non_numerique.pdf"
+	sSequence = ""
+
+	iDestination(iPDFGénérique, sChemin)
+	iImprimeEtat(ETAT_CalculCoercionNonNumerique)
+	iFinImprime()
+
+	dbgVérifieEgalité(sSequence,
+	"total:150",
+	`Une ligne dont la valeur n'est pas convertible en nombre ("pas-un-nombre") compte pour zéro dans la somme (100 + 0 + 50 = 150), aucune erreur d'exécution`)
+FIN
+
+dbgBilanTest()

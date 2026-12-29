@@ -372,7 +372,10 @@ bool owl_mysql_conn_open(OwlMysqlConn* c,
         }
         if (!owl_tls_start_tls(&c->tls, host, verify_level, extra_ca_path)) {
             mysql_err(c, "TLS handshake echec : %s", owl_tls_last_error(&c->tls));
-            owl_tcp_close(&c->tls.tcp);
+            /* owl_tls_close (pas owl_tcp_close) : libere l'etat mbedTLS
+             * alloue par le handshake rate (ssl/config/CA), pas juste le
+             * socket. Safe meme handshake non abouti. */
+            owl_tls_close(&c->tls);
             return false;
         }
         c->use_tls = true;

@@ -3942,6 +3942,21 @@ static void check_rule44_enum_lookup_consistant(Reporter* r) {
                               e->nameAscii, detail);
             }
         }
+        if (e->nameEN != NULL && e->nameEN != e->name) {
+            const OwlEnum* foundByEN = owl_registry_enum_find(e->nameEN);
+            if (foundByEN != e) {
+                char detail[256];
+                snprintf(detail, sizeof(detail),
+                    "owl_registry_enum_find(\"%s\" via nameEN) retourne "
+                    "un autre pointeur que owl_registry_enum_at(%d). Lookup "
+                    "bilingue casse : la forme EN canon de l'enum ne resout "
+                    "pas la ou la forme FR resout (invariant n°3 du langage) "
+                    "— explain/search par le nom EN echouent.",
+                    e->nameEN, i);
+                rep_violation(r, "enum_lookup_consistant",
+                              e->nameEN, detail);
+            }
+        }
     }
 }
 

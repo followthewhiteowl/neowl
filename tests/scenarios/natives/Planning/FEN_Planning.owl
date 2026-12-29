@@ -1,0 +1,21 @@
+// Fenêtre voisine — un champ Planning vide à l'ouverture. Les scénarios
+// test_Planning*.owl s'appuient dessus pour peupler ressources et
+// rendez-vous par programmation.
+
+FEN_Planning est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning"
+		Disposition = dispLibre
+		Largeur     = 600
+		Hauteur     = 420
+	FIN
+
+	PLN_Principal est un Champ Planning
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 560
+			Hauteur = 360
+		FIN
+	FIN
+FIN

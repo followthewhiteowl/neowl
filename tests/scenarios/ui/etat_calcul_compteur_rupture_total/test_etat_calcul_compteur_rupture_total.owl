@@ -1,0 +1,36 @@
+// @sujet : Champ calculé Compteur — sur rupture et sur total
+// @résumé : iCalcul(calcCompteurRupture) compte, sans argument champ, le
+// nombre de Corps imprimés dans le groupe courant et se remet à zéro à
+// chaque rupture. iCalcul(calcCompteurTotal) compte l'ensemble des Corps
+// imprimés sur tout le document.
+//
+// RED attendu avant implémentation : ni la native iCalcul ni l'énumération
+// etatCalcul n'existent, le fichier voisin ne compile pas.
+//
+// Ressource voisine : ETAT_CalculCompteurRuptureTotal.owl.
+
+TestModeHeadless(Vrai)
+
+sSequence est une chaîne = ""
+
+PROCEDURE callback_calc(sEvenement est une chaîne)
+	SI sSequence <> "" ALORS
+		sSequence += "|"
+	FIN
+	sSequence += sEvenement
+FIN
+
+PROCEDURE PUBLIQUE scenario_compteur_rupture_remis_a_zero_et_total_cumule()
+	sChemin est une chaîne = fRépertoireTemp() + "\owl_test_etat_calcul_compteur_rupture_total.pdf"
+	sSequence = ""
+
+	iDestination(iPDFGénérique, sChemin)
+	iImprimeEtat(ETAT_CalculCompteurRuptureTotal)
+	iFinImprime()
+
+	dbgVérifieEgalité(sSequence,
+	"compteur_ville:2|compteur_ville:3|compteur_total:5",
+	"Le compteur sur rupture se remet à zéro par groupe (Paris=2, Lyon=3) et le compteur total compte les 5 lignes imprimées sur tout le document")
+FIN
+
+dbgBilanTest()

@@ -1,0 +1,45 @@
+// @sujet : RendezVous..Ressource, Appointment..Resource
+// @résumé : nom de la ressource associée à un rendez-vous (salle, employé,
+// machine...). Propriété lue/écrite en chaîne, prise en compte uniquement
+// lorsque le rendez-vous est utilisé par un champ Planning (sans effet dans
+// un champ Agenda, qui l'ignore).
+// fmt-check: skip — scenario_edge_ressource_casse_insensible écrit ..RESSOURCE en casse libre pour prouver l'insensibilité à la casse au runtime ; le formatter canonicalise en ..Ressource (invariant 4), canoniser ici effacerait l'intention du test (Règle 2).
+
+PROCEDURE PUBLIQUE scenario_ressource_lue_telle_quecrite()
+	rdv est un RendezVous
+	rdv..Ressource = "Salle Atlas"
+
+	dbgVérifieEgalité(rdv..Ressource, "Salle Atlas", "..Ressource relue telle qu'écrite")
+FIN
+
+
+// Forme anglaise : ..Resource mirrore le même comportement.
+PROCEDURE PUBLIQUE scenario_resource_bilingue()
+	appt est an Appointment
+	appt..Resource = "Meeting room A"
+
+	dbgCheckEqual(appt..Resource, "Meeting room A", "..Resource read back as written")
+FIN
+
+
+// Un rendez-vous fraîchement déclaré n'a encore aucune ressource associée.
+PROCEDURE PUBLIQUE scenario_ressource_vide_par_defaut()
+	rdv est un RendezVous
+
+	dbgVérifieEgalité(rdv..Ressource, "", "..Ressource vide par défaut")
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Un accès en casse libre résout vers la même propriété que sa forme
+// canonique (..Ressource n'a pas d'accent à tester, la casse suffit).
+PROCEDURE PRIVÉE scenario_edge_ressource_casse_insensible()
+	rdv est un RendezVous
+	rdv..RESSOURCE = "Casse libre"
+
+	dbgVérifieEgalité(rdv..Ressource, "Casse libre", "accès en casse libre résout ..Ressource")
+FIN

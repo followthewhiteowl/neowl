@@ -15,6 +15,16 @@ ETAT_ImprimeBlocGenreCanon est un État
 		Orientation = orientPortrait
 	FIN
 
+	// Témoin de non-régression : iImprimeBloc("DébutDeRupture") ne doit PAS
+	// tomber sur cette bande via le genre canon. Déclarée AVANT le Corps pour
+	// respecter l'agencement bien-imbriqué des ruptures ; sa
+	// position n'affecte pas ce que iImprimeBloc résout.
+	debGroupe est un DébutDeRupture "Groupe"
+		PROCEDURE ValeurDeRupture() : booléen
+			RENVOYER Faux
+		FIN
+	FIN
+
 	ligne est un Corps
 		PROPRIETES
 			Hauteur = 10
@@ -28,12 +38,6 @@ ETAT_ImprimeBlocGenreCanon est un État
 				Hauteur = 6
 				Libellé = "ligne"
 			FIN
-		FIN
-	FIN
-
-	debGroupe est un DébutDeRupture "Groupe"
-		PROCEDURE ValeurDeRupture() : booléen
-			RENVOYER Faux
 		FIN
 	FIN
 

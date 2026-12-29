@@ -1,0 +1,23 @@
+//  — mélange cascade PUIS littéral sur la même racine Télémétrie.
+// Sémantique visée (alignée sur la vérification empirique directe sur un
+// Champ Libellé : le littéral postérieur reclone une instance fraîche et
+// EFFACE tout ce que la cascade précédente avait posé, y compris les
+// champs que le littéral ne redéclare pas). Le littéral gagne entièrement
+// sur la racine, pas champ par champ.
+//
+// ROUGE attendu tant que  n'est pas implémenté (même refus
+// générique que case_cascade_simple sur la première cascade rencontrée).
+AppMelangeCascadePuisLitteral est un Projet
+	PROPRIETES
+		Langues             = [langueFrançais]
+		Télémétrie..Serveur = "https://b.local:4318"
+		Télémétrie..Service = "svcCascade"
+		Télémétrie          = {
+			Serveur = "https://a.local:4318",
+			Activée = Vrai
+		}
+	FIN
+
+	dbgVérifieEgalité(AppMelangeCascadePuisLitteral..Télémétrie..Serveur, "https://a.local:4318", "le littéral postérieur gagne sur le champ qu'il redéclare")
+	dbgVérifieEgalité(AppMelangeCascadePuisLitteral..Télémétrie..Service, "", "le littéral postérieur efface un champ posé par la cascade précédente, même non redéclaré")
+FIN

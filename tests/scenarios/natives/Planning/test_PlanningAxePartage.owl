@@ -1,0 +1,82 @@
+// @sujet : PlanningChangeMode, PlanningPosition, PlanningAffichePériodeSuivante
+// @résumé : l'axe temps d'un champ Planning est PARTAGÉ par toutes les lanes
+// (ressources) — une navigation (changement de mode, positionnement,
+// période suivante) affecte l'axe rendu de chaque lane à l'identique, même
+// quand les rendez-vous ne sont posés que sur une seule ressource. Ce fichier
+// regroupe volontairement plusieurs natives de navigation autour d'une seule
+// propriété transversale (axe partagé), déjà actée dans le cadrage du lot.
+// Mesuré via __DebugPlanningLaneAxe (widget monté, pas le store).
+//
+// Ressource DSL : FEN_PlanningNav.owl (voisine), deux ressources sans
+// rendez-vous ni mode/position imposés.
+//
+// Note : TestModeHeadless(Faux) est requis pour monter le widget réel (hors
+// écran). En headless pur le widget est NULL et le rendu ne peut pas être
+// mesuré.
+
+TestModeHeadless(Faux)
+
+
+PROCEDURE PUBLIQUE scenario_planning_axePartage_changeMode_et_position()
+	OuvreSoeur(FEN_PlanningNav)
+	Temporise(50)
+
+	PlanningChangeMode(PLN_Nav, plnModeJournée)
+	PlanningPosition(PLN_Nav, ChaîneVersDate("20260617"))
+	Temporise(20)
+
+	sAxeAtlas est une chaîne = __DebugPlanningLaneAxe(PLN_Nav, 1)
+	sAxeOrion est une chaîne = __DebugPlanningLaneAxe(PLN_Nav, 2)
+
+	dbgVérifieEgalité(sAxeAtlas, "debut=20260617|jours=1", "le mode jour et la position posés se reflètent sur la lane 1")
+	dbgVérifieEgalité(sAxeAtlas, sAxeOrion, "toutes les lanes partagent le même axe temps après un changement de mode/position")
+
+	Ferme(FEN_PlanningNav)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planning_axePartage_periode_suivante()
+	OuvreSoeur(FEN_PlanningNav)
+	Temporise(50)
+
+	PlanningChangeMode(PLN_Nav, plnModeSemaine)
+	PlanningPosition(PLN_Nav, ChaîneVersDate("20260617"))
+	PlanningAffichePériodeSuivante(PLN_Nav)
+	Temporise(20)
+
+	sAxeAtlas est une chaîne = __DebugPlanningLaneAxe(PLN_Nav, 1)
+	sAxeOrion est une chaîne = __DebugPlanningLaneAxe(PLN_Nav, 2)
+
+	dbgVérifieEgalité(sAxeAtlas, "debut=20260622|jours=7", "la période suivante décale l'axe de la lane 1 d'une semaine entière")
+	dbgVérifieEgalité(sAxeAtlas, sAxeOrion, "la période suivante décale l'axe de toutes les lanes à l'identique")
+
+	Ferme(FEN_PlanningNav)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// En mode selon rendez-vous, l'axe est calculé sur TOUS les rendez-vous du
+// store, pas seulement ceux de la lane consultée : un rendez-vous posé
+// uniquement sur Salle Atlas se reflète aussi sur l'axe de la lane Salle Orion,
+// qui n'a pourtant aucun rendez-vous.
+PROCEDURE PRIVÉE scenario_edge_planning_axePartage_selonRdv_ressource_sans_rdv()
+	OuvreSoeur(FEN_PlanningNav)
+	Temporise(50)
+
+	PlanningAjouteRendezVous(PLN_Nav, "Salle Atlas", "Comité de pilotage", "20260610090000", "20260610100000")
+	PlanningAjouteRendezVous(PLN_Nav, "Salle Atlas", "Revue budgétaire", "20260612140000", "20260612150000")
+	PlanningChangeMode(PLN_Nav, plnModeSelonRdv)
+	Temporise(20)
+
+	sAxeAtlas est une chaîne = __DebugPlanningLaneAxe(PLN_Nav, 1)
+	sAxeOrion est une chaîne = __DebugPlanningLaneAxe(PLN_Nav, 2)
+
+	dbgVérifieVrai(sAxeOrion <> "", "la lane Salle Orion, sans rendez-vous, porte quand même un axe temps calculé")
+	dbgVérifieEgalité(sAxeAtlas, sAxeOrion, "l'axe selon rendez-vous est partagé même quand une seule ressource porte des rendez-vous")
+
+	Ferme(FEN_PlanningNav)
+FIN

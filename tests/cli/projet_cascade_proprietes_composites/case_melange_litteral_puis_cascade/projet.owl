@@ -1,0 +1,23 @@
+//  — mélange littéral PUIS cascade sur la même racine Télémétrie.
+// Sémantique visée (alignée sur le précédent widget déjà en place,
+// tests/runtime/cascade_homonyme/convergence_literal + vérification
+// empirique directe sur un Champ Libellé) : la cascade, postérieure dans
+// le fichier, MUTE l'instance déjà clonée par le littéral — le champ
+// cascadé change, les AUTRES champs posés par le littéral survivent.
+//
+// ROUGE attendu tant que  n'est pas implémenté (même refus
+// générique que case_cascade_simple sur la première cascade rencontrée).
+AppMelangeLitteralPuisCascade est un Projet
+	PROPRIETES
+		Langues    = [langueFrançais]
+		Télémétrie = {
+			Serveur = "https://a.local:4318",
+			Service = "svcLitteral",
+			Activée = Vrai
+		}
+		Télémétrie..Serveur = "https://b.local:4318"
+	FIN
+
+	dbgVérifieEgalité(AppMelangeLitteralPuisCascade..Télémétrie..Serveur, "https://b.local:4318", "la cascade postérieure au littéral gagne sur le champ qu'elle cascade")
+	dbgVérifieEgalité(AppMelangeLitteralPuisCascade..Télémétrie..Service, "svcLitteral", "un champ non touché par la cascade survit depuis le littéral")
+FIN

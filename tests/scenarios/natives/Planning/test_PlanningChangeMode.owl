@@ -1,0 +1,107 @@
+// @sujet : PlanningChangeMode, PlanningMode, SchedulerChangeMode, SchedulerMode
+// @résumé : bascule la plage temporelle affichée par un champ Planning puis la
+// relit. Spécificité Planning (vs Agenda) : un nombre de jours optionnel n'a
+// de sens que pour les modes semaine et nombre de jours personnalisé — et,
+// contrairement à l'Agenda, une semaine réduite à 5 jours NE renvoie PAS une
+// constante dédiée : PlanningMode continue de renvoyer plnModeSemaine quel
+// que soit le nombre de jours posé.
+//
+// Ressources DSL : FEN_Planning.owl (FR) et FEN_PlanningEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_planningChangeMode_bascule_jour_puis_mois()
+	Ouvre(FEN_Planning)
+
+	PlanningChangeMode(PLN_Principal, plnModeJournée)
+	dbgVérifieEgalité(PlanningMode(PLN_Principal), plnModeJournée, "PlanningChangeMode bascule en mode jour, relu par PlanningMode")
+
+	PlanningChangeMode(PLN_Principal, plnModeMois)
+	dbgVérifieEgalité(PlanningMode(PLN_Principal), plnModeMois, "PlanningChangeMode bascule en mode mois, relu par PlanningMode")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planningChangeMode_semaine_nombre_de_jours_personnalise()
+	Ouvre(FEN_Planning)
+
+	PlanningChangeMode(PLN_Principal, plnModeSemaine, 4)
+	dbgVérifieEgalité(PlanningMode(PLN_Principal), plnModeSemaine, "semaine à 4 jours reste en mode plnModeSemaine")
+
+	PlanningChangeMode(PLN_Principal, plnModeNbJourPersonnalisé, 10)
+	dbgVérifieEgalité(PlanningMode(PLN_Principal), plnModeNbJourPersonnalisé, "nombre de jours personnalisé relu tel que posé")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Divergence assumée vs Agenda (cf. cadrage) : le champ Planning n'a pas de
+// mode dédié pour « semaine sur 5 jours ». PlanningMode renvoie toujours
+// plnModeSemaine, que le nombre de jours posé soit 5 ou 7.
+PROCEDURE PUBLIQUE scenario_planningChangeMode_semaine_5_jours_reste_plnModeSemaine()
+	Ouvre(FEN_Planning)
+
+	PlanningChangeMode(PLN_Principal, plnModeSemaine, 5)
+	dbgVérifieEgalité(PlanningMode(PLN_Principal), plnModeSemaine, "semaine à 5 jours explicite reste plnModeSemaine (pas de constante dédiée côté Planning)")
+
+	PlanningChangeMode(PLN_Principal, plnModeSemaine, 7)
+	dbgVérifieEgalité(PlanningMode(PLN_Principal), plnModeSemaine, "semaine à 7 jours reste identiquement plnModeSemaine")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planningChangeMode_selonRdv()
+	Ouvre(FEN_Planning)
+
+	PlanningChangeMode(PLN_Principal, plnModeSelonRdv)
+	dbgVérifieEgalité(PlanningMode(PLN_Principal), plnModeSelonRdv, "plnModeSelonRdv relu tel que posé")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Forme anglaise : SchedulerChangeMode/SchedulerMode mirrorent le même
+// comportement avec les constantes préfixées schMode (divergence de préfixe
+// FR/EN assumée au canon, cf. lot 1).
+PROCEDURE PUBLIQUE scenario_schedulerChangeMode_bilingue()
+	Ouvre(FEN_PlanningEN)
+
+	SchedulerChangeMode(PLN_EN, schModeWeek)
+	dbgCheckEqual(SchedulerMode(PLN_EN), schModeWeek, "SchedulerChangeMode mirrors PlanningChangeMode")
+
+	SchedulerChangeMode(PLN_EN, schModeMonth)
+	dbgCheckEqual(SchedulerMode(PLN_EN), schModeMonth, "SchedulerMode reflects the newly set month view")
+
+	Ferme(FEN_PlanningEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Sans aucun appel à PlanningChangeMode, le champ a un mode par défaut
+// déterministe et lisible (pas de crash ni de valeur indéfinie).
+PROCEDURE PRIVÉE scenario_edge_planningMode_defaut_sans_changemode()
+	Ouvre(FEN_Planning)
+
+	dbgVérifieVrai(ErreurDétectée = Faux, "lire PlanningMode sans PlanningChangeMode préalable ne déclenche pas d'erreur")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Un nombre de jours n'a de sens que pour plnModeSemaine/plnModeNbJourPersonnalisé ;
+// le fournir avec plnModeJournée est une erreur documentée (mirror Agenda).
+PROCEDURE PRIVÉE scenario_edge_planningChangeMode_jour_avec_nombre_de_jours_erreur()
+	Ouvre(FEN_Planning)
+
+	PlanningChangeMode(PLN_Principal, plnModeJournée, 3)
+	dbgVérifieVrai(ErreurDétectée, "un nombre de jours fourni avec plnModeJournée est rejeté")
+
+	Ferme(FEN_Planning)
+FIN

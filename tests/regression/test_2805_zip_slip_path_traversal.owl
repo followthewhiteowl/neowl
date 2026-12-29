@@ -1,0 +1,151 @@
+// @sujet : zipExtraitTout écrit les entrées d'archive à un chemin construit en
+// concaténant le nom d'entrée brut à destDir, sans aucune vérification que le
+// chemin résolu reste sous destDir. Une entrée portant des composants ".."
+// (ZIP via mz_zip_reader_get_filename, TAR/TAR.GZ via TarEntry.name) permet
+// donc d'écrire hors du dossier de destination demandé par l'appelant
+// (path traversal à l'extraction, dit « zip-slip »).
+//
+// @résumé : chaque scénario construit une archive légitimement via
+// zipAjouteFichier(archive, contenu, zipEnMémoire, "<nom d'entrée>") — aucune
+// sanitisation n'existant côté écriture non plus, le nom d'entrée piégé est
+// stocké tel quel. L'archive est ensuite extraite avec zipExtraitTout vers un
+// dossier de destination imbriqué, et on vérifie qu'aucun fichier n'apparaît
+// en dehors de ce dossier.
+//
+// Hors scope : zipExtraitFichier (destination choisie explicitement par
+// l'appelant, non vulnérable).
+
+PROCEDURE avantChaqueTest()
+	ErreurRAZ()
+FIN
+
+RACINE est une chaîne = "_tmp_2805_zipslip"
+
+PROCEDURE préparerSandbox()
+	fRépertoireSupprime(RACINE, Vrai)
+	fRépertoireCrée(RACINE)
+FIN
+
+PROCEDURE nettoyerSandbox()
+	fRépertoireSupprime(RACINE, Vrai)
+FIN
+
+
+// Une entrée ZIP nommée "../../evade_zip.txt", extraite vers
+// RACINE/jail_zip/out, doit rester confinée sous ce dossier. Aujourd'hui,
+// aucune garde ne l'empêche d'atterrir deux niveaux au-dessus, dans RACINE.
+PROCEDURE PUBLIQUE scenario_zip_entree_traversal_echappe_destdir()
+	préparerSandbox()
+
+	cheminZip est une chaîne     = RACINE + "/evil.zip"
+	arch      est une zipArchive = zipCrée(cheminZip)
+	zipAjouteFichier(arch, "contenu légitime", zipEnMémoire, "ok_zip.txt")
+	zipAjouteFichier(arch, "contenu évadé", zipEnMémoire, "../../evade_zip.txt")
+	zipFerme(arch)
+
+	destDir est une chaîne     = RACINE + "/jail_zip/out"
+	lecture est une zipArchive = zipOuvre(cheminZip)
+	zipExtraitTout(lecture, destDir)
+	zipFerme(lecture)
+
+	dbgVérifieVrai(fFichierExiste(destDir + "/ok_zip.txt"), "l'entrée légitime est bien extraite sous destDir")
+	dbgVérifieFaux(fFichierExiste(RACINE + "/evade_zip.txt"), "l'entrée '../../evade_zip.txt' ne doit écrire aucun fichier en dehors de destDir")
+
+	nettoyerSandbox()
+FIN
+
+
+// Même attaque, format TAR : TarEntry.name est concaténé verbatim lui aussi.
+PROCEDURE PUBLIQUE scenario_tar_entree_traversal_echappe_destdir()
+	préparerSandbox()
+
+	cheminTar est une chaîne     = RACINE + "/evil.tar"
+	arch      est une zipArchive = zipCrée(cheminTar)
+	zipAjouteFichier(arch, "contenu légitime", zipEnMémoire, "ok_tar.txt")
+	zipAjouteFichier(arch, "contenu évadé", zipEnMémoire, "../../evade_tar.txt")
+	zipFerme(arch)
+
+	destDir est une chaîne     = RACINE + "/jail_tar/out"
+	lecture est une zipArchive = zipOuvre(cheminTar)
+	zipExtraitTout(lecture, destDir)
+	zipFerme(lecture)
+
+	dbgVérifieVrai(fFichierExiste(destDir + "/ok_tar.txt"), "l'entrée légitime est bien extraite sous destDir")
+	dbgVérifieFaux(fFichierExiste(RACINE + "/evade_tar.txt"), "l'entrée '../../evade_tar.txt' ne doit écrire aucun fichier en dehors de destDir")
+
+	nettoyerSandbox()
+FIN
+
+
+// Même attaque, format TAR.GZ (F19 cite explicitement ce format — même
+// branche d'extraction TAR que ci-dessus, mais archive compressée sur disque).
+PROCEDURE PUBLIQUE scenario_targz_entree_traversal_echappe_destdir()
+	préparerSandbox()
+
+	cheminTgz est une chaîne     = RACINE + "/evil.tar.gz"
+	arch      est une zipArchive = zipCrée(cheminTgz)
+	zipAjouteFichier(arch, "contenu légitime", zipEnMémoire, "ok_tgz.txt")
+	zipAjouteFichier(arch, "contenu évadé", zipEnMémoire, "../../evade_tgz.txt")
+	zipFerme(arch)
+
+	destDir est une chaîne     = RACINE + "/jail_tgz/out"
+	lecture est une zipArchive = zipOuvre(cheminTgz)
+	zipExtraitTout(lecture, destDir)
+	zipFerme(lecture)
+
+	dbgVérifieVrai(fFichierExiste(destDir + "/ok_tgz.txt"), "l'entrée légitime est bien extraite sous destDir")
+	dbgVérifieFaux(fFichierExiste(RACINE + "/evade_tgz.txt"), "l'entrée '../../evade_tgz.txt' ne doit écrire aucun fichier en dehors de destDir")
+
+	nettoyerSandbox()
+FIN
+
+
+// Edge case : la traversée n'est pas forcément en tête de nom. Une entrée
+// "sub/../../evade_mid.txt" normalise vers un chemin qui sort quand même de
+// destDir (un seul niveau au-dessus ici), pas seulement les ".." en préfixe.
+PROCEDURE PUBLIQUE scenario_zip_traversal_milieu_de_chemin_echappe_destdir()
+	préparerSandbox()
+
+	cheminZip est une chaîne     = RACINE + "/evil_mid.zip"
+	arch      est une zipArchive = zipCrée(cheminZip)
+	zipAjouteFichier(arch, "contenu légitime", zipEnMémoire, "ok_mid.txt")
+	zipAjouteFichier(arch, "contenu évadé", zipEnMémoire, "sub/../../evade_mid.txt")
+	zipFerme(arch)
+
+	destDir est une chaîne     = RACINE + "/jail_mid/out"
+	lecture est une zipArchive = zipOuvre(cheminZip)
+	zipExtraitTout(lecture, destDir)
+	zipFerme(lecture)
+
+	dbgVérifieVrai(fFichierExiste(destDir + "/ok_mid.txt"), "l'entrée légitime est bien extraite sous destDir")
+	dbgVérifieFaux(fFichierExiste(RACINE + "/jail_mid/evade_mid.txt"), "une traversée au milieu du nom d'entrée ne doit pas non plus écrire hors de destDir")
+
+	nettoyerSandbox()
+FIN
+
+
+// Témoin de non-régression : une archive légitime (sous-dossiers normaux,
+// nom accentué) doit continuer à s'extraire correctement sous destDir.
+PROCEDURE PUBLIQUE scenario_extraction_legitime_sans_regression()
+	préparerSandbox()
+
+	cheminZip est une chaîne     = RACINE + "/legit.zip"
+	arch      est une zipArchive = zipCrée(cheminZip)
+	zipAjouteFichier(arch, "contenu du readme", zipEnMémoire, "docs/readme.txt")
+	zipAjouteFichier(arch, "contenu accentué éàü", zipEnMémoire, "café_résumé.txt")
+	zipFerme(arch)
+
+	destDir      est une chaîne     = RACINE + "/out_legit"
+	lecture      est une zipArchive = zipOuvre(cheminZip)
+	okExtraction est un booléen     = zipExtraitTout(lecture, destDir)
+	zipFerme(lecture)
+
+	dbgVérifieVrai(okExtraction, "zipExtraitTout réussit sur une archive légitime")
+	dbgVérifieEgalité(fChargeTexte(destDir + "/docs/readme.txt"), "contenu du readme", "sous-dossier normal extrait avec le bon contenu")
+	dbgVérifieEgalité(fChargeTexte(destDir + "/café_résumé.txt"), "contenu accentué éàü", "nom de fichier accentué extrait avec le bon contenu")
+
+	nettoyerSandbox()
+FIN
+
+
+dbgBilanTest()

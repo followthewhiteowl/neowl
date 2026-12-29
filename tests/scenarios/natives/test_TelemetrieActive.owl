@@ -1,0 +1,37 @@
+// @sujet : TélémétrieActive / TélémétrieDésactive / TélémétrieEstActive
+// @résumé : Cycle de vie de la télémétrie applicative. Les trois natives forment un triptyque indissociable (démarrer / arrêter / interroger l'état) — testées ensemble, le séquencement est le comportement observable, pas chacune isolément.
+// Note granularité : exception transversale au découpage 1-native-1-fichier
+// (cf. doctrine test_writer), documentée dans le ticket d'origine.
+
+
+// Cas canonique : avant toute activation, la télémétrie est inactive.
+// TélémétrieActive() bascule l'état à Vrai. TélémétrieDésactive() le
+// ramène à Faux.
+PROCEDURE PUBLIQUE scenario_cycle_active_desactive()
+	dbgVérifieFaux(TélémétrieEstActive(), "inactive avant toute activation")
+
+	TélémétrieActive()
+	dbgVérifieVrai(TélémétrieEstActive(), "active après TélémétrieActive")
+
+	TélémétrieDésactive()
+	dbgVérifieFaux(TélémétrieEstActive(), "inactive après TélémétrieDésactive")
+FIN
+
+
+// Idempotence défensive : activer une télémétrie déjà active ne casse rien,
+// l'état reste actif.
+PROCEDURE PRIVÉE scenario_edge_active_deux_fois()
+	TélémétrieActive()
+	TélémétrieActive()
+	dbgVérifieVrai(TélémétrieEstActive(), "double activation reste active")
+	TélémétrieDésactive()
+FIN
+
+
+// Idempotence défensive : désactiver une télémétrie déjà inactive ne casse
+// rien, l'état reste inactif.
+PROCEDURE PRIVÉE scenario_edge_desactive_deux_fois()
+	TélémétrieDésactive()
+	TélémétrieDésactive()
+	dbgVérifieFaux(TélémétrieEstActive(), "double désactivation reste inactive")
+FIN

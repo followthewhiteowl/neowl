@@ -20,6 +20,17 @@
 
 #define SHA256_LEN 32
 
+/* Plafond anti-DoS sur l'iteration count PBKDF2 annonce par le serveur.
+ * Le server-first-message n'est PAS encore authentifie a ce stade (la verif
+ * de ServerSignature vient apres, dans owl_scram_verify_server_final) : un
+ * pair hostile ou un MITM pourrait annoncer un `i=` proche de INT_MAX et
+ * forcer ~2 milliards de rounds HMAC-SHA256 AVANT tout controle, saturant le
+ * CPU du client plusieurs minutes (CWE-400). 10^7 couvre tres largement les
+ * deploiements reels : RFC 7677 pose 4096 en plancher et les durcissements
+ * courants plafonnent autour de 1e5-6e5 ; au-dela, on traite comme erreur de
+ * protocole sans lancer PBKDF2. */
+#define SCRAM_MAX_ITERATIONS 10000000
+
 static void scram_err(OwlScramSha256* s, const char* fmt, ...) {
     va_list ap; va_start(ap, fmt);
     vsnprintf(s->last_error, sizeof(s->last_error), fmt, ap);
@@ -203,6 +214,11 @@ bool owl_scram_client_final(OwlScramSha256* s,
 
     if (!combined_nonce || !salt_b64 || iter <= 0) {
         scram_err(s, "server-first incomplet (r/s/i)");
+        return false;
+    }
+    if (iter > SCRAM_MAX_ITERATIONS) {
+        scram_err(s, "server iteration count %d au-dela du plafond %d (anti-DoS PBKDF2)",
+                  iter, SCRAM_MAX_ITERATIONS);
         return false;
     }
     /* Validation anti-replay : combined-nonce DOIT commencer par notre

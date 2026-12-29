@@ -476,6 +476,39 @@ static bool sans_contenu(int statut) {
 static bool ecrit_reponse_flux(OwlTcpConn* conn, const OwlHttpRep* r,
                                bool head, int timeout_ms);
 
+/* Partie COMMUNE aux 4 emetteurs de reponse : ligne de statut, Content-Type
+ * optionnel (si avec_type et type non vide), puis la boucle des en-tetes
+ * custom. Assemble dans `b` (Buf dynamique) : aucune valeur d'en-tete n'est
+ * plafonnee par un tampon de pile. Chaque caller ajoute ensuite SA queue
+ * (Content-Length / Transfer-Encoding / Connection). Retourne -1 sur OOM —
+ * le caller libere `b` et propage son propre echec. Les en-tetes custom sont
+ * deja passes par le point de controle d'insertion (pas de CR/LF). */
+static int assemble_entetes_base(const OwlHttpRep* r, bool avec_type, Buf* b) {
+    char ligne[160];
+    int statut = owl_http_rep_statut(r);
+    int n = snprintf(ligne, sizeof(ligne), "HTTP/1.1 %d %s\r\n", statut, raison(statut));
+    if (n < 0 || buf_ajoute(b, ligne, (size_t)n) != 0) return -1;
+
+    if (avec_type) {
+        const char* type = owl_http_rep_type_contenu(r);
+        if (type && type[0]) {
+            if (buf_ajoute(b, "Content-Type: ", 14) != 0) return -1;
+            if (buf_ajoute(b, type, strlen(type)) != 0) return -1;
+            if (buf_ajoute(b, "\r\n", 2) != 0) return -1;
+        }
+    }
+
+    for (size_t i = 0; i < owl_http_rep_nb_entetes(r); i++) {
+        const char* nom = owl_http_rep_entete_nom(r, i);
+        const char* val = owl_http_rep_entete_valeur(r, i);
+        if (buf_ajoute(b, nom, strlen(nom)) != 0) return -1;
+        if (buf_ajoute(b, ": ", 2) != 0) return -1;
+        if (buf_ajoute(b, val, strlen(val)) != 0) return -1;
+        if (buf_ajoute(b, "\r\n", 2) != 0) return -1;
+    }
+    return 0;
+}
+
 static bool ecrit_reponse(OwlTcpConn* conn, const OwlHttpRep* r,
                           bool head, int timeout_ms, bool garder_ouvert) {
     /* Mode C : reponse en flux -> Transfer-Encoding: chunked,
@@ -486,42 +519,36 @@ static bool ecrit_reponse(OwlTcpConn* conn, const OwlHttpRep* r,
         return ecrit_reponse_flux(conn, r, head, timeout_ms);
     }
 
-    int         statut    = owl_http_rep_statut(r);
-    const char* type      = owl_http_rep_type_contenu(r);
-    size_t      corps_len = owl_http_rep_longueur(r);
-    bool        nu        = sans_contenu(statut);
+    int    statut    = owl_http_rep_statut(r);
+    size_t corps_len = owl_http_rep_longueur(r);
+    bool   nu        = sans_contenu(statut);
 
-    char tete[2048];
-    int t = snprintf(tete, sizeof(tete), "HTTP/1.1 %d %s\r\n", statut, raison(statut));
-    if (!nu && type && type[0]) {
-        t += snprintf(tete + t, sizeof(tete) - (size_t)t, "Content-Type: %s\r\n", type);
-    }
-
-    /* En-tetes de la reponse. Ils sont deja passes par le point de
-     * controle unique a l'insertion (owl_http_rep_ajoute_entete) : aucun
-     * ne peut porter de CR/LF, donc aucune scission n'est possible ici. */
-    for (size_t i = 0; i < owl_http_rep_nb_entetes(r); i++) {
-        t += snprintf(tete + t, sizeof(tete) - (size_t)t, "%s: %s\r\n",
-                      owl_http_rep_entete_nom(r, i),
-                      owl_http_rep_entete_valeur(r, i));
-        if ((size_t)t >= sizeof(tete)) return false;
-    }
+    /* En-tetes de la reponse (ligne de statut + Content-Type + custom)
+     * assembles sans plafond de pile. Ils sont deja passes par le point de
+     * controle unique a l'insertion (owl_http_rep_ajoute_entete) : aucun ne
+     * peut porter de CR/LF, donc aucune scission n'est possible ici. */
+    Buf b = {0};
+    if (assemble_entetes_base(r, !nu, &b) != 0) { buf_libere(&b); return false; }
 
     if (!nu) {
-        t += snprintf(tete + t, sizeof(tete) - (size_t)t,
-                      "Content-Length: %lu\r\n", (unsigned long)corps_len);
+        char num[64];
+        int n = snprintf(num, sizeof(num), "Content-Length: %lu\r\n", (unsigned long)corps_len);
+        if (n < 0 || buf_ajoute(&b, num, (size_t)n) != 0) { buf_libere(&b); return false; }
     }
     /* La disposition est ANNONCEE, dans les deux sens. Un client HTTP/1.0
      * ne suppose la reutilisation que si on l'ecrit ; un client 1.1 doit
      * savoir laquelle est la derniere. Le silence se lit differemment
      * selon la version — soit une divergence d'interpretation de plus
      * entre intermediaires, et on en a assez comme ca. */
-    t += snprintf(tete + t, sizeof(tete) - (size_t)t,
-                  garder_ouvert ? "Connection: keep-alive\r\n\r\n"
-                                : "Connection: close\r\n\r\n");
-    if ((size_t)t >= sizeof(tete)) return false;
+    const char* conn_line = garder_ouvert ? "Connection: keep-alive\r\n\r\n"
+                                           : "Connection: close\r\n\r\n";
+    if (buf_ajoute(&b, conn_line, strlen(conn_line)) != 0) { buf_libere(&b); return false; }
 
-    if (owl_tcp_conn_ecrit(conn, tete, (size_t)t, timeout_ms) != OWL_TCPS_OK) return false;
+    if (owl_tcp_conn_ecrit(conn, b.d, b.len, timeout_ms) != OWL_TCPS_OK) {
+        buf_libere(&b);
+        return false;
+    }
+    buf_libere(&b);
 
     /* HEAD : memes en-tetes qu'un GET, y compris le Content-Length, mais
      * corps vide. Le cadrage reste coherent. */
@@ -563,34 +590,25 @@ static bool ecrit_reponse_flux(OwlTcpConn* conn, const OwlHttpRep* r,
         return ok;
     }
 
-    int         statut = owl_http_rep_statut(r);
-    const char* type   = owl_http_rep_type_contenu(r);
-
-    char tete[2048];
-    int t = snprintf(tete, sizeof(tete), "HTTP/1.1 %d %s\r\n", statut, raison(statut));
-    if (type && type[0]) {
-        t += snprintf(tete + t, sizeof(tete) - (size_t)t, "Content-Type: %s\r\n", type);
-    }
-    for (size_t i = 0; i < owl_http_rep_nb_entetes(r); i++) {
-        t += snprintf(tete + t, sizeof(tete) - (size_t)t, "%s: %s\r\n",
-                      owl_http_rep_entete_nom(r, i),
-                      owl_http_rep_entete_valeur(r, i));
-        if ((size_t)t >= sizeof(tete)) return false;
-    }
+    /* Ligne de statut + Content-Type + en-tetes custom, assembles sans
+     * plafond de pile (byte-identique a hfd_frame_entete, cf. plus bas). */
+    Buf b = {0};
+    if (assemble_entetes_base(r, true, &b) != 0) { buf_libere(&b); return false; }
     /* Corps de longueur inconnue -> chunked, jamais Content-Length. Un
      * flux ne se garde pas ouvert : la fin du corps n'est connue qu'au
      * dernier chunk, on annonce donc toujours la fermeture. */
-    t += snprintf(tete + t, sizeof(tete) - (size_t)t, "Transfer-Encoding: chunked\r\n");
-    t += snprintf(tete + t, sizeof(tete) - (size_t)t, "Connection: close\r\n\r\n");
-    if ((size_t)t >= sizeof(tete)) return false;
+    if (buf_ajoute(&b, "Transfer-Encoding: chunked\r\n", 28) != 0) { buf_libere(&b); return false; }
+    if (buf_ajoute(&b, "Connection: close\r\n\r\n", 21) != 0) { buf_libere(&b); return false; }
 
-    if (owl_tcp_conn_ecrit(conn, tete, (size_t)t, timeout_ms) != OWL_TCPS_OK) {
+    if (owl_tcp_conn_ecrit(conn, b.d, b.len, timeout_ms) != OWL_TCPS_OK) {
+        buf_libere(&b);
         /* En-tete non parti : stopper le producteur pour ne pas le laisser
          * pousser dans une file que plus personne ne draine. */
         OwlHttpPuits mort; mort.ecrit = puits_mort_ecrit; mort.user = NULL;
         owl_http_rep_ecrit(r, &mort);
         return false;
     }
+    buf_libere(&b);
 
     /* HEAD : memes en-tetes qu'un GET, corps vide. On ne draine pas — mais
      * il faut stopper le producteur, sinon il bloque sur la contre-pression.
@@ -693,23 +711,14 @@ static int hfd_append(HttpFluxDrain* hd, const char* data, size_t len) {
 /* En-tete de flux : byte-identique a ecrit_reponse_flux (chunked + close). */
 static int hfd_frame_entete(HttpFluxDrain* hd) {
     const OwlHttpRep* r = hd->rep;
-    int statut = owl_http_rep_statut(r);
-    const char* type = owl_http_rep_type_contenu(r);
 
-    char tete[2048];
-    int t = snprintf(tete, sizeof(tete), "HTTP/1.1 %d %s\r\n", statut, raison(statut));
-    if (type && type[0]) {
-        t += snprintf(tete + t, sizeof(tete) - (size_t)t, "Content-Type: %s\r\n", type);
-    }
-    for (size_t i = 0; i < owl_http_rep_nb_entetes(r); i++) {
-        t += snprintf(tete + t, sizeof(tete) - (size_t)t, "%s: %s\r\n",
-                      owl_http_rep_entete_nom(r, i), owl_http_rep_entete_valeur(r, i));
-        if ((size_t)t >= sizeof(tete)) return -1;
-    }
-    t += snprintf(tete + t, sizeof(tete) - (size_t)t, "Transfer-Encoding: chunked\r\n");
-    t += snprintf(tete + t, sizeof(tete) - (size_t)t, "Connection: close\r\n\r\n");
-    if ((size_t)t >= sizeof(tete)) return -1;
-    return hfd_append(hd, tete, (size_t)t);
+    Buf b = {0};
+    if (assemble_entetes_base(r, true, &b) != 0) { buf_libere(&b); return -1; }
+    if (buf_ajoute(&b, "Transfer-Encoding: chunked\r\n", 28) != 0) { buf_libere(&b); return -1; }
+    if (buf_ajoute(&b, "Connection: close\r\n\r\n", 21) != 0) { buf_libere(&b); return -1; }
+    int rc = hfd_append(hd, b.d, b.len);
+    buf_libere(&b);
+    return rc;
 }
 
 /* Avorte avant le 1er octet : 500 propre, identique a un cree_tampon(500). */
@@ -743,25 +752,17 @@ static int hfd_puits_append(void* user, const char* octets, size_t len) {
  * en une passe, puis draine par POLLOUT ; terminal_fait pose a la fin. */
 static int hfd_frame_bufferise(HttpFluxDrain* hd) {
     const OwlHttpRep* r = hd->rep;
-    int    statut = owl_http_rep_statut(r);
-    const char* type = owl_http_rep_type_contenu(r);
-    size_t len    = owl_http_rep_longueur(r);
+    size_t len = owl_http_rep_longueur(r);
 
-    char tete[2560];
-    int t = snprintf(tete, sizeof(tete), "HTTP/1.1 %d %s\r\n", statut, raison(statut));
-    if (type && type[0]) {
-        t += snprintf(tete + t, sizeof(tete) - (size_t)t, "Content-Type: %s\r\n", type);
-    }
-    for (size_t i = 0; i < owl_http_rep_nb_entetes(r); i++) {
-        t += snprintf(tete + t, sizeof(tete) - (size_t)t, "%s: %s\r\n",
-                      owl_http_rep_entete_nom(r, i), owl_http_rep_entete_valeur(r, i));
-        if ((size_t)t >= sizeof(tete)) return -1;
-    }
-    t += snprintf(tete + t, sizeof(tete) - (size_t)t,
-                  "Content-Length: %lu\r\n", (unsigned long)len);
-    t += snprintf(tete + t, sizeof(tete) - (size_t)t, "Connection: close\r\n\r\n");
-    if ((size_t)t >= sizeof(tete)) return -1;
-    if (hfd_append(hd, tete, (size_t)t) != 0) return -1;
+    Buf b = {0};
+    if (assemble_entetes_base(r, true, &b) != 0) { buf_libere(&b); return -1; }
+    char num[64];
+    int n = snprintf(num, sizeof(num), "Content-Length: %lu\r\n", (unsigned long)len);
+    if (n < 0 || buf_ajoute(&b, num, (size_t)n) != 0) { buf_libere(&b); return -1; }
+    if (buf_ajoute(&b, "Connection: close\r\n\r\n", 21) != 0) { buf_libere(&b); return -1; }
+    int rc = hfd_append(hd, b.d, b.len);
+    buf_libere(&b);
+    if (rc != 0) return -1;
 
     /* HEAD : en-tetes seuls (Content-Length reflete quand meme la taille). */
     if (!hd->head && len > 0) {
@@ -1288,6 +1289,15 @@ typedef struct {
 
     uint64_t echeance;
 
+    /* Budget DUR optionnel (0 = aucun) : borne absolue, tous phases confondues,
+     * au-dela de laquelle toute lecture bloquante est coupee (KA_CLOSE). Arme
+     * pour le service INLINE du plan de controle sur le thread reacteur
+     * mono-thread : la lecture ne doit JAMAIS y bloquer jusqu'au timeout
+     * d'en-tetes (5000 ms), sinon un pair qui trickle ses octets gele
+     * accepts/dispatch/timers de TOUTES les connexions (slowloris, F4). Le
+     * budget d'en-tetes legacy reste la cible pour le data-plane (worker). */
+    uint64_t echeance_dure;
+
     /* Resultat KA_FLUX : handoff rempli par sert_requete + conn migree. */
     FluxHandoff ho;
     OwlTcpConn  flux_conn;
@@ -1356,8 +1366,14 @@ static KaVerdict conn_ka_avance(ConnKA* k) {
     for (;;) {
         if (k->consomme >= k->dispo) {
             uint64_t maintenant = owl_tcp_server_horloge_ms();
-            if (maintenant >= k->echeance) return KA_CLOSE;
-            int restant = (int)(k->echeance - maintenant);
+            /* Budget dur (service control inline sur le reacteur, ) :
+             * on ne bloque jamais au-dela, peu importe l'echeance de phase. */
+            uint64_t echeance = k->echeance;
+            if (k->echeance_dure != 0 && k->echeance_dure < echeance) {
+                echeance = k->echeance_dure;
+            }
+            if (maintenant >= echeance) return KA_CLOSE;
+            int restant = (int)(echeance - maintenant);
 
             int n = owl_tcp_conn_lit(&k->conn, k->tampon, sizeof(k->tampon), restant);
 
@@ -1499,6 +1515,48 @@ void owl_http_serveur_boucle(OwlTcpListener* l, const OwlHttpServeurConfig* cfg)
 
 static void pool_sert_http(OwlTcpConn* conn, void* user) {
     owl_http_serveur_sert_connexion_acceptee(conn, (const OwlHttpServeurConfig*)user);
+}
+
+/* Budget DUR de lecture du service control inline sur le thread reacteur
+ * (, finding F4). Une requete plan de controle (/health, /sante,
+ * /v1/models) est servie INLINE sur le thread reacteur mono-thread (jamais sur
+ * un worker : design §8 Q1, pour ne pas etre affamee par un data-plane sature).
+ * Sans borne, la boucle de service bloque la lecture des en-tetes jusqu'au
+ * timeout_entetes_ms (5000 ms) -> un pair qui envoie la ligne de requete puis
+ * trickle gele accepts/dispatch/timers de TOUTES les connexions. Ce budget
+ * court est une borne absolue, dure, sur le temps que le reacteur consacre a
+ * UNE connexion control ; le timeout_entetes_ms reste la cible du data-plane
+ * servi sur un worker (jamais sur le reacteur). Tres superieur a une requete
+ * control complete sur loopback/datacenter (<1 ms) : ne coupe qu'un trickle. */
+#define OWL_HTTP_CONTROLE_INLINE_BUDGET_MS 250
+
+/* Service INLINE d'une requete plan de controle sur le thread reacteur
+ *. Jumelle de owl_http_serveur_sert_connexion_acceptee (mode
+ * bloquant, peut_parker=0, jamais de park ni de flux) MAIS avec deux
+ * protections propres au thread reacteur mono-thread :
+ *   1. Budget de lecture DUR (echeance_dure) : borne le temps passe bloque a
+ *      lire, finding F4.
+ *   2. Fermeture NON drainante quand aucune reponse n'a ete ecrite
+ *      (statut == 0 : lecture coupee / EOF au creux) : le drain anti-RST
+ *      (jusqu'a 500 ms, net_tcp_server.c) protege une reponse qu'on VIENT
+ *      d'ecrire -- sur le chemin slowloris on n'a rien ecrit, rien a proteger,
+ *      et drainer gelerait le reacteur (meme principe que ). Une
+ *      reponse control servie (statut != 0) garde le drain protecteur ; sur
+ *      loopback/datacenter le pair ferme aussitot (EOF immediat), le drain ne
+ *      bloque pas. */
+static void pool_sert_http_controle(OwlTcpConn* conn, void* user) {
+    const OwlHttpServeurConfig* cfg = (const OwlHttpServeurConfig*)user;
+    ConnKA k;
+    conn_ka_init(&k, conn, cfg, 0 /* bloquant : inline reacteur, jamais de park */);
+    k.echeance_dure = owl_tcp_server_horloge_ms()
+                    + (uint64_t)OWL_HTTP_CONTROLE_INLINE_BUDGET_MS;
+    (void)conn_ka_avance(&k);
+    if (k.statut == 0) {
+        owl_tcp_conn_ferme_immediat(&k.conn);
+    } else {
+        owl_tcp_conn_ferme(&k.conn);
+    }
+    conn_ka_libere_contenu(&k);
 }
 
 /* Prise en charge reacteur d'un flux (W5/W7) a partir du handoff rempli par
@@ -1686,8 +1744,10 @@ OwlTcpPool* owl_http_serveur_pool_demarre(OwlTcpListener* l,
      * , W5). Accept non borne, classification apres la ligne de
      * requete, controle servi inline, data-plane aux workers — et un flux
      * data-plane est remis au reacteur (drain POLLOUT) au lieu de retenir un
-     * worker. `pool_sert_http` reste le service inline du controle. */
-    return owl_tcp_pool_reacteur_demarre(l, &pc_local, pool_sert_http, (void*)cfg,
+     * worker. `pool_sert_http_controle` sert le controle inline avec un budget
+     * de lecture DUR court : le thread reacteur ne gele jamais sur
+     * un read control trickle. */
+    return owl_tcp_pool_reacteur_demarre(l, &pc_local, pool_sert_http_controle, (void*)cfg,
                                          reac_classe_http, NULL,
                                          pool_sert_http_reac,
                                          http_flux_drain, http_flux_detruit,

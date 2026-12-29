@@ -1,0 +1,20 @@
+// Fenêtre voisine — ressource pour test_champ_planning_style.owl.
+
+FEN_PlanningStyle est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning stylé"
+		Disposition = dispLibre
+		Largeur     = 700
+		Hauteur     = 460
+	FIN
+
+	PLN_Style est un Champ Planning
+		PROPRIETES
+			X             = 10
+			Y             = 10
+			Largeur       = 660
+			Hauteur       = 400
+			ModeAffichage = plnModeJournée
+		FIN
+	FIN
+FIN

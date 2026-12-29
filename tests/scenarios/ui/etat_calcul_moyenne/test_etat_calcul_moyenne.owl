@@ -1,0 +1,35 @@
+// @sujet : Champ calculé Moyenne — sur rupture
+// @résumé : iCalcul(calcMoyenneRupture, <champ>) renvoie la moyenne des
+// valeurs du champ imprimées dans le groupe courant (somme / compteur du
+// groupe), y compris quand le résultat n'est pas un entier.
+//
+// RED attendu avant implémentation : ni la native iCalcul ni l'énumération
+// etatCalcul n'existent, le fichier voisin ne compile pas.
+//
+// Ressource voisine : ETAT_CalculMoyenneRupture.owl.
+
+TestModeHeadless(Vrai)
+
+sSequence est une chaîne = ""
+
+PROCEDURE callback_calc(sEvenement est une chaîne)
+	SI sSequence <> "" ALORS
+		sSequence += "|"
+	FIN
+	sSequence += sEvenement
+FIN
+
+PROCEDURE PUBLIQUE scenario_moyenne_rupture_non_entiere()
+	sChemin est une chaîne = fRépertoireTemp() + "\owl_test_etat_calcul_moyenne.pdf"
+	sSequence = ""
+
+	iDestination(iPDFGénérique, sChemin)
+	iImprimeEtat(ETAT_CalculMoyenneRupture)
+	iFinImprime()
+
+	dbgVérifieEgalité(sSequence,
+	"moyenne_groupe:12.5|moyenne_groupe:2.5",
+	"La moyenne sur rupture vaut la somme du groupe divisée par son compteur (25/2=12.5 pour A, 10/4=2.5 pour B), y compris non entière")
+FIN
+
+dbgBilanTest()

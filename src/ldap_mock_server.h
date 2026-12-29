@@ -37,6 +37,24 @@ typedef struct LdapMockServer LdapMockServer;
 typedef struct {
     const char* bind_dn;        /* DN attendu pour un bind reussi (NULL => "") */
     const char* bind_password;  /* mot de passe attendu (NULL => "") */
+
+    /* diagnosticMessage renvoye dans le BindResponse d'un bind REFUSE
+     * (resultCode 49). NULL/0 => champ vide (defaut). Non copie : le buffer
+     * doit rester vivant jusqu'a ldap_mock_server_free. Permet de poser un
+     * diag serveur volumineux pour exercer le chemin de copie cote client. */
+    const unsigned char* bind_fail_diag;
+    size_t               bind_fail_diag_len;
+
+    /* Modes de recherche hostiles (tests anti-DoS, CWE-770) :
+     *  - search_flood_entries > 0 : sur un SearchRequest, emet ce nombre de
+     *    SearchResultEntry (entree "bob" dupliquee) PUIS un SearchResultDone.
+     *    Un client sans cap agrege avale tout ; un client borne coupe au cap.
+     *  - search_stall != 0 : sur un SearchRequest, n'emet RIEN (ni entree ni
+     *    Done) et laisse la connexion ouverte -> exerce le timeout de lecture
+     *    cote client. La connexion est fermee au plus tard au bout du timeout
+     *    d'I/O interne du mock (bornee, pas de blocage infini). */
+    int search_flood_entries;
+    int search_stall;
 } LdapMockConfig;
 
 /* Config neutre : creds vides (bind anonyme accepte). */

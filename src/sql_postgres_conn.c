@@ -62,6 +62,10 @@ bool owl_postgres_send(OwlPostgresConn* c, const OwlBeBuffer* out) {
     return true;
 }
 
+bool owl_postgres_msg_len_valid(uint32_t total_len) {
+    return total_len >= 4 && total_len <= OWL_POSTGRES_MAX_MSG_LEN;
+}
+
 bool owl_postgres_recv_msg(OwlPostgresConn* c,
                       char* out_type,
                       uint8_t** out_payload,
@@ -75,8 +79,13 @@ bool owl_postgres_recv_msg(OwlPostgresConn* c,
     char type = (char)hdr[0];
     uint32_t total_len = ((uint32_t)hdr[1] << 24) | ((uint32_t)hdr[2] << 16)
                        | ((uint32_t)hdr[3] <<  8) |  (uint32_t)hdr[4];
-    if (total_len < 4) {
-        pg_err(c, "recv length invalide : %u", total_len);
+    /* Borne AVANT le malloc : total_len est pilote par le serveur. Un
+     * minimum de 4 (le header doit couvrir ses propres octets de length)
+     * ET un plafond protocolaire, sinon un serveur hostile annoncant
+     * ~4 Go declenche une allocation multi-Go (CWE-789). */
+    if (!owl_postgres_msg_len_valid(total_len)) {
+        pg_err(c, "recv length hors bornes : %u (max %u)",
+               total_len, OWL_POSTGRES_MAX_MSG_LEN);
         return false;
     }
     uint32_t payload_len = total_len - 4;
@@ -193,16 +202,19 @@ static bool compute_md5_password(const char* user, const char* password,
  * Le payload de AuthenticationSASL contient la liste des mechanisms
  * supportes (sequence de cstrings, terminee par '\0' suplementaire).
  * On verifie que "SCRAM-SHA-256" est present. */
-static bool sasl_supports_scram_sha256(const uint8_t* mechs, uint32_t mechs_len) {
-    /* Parcourt les cstrings. */
+bool sasl_supports_scram_sha256(const uint8_t* mechs, uint32_t mechs_len) {
+    /* Parcourt les cstrings. Le payload est alloue a exactement mechs_len
+     * octets et pilote par le serveur : on borne tout acces a
+     * [mechs, mechs+mechs_len). On localise le NUL de chaque mechanism via
+     * memchr AVANT tout strcmp/strlen ; l'absence de terminateur dans la
+     * longueur declaree est une liste malformee -> rejet (CWE-125). */
     uint32_t i = 0;
     while (i < mechs_len) {
+        const uint8_t* nul = (const uint8_t*)memchr(mechs + i, 0, mechs_len - i);
+        if (!nul) return false;  /* pas de terminateur : liste malformee */
         const char* m = (const char*)(mechs + i);
-        if (*m == '\0') break;  /* terminator */
         if (strcmp(m, "SCRAM-SHA-256") == 0) return true;
-        size_t l = strlen(m);
-        if (i + l + 1 > mechs_len) break;
-        i += (uint32_t)l + 1;
+        i = (uint32_t)(nul - mechs) + 1;  /* apres le '\0' */
     }
     return false;
 }
@@ -216,6 +228,12 @@ static bool conn_run_auth_and_ready(OwlPostgresConn* c,
                                      const char* password) {
     OwlScramSha256 scram;
     bool scram_started = false;
+    /* Auth mutuelle SCRAM (RFC 5802) : une fois SCRAM engage, on ne peut
+     * accepter AuthenticationOk / ReadyForQuery que si la server-signature
+     * recue en AuthenticationSASLFinal a ete verifiee. Sans ce verrou, un
+     * serveur rogue/MITM saute SASLFinal et est accepte sans prouver le
+     * mot de passe. */
+    bool scram_verified = false;
 
     while (1) {
         char type;
@@ -230,6 +248,11 @@ static bool conn_run_auth_and_ready(OwlPostgresConn* c,
             switch (code) {
                 case POSTGRES_AUTH_OK:
                     free(payload);
+                    if (scram_started && !scram_verified) {
+                        pg_err(c, "auth SCRAM: AuthenticationOk recu sans "
+                                  "AuthenticationSASLFinal verifie (serveur non authentifie)");
+                        return false;
+                    }
                     /* On attend les ParameterStatus / BackendKeyData /
                      * ReadyForQuery dans les iterations suivantes. */
                     break;
@@ -347,6 +370,7 @@ static bool conn_run_auth_and_ready(OwlPostgresConn* c,
                                owl_scram_last_error(&scram));
                         return false;
                     }
+                    scram_verified = true;
                     /* Pas de send : le serveur va envoyer AuthOK ensuite. */
                     break;
                 }
@@ -378,6 +402,13 @@ static bool conn_run_auth_and_ready(OwlPostgresConn* c,
 
         if (type == POSTGRES_MSG_READY) {
             free(payload);
+            if (scram_started && !scram_verified) {
+                /* Defense en profondeur : serveur qui saute aussi AuthOk
+                 * et file droit sur ReadyForQuery. */
+                pg_err(c, "auth SCRAM: ReadyForQuery recu sans "
+                          "AuthenticationSASLFinal verifie (serveur non authentifie)");
+                return false;
+            }
             return true;  /* connection prete pour queries */
         }
 
@@ -427,7 +458,10 @@ bool owl_postgres_conn_open(OwlPostgresConn* c,
     /* SSL upgrade si demande (tout mode autre que DESACTIVE). */
     if (tls_mode != OWL_SQL_TLS_DESACTIVE) {
         if (!conn_ssl_negotiate(c, host, tls_mode, extra_ca_path)) {
-            owl_tcp_close(&c->tls.tcp);
+            /* owl_tls_close (pas owl_tcp_close) : seule routine qui libere
+             * l'etat mbedTLS alloue par un handshake rate (ssl/config/CA).
+             * Safe meme si le handshake n'a jamais abouti. */
+            owl_tls_close(&c->tls);
             return false;
         }
         /* Apres ce point c->use_tls == true ; toute communication

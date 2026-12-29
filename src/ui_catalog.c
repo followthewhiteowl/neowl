@@ -1759,6 +1759,101 @@ static const OwlControlPropDef PROPS_AGENDA_FIELD[] = {
     NOTE_PROP,
 };
 
+/* Champ Planning — planning multi-ressources (cousin de l'Agenda). Lot 1 :
+ * props de base seulement. Le modele (ressources ordonnees + rendez-vous
+ * rattaches par RendezVous..Ressource) se peuple par les natives Planning*,
+ * pas par une propriete declarative. Le style typé arrive à un lot ulterieur. */
+static const OwlControlPropDef PROPS_PLANNING_FIELD[] = {
+    { "X",              NULL, "X",              OWL_PROP_TYPE_INT,      NULL,
+      "Position X en pixels.", "X position in pixels.", NULL DFT_AUTO },
+    { "Y",              NULL, "Y",              OWL_PROP_TYPE_INT,      NULL,
+      "Position Y en pixels.", "Y position in pixels.", NULL DFT_AUTO },
+    { "Largeur",        NULL, "Width",          OWL_PROP_TYPE_INT,      NULL,
+      "Largeur en pixels.", "Width in pixels.", NULL DFT_INT(560) },
+    { "Hauteur",        NULL, "Height",         OWL_PROP_TYPE_INT,      NULL,
+      "Hauteur en pixels.", "Height in pixels.", NULL DFT_INT(360) },
+    { "Visible",        NULL, "Visible",        OWL_PROP_TYPE_BOOL,     NULL,
+      "Champ affiche.", "Control visible.", NULL DFT_BOOL(1) },
+    { "Gris\xc3\xa9",   "Grise", "Grayed",    OWL_PROP_TYPE_BOOL,     NULL,
+      "Champ desactive.", "Control grayed out.", NULL DFT_BOOL(0) },
+    { "Etat",           NULL, "State",          OWL_PROP_TYPE_ENUM,     "etat",
+      "Etat unifie.", "Unified state.", NULL DFT_ENUM("Actif") },
+    { "Bulle",          NULL, "Tooltip",        OWL_PROP_TYPE_MULTILINGUE, NULL,
+      "Texte d'info-bulle. Accepte une chaine simple (coerce auto) ou un litteral inline multilingue {langueXxx: \"...\"}.",
+      "Tooltip text. Accepts a plain string (auto-coerced) or an inline multilingual literal {langueXxx: \"...\"}.", NULL DFT_NULL },
+    { "CouleurFond",    NULL, "BackgroundColor", OWL_PROP_TYPE_COLOR,   NULL,
+      "Couleur de fond du champ.", "Field background color.", NULL DFT_NULL },
+    { "Cadre",          NULL, "Border",         OWL_PROP_TYPE_OBJECT,   NULL,
+      "Descripteur de cadre compose.", "Composite border descriptor.", "Cadre" DFT_NULL },
+    { "Opacit\xc3\xa9", "Opacite", "Opacity",   OWL_PROP_TYPE_INT,      NULL,
+      "Opacite 0..100.", "Opacity 0..100.", NULL DFT_INT(100) },
+    { "Altitude",       NULL, "Altitude",       OWL_PROP_TYPE_INT,  NULL,
+      "Z-order intra-fenetre.", "Intra-window z-order.", NULL DFT_NULL },
+    { "CurseurSouris",  NULL, "MouseCursor",    OWL_PROP_TYPE_ENUM, "curseurs",
+      "Forme du curseur de survol.", "Hover cursor shape.", NULL DFT_NULL },
+    /* Mode de vue : plage temporelle affichee (journee/semaine/mois/...). Prop
+     * de base declarative, validee compile-time contre l'enum
+     * modeAffichagePlanning. Le rendu effectif de la vue arrive a un lot
+     * ulterieur (coquille vide au lot 1) ; defaut = vue semaine. */
+    { "ModeAffichage",  NULL, "DisplayMode",    OWL_PROP_TYPE_ENUM, "modeAffichagePlanning",
+      "Plage temporelle affichee : plnModeJournee, plnModeSemaine, plnModeMois, "
+      "plnModeNbJourPersonnalise ou plnModeSelonRdv.",
+      "Displayed time range: plnModeJournee, plnModeSemaine, plnModeMois, "
+      "plnModeNbJourPersonnalise or plnModeSelonRdv.",
+      NULL DFT_ENUM("plnModeSemaine") },
+    /* Premier jour affiche a gauche de la grille en vue Semaine : valeur
+     * jourSemaine (jourDimanche..jourSamedi), honoree par firstDay(). Defaut
+     * jourLundi (grille calee au lundi), i18n possible (debut dimanche). Memes
+     * forme et enum que le Champ Agenda (Num1erJourDeLaSemaine). */
+    { "Num1erJourDeLaSemaine", NULL, "Num1stDayOfTheWeek", OWL_PROP_TYPE_ENUM,
+                                                "jourSemaine",
+      "Premier jour de semaine affiche a gauche de la grille (vue Semaine) : "
+      "valeur jourSemaine (jourDimanche..jourSamedi) ou l'entier equivalent 0 "
+      "(dimanche) a 6 (samedi). Defaut lundi.",
+      "First day of week shown on the left of the grid (Week view): a "
+      "jourSemaine value (weekdaySunday..weekdaySaturday) or the equivalent "
+      "integer 0 (Sunday) to 6 (Saturday). Default Monday.",
+      NULL DFT_ENUM("jourLundi") },
+    /* Granularite d'aimantation des rendez-vous, scindee en deux pas
+     * independants (mirror Champ Agenda). GranulariteDeplacement aimante le DEBUT
+     * (creation / glisser-deplacer) : les rendez-vous commencent sur un multiple
+     * de cette valeur. GranulariteDuree aimante la DUREE (redimensionnement) :
+     * la duree est un multiple de cette valeur. Minutes, defaut 15 pour chacune.
+     * Lues au montage par planning_initial_sync et poussees au widget. */
+    { "Granularit\xc3\xa9""D\xc3\xa9placement", "GranulariteDeplacement", "GranularityMovement",
+                                                OWL_PROP_TYPE_INT, NULL,
+      "Pas d'aimantation (en minutes) du debut des rendez-vous lors de la creation "
+      "et du deplacement : un rendez-vous commence sur un multiple de cette valeur. "
+      "Defaut 15.",
+      "Snap step (in minutes) for the start of appointments on creation and move: "
+      "an appointment begins on a multiple of this value. Default 15.",
+      NULL DFT_INT(15) },
+    { "Granularit\xc3\xa9""Dur\xc3\xa9""e", "GranulariteDuree", "GranularityDuration",
+                                                OWL_PROP_TYPE_INT, NULL,
+      "Pas d'aimantation (en minutes) de la duree des rendez-vous lors du "
+      "redimensionnement : la duree est un multiple de cette valeur. Defaut 15.",
+      "Snap step (in minutes) for the duration of appointments on resize: the "
+      "duration is a multiple of this value. Default 15.",
+      NULL DFT_INT(15) },
+    /*  — style typé du Champ Planning (stylePlanning). Struct de trois
+     * sous-elements : Grille (bande horaire, bornes de la plage ouvrable DébutPlage/
+     * FinPlage), Entête (colonnes-jours) et Carte (rendez-vous). La cascade
+     * `PLN..Style..SousElement..Prop` est validee compile-time contre les champs de
+     * stylePlanning (mecanisme OBJECT prop) ; le seed generique stocke l'instance et
+     * la plage ouvrable en est lue (planning_resolve_working_hours). */
+    { "Style",          NULL, "Style",          OWL_PROP_TYPE_OBJECT,   NULL,
+      "Descripteur de style typé du champ (stylePlanning). Sous-elements : "
+      "Grille, Entête, Carte.",
+      "Typed style descriptor of the field (schedulerStyle). Sub-elements: "
+      "Grid, Header, Card.",
+      "stylePlanning" DFT_NULL },
+    FONT_PROPS,
+    LAYOUT_CHILD_PROPS,
+    GROUPE_PROP,
+    PLAN_PROP,
+    NOTE_PROP,
+};
+
 /* Champ Arbre — vue hierarchique mono-colonne. Props de base uniquement : le
  * contenu arborescent se peuple par les natives Arbre* (ArbreAjoute...), pas par
  * une propriete declarative. */
@@ -2564,6 +2659,10 @@ const OwlControlPropDef* owl_control_catalog_find(OwlControlKind kind,
             return find_in(PROPS_AGENDA_FIELD,
                            sizeof(PROPS_AGENDA_FIELD)/sizeof(PROPS_AGENDA_FIELD[0]),
                            prop_name);
+        case OWL_CONTROL_PLANNING:
+            return find_in(PROPS_PLANNING_FIELD,
+                           sizeof(PROPS_PLANNING_FIELD)/sizeof(PROPS_PLANNING_FIELD[0]),
+                           prop_name);
         case OWL_CONTROL_WINDOW:
             /* Pour la fenetre, utiliser owl_window_catalog_find directement. */
             return find_in(PROPS_WINDOW,
@@ -3167,6 +3266,26 @@ static const OwlEnum E_ModeAffichageAgenda = {
     .values=E_ModeAffichageAgenda_values, .combinable=false
 };
 
+/* modeAffichagePlanning — plage temporelle affichee par un Champ Planning (vue
+ * journee / semaine / mois / nombre de jours personnalise / selon les rendez-
+ * vous). Mutuellement exclusif. Formes FR plnMode* / EN schMode* (divergence de
+ * prefixe FR/EN, refletee telle quelle). Nom d'enum = convention OWL (mirror de
+ * l'enum modeAffichageAgenda), pas une valeur canon externe. */
+static const char* const E_ModeAffichagePlanning_values[] = {
+    "plnModeJourn\xc3\xa9""e", "plnModeSemaine", "plnModeMois",
+    "plnModeNbJourPersonnalis\xc3\xa9", "plnModeSelonRdv", NULL
+};
+static const OwlEnum E_ModeAffichagePlanning = {
+    .name="modeAffichagePlanning", .nameAscii="modeAffichagePlanning",
+    .nameEN="displayModeScheduler", .category="UI",
+    .descFR="Plage temporelle affichee par un Champ Planning : journee, semaine, "
+            "mois, nombre de jours personnalise, ou plage calee sur les "
+            "rendez-vous presents.",
+    .descEN="Time range shown by a Scheduler field: day, week, month, a custom "
+            "number of days, or a range fitted to the appointments present.",
+    .values=E_ModeAffichagePlanning_values, .combinable=false
+};
+
 /* jourSemaine — jour de la semaine, 1er jour affiche d'un Champ Calendrier.
  * Les sept valeurs valent exactement 0 (dimanche) a 6 (samedi) : l'entier est
  * la semantique, pas un sentinel arbitraire. Formes EN weekday* (weekdaySunday
@@ -3487,6 +3606,22 @@ const OwlEnum E_EtatOrient = {
     .descFR="Orientation de l'État (Portrait par defaut, Paysage).",
     .descEN="Report orientation (Portrait by default, Landscape).",
     .values=E_EtatOrient_values, .combinable=false
+};
+
+/*  — champs calcules d'Etat : 1er argument de iCalcul. Chaque membre
+ * porte l'operation (Somme/Compteur/Moyenne) ET la portee (Rupture : remise a
+ * zero a chaque rupture ; Totale/Total : cumul sur tout le document). Formes EN
+ * confirmees. */
+static const char* const E_EtatCalcul_values[] = {
+    "calcSommeRupture", "calcSommeTotale",
+    "calcCompteurRupture", "calcCompteurTotal",
+    "calcMoyenneRupture", "calcMoyenneTotale", NULL
+};
+const OwlEnum E_EtatCalcul = {
+    .name="etatCalcul", .nameAscii="etatCalcul", .nameEN="reportCalc", .category="Etats",
+    .descFR="Agregat d'un champ calcule d'Etat : Somme, Compteur ou Moyenne, en portee Rupture (remis a zero a chaque rupture) ou Totale (cumul sur tout le document).",
+    .descEN="Report calculated-field aggregate: Sum, Count or Average, scoped to a break (reset on each break) or to the whole document.",
+    .values=E_EtatCalcul_values, .combinable=false
 };
 
 /* TableActiveFiltre type (canon 1000017149). */
@@ -3844,6 +3979,52 @@ static const OwlConstDef UI_CONSTS[] = {
          "Modificateur combinable : les coordonnees fournies sont relatives a l'ecran (et non au champ). Ne s'utilise pas seul.",
          "Combinable modifier: the given coordinates are relative to the screen (not to the field). Cannot be used on its own.", "oriScreenOrigin"),
 
+    /* modeAffichagePlanning — Champ Planning. Formes FR plnMode* / EN schMode*
+     * (prefixe divergent du canon, reflete tel quel). Valeurs sentinel-zone. */
+    C_UI_EN("plnModeJourn\xc3\xa9""e",            OWL_PLN_MODE_JOURNEE,
+         "Affiche le planning sur une journee.",
+         "Shows the scheduler on a single day.", "schModeDay"),
+    C_UI_EN("plnModeSemaine",                 OWL_PLN_MODE_SEMAINE,
+         "Affiche le planning sur une semaine.",
+         "Shows the scheduler on a week.", "schModeWeek"),
+    C_UI_EN("plnModeMois",                    OWL_PLN_MODE_MOIS,
+         "Affiche le planning sur un mois.",
+         "Shows the scheduler on a month.", "schModeMonth"),
+    C_UI_EN("plnModeNbJourPersonnalis\xc3\xa9", OWL_PLN_MODE_NB_JOUR_PERSO,
+         "Affiche le planning sur le nombre de jours indique.",
+         "Shows the scheduler on the given number of days.", "schModeCustomNbDay"),
+    C_UI_EN("plnModeSelonRdv",                OWL_PLN_MODE_SELON_RDV,
+         "Affiche le planning sur la plage calee sur les rendez-vous presents.",
+         "Shows the scheduler on the range fitted to the appointments present.", "schModeAccordingApt"),
+
+    /* pln* — type d'information rendu par PlanningInfoXY(champ, <type>, X, Y).
+     * Formes FR pln* / EN sch* (prefixe divergent du canon, reflete tel quel).
+     * plnRessource est propre au Planning (axe ressource vertical, absent de
+     * l'Agenda). plnOrigineEcran est un modificateur combinable (par addition) :
+     * il ne s'emploie pas seul, il bascule le repere des coordonnees vers
+     * l'ecran. */
+    C_UI_EN("plnDateHeure",   OWL_PLN_INFO_DATEHEURE,
+         "Date-heure correspondant a la position fournie (chaine vide si aucune).",
+         "Date-time matching the given position (empty string if none).", "schDateTime"),
+    C_UI_EN("plnRendezVous",  OWL_PLN_INFO_RENDEZVOUS,
+         "Indice du rendez-vous a la position fournie (-1 si aucun).",
+         "Index of the appointment at the given position (-1 if none).", "schAppointment"),
+    C_UI_EN("plnRessource",   OWL_PLN_INFO_RESSOURCE,
+         "Nom de la ressource de la ligne a la position fournie (chaine vide si aucune).",
+         "Name of the resource of the row at the given position (empty string if none).", "schResource"),
+    C_UI_EN("plnOrigine\xc3\x89""cran", OWL_PLN_INFO_ORIGINE_ECRAN,
+         "Modificateur combinable : les coordonnees fournies sont relatives a l'ecran (et non au champ). Ne s'utilise pas seul.",
+         "Combinable modifier: the given coordinates are relative to the screen (not to the field). Cannot be used on its own.", "schScreenOrigin"),
+
+    /* pln* — borne lue par PlanningPlageSelectionnee(champ [, <borne>]). Formes
+     * FR pln* / EN sch* (prefixe divergent du canon, reflete tel quel). */
+    C_UI_EN("plnDateD\xc3\xa9""but", OWL_PLN_POS_DEBUT,
+         "Date-heure de debut de la plage horaire selectionnee (valeur par defaut).",
+         "Start date-time of the selected time range (default value).", "schStartDate"),
+    C_UI_EN("plnDateFin",     OWL_PLN_POS_FIN,
+         "Date-heure de fin de la plage horaire selectionnee.",
+         "End date-time of the selected time range.", "schEndDate"),
+
     /* jourSemaine — Champ Calendrier. Les valeurs sont les numeros de jour
      * canoniques 0 (dimanche) .. 6 (samedi) ; le test de convergence avec
      * l'entier impose ces valeurs exactes. */
@@ -4091,6 +4272,15 @@ static const OwlConstDef UI_CONSTS[] = {
     /* DSL Etat V2 — orientation (propriete Etat..Orientation). */
     C_UI_EN("orientPortrait", OWL_ETAT_ORIENT_PORTRAIT, "Orientation portrait (defaut).", "Portrait orientation (default).", "orientPortrait"),
     C_UI_EN("orientPaysage",  OWL_ETAT_ORIENT_PAYSAGE,  "Orientation paysage.",            "Landscape orientation.", "orientLandscape"),
+
+    /*  — champs calcules d'Etat (enum etatCalcul, 1er arg de iCalcul).
+     * Formes EN confirmees. */
+    C_UI_EN("calcSommeRupture",    OWL_ETAT_CALCUL_SOMME_RUPTURE,    "Somme du champ sur la rupture courante (remise a zero a chaque rupture).", "Sum of the field over the current break (reset on each break).", "calcSumBreak"),
+    C_UI_EN("calcSommeTotale",     OWL_ETAT_CALCUL_SOMME_TOTALE,     "Somme du champ sur tout le document (jamais remise a zero).", "Sum of the field over the whole document (never reset).", "calcSumTotal"),
+    C_UI_EN("calcCompteurRupture", OWL_ETAT_CALCUL_COMPTEUR_RUPTURE, "Nombre de Corps imprimes dans la rupture courante (remis a zero a chaque rupture).", "Number of body rows printed in the current break (reset on each break).", "calcCountBreak"),
+    C_UI_EN("calcCompteurTotal",   OWL_ETAT_CALCUL_COMPTEUR_TOTAL,   "Nombre de Corps imprimes sur tout le document.", "Number of body rows printed over the whole document.", "calcCountTotal"),
+    C_UI_EN("calcMoyenneRupture",  OWL_ETAT_CALCUL_MOYENNE_RUPTURE,  "Moyenne du champ sur la rupture courante (somme / compteur du groupe).", "Average of the field over the current break (group sum / count).", "calcAverageBreak"),
+    C_UI_EN("calcMoyenneTotale",   OWL_ETAT_CALCUL_MOYENNE_TOTALE,   "Moyenne du champ sur tout le document (somme / compteur total).", "Average of the field over the whole document (total sum / count).", "calcAverageTotal"),
 
     /* TableActiveFiltre — type de filtre (canon 1000017149). */
     C_UI_EN("filtreContient",         OWL_FILTRE_CONTIENT,        "Lignes dont la valeur contient le pattern.",       "Rows where value contains the pattern.", "filterContains"),
@@ -4388,9 +4578,9 @@ void stdlib_ui_catalog_init(void) {
         &E_ColTypes, &E_OrientationsTable, &E_EtatsTableInitial, &E_ModeLoupe,
         &E_ToInfo, &E_TsInfo, &E_TiXY, &E_tdOperation, &E_tdCibleRelative,
         &E_TaInfo, &E_FiltreType, &E_SelMode,
-        &E_ZrSens, &E_ModeAffichageKanban, &E_ModeAffichageAgenda, &E_JourSemaine, &E_ActionSouris, &E_PoliceEtirement,
+        &E_ZrSens, &E_ModeAffichageKanban, &E_ModeAffichageAgenda, &E_ModeAffichagePlanning, &E_JourSemaine, &E_ActionSouris, &E_PoliceEtirement,
         &E_IDest, &E_IZoom, &E_IStyle, &E_IFamily, &E_ITrait, &E_IBrosse, &E_IBord, &E_IAlign, &E_IEchelle, &E_IInfoImpr,
-        &E_EtatFormat, &E_EtatOrient,
+        &E_EtatFormat, &E_EtatOrient, &E_EtatCalcul,
         &E_pdfProtection,
         &E_EvtWidget,
     };
@@ -4459,6 +4649,8 @@ void stdlib_ui_catalog_init(void) {
         (int)(sizeof(PROPS_CALENDRIER_FIELD)/sizeof(PROPS_CALENDRIER_FIELD[0])));
     register_dsl_props_table("Agenda",   PROPS_AGENDA_FIELD,
         (int)(sizeof(PROPS_AGENDA_FIELD)/sizeof(PROPS_AGENDA_FIELD[0])));
+    register_dsl_props_table("Planning", PROPS_PLANNING_FIELD,
+        (int)(sizeof(PROPS_PLANNING_FIELD)/sizeof(PROPS_PLANNING_FIELD[0])));
     /* Cle = forme ascii canon du kind colonne (owl_control_kind_name) ; la
      * colonne n'est pas un bloc DSL, mais l'index plat la rend visible du LSP
      * et du doc (precedent CelluleTable / LibelleEtat). */

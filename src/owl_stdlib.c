@@ -106,6 +106,7 @@ void stdlib_init(void) {
     stdlib_ini_init();          /*  : fichiers .ini section-conscients (INILit / INIEcrit) */
     stdlib_registry_init();     /*  : base de registre Windows (RegistreLit / RegistreEcrit / ...) */
     stdlib_runtime_init();      /* OwlInfoLibrairies — manifest des libs embarquees */
+    stdlib_telemetrie_init();   /*  : surface langage telemetrie (type TélémétrieParamètres + enum Capture + natives Télémétrie*) */
     stdlib_ui_catalog_init();   /* Phase D : enums + constantes UI (TBValider, ...) */
 #ifdef OWL_HAS_GUI
     stdlib_ui_impls_wire();     /* remplit DEFS[].impl UI AVANT register -> chemin GUI normal */

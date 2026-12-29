@@ -116,8 +116,12 @@ static bool conn_recv_exact(OwlMssqlConn* c, uint8_t* buf, size_t len) {
 static bool send_message(OwlMssqlConn* c, uint8_t type,
                           const uint8_t* msg, size_t len) {
     OwlTdsPacketSender s;
-    uint16_t max_payload = (uint16_t)(c->packet_size - TDS_HEADER_SIZE);
-    if (c->packet_size == 0) max_payload = TDS_DEFAULT_PKT_SIZE - TDS_HEADER_SIZE;
+    /* Defense en profondeur : revalide la taille effective avant de calculer
+     * max_payload. Garantit max_payload > 0 quelle que soit la valeur portee
+     * par c->packet_size (l'adoption est deja durcie, ceci ferme le dernier
+     * chemin vers une progression nulle de la boucle d'envoi, CWE-835). */
+    uint32_t eff_size = owl_mssql_login_validate_packet_size(c->packet_size);
+    uint16_t max_payload = (uint16_t)(eff_size - TDS_HEADER_SIZE);
     owl_tds_packet_sender_init(&s, type, max_payload);
 
     size_t pkt_cap = TDS_HEADER_SIZE + max_payload;
@@ -158,6 +162,11 @@ static bool recv_message(OwlMssqlConn* c,
     }
 
     bool ok = true;
+    /* Boucle bornee : le reassembler applique des plafonds anti-DoS (octets
+     * totaux + nb de paquets, cf. TDS_REASM_MAX_*) et traite un echec
+     * d'allocation comme une erreur dure. Un serveur qui stream des paquets
+     * sans jamais poser EOM fait echouer push -> on sort proprement, pas de
+     * croissance memoire non bornee ni de boucle infinie. */
     while (!rea.complete) {
         if (!conn_recv_exact(c, scratch, TDS_HEADER_SIZE)) {
             ok = false; break;
@@ -230,14 +239,20 @@ static bool perform_tls_handshake(OwlMssqlConn* c, const char* host, int tls_mod
         return false;
     }
 
+    /* Suivi des ressources montees : sur tout echec apres ce point, on
+     * libere INCONDITIONNELLEMENT (le cleanup de owl_mssql_conn_close est
+     * gate derriere tls_active, jamais pose en cas d'echec de handshake —
+     * d'ou la fuite CWE-401 si on sort par un simple return). */
+    bool ssl_inited = false, bio_inited = false, ca_inited = false;
     mbedtls_ssl_init(&c->ssl);
     mbedtls_ssl_config_init(&c->ssl_conf);
+    ssl_inited = true;
 
     int rc = mbedtls_ssl_config_defaults(&c->ssl_conf,
                                            MBEDTLS_SSL_IS_CLIENT,
                                            MBEDTLS_SSL_TRANSPORT_STREAM,
                                            MBEDTLS_SSL_PRESET_DEFAULT);
-    if (rc != 0) { conn_err_mbed(c, rc, "ssl_config_defaults"); return false; }
+    if (rc != 0) { conn_err_mbed(c, rc, "ssl_config_defaults"); goto fail; }
 
     /* Verification : selon mode. ACCEPTE_TOUT = on whitelist tout.
      * VERIFIE_CA / VERIFIE_COMPLET utilisent le CA bundle. La verification
@@ -254,10 +269,11 @@ static bool perform_tls_handshake(OwlMssqlConn* c, const char* host, int tls_mod
     mbedtls_x509_crt* chain_to_use = (mbedtls_x509_crt*)cacert;
     if (extra_ca_path && extra_ca_path[0] != '\0') {
         mbedtls_x509_crt_init(&c->extra_ca);
+        ca_inited = true;
         int parse_rc = mbedtls_x509_crt_parse_file(&c->extra_ca, extra_ca_path);
         if (parse_rc < 0) {
             conn_err_mbed(c, parse_rc, "CertificatCA: parse PEM echec");
-            return false;
+            goto fail;
         }
         c->extra_ca_loaded = true;
         chain_to_use = &c->extra_ca;
@@ -286,17 +302,18 @@ static bool perform_tls_handshake(OwlMssqlConn* c, const char* host, int tls_mod
                           (mbedtls_ctr_drbg_context*)drbg);
 
     rc = mbedtls_ssl_setup(&c->ssl, &c->ssl_conf);
-    if (rc != 0) { conn_err_mbed(c, rc, "ssl_setup"); return false; }
+    if (rc != 0) { conn_err_mbed(c, rc, "ssl_setup"); goto fail; }
 
     if (tls_mode == OWL_SQL_TLS_VERIFIE_COMPLET) {
         rc = mbedtls_ssl_set_hostname(&c->ssl, host);
-        if (rc != 0) { conn_err_mbed(c, rc, "ssl_set_hostname"); return false; }
+        if (rc != 0) { conn_err_mbed(c, rc, "ssl_set_hostname"); goto fail; }
     }
 
     /* BIO : wrap=true au depart (handshake en TDS 0x12). */
     owl_tds_tls_bio_init(&c->bio,
                           conn_tcp_send_cb, conn_tcp_recv_cb,
                           &c->tcp, 16384);
+    bio_inited = true;
     mbedtls_ssl_set_bio(&c->ssl, &c->bio,
                          owl_tds_tls_bio_send, owl_tds_tls_bio_recv, NULL);
 
@@ -323,7 +340,7 @@ static bool perform_tls_handshake(OwlMssqlConn* c, const char* host, int tls_mod
             } else {
                 conn_err_mbed(c, rc, "ssl_handshake");
             }
-            return false;
+            goto fail;
         }
     }
 
@@ -332,6 +349,22 @@ static bool perform_tls_handshake(OwlMssqlConn* c, const char* host, int tls_mod
     owl_tds_tls_bio_set_wrap(&c->bio, false);
     c->tls_active = true;
     return true;
+
+fail:
+    /* Teardown inconditionnel du chemin d'echec : libere exactement ce qui
+     * a ete monte (owl_mssql_conn_close ne le fera pas, tls_active reste
+     * faux). extra_ca_loaded remis a faux pour eviter un double-free si
+     * conn_close est appele ensuite. */
+    if (bio_inited) owl_tds_tls_bio_free(&c->bio);
+    if (ca_inited) {
+        mbedtls_x509_crt_free(&c->extra_ca);
+        c->extra_ca_loaded = false;
+    }
+    if (ssl_inited) {
+        mbedtls_ssl_free(&c->ssl);
+        mbedtls_ssl_config_free(&c->ssl_conf);
+    }
+    return false;
 }
 
 /* ================================================================
@@ -520,7 +553,10 @@ bool owl_mssql_conn_open(OwlMssqlConn* c,
         c->server_version_minor = lr.server_version_minor;
         c->server_version_build = lr.server_version_build;
         if (lr.packet_size_changed) {
-            c->packet_size = lr.negotiated_packet_size;
+            /* Durcissement : un packet size negocie hors plage TDS [512,32767]
+             * (dont 8 == header) est ramene au defaut, sinon max_payload nul
+             * -> boucle d'emission non-terminante (CWE-835). */
+            c->packet_size = owl_mssql_login_validate_packet_size(lr.negotiated_packet_size);
         }
     }
 

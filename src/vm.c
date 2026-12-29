@@ -20,6 +20,7 @@
 #include "ui_catalog.h" /*  : owl_control_catalog_find pour broadcast Groupe */
 #include "etat_decl.h" /* vm_find_widget_info_by_name lookup dans Etats */
 #include "formatter_canon.h" /* pose le provider de canon du formatter post-stdlib_init */
+#include "owl_telemetrie.h" /*  : horloges VM-thread de l'auto-capture */
 
 #include <ctype.h>
 #include <math.h>
@@ -66,6 +67,20 @@ static int (*g_http_presend_hook)(int, Value*) = NULL;
 void vm_set_http_presend_hook(NativeFn target, int (*hook)(int, Value*)) {
     g_http_presend_target = target;
     g_http_presend_hook   = hook;
+}
+
+/*  — auto-capture de telemetrie. Hooks gated par pointeur : tant
+ * qu'ils sont NULL, ni call() ni OP_RETURN ni runtime_error() ne lisent
+ * l'horloge ou n'aplatissent quoi que ce soit (coût zero prouve par le
+ * benchmark du self-test). Poses par la couche d'activation (projet.owl) ou
+ * par le self-test. */
+static OwlTelemetrieProcHook     g_telemetrie_proc_hook     = NULL;
+static OwlTelemetrieAnomalieHook g_telemetrie_anomalie_hook = NULL;
+
+void vm_set_telemetrie_hooks(OwlTelemetrieProcHook proc,
+                             OwlTelemetrieAnomalieHook anomalie) {
+    g_telemetrie_proc_hook     = proc;
+    g_telemetrie_anomalie_hook = anomalie;
 }
 
 void vm_current_location(const char** outFile, int* outLine) {
@@ -2744,6 +2759,19 @@ void vm_exception_context_reset(void) {
 }
 
 static void runtime_error(const char* format, ...) {
+    /*  — chokepoint unique de toutes les erreurs runtime (les
+     * owl_emit_runtime_error forwardent ici via vm_emit_runtime_error_rendered).
+     * Si l'auto-capture est active, on rend le message et on qualifie l'anomalie
+     * AVANT tout unwind. Gated par pointeur : aucun rendu supplementaire hook
+     * eteint. Compte aussi les erreurs rattrapees (anomalie = tout runtime_error). */
+    if (g_telemetrie_anomalie_hook != NULL) {
+        char anom[256];
+        va_list aargs;
+        va_start(aargs, format);
+        vsnprintf(anom, sizeof(anom), format, aargs);
+        va_end(aargs);
+        g_telemetrie_anomalie_hook(anom);
+    }
     /* Check if we can handle this with an exception handler */
     if (exceptionCount > 0) {
         /* Build the error message */
@@ -2993,6 +3021,10 @@ static bool call(ObjFunction* function, int argCount) {
     frame->slots = vm.stackTop - argCount - 1;
     frame->exceptionBase = exceptionCount;
     frame->excSaveBase = g_exec_ctx_cur->excSaveDepth;   /*  */
+    /*  — horodate l'entree UNIQUEMENT si l'auto-capture est active.
+     * Hook eteint -> aucune lecture d'horloge (coût zero). */
+    frame->telemetrie_start_us =
+        (g_telemetrie_proc_hook != NULL) ? owl_telemetrie_vm_now_us() : 0;
     return true;
 }
 
@@ -6328,6 +6360,20 @@ static InterpretResult run(void) {
 
             VM_CASE(OP_RETURN): {
                 Value result = vm_pop();
+                /*  — auto-capture : la frame se termine. Si active et
+                 * que c'est une procedure OWL utilisateur (ObjFunction nommee ;
+                 * le sentinel top-level du script a name==NULL et n'est pas
+                 * instrumente), on aplatit nom + duree + timestamp et on pousse.
+                 * Lecture du nom sur le thread VM (autorise), copie immediate
+                 * cote hook : aucun Obj* retenu. */
+                if (g_telemetrie_proc_hook != NULL &&
+                    frame->function->name != NULL) {
+                    uint64_t fin_us = owl_telemetrie_vm_now_us();
+                    uint64_t debut_us = frame->telemetrie_start_us;
+                    uint64_t duree_us = (fin_us >= debut_us) ? (fin_us - debut_us) : 0;
+                    g_telemetrie_proc_hook(frame->function->name->chars, duree_us,
+                                           owl_telemetrie_vm_now_unix_ns());
+                }
                 /* Pop any exception handlers installed during this frame's
                  * execution (general-form QUAND EXCEPTION without a matching
                  * OP_END_TRY at end of block). */

@@ -1,0 +1,59 @@
+// @sujet : TélémétrieParamètres
+// @résumé : Type composé décrivant la configuration d'une télémétrie applicative (serveur de collecte, service, environnement, portée des données capturées, proxy, certificat). Se construit comme n'importe quel type composé, se peuple via la notation `..`, et sert d'argument à TélémétrieConfigure.
+
+
+// Cas canonique : un TélémétrieParamètres déclaré sans initialisation
+// démarre désactivé — pas de collecte tant qu'on ne l'a pas explicitement
+// activée.
+PROCEDURE PUBLIQUE scenario_creation_avec_defauts()
+	p est un TélémétrieParamètres
+	dbgVérifieEgalité(p..Activée, Faux, "une configuration fraîche est désactivée par défaut")
+FIN
+
+
+// Databinding direct : on assigne chaque propriété avec `..`, on relit de
+// la même façon. Couvre les champs texte (serveur, service, environnement,
+// proxy, certificat) et le booléen d'activation.
+PROCEDURE PUBLIQUE scenario_databinding_complet()
+	p est un TélémétrieParamètres
+	p..Serveur       = "https://collecte.example.com:4318"
+	p..Service       = "mon-application"
+	p..Environnement = "production"
+	p..Activée       = Vrai
+	p..Proxy         = "http://proxy.example.com:8080"
+	p..SansProxy     = "localhost,127.0.0.1"
+	p..CertificatCA  = "/etc/ssl/certs/ca-collecte.pem"
+
+	dbgVérifieEgalité(p..Serveur, "https://collecte.example.com:4318", "Serveur relu identique à l'affectation")
+	dbgVérifieEgalité(p..Service, "mon-application", "Service relu identique à l'affectation")
+	dbgVérifieEgalité(p..Environnement, "production", "Environnement relu identique à l'affectation")
+	dbgVérifieEgalité(p..Activée, Vrai, "Activée relue identique à l'affectation")
+	dbgVérifieEgalité(p..Proxy, "http://proxy.example.com:8080", "Proxy relu identique à l'affectation")
+	dbgVérifieEgalité(p..SansProxy, "localhost,127.0.0.1", "SansProxy relu identique à l'affectation")
+	dbgVérifieEgalité(p..CertificatCA, "/etc/ssl/certs/ca-collecte.pem", "CertificatCA relu identique à l'affectation")
+FIN
+
+
+// La propriété Capture est contrainte à l'OwlEnum Capture. Affecter une
+// combinaison de constantes nommées (tempsTraitements, anomalies, matériel)
+// couvre plusieurs catégories de données à la fois.
+PROCEDURE PUBLIQUE scenario_capture_combinaison()
+	p est un TélémétrieParamètres
+	p..Capture = tempsTraitements + anomalies
+
+	dbgVérifieEgalité(p..Capture, tempsTraitements + anomalies, "la combinaison affectée se relit identique")
+FIN
+
+
+// Cas limite défensif : chaque champ texte est vide par défaut (pas de
+// valeur fantôme), pour cohérence avec les types composés existants
+// (httpRequête notamment).
+PROCEDURE PRIVÉE scenario_tous_les_defauts_texte()
+	p est un TélémétrieParamètres
+	dbgVérifieEgalité(p..Serveur, "", "Serveur vide par défaut")
+	dbgVérifieEgalité(p..Service, "", "Service vide par défaut")
+	dbgVérifieEgalité(p..Environnement, "", "Environnement vide par défaut")
+	dbgVérifieEgalité(p..Proxy, "", "Proxy vide par défaut")
+	dbgVérifieEgalité(p..SansProxy, "", "SansProxy vide par défaut")
+	dbgVérifieEgalité(p..CertificatCA, "", "CertificatCA vide par défaut")
+FIN

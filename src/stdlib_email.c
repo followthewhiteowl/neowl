@@ -405,6 +405,37 @@ static char* eb_finish(EBuf* b) {
     return b->data ? b->data : strdup("");
 }
 
+/* --- Neutralisation d'injection CRLF ---------------------------------------
+ * Le protocole SMTP et le format RFC 5322 sont delimites par CRLF : un octet
+ * de controle structurel (CR, LF ou NUL) glisse dans une valeur fournie par
+ * l'utilisateur (adresse, sujet, nom/valeur d'en-tete) permet de forger une
+ * commande ou une ligne d'en-tete supplementaire. On ne conserve que la portion
+ * situee AVANT le premier de ces octets ; le reste — la charge injectee — est
+ * ecarte. Applique systematiquement, independamment de toute option d'encodage.
+ * (Le NUL termine deja les chaines C manipulees ici, la boucle le capture
+ * explicitement par robustesse.) */
+static size_t email_safe_prefix_len(const char* s) {
+    size_t n = 0;
+    while (s[n] != '\0' && s[n] != '\r' && s[n] != '\n') n++;
+    return n;
+}
+
+/* Ecrit la portion sure de `s` (avant tout CR/LF/NUL) dans le tampon d'emission. */
+static void eb_put_safe(EBuf* b, const char* s) {
+    eb_put(b, s, email_safe_prefix_len(s));
+}
+
+/* Copie heap NUL-terminee de la portion sure de `src` (avant tout CR/LF/NUL),
+ * destinee a une ligne de commande SMTP. Renvoie NULL si allocation impossible. */
+static char* email_dup_safe(const char* src) {
+    size_t n = email_safe_prefix_len(src);
+    char* out = malloc(n + 1);
+    if (out == NULL) return NULL;
+    memcpy(out, src, n);
+    out[n] = '\0';
+    return out;
+}
+
 /* --- Lecture des champs d'instance (valides tant que l'instance est rootee). */
 
 static const char* email_str(ObjInstance* inst, const char* champ) {
@@ -441,12 +472,13 @@ static ObjArray* email_array(ObjInstance* inst, const char* champ) {
 
 /* Valeur d'en-tete : encodee RFC 2047 si `encode` ET non-ASCII, sinon brute. */
 static void emit_header_value(EBuf* b, const char* value, int encode) {
+    size_t safe = email_safe_prefix_len(value);
     if (encode) {
         size_t olen = 0;
-        char* enc = rfc2047_encode(value, strlen(value), &olen);
+        char* enc = rfc2047_encode(value, safe, &olen);
         if (enc) { eb_put(b, enc, olen); free(enc); return; }
     }
-    eb_puts(b, value);
+    eb_put(b, value, safe);
 }
 
 static void emit_header(EBuf* b, const char* name, const char* value, int encode) {
@@ -468,7 +500,7 @@ static void emit_address_header(EBuf* b, const char* name, ObjArray* arr) {
         if (!IS_STRING(v) || AS_CSTRING(v)[0] == '\0') continue;
         if (emitted == 0) { eb_puts(b, name); eb_puts(b, ": "); }
         else               { eb_puts(b, ", "); }
-        eb_puts(b, AS_CSTRING(v));
+        eb_put_safe(b, AS_CSTRING(v));
         emitted++;
     }
     if (emitted > 0) eb_puts(b, "\r\n");
@@ -499,20 +531,27 @@ static void emit_date_header(EBuf* b) {
  * domaine etant derive de l'adresse d'expedition (partie apres @). */
 static void emit_message_id(EBuf* b, const char* existing, const char* sender) {
     if (existing && existing[0] != '\0') {
-        eb_puts(b, "Message-ID: ");
-        if (existing[0] != '<') eb_puts(b, "<");
-        eb_puts(b, existing);
-        if (existing[strlen(existing) - 1] != '>') eb_puts(b, ">");
-        eb_puts(b, "\r\n");
-        return;
+        size_t safe = email_safe_prefix_len(existing);
+        if (safe > 0) {
+            eb_puts(b, "Message-ID: ");
+            if (existing[0] != '<') eb_puts(b, "<");
+            eb_put(b, existing, safe);
+            if (existing[safe - 1] != '>') eb_puts(b, ">");
+            eb_puts(b, "\r\n");
+            return;
+        }
     }
     static unsigned long counter = 0;
     counter++;
     const char* at = sender ? strchr(sender, '@') : NULL;
     const char* domain = (at && at[1] != '\0') ? at + 1 : "owl.local";
+    /* Le domaine derive de l'adresse d'expedition peut porter une charge CRLF
+     * injectee : borne-le a sa portion sure (%.*s) avant de l'inscrire. */
+    int domSafe = (int)email_safe_prefix_len(domain);
+    if (domSafe == 0) domain = "owl.local", domSafe = (int)strlen(domain);
     char line[160];
-    snprintf(line, sizeof(line), "Message-ID: <%lx.%lu@%s>\r\n",
-             (unsigned long)time(NULL), counter, domain);
+    snprintf(line, sizeof(line), "Message-ID: <%lx.%lu@%.*s>\r\n",
+             (unsigned long)time(NULL), counter, domSafe, domain);
     eb_puts(b, line);
 }
 
@@ -537,7 +576,7 @@ static void emit_custom_headers(EBuf* b, ObjArray* headers, int encode) {
         const char* nom = email_str(h, "Nom");
         const char* val = email_str(h, "Valeur");
         if (nom[0] == '\0') continue;
-        eb_puts(b, nom);
+        eb_put_safe(b, nom);
         eb_puts(b, ": ");
         emit_header_value(b, val, encode);
         eb_puts(b, "\r\n");
@@ -616,17 +655,18 @@ static void emit_attachment(EBuf* b, ObjInstance* att) {
     if (ct[0] == '\0') ct = "application/octet-stream";
 
     eb_puts(b, "Content-Type: ");
-    eb_puts(b, ct);
+    eb_put_safe(b, ct);
     eb_puts(b, "\r\n");
     eb_puts(b, "Content-Transfer-Encoding: base64\r\n");
     eb_puts(b, "Content-Disposition: attachment; filename=\"");
-    eb_puts(b, nom);
+    eb_put_safe(b, nom);
     eb_puts(b, "\"\r\n");
-    if (id[0] != '\0') {
+    size_t idSafe = email_safe_prefix_len(id);
+    if (idSafe > 0) {
         eb_puts(b, "Content-ID: ");
         if (id[0] != '<') eb_puts(b, "<");
-        eb_puts(b, id);
-        if (id[strlen(id) - 1] != '>') eb_puts(b, ">");
+        eb_put(b, id, idSafe);
+        if (id[idSafe - 1] != '>') eb_puts(b, ">");
         eb_puts(b, "\r\n");
     }
     eb_puts(b, "\r\n");
@@ -1591,8 +1631,30 @@ static Value fn_email_ouvre_session(int argCount, Value* args) {
     /* STARTTLS : bascule le canal clair en TLS puis re-EHLO (les capacites
      * annoncees en clair et en TLS peuvent differer). */
     if (option == EMAIL_OPTION_SECURISE_TLS) {
-        if (smtp_command(s, NULL, 0, "STARTTLS") != 220 ||
-            !owl_tls_start_tls(&s->sock, host, OWL_TLS_VERIFY_FULL, extra_ca)) {
+        if (smtp_command(s, NULL, 0, "STARTTLS") != 220) {
+            owl_emit_native_error(E_NATIVE_EMAIL_CONNECT_FAILURE, "EmailOuvreSession",
+                                  "native", "EmailOuvreSession", "cible", cible,
+                                  "detail", "négociation STARTTLS échouée", NULL);
+            smtp_free(s);
+            return BOOL_VAL(false);
+        }
+        /* Anti-buffering plaintext (CWE-345/74, classe CVE-2011-0411) : un
+         * serveur honnête n'émet rien entre le 220 STARTTLS et le handshake.
+         * Des octets déjà bufferisés à cet instant (collés après "220\r\n" dans
+         * le même segment par un MITM) seraient relus par le EHLO post-STARTTLS
+         * comme venant du canal chiffré. VERIFY_FULL protège l'intérieur du
+         * tunnel, pas ce buffer périmé : on refuse la session plutôt que de
+         * promouvoir un canal pollué. */
+        if (s->rpos < s->rlen) {
+            owl_emit_native_error(E_NATIVE_EMAIL_CONNECT_FAILURE, "EmailOuvreSession",
+                                  "native", "EmailOuvreSession", "cible", cible,
+                                  "detail", "données reçues avant le handshake STARTTLS",
+                                  NULL);
+            smtp_free(s);
+            return BOOL_VAL(false);
+        }
+        s->rpos = s->rlen = 0;   /* purge défensive (buffer déjà vide ici) */
+        if (!owl_tls_start_tls(&s->sock, host, OWL_TLS_VERIFY_FULL, extra_ca)) {
             owl_emit_native_error(E_NATIVE_EMAIL_CONNECT_FAILURE, "EmailOuvreSession",
                                   "native", "EmailOuvreSession", "cible", cible,
                                   "detail", "négociation STARTTLS échouée", NULL);
@@ -1631,7 +1693,10 @@ static bool smtp_rcpt_array(OwlSmtpSession* s, ObjArray* arr) {
     for (int i = 0; i < arr->elements.count; i++) {
         Value v = arr->elements.values[i];
         if (!IS_STRING(v) || AS_CSTRING(v)[0] == '\0') continue;
-        int code = smtp_command(s, NULL, 0, "RCPT TO:<%s>", AS_CSTRING(v));
+        char* addr = email_dup_safe(AS_CSTRING(v));
+        if (addr == NULL) return false;
+        int code = smtp_command(s, NULL, 0, "RCPT TO:<%s>", addr);
+        free(addr);
         if (code != 250 && code != 251) return false;
     }
     return true;
@@ -1664,7 +1729,15 @@ static Value fn_email_envoie_message(int argCount, Value* args) {
     const char* sender = email_str(e, "Expediteur");
 
     /* Enveloppe. */
-    if (smtp_command(s, NULL, 0, "MAIL FROM:<%s>", sender ? sender : "") != 250) {
+    char* safeSender = email_dup_safe(sender ? sender : "");
+    if (safeSender == NULL) {
+        owl_emit_native_error(E_NATIVE_OUT_OF_MEMORY, "EmailEnvoieMessage",
+                              "native", "EmailEnvoieMessage", NULL);
+        return BOOL_VAL(false);
+    }
+    int mailFromCode = smtp_command(s, NULL, 0, "MAIL FROM:<%s>", safeSender);
+    free(safeSender);
+    if (mailFromCode != 250) {
         owl_emit_native_error(E_NATIVE_EMAIL_SEND_FAILURE, "EmailEnvoieMessage",
                               "native", "EmailEnvoieMessage",
                               "detail", "MAIL FROM refusé", NULL);

@@ -22,17 +22,12 @@
 #include "owl_stdlib.h"
 #include "owl_errors.h"
 #include "owl_registry.h"
-#include "owl_os.h"   /* owl_getenv — frontiere UTF-8 */
+#include "owl_os.h"   /* owl_fichier_temp_cree, owl_remove — frontiere OS */
 #include "owl_pdf.h"
 #include "owl_image.h"     /* render_etat_image : owl_image_save_png pour ObjImage */
 #include "pdf_postprocess.h"
 #include "vm.h"
 #include "object.h"
-#ifdef _WIN32
-#  include <process.h>     /* getpid */
-#else
-#  include <unistd.h>
-#endif
 #include "memory.h"
 #include "sentinels.h"
 #include "etat_decl.h"
@@ -1381,12 +1376,11 @@ static void render_etat_image(OwlPdfDoc* d, const OwlControlDecl* ctrl) {
     } else if (stdlib_image_is_instance(iv)) {
         OwlImage* handle = stdlib_image_get_handle(iv);
         if (!handle) { render_etat_cadre(d, ctrl, x, y, cx2, cy2); return; }
-        /* Tempfile PNG : nom unique base sur le pointeur instance + pid. */
-        const char* tmpDir = owl_getenv("TEMP");
-        if (!tmpDir) tmpDir = owl_getenv("TMP");
-        if (!tmpDir) tmpDir = "/tmp";
-        snprintf(tmpPath, sizeof(tmpPath), "%s/owl_etat_img_%p_%d.png",
-                 tmpDir, (void*)AS_INSTANCE(iv), (int)getpid());
+        /* Tempfile PNG : nom imprévisible + création atomique exclusive (CWE-377). */
+        if (!owl_fichier_temp_cree("owl_etat_img", "png", tmpPath, sizeof(tmpPath))) {
+            render_etat_cadre(d, ctrl, x, y, cx2, cy2);
+            return;  /* Réservation temp échouée — on skip silencieusement. */
+        }
         if (!owl_image_save_png(handle, tmpPath)) {
             render_etat_cadre(d, ctrl, x, y, cx2, cy2);
             return;  /* Sauvegarde echouee — on skip silencieusement. */
@@ -1473,12 +1467,9 @@ static void render_etat_codebarre(OwlPdfDoc* d, const OwlControlDecl* ctrl) {
     OwlImage* handle = stdlib_image_get_handle(imgV);
     char tmpPath[512] = {0};
     if (handle) {
-        const char* tmpDir = owl_getenv("TEMP");
-        if (!tmpDir) tmpDir = owl_getenv("TMP");
-        if (!tmpDir) tmpDir = "/tmp";
-        snprintf(tmpPath, sizeof(tmpPath), "%s/owl_etat_cb_%p_%d.png",
-                 tmpDir, (void*)AS_INSTANCE(imgV), (int)getpid());
-        if (owl_image_save_png(handle, tmpPath)) {
+        /* Tempfile PNG : nom imprévisible + création atomique exclusive (CWE-377). */
+        if (owl_fichier_temp_cree("owl_etat_cb", "png", tmpPath, sizeof(tmpPath))
+            && owl_image_save_png(handle, tmpPath)) {
             double x2 = (w > 0) ? x + w : 0;
             double y2 = (h > 0) ? y + h : 0;
             owl_pdf_image(d, tmpPath, x, y, x2, y2, 2, 100);
@@ -1637,6 +1628,26 @@ static int           g_rupture_count = 0;
 static int           g_in_rupture_emit = 0;
 
 static void run_etat_block(OwlPdfDoc* d, const OwlEtatBlockDecl* b);  /* fwd */
+static void etat_calc_reset_rupture(int idx);                         /* fwd */
+static void etat_calc_accumulate_corps(const OwlEtatBlockDecl* b);    /* fwd */
+
+/*  — etat des accumulateurs de champs calcules (declare ici car lu par
+ * etat_ruptures_evaluate ci-dessous ; helpers definis plus bas). Un accumulateur
+ * par sous-champ du Corps (cle = instance), somme document + somme par rupture.
+ * Les compteurs de Corps (par document / par rupture) et l'indice de la rupture
+ * dont la bande s'execute vivent a cote. Cf. le bloc de helpers pour le detail. */
+typedef struct {
+    ObjUiControlInstance* ctrl;      /* cle : instance de sous-champ du Corps */
+    double  total_sum;               /* cumul document (jamais RAZ) */
+    double* rupt_sum;                /* cumul par rupture [g_rupture_count], RAZ a la casse */
+} OwlCalcAccum;
+
+static OwlCalcAccum* g_calc_accums = NULL;
+static int           g_calc_count = 0;
+static int           g_calc_cap = 0;
+static long          g_calc_corps_total = 0;      /* Corps imprimes (document) */
+static long*         g_calc_corps_rupt = NULL;    /* Corps imprimes par rupture */
+static int           g_calc_cur_rupture_idx = -1; /* rupture dont la bande s'execute */
 
 /* Construit la table des ruptures de l'etat courant (ordre de declaration =
  * ordre d'imbrication, externe d'abord). Alloue g_ruptures ; libere par le
@@ -1707,19 +1718,137 @@ static void etat_ruptures_evaluate(OwlPdfDoc* d) {
     }
     if (level < 0) return;
     g_in_rupture_emit = 1;
-    /* Ferme les groupes ouverts de l'INTERNE vers l'EXTERNE jusqu'au niveau. */
+    /* Ferme les groupes ouverts de l'INTERNE vers l'EXTERNE jusqu'au niveau.
+     *  — RAZ de l'accumulateur de rupture APRES que sa bande Fin l'a lu. */
     for (int i = g_rupture_count - 1; i >= level; i--) {
         if (g_ruptures[i].open) {
+            g_calc_cur_rupture_idx = i;
             if (g_ruptures[i].fin) run_etat_block(d, g_ruptures[i].fin);
+            etat_calc_reset_rupture(i);
             g_ruptures[i].open = false;
         }
     }
     /* Rouvre de l'EXTERNE vers l'INTERNE a partir du niveau. */
     for (int i = level; i < g_rupture_count; i++) {
+        g_calc_cur_rupture_idx = i;
         if (g_ruptures[i].debut) run_etat_block(d, g_ruptures[i].debut);
         g_ruptures[i].open = true;
     }
+    g_calc_cur_rupture_idx = -1;
     g_in_rupture_emit = 0;
+}
+
+/* ============================================================
+ *  — champs calcules d'Etat (native iCalcul + enum etatCalcul)
+ *
+ * A chaque impression de Corps, on capture la valeur du/des champ(s) du Corps
+ * (coercion value_to_real, non-numerique -> 0) et on cumule dans des
+ * accumulateurs. Deux portees :
+ *   - Totale  : cumul sur tout le document, jamais remis a zero.
+ *   - Rupture : remis a zero quand SA rupture casse (apres que la bande Fin l'a
+ *     lu). La rupture concernee est celle de la bande d'ou iCalcul est appele :
+ *     on trace l'indice de rupture dont la bande Debut/Fin s'execute
+ *     (g_calc_cur_rupture_idx). Deux sites d'appel sur le MEME champ mais dans
+ *     des ruptures differentes lisent donc des accumulateurs independants
+ *     (cle = champ x rupture), sans effet de bord l'un sur l'autre.
+ *
+ * Les sommes sont par champ (indexees par l'instance de sous-champ resolue) ;
+ * les compteurs sont par document / par rupture (nombre de Corps imprimes).
+ * Moyenne = somme / compteur de la meme portee.
+ * ============================================================ */
+
+/* Alloue les compteurs de rupture pour CE cycle d'impression. A appeler apres
+ * etat_ruptures_build (g_rupture_count connu). */
+static void etat_calc_build(void) {
+    g_calc_accums = NULL;
+    g_calc_count = 0;
+    g_calc_cap = 0;
+    g_calc_corps_total = 0;
+    g_calc_cur_rupture_idx = -1;
+    g_calc_corps_rupt = NULL;
+    if (g_rupture_count > 0) {
+        g_calc_corps_rupt = (long*)calloc((size_t)g_rupture_count, sizeof(long));
+    }
+}
+
+static void etat_calc_free(void) {
+    for (int i = 0; i < g_calc_count; i++) free(g_calc_accums[i].rupt_sum);
+    free(g_calc_accums);
+    free(g_calc_corps_rupt);
+    g_calc_accums = NULL;
+    g_calc_count = g_calc_cap = 0;
+    g_calc_corps_rupt = NULL;
+}
+
+/* Accumulateur du champ `ctrl` : lookup, ou NULL si absent (lecture). */
+static OwlCalcAccum* etat_calc_find(ObjUiControlInstance* ctrl) {
+    for (int i = 0; i < g_calc_count; i++)
+        if (g_calc_accums[i].ctrl == ctrl) return &g_calc_accums[i];
+    return NULL;
+}
+
+/* Accumulateur du champ `ctrl` : lookup, cree si absent (accumulation). */
+static OwlCalcAccum* etat_calc_find_or_create(ObjUiControlInstance* ctrl) {
+    OwlCalcAccum* a = etat_calc_find(ctrl);
+    if (a) return a;
+    if (g_calc_count >= g_calc_cap) {
+        int nc = g_calc_cap < 4 ? 4 : g_calc_cap * 2;
+        OwlCalcAccum* grown = (OwlCalcAccum*)realloc(g_calc_accums,
+                                                     sizeof(OwlCalcAccum) * (size_t)nc);
+        if (!grown) return NULL;
+        g_calc_accums = grown;
+        g_calc_cap = nc;
+    }
+    a = &g_calc_accums[g_calc_count++];
+    a->ctrl = ctrl;
+    a->total_sum = 0;
+    a->rupt_sum = NULL;
+    if (g_rupture_count > 0)
+        a->rupt_sum = (double*)calloc((size_t)g_rupture_count, sizeof(double));
+    return a;
+}
+
+/* Valeur agregeable d'un sous-champ : coercion reel de sa valeur affichee
+ * (Libelle, sinon Texte, sinon Valeur). Non-numerique / absente -> 0. */
+static double etat_calc_capture_real(ObjUiControlInstance* uici) {
+    static const char* const keys[] = { "Libelle", "Texte", "Valeur" };
+    Value v;
+    for (size_t k = 0; k < sizeof(keys) / sizeof(keys[0]); k++) {
+        if (obj_ui_control_instance_headless_get(uici, keys[k], &v)) {
+            double r;
+            if (value_to_real(v, &r)) return r;
+            return 0;  /* present mais non convertible : zero, pas d'erreur */
+        }
+    }
+    return 0;
+}
+
+/* A chaque impression de Corps : incremente les compteurs et cumule la valeur
+ * de chaque sous-champ du Corps dans son accumulateur (total + chaque rupture). */
+static void etat_calc_accumulate_corps(const OwlEtatBlockDecl* b) {
+    g_calc_corps_total++;
+    for (int r = 0; r < g_rupture_count; r++) g_calc_corps_rupt[r]++;
+    for (int ci = 0; ci < b->control_count; ci++) {
+        const OwlControlDecl* c = b->controls[ci];
+        if (!c) continue;
+        ObjUiControlInstance* uici = etat_inst_for_ctrl(c);
+        if (!uici) continue;
+        double v = etat_calc_capture_real(uici);
+        OwlCalcAccum* a = etat_calc_find_or_create(uici);
+        if (!a) continue;
+        a->total_sum += v;
+        if (a->rupt_sum)
+            for (int r = 0; r < g_rupture_count; r++) a->rupt_sum[r] += v;
+    }
+}
+
+/* Remet a zero les accumulateurs de la rupture `idx` (apres que sa bande Fin
+ * les a lus). Portee Totale non concernee. */
+static void etat_calc_reset_rupture(int idx) {
+    if (idx < 0 || idx >= g_rupture_count) return;
+    if (g_calc_corps_rupt) g_calc_corps_rupt[idx] = 0;
+    for (int i = 0; i < g_calc_count; i++)
+        if (g_calc_accums[i].rupt_sum) g_calc_accums[i].rupt_sum[idx] = 0;
 }
 
 /* Vide les groupes encore ouverts, de l'INTERNE vers l'EXTERNE (fin de cycle). */
@@ -1728,10 +1857,13 @@ static void etat_ruptures_flush(OwlPdfDoc* d) {
     g_in_rupture_emit = 1;
     for (int i = g_rupture_count - 1; i >= 0; i--) {
         if (g_ruptures[i].open) {
+            g_calc_cur_rupture_idx = i;
             if (g_ruptures[i].fin) run_etat_block(d, g_ruptures[i].fin);
+            etat_calc_reset_rupture(i);
             g_ruptures[i].open = false;
         }
     }
+    g_calc_cur_rupture_idx = -1;
     g_in_rupture_emit = 0;
 }
 
@@ -1888,6 +2020,14 @@ static void run_etat_block(OwlPdfDoc* d, const OwlEtatBlockDecl* b) {
         }
     }
     render_etat_block_controls(d, b);
+
+    /*  — impression effective d'un Corps : capture la valeur de ses
+     * sous-champs (deja posee par le body ci-dessus) pour les champs calcules.
+     * Meme gate que l'evaluation de rupture : jamais pendant le replay
+     * pied/entete ni l'emission des bandes de rupture elles-memes. */
+    if (b->kind == OWL_ETAT_BLOCK_CORPS && !g_in_page_hook && !g_in_rupture_emit) {
+        etat_calc_accumulate_corps(b);
+    }
 
     g_current_block_y_origin_mm = saved_origin;
     g_in_block_render = saved_flag;
@@ -2468,6 +2608,16 @@ static Value fn_i_imprime_etat(int argCount, Value* args) {
     int           prev_rupture_count = g_rupture_count;
     etat_ruptures_build(etat);
 
+    /*  — accumulateurs des champs calcules de CE cycle. Sauvegarde de
+     * l'eventuel contexte englobant (par prudence, pas de nesting d'etats). */
+    OwlCalcAccum* prev_calc_accums = g_calc_accums;
+    int           prev_calc_count = g_calc_count;
+    int           prev_calc_cap = g_calc_cap;
+    long          prev_calc_corps_total = g_calc_corps_total;
+    long*         prev_calc_corps_rupt = g_calc_corps_rupt;
+    int           prev_calc_cur_rupture = g_calc_cur_rupture_idx;
+    etat_calc_build();
+
     /*  lot D — materialisation de l'Etat vivant. Cree une
      * ObjEtatInstance + une ObjUiControlInstance par sous-champ de chaque
      * bloc, seede les props declaratives dans le headless_store de chaque
@@ -2695,6 +2845,18 @@ static Value fn_i_imprime_etat(int argCount, Value* args) {
      * sous-champs au prochain cycle, sauf si referencees ailleurs. */
     if (vm_etat_stack_top() == etat_inst) vm_etat_stack_pop();
     vm_pop();
+
+    /*  — libere les accumulateurs de champs calcules de ce cycle,
+     * restaure l'eventuel contexte englobant. AVANT la restauration de
+     * g_rupture_count (etat_calc_free lit les tailles via g_calc_count, pas
+     * g_rupture_count, donc l'ordre est sans risque). */
+    etat_calc_free();
+    g_calc_accums = prev_calc_accums;
+    g_calc_count = prev_calc_count;
+    g_calc_cap = prev_calc_cap;
+    g_calc_corps_total = prev_calc_corps_total;
+    g_calc_corps_rupt = prev_calc_corps_rupt;
+    g_calc_cur_rupture_idx = prev_calc_cur_rupture;
 
     /*  — libere la table des ruptures de ce cycle, restaure l'eventuel
      * contexte englobant. */
@@ -2934,6 +3096,68 @@ static Value fn_i_imprime_bloc(int argCount, Value* args) {
     }
     run_etat_block(d, b);
     return BOOL_VAL(true);
+}
+
+/* iCalcul(<type> est un etatCalcul [, <champ>]) — .
+ *
+ * Renvoie l'agregat courant d'un champ calcule d'Etat. args[0] = constante
+ * etatCalcul (operation + portee). args[1] optionnel = reference d'un sous-champ
+ * du Corps (requis pour Somme/Moyenne, omis pour les Compteurs). Les valeurs
+ * sont accumulees par etat_calc_accumulate_corps a chaque impression de Corps ;
+ * ici on se contente de LIRE l'accumulateur courant (portee Rupture = celle de
+ * la bande d'ou l'appel est fait, via g_calc_cur_rupture_idx ; Totale = cumul
+ * document). */
+static Value fn_i_calcul(int argCount, Value* args) {
+    if (!IS_INTEGER(args[0])) return REAL_VAL(0);
+    long op = (long)AS_INTEGER(args[0]);
+
+    /* Portee : les membres d'indice pair (depuis la base) sont Rupture. */
+    bool isRupture = (((op - OWL_ETAT_CALCUL_BASE) % 2) == 0);
+    int  ri = g_calc_cur_rupture_idx;  /* rupture courante (bande Debut/Fin) */
+
+    /* Compteur de Corps imprimes (par rupture ou total), sans champ. */
+    if (op == OWL_ETAT_CALCUL_COMPTEUR_RUPTURE || op == OWL_ETAT_CALCUL_COMPTEUR_TOTAL) {
+        long n;
+        if (op == OWL_ETAT_CALCUL_COMPTEUR_TOTAL) {
+            n = g_calc_corps_total;
+        } else {
+            n = (ri >= 0 && ri < g_rupture_count && g_calc_corps_rupt)
+                ? g_calc_corps_rupt[ri] : 0;
+        }
+        return INTEGER_VAL(n);
+    }
+
+    /* Somme / Moyenne : requierent un champ (args[1]). */
+    double sum = 0;
+    if (argCount >= 2 && IS_UI_CONTROL_REF(args[1])) {
+        ObjUiControlInstance* uici = resolve_ui_ref(AS_UI_CONTROL_REF(args[1]));
+        OwlCalcAccum* a = uici ? etat_calc_find(uici) : NULL;
+        if (a) {
+            if (isRupture)
+                sum = (ri >= 0 && ri < g_rupture_count && a->rupt_sum) ? a->rupt_sum[ri] : 0;
+            else
+                sum = a->total_sum;
+        }
+    } else if (argCount >= 2 && IS_UI_CONTROL_INSTANCE(args[1])) {
+        OwlCalcAccum* a = etat_calc_find(AS_UI_CONTROL_INSTANCE(args[1]));
+        if (a) {
+            if (isRupture)
+                sum = (ri >= 0 && ri < g_rupture_count && a->rupt_sum) ? a->rupt_sum[ri] : 0;
+            else
+                sum = a->total_sum;
+        }
+    }
+
+    if (op == OWL_ETAT_CALCUL_MOYENNE_RUPTURE || op == OWL_ETAT_CALCUL_MOYENNE_TOTALE) {
+        long n;
+        if (op == OWL_ETAT_CALCUL_MOYENNE_TOTALE) n = g_calc_corps_total;
+        else n = (ri >= 0 && ri < g_rupture_count && g_calc_corps_rupt)
+                 ? g_calc_corps_rupt[ri] : 0;
+        return REAL_VAL(n > 0 ? sum / (double)n : 0);
+    }
+
+    /* Somme (Rupture ou Totale). */
+    return REAL_VAL(sum);
 }
 
 /* iEtatFondRect(<Etat>) — . Hook moteur de verification du calage.
@@ -3777,6 +4001,40 @@ static Value fn_pdf_nombre_de_pages(int argCount, Value* args) {
 #endif
 }
 
+#ifdef OWL_HAS_QPDF
+/* Un chemin est "absolu" si qpdf (et l'OS) le resout sans l'ancrer au cwd :
+ * POSIX "/...", lecteur Windows "X:...", ou UNC "\\serveur...". Tout le reste
+ * est relatif. */
+static bool pdf_chemin_est_absolu(const char* c) {
+    if (c[0] == '/') return true;                                 /* POSIX */
+    if (c[0] == '\\' && c[1] == '\\') return true;               /* UNC \\serveur */
+    if (((c[0] >= 'A' && c[0] <= 'Z') || (c[0] >= 'a' && c[0] <= 'z'))
+        && c[1] == ':') return true;                             /* lecteur X: */
+    return false;
+}
+
+/* Neutralise un chemin avant insertion dans l'argv de qpdf (CWE-88).
+ * qpdf balaie TOUT l'argv (y compris apres "--") et reinterprete "@fichier"
+ * comme une directive argument-file (lecture d'arguments depuis un fichier
+ * controle) et "-xxx" comme une option. Un chemin derive d'entree non fiable
+ * commencant par '@' ou '-' serait donc detourne. Parade : prefixer "./" tout
+ * chemin RELATIF, ce qui le force a etre lu comme un nom de fichier sans en
+ * changer la cible ("@foo" -> "./@foo", "-foo" -> "./-foo"). Les chemins
+ * absolus et la chaine vide sont laisses intacts. Retour alloue (malloc), a
+ * liberer par l'appelant ; NULL si OOM. */
+static char* pdf_neutralise_chemin_argv(const char* chemin) {
+    size_t len = strlen(chemin);
+    if (len == 0 || pdf_chemin_est_absolu(chemin)) {
+        char* r = (char*)malloc(len + 1);
+        if (r) memcpy(r, chemin, len + 1);
+        return r;
+    }
+    char* r = (char*)malloc(len + 3);
+    if (r) { r[0] = '.'; r[1] = '/'; memcpy(r + 2, chemin, len + 1); }
+    return r;
+}
+#endif
+
 /* PDFFusionne(<fichier resultat>, <fichier 1>, <fichier 2> [, ...]) -> booleen.
  * Concatene N fichiers PDF (>= 2) dans l'ordre des arguments vers le fichier
  * resultat. Plancher runtime : au moins un resultat + 2 sources. En cas
@@ -3812,16 +4070,44 @@ static Value fn_pdf_fusionne(int argCount, Value* args) {
         owl_emit_native_error(E_NATIVE_OUT_OF_MEMORY, "PDFFusionne", NULL);
         return BOOL_VAL(false);
     }
+    /* Chemins neutralises (prefixe "./" si relatif) : tableau parallele aux
+     * slots de argv portant un chemin, pour pouvoir les free apres le run.
+     * N sources + 1 sortie. */
+    char** neutres = (char**)malloc(sizeof(char*) * (size_t)(nSources + 1));
+    if (!neutres) {
+        free(argv);
+        owl_emit_native_error(E_NATIVE_OUT_OF_MEMORY, "PDFFusionne", NULL);
+        return BOOL_VAL(false);
+    }
+    int nNeutres = 0;
     int k = 0;
     argv[k++] = "qpdf";
     argv[k++] = "--empty";
     argv[k++] = "--pages";
-    for (int i = 1; i < argCount; i++) argv[k++] = AS_CSTRING(args[i]);
-    argv[k++] = "--";
-    argv[k++] = out;
-    argv[k++] = NULL;
+    bool oom = false;
+    for (int i = 1; i < argCount; i++) {
+        char* n = pdf_neutralise_chemin_argv(AS_CSTRING(args[i]));
+        if (!n) { oom = true; break; }
+        neutres[nNeutres++] = n;
+        argv[k++] = n;
+    }
+    if (!oom) {
+        argv[k++] = "--";
+        char* nOut = pdf_neutralise_chemin_argv(out);
+        if (!nOut) oom = true;
+        else { neutres[nNeutres++] = nOut; argv[k++] = nOut; argv[k++] = NULL; }
+    }
+    if (oom) {
+        for (int j = 0; j < nNeutres; j++) free(neutres[j]);
+        free(neutres);
+        free(argv);
+        owl_emit_native_error(E_NATIVE_OUT_OF_MEMORY, "PDFFusionne", NULL);
+        return BOOL_VAL(false);
+    }
 
     int rc = qpdfjob_run_from_argv(argv);
+    for (int j = 0; j < nNeutres; j++) free(neutres[j]);
+    free(neutres);
     free(argv);
 
     /* 0 = succes, 3 = succes avec avertissements, 2 = erreur. */
@@ -3863,6 +4149,7 @@ void stdlib_pdf_impls_wire(void) {
     stdlib_pdf_defs_set_impl("iParametre",           fn_i_parametre);
     stdlib_pdf_defs_set_impl("iImprimeEtat",         fn_i_imprime_etat);
     stdlib_pdf_defs_set_impl("iImprimeBloc",         fn_i_imprime_bloc);
+    stdlib_pdf_defs_set_impl("iCalcul",              fn_i_calcul);
     stdlib_pdf_defs_set_impl("iEtatFondRect",        fn_i_etat_fond_rect);
     stdlib_pdf_defs_set_impl("iEnchainementAjoute",  fn_i_enchainement_ajoute);
     stdlib_pdf_defs_set_impl("iEnchainementImprime", fn_i_enchainement_imprime);

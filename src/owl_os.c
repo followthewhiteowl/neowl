@@ -8,6 +8,12 @@
  * fichier/CRT viennent des en-têtes standard (<wchar.h>, <direct.h>, <io.h>).
  */
 
+/* _CRT_RAND_S doit précéder <stdlib.h> pour exposer rand_s (CSPRNG CRT Windows,
+ * RtlGenRandom sous le capot) consommé par owl_fichier_temp_cree. */
+#if defined(_WIN32)
+  #define _CRT_RAND_S
+#endif
+
 #include "owl_os.h"
 
 #include <stdlib.h>
@@ -316,3 +322,117 @@
   }
 
 #endif
+
+/* ── Fichier temporaire sécurisé (, CWE-377) ─────────────────────────
+ *
+ * CSPRNG inliné sur la primitive OS (rand_s / RtlGenRandom Windows,
+ * /dev/urandom POSIX) plutôt que via owl_random_bytes (stdlib_crypto) : owl_os
+ * doit rester AUTONOME au link — owl-lsp tire owl_os mais ni stdlib_crypto ni
+ * bcrypt. Même source d'entropie système, zéro dépendance ajoutée. */
+#if defined(_WIN32)
+  /* kernel32, déjà linké (cf. GetModuleFileNameW plus haut). CREATE_NEW refuse
+   * si le fichier existe -> création atomique exclusive. */
+  __declspec(dllimport) void* __stdcall CreateFileW(const wchar_t* name,
+      unsigned long access, unsigned long share, void* sec,
+      unsigned long disp, unsigned long flags, void* tmpl);
+  __declspec(dllimport) int __stdcall CloseHandle(void* h);
+#else
+  #include <fcntl.h>
+  #include <unistd.h>
+#endif
+
+static bool owl_temp_random_hex(char* out, size_t nbytes) {
+    unsigned char raw[32];
+    if (nbytes > sizeof raw) nbytes = sizeof raw;
+#if defined(_WIN32)
+    for (size_t i = 0; i < nbytes; ) {
+        unsigned int r;
+        if (rand_s(&r) != 0) return false;
+        for (size_t k = 0; k < sizeof r && i < nbytes; k++, i++)
+            raw[i] = (unsigned char)(r >> (k * 8));
+    }
+#else
+    FILE* f = fopen("/dev/urandom", "rb");  /* narrow-ok */
+    if (f == NULL) return false;
+    size_t n = fread(raw, 1, nbytes, f);
+    fclose(f);
+    if (n != nbytes) return false;
+#endif
+    static const char hexd[] = "0123456789abcdef";
+    for (size_t i = 0; i < nbytes; i++) {
+        out[i * 2]     = hexd[raw[i] >> 4];
+        out[i * 2 + 1] = hexd[raw[i] & 0x0F];
+    }
+    out[nbytes * 2] = '\0';
+    return true;
+}
+
+bool owl_fichier_temp_cree(const char* prefixe, const char* ext,
+                           char* out_chemin, size_t cap) {
+    if (out_chemin == NULL || cap == 0) return false;
+    if (prefixe == NULL) prefixe = "owl";
+    if (ext == NULL) ext = "tmp";
+
+    const char* tmpDir = owl_getenv("TEMP");
+    if (tmpDir == NULL) tmpDir = owl_getenv("TMP");
+    if (tmpDir == NULL) tmpDir = "/tmp";
+
+    /* 128 bits de hasard -> 32 chars hex. Collision ou symlink pré-planté
+     * pile sur ce nom = quasi impossible ; la boucle couvre le cas théorique. */
+    for (int attempt = 0; attempt < 8; attempt++) {
+        char hex[33];
+        if (!owl_temp_random_hex(hex, 16)) { out_chemin[0] = '\0'; return false; }
+
+        int len = snprintf(out_chemin, cap, "%s/%s_%s.%s",
+                           tmpDir, prefixe, hex, ext);
+        if (len < 0 || (size_t)len >= cap) { out_chemin[0] = '\0'; return false; }
+
+#if defined(_WIN32)
+        wchar_t* wp = owl_utf8_to_wide(out_chemin);
+        if (wp == NULL) { out_chemin[0] = '\0'; return false; }
+        /* GENERIC_WRITE 0x40000000, CREATE_NEW 1, FILE_ATTRIBUTE_NORMAL 0x80. */
+        void* h = CreateFileW(wp, 0x40000000u, 0u, NULL, 1u, 0x80u, NULL);
+        free(wp);
+        if (h != (void*)(intptr_t)-1) { CloseHandle(h); return true; }
+        /* Existe déjà : nouvelle tentative avec un autre nom. */
+#else
+        int fd = open(out_chemin, O_CREAT | O_EXCL | O_NOFOLLOW | O_WRONLY, 0600);
+        if (fd >= 0) { close(fd); return true; }
+        /* EEXIST = collision de nom -> réessaie. ELOOP (symlink pré-planté) ou
+         * toute autre erreur = échec propre, on ne suit pas le lien. */
+        if (errno != EEXIST) { out_chemin[0] = '\0'; return false; }
+#endif
+    }
+    out_chemin[0] = '\0';
+    return false;
+}
+
+bool owl_fichier_temp_nom(const char* dir, const char* prefixe, const char* ext,
+                          char* out_chemin, size_t cap) {
+    if (out_chemin == NULL || cap == 0) return false;
+    if (prefixe == NULL) prefixe = "owl";
+    if (ext == NULL) ext = "tmp";
+
+    if (dir == NULL || *dir == '\0') {
+        dir = owl_getenv("TEMP");
+        if (dir == NULL) dir = owl_getenv("TMP");
+        if (dir == NULL) dir = owl_getenv("TMPDIR");
+        if (dir == NULL) dir = "/tmp";
+    }
+
+    /* Retire le(s) séparateur(s) final(aux) pour éviter un double séparateur. */
+    size_t dirLen = strlen(dir);
+    while (dirLen > 0 && (dir[dirLen - 1] == '/' || dir[dirLen - 1] == '\\'))
+        dirLen--;
+
+    /* 128 bits de hasard -> 32 chars hex. Aucune réservation de fichier (contrat
+     * « ne crée pas ») : c'est l'imprévisibilité du nom qui protège, pas un fd
+     * conservé ni une création atomique. L'appelant crée le fichier lui-même. */
+    char hex[33];
+    if (!owl_temp_random_hex(hex, 16)) { out_chemin[0] = '\0'; return false; }
+
+    int len = snprintf(out_chemin, cap, "%.*s/%s_%s.%s",
+                       (int)dirLen, dir, prefixe, hex, ext);
+    if (len < 0 || (size_t)len >= cap) { out_chemin[0] = '\0'; return false; }
+    return true;
+}

@@ -149,4 +149,11 @@ bool owl_mssql_login_parse_response(const uint8_t* payload, size_t len,
                                       OwlMssqlLoginResponse* resp,
                                       char* parse_err);
 
+/* Valide un packet size TDS negocie avant adoption. Plage legale MS-TDS :
+ * 512..32767. Toute valeur hors plage (dont 0 et 8 == taille du header,
+ * qui rendraient max_payload nul et la boucle d'emission non-terminante,
+ * CWE-835) est ramenee au defaut 4096. Le parsing reste fidele au fil :
+ * c'est l'ADOPTION qui est durcie, pas la lecture du token ENVCHANGE. */
+uint32_t owl_mssql_login_validate_packet_size(uint32_t raw);
+
 #endif /* owl_sql_mssql_login_h */

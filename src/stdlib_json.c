@@ -17,10 +17,21 @@
 #define OWL_JSON_STRICT              0
 #define OWL_JSON_AVEC_COMMENTAIRES   1   /* tolere les commentaires C-style */
 
+/* Plafond de profondeur d'imbrication (objets/tableaux). La descente recursive
+ * jp_value -> jp_object/jp_array -> jp_value consomme une poignee de frames C
+ * (+ un slot vm_push) par niveau ; un corps hostile `[[[[...` de quelques Ko
+ * ferait deborder la pile C (SIGSEGV non rattrapable par la VM). 200 niveaux
+ * restent tres en-dessous du seuil de debordement (< ~100 Ko de pile, la pile
+ * principale fait 1 Mo minimum) tout en depassant largement toute imbrication
+ * legitime : les parseurs mainstream plafonnent plus bas (serde_json 128) et un
+ * corps de requete REST / chat LLM est de profondeur a un chiffre. */
+#define OWL_JSON_MAX_DEPTH 200
+
 typedef struct {
     const char* src;
     int pos;
     int len;
+    int depth;                 /* profondeur de recursion courante (garde anti-overflow) */
     bool hasError;             /* mis a true sur la 1ere erreur rencontree */
     int  errPos;               /* position de l'erreur (1-based) */
     char errMsg[160];          /* message d'erreur (plain text, sans accents) */
@@ -361,8 +372,18 @@ static ObjJson* jp_value(JParser* p) {
         vm_pop();
         return result;
     }
-    if (c == '{') return jp_object(p);
-    if (c == '[') return jp_array(p);
+    if (c == '{' || c == '[') {
+        /* Garde anti-overflow : plafonne la profondeur avant de recurser dans
+         * un conteneur. Sans ca, un corps `[[[[...` deborde la pile C. */
+        if (p->depth >= OWL_JSON_MAX_DEPTH) {
+            jp_set_error(p, "value: profondeur d'imbrication JSON maximale depassee");
+            return obj_new_json(JSON_T_NULL);
+        }
+        p->depth++;
+        ObjJson* nested = (c == '{') ? jp_object(p) : jp_array(p);
+        p->depth--;
+        return nested;
+    }
     if (c == '-' || isdigit((unsigned char)c)) return jp_number(p);
     if (jp_match_literal(p, "true",  4)) return obj_new_json_bool(true);
     if (jp_match_literal(p, "false", 5)) return obj_new_json_bool(false);

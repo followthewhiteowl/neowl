@@ -1,0 +1,37 @@
+// @sujet : Champ calculé Somme — deux sites d'appel sur le même champ
+// @résumé : Deux ruptures imbriquées (Région > Ville) appellent chacune
+// iCalcul(calcSommeRupture, LIG_Montant) — même constante d'énumération,
+// même champ — depuis leur propre FinDeRupture. L'accumulateur appartient
+// au SITE D'APPEL (pas à la paire type+champ) : les deux sommes évoluent
+// sans interférer l'une avec l'autre.
+//
+// RED attendu avant implémentation : ni la native iCalcul ni l'énumération
+// etatCalcul n'existent, le fichier voisin ne compile pas.
+//
+// Ressource voisine : ETAT_CalculSitesIndependants.owl.
+
+TestModeHeadless(Vrai)
+
+sSequence est une chaîne = ""
+
+PROCEDURE callback_calc(sEvenement est une chaîne)
+	SI sSequence <> "" ALORS
+		sSequence += "|"
+	FIN
+	sSequence += sEvenement
+FIN
+
+PROCEDURE PUBLIQUE scenario_deux_sites_meme_champ_accumulateurs_independants()
+	sChemin est une chaîne = fRépertoireTemp() + "\owl_test_etat_calcul_sites_independants.pdf"
+	sSequence = ""
+
+	iDestination(iPDFGénérique, sChemin)
+	iImprimeEtat(ETAT_CalculSitesIndependants)
+	iFinImprime()
+
+	dbgVérifieEgalité(sSequence,
+	"fin_ville:Paris:150|fin_ville:Lyon:10|fin_region:Nord:160|fin_ville:Marseille:10|fin_region:Sud:10",
+	"La rupture Ville (150, 10, 10) et la rupture Région (160, 10) cumulent le même champ indépendamment l'une de l'autre, sans effet de bord")
+FIN
+
+dbgBilanTest()

@@ -388,6 +388,131 @@ The last group is closed by its `BreakFooter` at `iFinImprime`.
 
 ---
 
+## 6ter. Calculated fields
+
+A **calculated field** displays an aggregate — sum, count or average —
+accumulated over the `Body` blocks actually printed. It needs no dedicated
+field type: the aggregate is read through the `iCalc` native, placed in the
+caption of a band (or in any body expression).
+
+```owl
+iCalc(<operation> is a reportCalc [, <field>])
+```
+
+- `<operation>` is a value of the `reportCalc` enumeration: it carries both
+  the **operation** (sum, count, average) and the **scope** (break or
+  total).
+- `<field>` is the **bare reference** of a `Body` control whose value is
+  aggregated. It is **not needed for counts** (which count lines, not a
+  value).
+
+### The six operations
+
+| Value | Operation | Scope |
+|---|---|---|
+| `calcSumBreak` | Sum | Subtotal of the current group |
+| `calcSumTotal` | Sum | Grand total of the document |
+| `calcCountBreak` | Count | Number of lines in the current group |
+| `calcCountTotal` | Count | Number of lines in the document |
+| `calcAverageBreak` | Average | Average of the current group |
+| `calcAverageTotal` | Average | Average over the whole document |
+
+### What is aggregated, and when
+
+The aggregated value is that of a **`Body` control**, captured **on each
+`Body` print**. A non-numeric value counts as `0`. The accumulator is
+**specific to each call site**: two `iCalc` on the same field — one as a
+subtotal, the other as a total — are independent.
+
+### Scope: break vs total
+
+- **`…Break`**: group subtotal. The accumulator is **reset on each break**;
+  the break band where it is read identifies the break concerned.
+- **`…Total`**: grand total. The accumulator is **never reset** and
+  accumulates over the whole document.
+
+### Placement
+
+A `…Break` operation must be read from a **break band** (`BreakHeader` or
+`BreakFooter`, cf. §6bis). Read elsewhere — for instance in
+`DocumentFooter` —, it is **rejected at compile time**: the engine would
+have no moment at which to reset the accumulator. The `…Total` operations
+can be read anywhere.
+
+### Example: subtotals per city + grand total
+
+```owl
+ETAT_Sales is a Report
+    sCurrentCity is a string = ""
+    sPrevCity    is a string = ""
+    rLineAmount  is a real   = 0
+
+    cityHeader is a BreakHeader "City"
+        PROCEDURE BreakValue() : boolean
+            RETURN sCurrentCity <> sPrevCity
+        END
+        sPrevCity = sCurrentCity
+    END
+
+    line is a Body
+        LIG_Amount is a Field Label
+            PROPERTIES
+                X      = 0
+                Y      = 0
+                Width  = 40
+                Height = 6
+            END
+        END
+        LIG_Amount..Caption = rLineAmount
+    END
+
+    cityFooter is a BreakFooter "City"
+        LIB_Subtotal is a Field Label
+            PROPERTIES
+                X      = 0
+                Y      = 10
+                Width  = 80
+                Height = 6
+            END
+        END
+        rSum   is a real    = iCalc(calcSumBreak, LIG_Amount)
+        nLines is an integer = iCalc(calcCountBreak)
+        LIB_Subtotal..Caption = "Subtotal " + sPrevCity + ": " + rSum + " (" + nLines + " lines)"
+    END
+
+    docTotal is a DocumentFooter
+        LIB_Total is a Field Label
+            PROPERTIES
+                X      = 0
+                Y      = 0
+                Width  = 80
+                Height = 6
+            END
+        END
+        LIB_Total..Caption = "Grand total: " + iCalc(calcSumTotal, LIG_Amount)
+    END
+
+    PROCEDURE Read()
+        sCurrentCity = "Paris"
+        rLineAmount  = 100
+        iImprimeBloc("line")
+        rLineAmount = 50
+        iImprimeBloc("line")
+
+        sCurrentCity = "Lyon"
+        rLineAmount  = 30
+        iImprimeBloc("line")
+        rLineAmount = 20   // last line: captured by the final automatic render
+    END
+END
+```
+
+Each `BreakFooter "City"` displays the subtotal of the group that ends and
+its line count, then the break accumulator restarts from zero for the next
+city. `DocumentFooter` displays the grand total, never reset.
+
+---
+
 ## 7. Multi-page: `iSautePage`
 
 `iSautePage()` forces a page break in the print sequence. The runtime

@@ -153,7 +153,7 @@
  * Comptage
  * ================================================================ */
 
-#define JR_NB_FAMILLES 8
+#define JR_NB_FAMILLES 10
 
 static int g_pass[JR_NB_FAMILLES];
 static int g_fail[JR_NB_FAMILLES];
@@ -2035,6 +2035,230 @@ static void famille_f8(void) {
 }
 
 /* ================================================================
+ * F9 — cookies host-only (RFC 6265 §5.4 etape 1)
+ *
+ * Un Set-Cookie recu SANS attribut Domain est un cookie HOST-ONLY : il
+ * ne doit repartir QU'A l'hote exact qui l'a pose (egalite stricte),
+ * jamais a un sous-domaine. §5.4 etape 1 : « If the cookie's host-only-
+ * flag is true, the canonicalized request-host MUST be identical to the
+ * cookie's domain. » La regle de suffixe de §5.1.3 (sous-domaine) est
+ * reservee aux cookies qui portent un attribut Domain EXPLICITE.
+ *
+ * Pourquoi ca compte : sans le drapeau, un cookie de session pose par
+ * `example.com` (sans Domain) est aussi presente a `uploads.example.com`
+ * — un sous-domaine qu'un attaquant peut souvent influencer (hebergement
+ * de contenu utilisateur, sous-domaine delegue). Le jeton de session
+ * fuit vers une origine tierce.
+ *
+ * Instrument : le proxy, comme en f1 §5. Un pair de test ecoute sur un
+ * port ephemere de la boucle locale ; il ne peut pas repondre a un vrai
+ * `example.com`. En le faisant jouer le proxy, le client lui emet la
+ * requete destinee a un hote NOMME arbitraire, sans resolution DNS. Le
+ * jar, lui, apparie sur l'hote de l'URL (u->host), pas sur le proxy :
+ * c'est donc bien la regle host-only qui est exercee.
+ *
+ * Chaque cas negatif est appareille a un positif :
+ *   §2 (pas de fuite au sous-domaine) tient en regard de §1 (le cookie
+ *   REPART bien a l'hote exact) — sinon « pas de fuite » serait vrai sur
+ *   un jar devenu muet.
+ *   §3 (le cookie a Domain explicite SUIT le sous-domaine) est le temoin
+ *   de non-regression : la correction ne doit pas casser les cookies
+ *   domain-scoped legitimes. Il est vert avant ET apres le correctif.
+ * ================================================================ */
+
+static void famille_f9(void) {
+    g_famille = 8;
+
+    char cookie[512];
+
+    /* --- §1 + §2 : host-only pose par example.com, teste a l'hote exact
+     * (doit repartir) puis a un sous-domaine (ne doit PAS repartir). */
+    {
+        Serveur px; jr_init(&px);
+        rep_200_cookie(&px, "sess=HOSTONLY; Path=/", "pose");  /* tour 0, PAS de Domain */
+        rep_200(&px, "exact");                                 /* tour 1 : example.com */
+        rep_200(&px, "sub");                                   /* tour 2 : uploads.example.com */
+        if (!jr_demarre(&px)) { CHECK(0, "f9_hostonly_serveur"); return; }
+
+        char proxy[128];
+        snprintf(proxy, sizeof(proxy),
+                 "HTTPParametre(httpParamProxy, \"http://127.0.0.1:%d\")\n", px.port);
+        char prelude_pose[192];
+        snprintf(prelude_pose, sizeof(prelude_pose), VIDE_JAR "%s", proxy);
+
+        /* tour 0 : pose. Jar vide au depart -> aucun cookie emis. */
+        Resultat p = requete(prelude_pose, "http://example.com/");
+        CHECK(p.statut == 200, "f9_pose_statut_200");
+        CHECK(px.nb_servis == 1, "f9_pose_pair_joint");
+        CHECK(!jr_a_entete(&px, 0, "Cookie"), "f9_pose_pas_de_cookie_au_depart");
+
+        /* tour 1 : CONTROLE POSITIF — meme hote exact, le cookie repart. */
+        Resultat e = requete(proxy, "http://example.com/");
+        CHECK(e.statut == 200, "f9_exact_statut_200");
+        CHECK(px.nb_servis == 2, "f9_exact_pair_joint");
+        jr_entete(&px, 1, "Cookie", cookie, sizeof(cookie));
+        CHECK(strcmp(cookie, "sess=HOSTONLY") == 0,
+              "f9_CONTROLE_POSITIF_host_only_repart_a_l_hote_exact");
+
+        /* tour 2 : LE DEFAUT — sous-domaine, le cookie host-only ne doit
+         * PAS partir. Mesure sur le fil : ni entete Cookie, ni aucun octet
+         * du jeton. ROUGE avant le correctif (le suffixe le laissait
+         * passer), VERT apres. */
+        Resultat sub = requete(proxy, "http://uploads.example.com/");
+        CHECK(sub.statut == 200, "f9_sub_statut_200");
+        CHECK(px.nb_servis == 3, "f9_sub_pair_joint");
+        CHECK(!jr_a_entete(&px, 2, "Cookie"),
+              "f9_host_only_pas_envoye_au_sous_domaine");
+        CHECK(strstr(jr_recu(&px, 2), "HOSTONLY") == NULL,
+              "f9_host_only_aucun_octet_du_jeton_au_sous_domaine");
+
+        jr_arrete(&px);
+    }
+
+    /* --- §3 : TEMOIN DE NON-REGRESSION. Un cookie AVEC Domain explicite
+     * (couvrant l'hote emetteur) garde l'appariement de suffixe : pose par
+     * example.com avec Domain=example.com, il DOIT repartir a
+     * sub.example.com. Vert avant ET apres le correctif — c'est ce qui
+     * prouve qu'on n'a pas durci les cookies domain-scoped legitimes. */
+    {
+        Serveur px; jr_init(&px);
+        rep_200_cookie(&px, "scoped=DOMSCOPE; Domain=example.com; Path=/", "pose");
+        rep_200(&px, "sub");
+        if (!jr_demarre(&px)) { CHECK(0, "f9_domaine_serveur"); return; }
+
+        char proxy[128];
+        snprintf(proxy, sizeof(proxy),
+                 "HTTPParametre(httpParamProxy, \"http://127.0.0.1:%d\")\n", px.port);
+        char prelude_pose[192];
+        snprintf(prelude_pose, sizeof(prelude_pose), VIDE_JAR "%s", proxy);
+
+        Resultat p = requete(prelude_pose, "http://example.com/");
+        CHECK(p.statut == 200, "f9_domaine_pose_statut_200");
+
+        Resultat sub = requete(proxy, "http://sub.example.com/");
+        CHECK(sub.statut == 200, "f9_domaine_sub_statut_200");
+        jr_entete(&px, 1, "Cookie", cookie, sizeof(cookie));
+        CHECK(strcmp(cookie, "scoped=DOMSCOPE") == 0,
+              "f9_TEMOIN_cookie_a_domain_explicite_suit_le_sous_domaine");
+
+        jr_arrete(&px);
+    }
+}
+
+/* ================================================================
+ * F10 — suffixe public mono-label (RFC 6265 §5.3 etape 5, mitigation
+ *       partielle)
+ *
+ * Un attribut Domain qui ne contient AUCUN point interne (com, org,
+ * net...) est un suffixe public candidat. Stocke tel quel, il matche
+ * tout *.com du jar PARTAGE au processus : un cookie pose par evil.com
+ * avec Domain=com repart ensuite vers api.partner.com — fuite entre
+ * voisins qui ne partagent que le TLD. Il doit etre REJETE a
+ * l'ingestion.
+ *
+ * Mitigation PARTIELLE assumee : les suffixes multi-labels (co.uk,
+ * com.au) portent un point interne et ne sont PAS couverts ici, faute
+ * de Public Suffix List embarquee (follow-up).
+ *
+ * Exception RFC §5.3 etape 5 : un Domain mono-label IDENTIQUE a l'hote
+ * emetteur n'est pas exploitable (il se degrade en host-only) ; §3 le
+ * verrouille pour que la mitigation ne jette pas le single-label
+ * legitime (deja couvert, cote host-only, par f2 §5).
+ *
+ * Instrument : le proxy, comme f1 §5 et f9 — un pair local ne peut pas
+ * repondre a un vrai evil.com, mais en jouant le proxy il recoit la
+ * requete destinee a un hote NOMME arbitraire. Le jar apparie sur
+ * l'hote de l'URL, pas sur le proxy : c'est bien la regle testee.
+ * ================================================================ */
+
+static void famille_f10(void) {
+    g_famille = 9;
+
+    char cookie[512];
+
+    /* --- §1. CONTROLE POSITIF. Un Domain a point interne (example.com)
+     * pose par un hote qu'il couvre reste accepte et renvoye. Sans lui,
+     * le rejet de §2 serait aussi vrai pour un client qui jetterait TOUT
+     * Set-Cookie portant un attribut Domain. */
+    {
+        Serveur px; jr_init(&px);
+        rep_200_cookie(&px, "ok=LEGIT; Domain=example.com; Path=/", "pose");
+        rep_200(&px, "retour");
+        if (!jr_demarre(&px)) { CHECK(0, "f10_legit_serveur"); return; }
+
+        char proxy[128];
+        snprintf(proxy, sizeof(proxy),
+                 "HTTPParametre(httpParamProxy, \"http://127.0.0.1:%d\")\n", px.port);
+        char prelude_pose[192];
+        snprintf(prelude_pose, sizeof(prelude_pose), VIDE_JAR "%s", proxy);
+
+        Resultat p = requete(prelude_pose, "http://example.com/");
+        CHECK(p.statut == 200, "f10_legit_pose_statut_200");
+        Resultat r = requete(proxy, "http://www.example.com/");
+        CHECK(r.statut == 200, "f10_legit_retour_statut_200");
+        jr_entete(&px, 1, "Cookie", cookie, sizeof(cookie));
+        CHECK(strcmp(cookie, "ok=LEGIT") == 0,
+              "f10_CONTROLE_POSITIF_domain_a_point_interne_accepte");
+        jr_arrete(&px);
+    }
+
+    /* --- §2. LE DEFAUT. evil.com pose Domain=com (mono-label, aucun
+     * point interne). Avant le correctif il etait stocke domain="com" et
+     * matchait tout *.com : une requete ulterieure vers api.partner.com
+     * le porte. Il doit etre REJETE — ni entete Cookie ni aucun octet du
+     * jeton chez le voisin. ROUGE avant le correctif, VERT apres. */
+    {
+        Serveur px; jr_init(&px);
+        rep_200_cookie(&px, "pub=LEAK; Domain=com; Path=/", "pose");
+        rep_200(&px, "partner");
+        if (!jr_demarre(&px)) { CHECK(0, "f10_pubsuffix_serveur"); return; }
+
+        char proxy[128];
+        snprintf(proxy, sizeof(proxy),
+                 "HTTPParametre(httpParamProxy, \"http://127.0.0.1:%d\")\n", px.port);
+        char prelude_pose[192];
+        snprintf(prelude_pose, sizeof(prelude_pose), VIDE_JAR "%s", proxy);
+
+        Resultat p = requete(prelude_pose, "http://evil.com/");
+        CHECK(p.statut == 200, "f10_pubsuffix_pose_statut_200");
+        CHECK(px.nb_servis == 1, "f10_pubsuffix_pose_pair_joint");
+
+        Resultat r = requete(proxy, "http://api.partner.com/");
+        CHECK(r.statut == 200, "f10_pubsuffix_partner_statut_200");
+        CHECK(px.nb_servis == 2, "f10_pubsuffix_partner_pair_joint");
+        CHECK(!jr_a_entete(&px, 1, "Cookie"),
+              "f10_domain_mono_label_rejete_pas_de_fuite_cross_sibling");
+        CHECK(strstr(jr_recu(&px, 1), "LEAK") == NULL,
+              "f10_domain_mono_label_aucun_octet_chez_le_voisin");
+        jr_arrete(&px);
+    }
+
+    /* --- §3. L'EXCEPTION. Un Domain mono-label identique a l'hote
+     * emetteur (localhost pose Domain=localhost) n'est pas un suffixe
+     * public exploitable : il reste accepte et renvoye. Verrouille que la
+     * mitigation ne durcit pas le single-label legitime. */
+    {
+        Serveur px; jr_init(&px);
+        rep_200_cookie(&px, "loc=SELF; Domain=localhost; Path=/", "pose");
+        rep_200(&px, "retour");
+        if (!jr_demarre(&px)) { CHECK(0, "f10_self_serveur"); return; }
+
+        char proxy[128];
+        snprintf(proxy, sizeof(proxy),
+                 "HTTPParametre(httpParamProxy, \"http://127.0.0.1:%d\")\n", px.port);
+        char prelude_pose[192];
+        snprintf(prelude_pose, sizeof(prelude_pose), VIDE_JAR "%s", proxy);
+
+        requete(prelude_pose, "http://localhost/");
+        requete(proxy, "http://localhost/");
+        jr_entete(&px, 1, "Cookie", cookie, sizeof(cookie));
+        CHECK(strcmp(cookie, "loc=SELF") == 0,
+              "f10_domain_mono_label_identique_a_l_hote_accepte");
+        jr_arrete(&px);
+    }
+}
+
+/* ================================================================
  * Point d'entree
  * ================================================================ */
 
@@ -2072,6 +2296,8 @@ int http_jar_redirect_self_test_run(void) {
     famille_f6();
     famille_f7();
     famille_f8();
+    famille_f9();
+    famille_f10();
 
     /* Le jar est global au processus : on ne le laisse pas peuple
      * derriere nous, par egard pour les self-tests suivants — c'est
@@ -2089,6 +2315,8 @@ int http_jar_redirect_self_test_run(void) {
     printf("   f6 cookies + redirection   : %d/%d\n", g_pass[5], g_pass[5] + g_fail[5]);
     printf("   f7 expiration              : %d/%d\n", g_pass[6], g_pass[6] + g_fail[6]);
     printf("   f8 expiration differee     : %d/%d\n", g_pass[7], g_pass[7] + g_fail[7]);
+    printf("   f9 cookies host-only       : %d/%d\n", g_pass[8], g_pass[8] + g_fail[8]);
+    printf("   f10 suffixe public         : %d/%d\n", g_pass[9], g_pass[9] + g_fail[9]);
     printf("   TOTAL jar + redirections   : %d/%d\n", tp, tp + tf);
     return tf;
 }

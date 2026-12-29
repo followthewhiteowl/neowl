@@ -1387,6 +1387,14 @@ set(OWL_CORE_SRCS
     # main avant la fin du child) + echec propre si introuvable. C pur, pas de
     # VM. Self-test joue par --self-test-process.
     src/internal_tests/owl_process_test.c
+    # Helper temp securise owl_os (, CWE-377) : nom imprevisible +
+    # creation exclusive pour render_etat_image/render_etat_codebarre. C pur,
+    # pas de VM. Self-test joue par --self-test-temp-file-cree.
+    src/internal_tests/owl_temp_file_test.c
+    # Temp d'upload securise (, CWE-377) : owl_multipart_write_temp depose
+    # la donnee client sur le helper owl_fichier_temp_cree (nom imprevisible +
+    # creation exclusive). C pur, pas de VM. Self-test : --self-test-multipart-temp.
+    src/internal_tests/http_multipart_temp_test.c
     src/stdlib_iamodele.c
     # Arbre de decision CART : premier modele ML classique, socle du
     # patron d'estimateur tabulaire (types distincts + verbes .Entraîne/.Prédit).
@@ -1549,6 +1557,20 @@ set(OWL_CORE_SRCS
     # seule facon d'exercer proxy_connect_tunnel, qui n'est emprunte que
     # pour une cible HTTPS.
     src/internal_tests/http_proxy_connect_test.c
+    # Moteur d'export de telemetrie OTLP/HTTP+JSON : thread
+    # exporteur isole de la VM (regle d'or GC), file plate bornee,
+    # serialisation OTLP + transport via net_tcp_tls (proxy + TLS + CA
+    # custom). C pur, aucune VM. Self-test joue par --self-test-net.
+    src/owl_telemetrie.c
+    # Surface langage de la telemetrie : type TelemetrieParametres,
+    # OwlEnum Capture, 6 natives Telemetrie*, branchement sur le moteur + hooks VM.
+    src/stdlib_telemetrie.c
+    src/internal_tests/telemetrie_export_test.c
+    # Chaine COMPLETE de telemetrie, bout en bout : programme OWL
+    # execute avec la telemetrie activee -> hook VM -> moteur -> faux collecteur
+    # OTLP local (telemetrie_mock_sink). Self-test joue par --self-test-telemetrie-e2e.
+    src/internal_tests/telemetrie_mock_sink.c
+    src/internal_tests/telemetrie_e2e_test.c
     # Precedence proxy explicite / environnement : trois pairs
     # aux corps distincts, le corps rendu designe le chemin pris. En clair
     # (pas de CONNECT) : c'est resolve_proxy qu'on mesure, pas le tunnel.
@@ -1557,6 +1579,24 @@ set(OWL_CORE_SRCS
     # multi-tours, aucune native mockee. Le jar et resolve_redirect sont
     # static : la native est le seul point d'entree reel.
     src/internal_tests/http_jar_redirect_test.c
+    # Credentials non rejoues sur redirection cross-origine / downgrade
+    # HTTPS->HTTP (, F5+F18) : serveur TLS auto-signe en memoire comme
+    # origine, serveur HTTP clair comme cible du downgrade, client = vraie
+    # native HTTPEnvoie (jamais mockee). On asserte sur l'Authorization recu
+    # par chaque serveur, pas sur ce que le client pretend avoir envoye.
+    src/internal_tests/http_redirect_credentials_test.c
+    # Portee des bits httpRequete..IgnoreErreur (, F11) : chaque bit
+    # « cible » (hostname 2, expiry 4, revocation 64) ne relache QUE sa portee
+    # nommee ; une chaine non fiable reste rejetee sauf opt-out total (bit 1).
+    # 3 serveurs TLS auto-signes en memoire (non fiable / CN mismatch fiable /
+    # expire fiable), client = vraie native HTTPEnvoie, jamais mockee.
+    src/internal_tests/http_tls_ignore_scope_test.c
+    # Injection CRLF du client sortant (, F8+F14+F17) : en-tetes Entete,
+    # path d'URL, metadonnees multipart. Les fonctions de construction sont
+    # static ; exercees via des hooks owl_http_test_* qui rendent le buffer
+    # produit ou le refus. Pur C-heap cote assertions, vm_init pour les objets
+    # OWL d'entree.
+    src/internal_tests/http_injection_crlf_test.c
     # Split des deux timeouts du client : connexion vs reponse
     # bornees distinctement. connect_tcp et le chemin recv sont static,
     # exposes via des hooks ; sockets loopback + blackhole, 100 % C-heap.
@@ -1597,10 +1637,27 @@ set(OWL_CORE_SRCS
     # type mqttSession + MQTTConnecte/MQTTDéconnecte + test wire (mock broker).
     src/stdlib_mqtt.c
     src/internal_tests/mqtt_connexion_test.c
+    # Injection CRLF commande SMTP sortante (, F2) : smtp_rcpt_array
+    # et MAIL FROM formatent les adresses sans neutraliser CR/LF. Mini-serveur
+    # SMTP maison (sockets OS directs, jamais net_tcp) qui compte les lignes
+    # RCPT TO reellement recues ; client = vraies natives EmailOuvreSession/
+    # EmailEnvoieMessage, jamais mockees.
+    src/internal_tests/email_injection_crlf_smtp_test.c
+    # STARTTLS buffer pre-TLS non purge (, F4 CWE-345/74, classe
+    # CVE-2011-0411) : des octets pipelines apres le 220 STARTTLS restaient
+    # bufferises dans rbuf et etaient relus par le EHLO post-TLS comme s'ils
+    # venaient du canal chiffre. Mini-serveur SMTP maison qui observe si le
+    # client entame le handshake (ClientHello) apres un 220 propre vs pipeline.
+    src/internal_tests/email_starttls_pipeline_test.c
     # Client AMQP 0-9-1 / RabbitMQ, 2e client protocolaire sur E1 :
     # type amqpConnection + AMQPConnecte/AMQPDéconnecte (Lot A). Wire recode
     # maison (frames method/header/body, field-tables, SASL PLAIN).
     src/stdlib_amqp.c
+    # Bornes anti-DoS de l'attente synchrone AMQP (, F5 CWE-400) :
+    # amqp_expect (pré-auth) / amqp_await_confirm (post-auth) bornent les trames
+    # async re-injectées (nombre, octets cumulés, échéance). Flood de
+    # heartbeats/content-frames via le pair mock générique + témoin légitime.
+    src/internal_tests/amqp_securite_test.c
     # Client STOMP 1.2, 3e client protocolaire sur E1 : types
     # stompSession/stompMessage + STOMPConnecte/Déconnecte/Publie/Abonne/Attend.
     # Wire texte recode maison (frames COMMANDE\nheader:valeur\n\ncorps\0).
@@ -1788,6 +1845,9 @@ set(OWL_CORE_SRCS
     src/internal_tests/compile_split_test.c
     src/internal_tests/format_projet_leak_test.c
     src/internal_tests/const_index_test.c
+    # Auto-capture de telemetrie dans la VM : hooks call/OP_RETURN/
+    # runtime_error gated par pointeur. Self-test joue par --self-test-telemetrie-hook.
+    src/internal_tests/telemetrie_hook_test.c
     src/internal_tests/go_local_test.c
     src/internal_tests/repl_completion_test.c
     src/internal_tests/prescan_depth_test.c
@@ -2466,6 +2526,7 @@ set(OWL_SQL_SRCS
     src/internal_tests/sql_postgres_e2e_test.c
     src/sql_postgres_query.c
     src/internal_tests/sql_postgres_query_test.c
+    src/internal_tests/sql_tls_handshake_leak_test.c
 )
 # Scoping licence (cf. OWL_CORE_TEST_SRCS) : owl_sql est aussi reutilisee pour
 # builder les exe utilisateur (owl_runtime_console/gui la linkent). On extrait

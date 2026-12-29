@@ -1,0 +1,61 @@
+// @sujet : la branche TAR de zipExtraitFichier initialise idx à -1 et ne le
+// réassigne que si indexOuNom est un entier ou une chaîne. Les branches ZIP
+// sœurs rejettent proprement tout autre type (réel, booléen, buffer, json,
+// nil) ; la branche TAR, elle, tombe directement sur
+// `&t->entries[idx]` avec idx = -1 — une lecture hors tableau, dont le
+// contenu (nom, offset, taille) est ensuite réutilisé pour une lecture
+// mémoire supplémentaire au travers de l'archive.
+//
+// @résumé : on ouvre une archive TAR valide puis on appelle
+// zipExtraitFichier avec un indexOuNom qui n'est ni un entier ni une chaîne
+// (un réel). Après correctif, cet appel doit se comporter comme la branche
+// ZIP sœur : une erreur de type propre, aucun buffer renvoyé — jamais un
+// index -1 indexé dans le tableau d'entrées.
+//
+// Isolation volontaire dans son propre fichier (hors test_2883_tar_extraction_oob_size.owl) :
+// avant correctif, l'indexation entries[-1] réutilise des octets non
+// initialisés comme offset/taille de lecture mémoire ; le comportement du
+// process pour cet appel précis n'est pas garanti tant que le garde de type
+// n'existe pas côté runtime.
+
+PROCEDURE avantChaqueTest()
+	ErreurRAZ()
+FIN
+
+RACINE est une chaîne = "_tmp_2883_tar_mauvais_type"
+
+PROCEDURE préparerSandbox()
+	fRépertoireSupprime(RACINE, Vrai)
+	fRépertoireCrée(RACINE)
+FIN
+
+PROCEDURE nettoyerSandbox()
+	fRépertoireSupprime(RACINE, Vrai)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_tar_extrait_fichier_type_invalide_index_rejette_proprement()
+	préparerSandbox()
+
+	cheminTar est une chaîne    = RACINE + "/legit.tar"
+	arch      est un zipArchive = zipCrée(cheminTar)
+	zipAjouteFichier(arch, "contenu", zipEnMémoire, "a.txt")
+	zipFerme(arch)
+
+	lecture est un zipArchive = zipOuvre(cheminTar)
+
+	// indexOuNom = 1.5 : ni entier ni chaîne. Les branches ZIP/zip_info
+	// sœurs rejettent déjà ce cas avec E_NATIVE_ARG_TYPE_MISMATCH ; la
+	// branche TAR doit faire pareil.
+	buf         est un buffer  = zipExtraitFichier(lecture, 1.5)
+	erreurPosee est un booléen = ErreurDétectée
+	zipFerme(lecture)
+
+	dbgVérifieVrai(erreurPosee, "zipExtraitFichier (TAR) avec un indexOuNom ni entier ni chaîne lève une erreur, n'indexe pas entries[-1]")
+	dbgVérifieVrai(EstNul(buf), "zipExtraitFichier (TAR) avec un type d'index invalide ne renvoie aucun buffer")
+
+	nettoyerSandbox()
+FIN
+
+
+dbgBilanTest()

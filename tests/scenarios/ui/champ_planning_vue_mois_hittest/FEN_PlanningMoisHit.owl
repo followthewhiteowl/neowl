@@ -1,0 +1,33 @@
+// Fenêtre voisine — un Champ Planning en support du hit-test de la vue mois.
+// Une ressource, trois rendez-vous : deux le même jour (empilés dans la même
+// cellule, ordre du store) et un troisième un autre jour (autre colonne). Le
+// hit-test mois retrouve, à partir d'une position, l'identité du rendez-vous du
+// bloc couvrant ce point (inverse de l'empilement rendu par la vue mois).
+//
+// Identités attendues (ordre du store, 1-based) :
+//   1 = "Comité"  sur Salle Atlas, 15 déc. 09:00-10:00  (identité rdv-1)
+//   2 = "Point"   sur Salle Atlas, 15 déc. 11:00-12:00  (identité rdv-2)
+//   3 = "Revue"   sur Salle Atlas,  5 déc. 14:00-15:00  (identité rdv-3)
+
+FEN_PlanningMoisHit est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning — hit-test vue mois"
+		Disposition = dispLibre
+		Largeur     = 900
+		Hauteur     = 460
+	FIN
+
+	PLN_MoisHit est un Champ Planning
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 860
+			Hauteur = 400
+		FIN
+	FIN
+
+	PlanningAjouteRessource(PLN_MoisHit, "Salle Atlas")
+	PlanningAjouteRendezVous(PLN_MoisHit, "Salle Atlas", "Comité", "20261215090000", "20261215100000")
+	PlanningAjouteRendezVous(PLN_MoisHit, "Salle Atlas", "Point", "20261215110000", "20261215120000")
+	PlanningAjouteRendezVous(PLN_MoisHit, "Salle Atlas", "Revue", "20261205140000", "20261205150000")
+FIN

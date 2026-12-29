@@ -1,0 +1,75 @@
+// @sujet : audit sécurité #5, findings F2/F3/F4 (CWE-409) — ce fichier
+// n'utilise PAS le seam de test __DecompressionLimiteTest : il verrouille
+// que la décompression légitime (y compris un contenu "gros-mais-
+// raisonnable") reste intacte à la fois AVANT et APRÈS le durcissement du
+// cap d'inflate (le plafond par défaut de prod est documenté généreux —
+// qq centaines de Mio à qq Go — donc ce contenu, largement sous ce plafond,
+// doit toujours passer).
+//
+// @résumé : VERT attendu dès maintenant, et VERT attendu après le fix
+// (0 régression). Sert de garde-fou indépendant du seam : si ce fichier
+// rougit après l'implémentation du cap, c'est que le plafond par défaut a
+// été posé trop bas.
+
+PROCEDURE avantChaqueTest()
+	ErreurRAZ()
+FIN
+
+
+// Round-trip Décompresse sur un contenu "gros-mais-raisonnable" : 2 000 000
+// octets de texte répétitif, très en-deçà de tout plafond de prod sensé.
+PROCEDURE PUBLIQUE scenario_decompresse_gros_contenu_legitime_integral()
+	sGros est une chaîne = Répète("Contenu légitime répété éàü. ", 60000)
+	dbgVérifieVrai(Taille(sGros) > 1500000, "le contenu légitime fait plus de 1,5 Mo (gros-mais-raisonnable)")
+
+	bComp   est un buffer  = Compresse(sGros, compresseGZIP, 9)
+	bDec    est un buffer  = Décompresse(bComp)
+	sRestau est une chaîne = BufferVersChaîne(bDec)
+
+	dbgVérifieEgalité(sRestau, sGros, "décompression d'un gros contenu légitime restitue l'intégralité (0 régression)")
+FIN
+
+
+// Round-trip zipOuvre(.tgz) + zipExtraitFichier sur un contenu "gros-mais-
+// raisonnable".
+PROCEDURE PUBLIQUE scenario_tgz_gros_contenu_legitime_integral()
+	chemin est une chaîne     = "_tmp_2884_temoin_gros.tar.gz"
+	arch   est une zipArchive = zipCrée(chemin)
+	sGros  est une chaîne     = Répète("Archive légitime répétée. ", 60000)
+	zipAjouteFichier(arch, sGros, zipEnMémoire, "gros.bin")
+	zipFerme(arch)
+
+	lecture est une zipArchive = zipOuvre(chemin)
+	dbgVérifieVrai(PAS EstNul(lecture), "zipOuvre(.tgz) légitime et gros-mais-raisonnable réussit")
+
+	buf     est un buffer  = zipExtraitFichier(lecture, "gros.bin", zipEnMémoire)
+	sRestau est une chaîne = BufferVersChaîne(buf)
+	dbgVérifieEgalité(sRestau, sGros, "extraction .tgz d'un gros contenu légitime restitue l'intégralité (0 régression)")
+
+	zipFerme(lecture)
+	fSupprime(chemin)
+FIN
+
+
+// Round-trip ZIP AES-2 sur un contenu "gros-mais-raisonnable" déchiffré.
+PROCEDURE PUBLIQUE scenario_aes_gros_contenu_legitime_integral()
+	chemin est une chaîne     = "_tmp_2884_temoin_gros_aes.zip"
+	arch   est une zipArchive = zipCrée(chemin)
+	sGros  est une chaîne     = Répète("Secret légitime répété éàü. ", 60000)
+	zipMotDePasse(arch, "motDePasseTemoin")
+	zipAjouteFichier(arch, sGros, zipEnMémoire, "gros_secret.bin")
+	zipFerme(arch)
+
+	lecture est une zipArchive = zipOuvre(chemin)
+	zipMotDePasse(lecture, "motDePasseTemoin")
+	buf     est un buffer  = zipExtraitFichier(lecture, 1, zipEnMémoire)
+	sRestau est une chaîne = BufferVersChaîne(buf)
+
+	dbgVérifieEgalité(sRestau, sGros, "extraction AES-2 d'un gros contenu légitime restitue l'intégralité (0 régression)")
+
+	zipFerme(lecture)
+	fSupprime(chemin)
+FIN
+
+
+dbgBilanTest()

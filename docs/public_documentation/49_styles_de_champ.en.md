@@ -2,7 +2,8 @@
 
 The appearance of a visual control is described with a **typed style object**.
 Each control family has its own type — `styleInput` for an input zone,
-`styleTable` for a grid, `organizerStyle` for a planner, and so on. The type
+`styleTable` for a grid, `organizerStyle` for an Organizer control,
+`schedulerStyle` for a Scheduler control, and so on. The type
 exposes, explicitly and checked at compile time, the only properties that
 control can render: no free dictionary, no silently ignored invented key.
 
@@ -494,6 +495,20 @@ Organizer control (day/week planner). Applied via `AGE_X..Style = STY_Y`.
 | `CarteSélectionnée` | `SelectedCard` | `styleAgendaCarteEtat` | Selected card. |
 | `Aperçu` | `Preview` | `styleAgendaApercu` | Preview of a gesture in progress (creation, move, resize). |
 
+### `schedulerStyle`
+
+Scheduler control (multi-resource planner, one column per resource). Applied via
+`PLN_X..Style = STY_Y`. The working range is tinted from the start, even with no
+bound set.
+
+| Field FR | Field EN | Type | Role |
+|---|---|---|---|
+| `Grille` | `Grid` | `stylePlanningGrille` | Time grid (backgrounds, lines, working range). |
+| `Entête` | `Header` | `stylePlanningEntete` | Day columns header. |
+| `Carte` | `Card` | `stylePlanningCarte` | Appointment card (base state). |
+| `CarteSélectionnée` | `SelectedCard` | `stylePlanningCarteEtat` | Selected card. |
+| `Aperçu` | `Preview` | `stylePlanningApercu` | Preview of a gesture in progress (creation, move, resize). |
+
 ### `styleCalendar`
 
 Calendar control. Each cell category is set separately. Coexists with
@@ -590,6 +605,57 @@ only set leaves override the rendering.
 | `CouleurBordure` | `BorderColor` | `entier` | Accent frame color of the selected card (`Color` format; -1 = default). |
 
 ### `styleOrganizerPreview`
+
+| Field FR | Field EN | Type | Role |
+|---|---|---|---|
+| `CouleurFond` | `BackgroundColor` | `entier` | Light fill color of the preview (`Color` format; -1 = default). |
+| `CouleurBordure` | `BorderColor` | `entier` | Solid frame color of the preview (`Color` format; -1 = default). |
+| `CouleurTexte` | `TextColor` | `entier` | Preview text color, candidate time and title (`Color` format; -1 = default). |
+
+### `styleSchedulerGrid`
+
+| Field FR | Field EN | Type | Role |
+|---|---|---|---|
+| `CouleurGouttiere` | `GutterColor` | `entier` | Background of the hours gutter, left column (`Color` format; -1 = default). |
+| `CouleurFond` | `BackgroundColor` | `entier` | Background of the grid cells (`Color` format; -1 = default). |
+| `CouleurHorsPlage` | `OffHoursColor` | `entier` | Tint of the hours outside the working range (`Color` format; -1 = default). |
+| `DébutPlage` | `RangeStart` | `entier` | Working range start in minutes since midnight (-1 = default). |
+| `FinPlage` | `RangeEnd` | `entier` | Working range end in minutes since midnight (-1 = default). |
+| `CouleurTraitHeure` | `HourLineColor` | `entier` | Color of the solid hour line (`Color` format; -1 = default). |
+| `CouleurTraitDemiHeure` | `HalfHourLineColor` | `entier` | Color of the faint half-hour line (`Color` format; -1 = default). |
+| `CouleurTraitColonne` | `ColumnLineColor` | `entier` | Color of the vertical line between day columns (`Color` format; -1 = default). |
+
+### `styleSchedulerHeader`
+
+| Field FR | Field EN | Type | Role |
+|---|---|---|---|
+| `CouleurJour` | `DayColor` | `entier` | Color of the day name, top row (`Color` format; -1 = default). |
+| `CouleurDate` | `DateColor` | `entier` | Color of the date number, bottom row (`Color` format; -1 = default). |
+| `CouleurFondAujourdhui` | `TodayBackgroundColor` | `entier` | Tint of the current day column background (`Color` format; -1 = default). |
+| `CouleurAujourdhui` | `TodayColor` | `entier` | Accent color of the current day, date and current-time line (`Color` format; -1 = default). |
+| `Hauteur` | `Height` | `entier` | Header band height in pixels (-1 = default). |
+| `LargeurGouttière` | `GutterWidth` | `entier` | Width of the hours gutter in pixels (-1 = default). |
+| `CouleurHeure` | `HourColor` | `entier` | Color of the hour labels in the gutter (`Color` format; -1 = default). |
+
+### `styleSchedulerCard`
+
+| Field FR | Field EN | Type | Role |
+|---|---|---|---|
+| `CouleurFond` | `BackgroundColor` | `entier` | Default card background, no category (`Color` format; -1 = default). |
+| `CouleurBordure` | `BorderColor` | `entier` | Card frame color (`Color` format; -1 = default). |
+| `Arrondi` | `CornerRadius` | `entier` | Card corner radius in pixels (-1 = default). |
+| `CouleurAccent` | `AccentColor` | `entier` | Default accent color, left strip with no category (`Color` format; -1 = default). |
+| `CouleurTitre` | `TitleColor` | `entier` | Appointment title color (`Color` format; -1 = default). |
+| `CouleurHeure` | `HourColor` | `entier` | Color of the time line under the title (`Color` format; -1 = default). |
+| `PourcentageTeinte` | `TintPercent` | `entier` | Tint percentage from accent toward the surface for the card background (-1 = default). |
+
+### `styleSchedulerCardState`
+
+| Field FR | Field EN | Type | Role |
+|---|---|---|---|
+| `CouleurBordure` | `BorderColor` | `entier` | Accent frame color of the selected card (`Color` format; -1 = default). |
+
+### `styleSchedulerPreview`
 
 | Field FR | Field EN | Type | Role |
 |---|---|---|---|
@@ -718,13 +784,25 @@ An organizer whose working range is narrowed to 8 a.m. – 6 p.m. and whose card
 are tinted:
 
 ```owl
-STY_Planning est un styleAgenda
-STY_Planning..Grille..DébutPlage = 480
-STY_Planning..Grille..FinPlage = 1080
+STY_AgendaBleu est un styleAgenda
+STY_AgendaBleu..Grille..DébutPlage = 480
+STY_AgendaBleu..Grille..FinPlage = 1080
+STY_AgendaBleu..Carte..CouleurAccent = Bleu
+STY_AgendaBleu..Carte..PourcentageTeinte = 12
+
+AGE_Semaine..Style = STY_AgendaBleu
+```
+
+A scheduler whose off-hours and current-day background are tinted:
+
+```owl
+STY_Planning est un stylePlanning
+STY_Planning..Grille..CouleurHorsPlage = GrisClair
+STY_Planning..Entête..CouleurFondAujourdhui = BleuPastel
 STY_Planning..Carte..CouleurAccent = Bleu
 STY_Planning..Carte..PourcentageTeinte = 12
 
-AGE_Semaine..Style = STY_Planning
+PLN_Semaine..Style = STY_Planning
 ```
 
 A style can also be adjusted after it has been applied, directly through the

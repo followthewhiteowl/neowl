@@ -1,0 +1,155 @@
+// @sujet : Champ Planning
+// @résumé : verrou de la cause racine  — un déplacement qui franchit
+// une frontière de JOUR pose le rendez-vous sur le bon jour (par IDENTITÉ,
+// pas sur une autre carte), et le dépôt / redimensionnement s'aimante au pas
+// de granularité au lieu de tomber à la minute près. Ce fichier est le seul
+// de ce lot à exercer une vue à PLUSIEURS jours visibles : c'est le cas qui
+// révélait le blocage « impossible de déplacer sur un autre jour » (l'ancien
+// calcul scalait le delta par la durée propre de la carte, jamais par l'axe
+// temps réel).
+//
+// CONTRAT ABSOLU : __DebugPlanningAppliqueDeplacement(planning,
+// indiceRdv, pressXPm, pressYPm, releaseXPm, releaseYPm) -> "ressource|
+// débutKey|finKey" (mute + re-sync + event). X / Y dans le repère GRILLE
+// PARTAGÉ (x = pour-mille de l'axe temps horizontal, TOUS LES JOURS VISIBLES
+// confondus ; y = pour-mille de la hauteur totale du champ, lanes réparties
+// également). Le delta réel appliqué = différence de date-heure entre
+// relâchement et saisie sur cet axe, aimantée au pas de granularité de
+// déplacement (15 min par défaut, mirror Agenda m_granMin) ; le
+// redimensionnement aimante la DURÉE au pas de durée (15 min par défaut,
+// plancher = 1 créneau). L'effet est relu de façon INDÉPENDANTE DU RENDU via
+// PlanningListeRendezVous (pas via __DebugPlanningCardBox, qui reste
+// délibérément indépendant du jour — cf. sa doc — donc impropre à vérifier un
+// déplacement inter-jours).
+//
+// Ressource DSL : FEN_PlanningDragCrossDay.owl (voisine) — 2 ressources, vue
+// « 2 jours personnalisés » ancrée au 15 juin 2026 (jours visibles : 15 et 16
+// juin), un rendez-vous 09:00-10:00 sur "Salle Atlas" le 15. Plage horaire
+// d'affichage par défaut 08:00-18:00 (600 minutes). Sur cet axe à 2 jours,
+// chaque jour occupe 500 pour-mille (1000 / 2 colonnes) ; dans une colonne,
+// la fraction d'heure se calcule comme pour une vue à 1 jour. Repères utiles :
+//   jour 0 (15/06), 08:00 -> xPm=0    ; jour 0, 10:00 (fin carte) -> xPm=100
+//   jour 1 (16/06), 08:00 -> xPm=500 ; jour 1, 10:00             -> xPm=600
+// (la carte, saisie n'importe où dans son corps, se déplace du MÊME delta
+// réel quel que soit le point de saisie — seul le mouvement press->release
+// compte, comme pour l'Agenda).
+//
+// Note : TestModeHeadless(Faux) monte le widget réel (hors écran). Les
+// scénarios sont ROUGES tant que le mapping grille -> jour+heure (et
+// l'aimantation) ne sont pas implémentés pour le Champ Planning.
+
+TestModeHeadless(Faux)
+
+
+PROCEDURE PUBLIQUE scenario_deplacement_traverse_un_jour_meme_heure_par_identite()
+	OuvreSoeur(FEN_PlanningDragCrossDay)
+	Temporise(50)
+
+	// Saisie au corps de la carte (x=75, loin des bords 50/100 du jour 0),
+	// relâchement à x=575 : même fraction d'heure dans la colonne (+500
+	// pour-mille = exactement +1 colonne = +1 jour), donc delta réel = +1 jour
+	// pile, quelle que soit l'heure exacte du point de saisie. Même lane
+	// (y=250 des deux côtés) : la ressource ne change pas.
+	sRes est une chaîne = __DebugPlanningAppliqueDeplacement(PLN_CrossDay, 1, 75, 250, 575, 250)
+	dbgVérifieEgalité(sRes, "Salle Atlas|20260616090000|20260616100000",
+	"la carte franchit la frontière de jour : +1 jour pile, même heure (09:00-10:00), durée préservée")
+
+	// Vérifié de façon INDÉPENDANTE DU RENDU (pas __DebugPlanningCardBox,
+	// délibérément indépendant du jour) : l'état muté du rendez-vous.
+	tabRdv est un tableau de RendezVous = PlanningListeRendezVous(PLN_CrossDay)
+	dbgVérifieEgalité(tabRdv[1]..DateDébut, "20260616090000", "le modèle reflète bien le 16 juin, pas une carte restée bloquée le 15")
+	dbgVérifieEgalité(tabRdv[1]..DateFin, "20260616100000", "fin cohérente, durée d'1 h préservée")
+	dbgVérifieEgalité(tabRdv[1]..Ressource, "Salle Atlas", "ressource inchangée pour un déplacement purement horizontal")
+
+	Ferme(FEN_PlanningDragCrossDay)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_aimantation_mouvement_vers_le_pas_le_plus_proche()
+	OuvreSoeur(FEN_PlanningDragCrossDay)
+	Temporise(50)
+
+	// Saisie au corps de la carte (x=75 => 09:30 sur l'axe temps, un point
+	// quelconque hors des bords de la carte), relâchement à x=95 (+20
+	// pour-mille => +24 minutes réelles, PAS un multiple de 15). Le dépôt
+	// s'aimante au pas de 15 min le plus proche : 24 -> 30 min.
+	sRes est une chaîne = __DebugPlanningAppliqueDeplacement(PLN_CrossDay, 1, 75, 250, 95, 250)
+	dbgVérifieEgalité(sRes, "Salle Atlas|20260615093000|20260615103000",
+	"un mouvement de +24 minutes réelles s'aimante au pas de 15 min le plus proche (30 min), pas la minute près")
+
+	Ferme(FEN_PlanningDragCrossDay)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_redimensionnement_aimante_la_duree_au_pas_le_plus_proche()
+	OuvreSoeur(FEN_PlanningDragCrossDay)
+	Temporise(50)
+
+	// Saisie exactement sur le bord droit RENDU de la carte (x=100 = 10:00,
+	// zone de redimensionnement), relâchement à x=120 (+20 pour-mille => +24
+	// minutes réelles). La DURÉE est aimantée au pas de 15 min le plus proche :
+	// 60 + 24 = 84 min -> 90 min.
+	sRes est une chaîne = __DebugPlanningAppliqueDeplacement(PLN_CrossDay, 1, 100, 250, 120, 250)
+	dbgVérifieEgalité(sRes, "Salle Atlas|20260615090000|20260615103000",
+	"la durée étendue à 84 min réelles s'aimante à 90 min (pas de 15 min), pas la minute près")
+
+	Ferme(FEN_PlanningDragCrossDay)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_redimensionnement_a_un_plancher_d_un_creneau()
+	OuvreSoeur(FEN_PlanningDragCrossDay)
+	Temporise(50)
+
+	// Saisie exactement sur le bord droit RENDU de la carte (x=100 = 10:00),
+	// relâchement à x=55 (-45 pour-mille => -54 minutes réelles). La durée
+	// candidate (60 - 54 = 6 min) est sous le pas de durée : plancher à UN
+	// créneau (15 min), plus le plancher brut de 60 s de l'ancien contrat.
+	sRes est une chaîne = __DebugPlanningAppliqueDeplacement(PLN_CrossDay, 1, 100, 250, 55, 250)
+	dbgVérifieEgalité(sRes, "Salle Atlas|20260615090000|20260615091500",
+	"une réduction qui passerait sous un créneau est plancherée à 15 min (1 créneau), jamais en-deçà")
+
+	Ferme(FEN_PlanningDragCrossDay)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_debugInfoXY_plnDateHeure_lit_la_bonne_colonne_jour()
+	OuvreSoeur(FEN_PlanningDragCrossDay)
+	Temporise(50)
+
+	// x=500 correspond exactement au début de la colonne du jour 1 (16 juin,
+	// 08:00) sur un axe à 2 jours. Avant  (#16), __DebugPlanningInfoXY
+	// ignorait la colonne et renvoyait toujours le jour 0 (15 juin, 13:00,
+	// calculé en étirant 0..999 sur la seule plage horaire d'un jour) :
+	// signal net que la lecture de la colonne jour est bien exercée ici.
+	sDateHeure est une chaîne = __DebugPlanningInfoXY(PLN_CrossDay, plnDateHeure, 500, 250)
+	dbgVérifieEgalité(sDateHeure, "20260616080000",
+	"à x=500 (début de la colonne du 2e jour visible), la date-heure lue est le 16 juin à 08:00 — pas le 15 juin")
+
+	Ferme(FEN_PlanningDragCrossDay)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Symétrie haut/bas de l'aimantation (mirror de la doc Agenda moveDeltaSecs
+// "arrondi au creneau le plus proche, symetrique haut/bas") : un mouvement
+// NÉGATIF non multiple du pas s'aimante aussi au pas le plus proche.
+PROCEDURE PRIVÉE scenario_edge_aimantation_mouvement_negatif_symetrique()
+	OuvreSoeur(FEN_PlanningDragCrossDay)
+	Temporise(50)
+
+	// Saisie au corps de la carte (x=75 => 09:30, hors des bords 50/100),
+	// relâchement à x=55 (-20 pour-mille => -24 minutes réelles) : symétrique
+	// du cas positif, aimanté à -30 min.
+	sRes est une chaîne = __DebugPlanningAppliqueDeplacement(PLN_CrossDay, 1, 75, 250, 55, 250)
+	dbgVérifieEgalité(sRes, "Salle Atlas|20260615083000|20260615093000",
+	"un mouvement négatif de -24 minutes réelles s'aimante symétriquement à -30 min")
+
+	Ferme(FEN_PlanningDragCrossDay)
+FIN
+
+dbgBilanTest()

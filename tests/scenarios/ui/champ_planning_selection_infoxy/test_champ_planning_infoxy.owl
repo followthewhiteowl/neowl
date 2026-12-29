@@ -1,0 +1,97 @@
+// @sujet : PlanningInfoXY, SchedulerInfoXY
+// @résumé : hit-testing pixel d'un champ Planning — à une position donnée, en
+// pixels relatifs au champ, PlanningInfoXY renvoie soit l'indice du
+// rendez-vous couvrant le point (plnRendezVous, -1 si aucun), soit la
+// date-heure correspondant à la position horizontale sur l'axe temps
+// (plnDateHeure), soit le nom de la ressource de la ligne survolée
+// (plnRessource, indépendant de la position horizontale — seule vraie
+// constante nouvelle de ce lot, le Planning ayant un axe ressource vertical
+// que l'Agenda n'a pas).
+//
+// Mirror direct de AgendaInfoXY (tests/scenarios/natives/Agenda/test_AgendaInfoXY.owl) :
+// seuls les cas frontières déterministes indépendamment de la grille interne
+// sont couverts ici (position hors des bornes du champ, qui tombent toujours
+// sur -1 / chaîne vide / chaîne vide, que le champ contienne des rendez-vous
+// ou non). Le mapping positif pixel -> rendez-vous/date-heure/ressource
+// n'est pas couvert ici : la géométrie exacte de la grille (axe temps,
+// répartition des lignes de ressource) relève du rendu et n'est pas figée
+// comme contrat testable, exactement comme pour l'Agenda.
+//
+// Ressources DSL : FEN_PlanningSelectionInfoXY.owl (FR, champ non vide : 2
+// ressources, 2 rendez-vous) et FEN_PlanningSelectionInfoXYEN.owl (EN),
+// voisines.
+//
+// Le round-trip hit-test <-> placement (widget réel monté) vit dans le
+// fichier voisin test_champ_planning_infoxy_roundtrip.owl : ce fichier-ci
+// reste en headless de bout en bout.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_planningInfoXY_positionHorsChamp_rendIndiceAbsent()
+	Ouvre(FEN_PlanningSelectionInfoXY)
+
+	nIndice est un entier = PlanningInfoXY(PLN_SelInfo, plnRendezVous, 99999, 99999)
+	dbgVérifieEgalité(nIndice, -1, "position hors des bornes du champ : plnRendezVous rend -1, même si le champ contient des rendez-vous")
+
+	Ferme(FEN_PlanningSelectionInfoXY)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planningInfoXY_positionHorsChamp_rendDateVide()
+	Ouvre(FEN_PlanningSelectionInfoXY)
+
+	sDate est une chaîne = PlanningInfoXY(PLN_SelInfo, plnDateHeure, 99999, 99999)
+	dbgVérifieEgalité(sDate, "", "position hors des bornes du champ : plnDateHeure rend une chaîne vide")
+
+	Ferme(FEN_PlanningSelectionInfoXY)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planningInfoXY_positionHorsChamp_rendRessourceVide()
+	Ouvre(FEN_PlanningSelectionInfoXY)
+
+	sRessource est une chaîne = PlanningInfoXY(PLN_SelInfo, plnRessource, 99999, 99999)
+	dbgVérifieEgalité(sRessource, "", "position hors des bornes du champ : plnRessource rend une chaîne vide")
+
+	Ferme(FEN_PlanningSelectionInfoXY)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_schedulerInfoXY_bilingue_positionHorsChamp()
+	Ouvre(FEN_PlanningSelectionInfoXYEN)
+
+	nIndice est un entier = SchedulerInfoXY(PLN_SelInfoEN, plnRendezVous, 99999, 99999)
+	dbgVérifieEgalité(nIndice, -1, "SchedulerInfoXY mirrors PlanningInfoXY")
+
+	Ferme(FEN_PlanningSelectionInfoXYEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Position négative : hors champ des deux côtés, même sémantique que la
+// position trop grande.
+PROCEDURE PRIVÉE scenario_edge_planningInfoXY_positionNegative_rendDateVide()
+	Ouvre(FEN_PlanningSelectionInfoXY)
+
+	sDate est une chaîne = PlanningInfoXY(PLN_SelInfo, plnDateHeure, -50, -50)
+	dbgVérifieEgalité(sDate, "", "coordonnées négatives : plnDateHeure rend une chaîne vide")
+
+	Ferme(FEN_PlanningSelectionInfoXY)
+FIN
+
+
+// Position verticale hors champ : plnRessource rend aussi une chaîne vide,
+// pas seulement en l'absence totale de ressource.
+PROCEDURE PRIVÉE scenario_edge_planningInfoXY_positionNegative_rendRessourceVide()
+	Ouvre(FEN_PlanningSelectionInfoXY)
+
+	sRessource est une chaîne = PlanningInfoXY(PLN_SelInfo, plnRessource, -50, -50)
+	dbgVérifieEgalité(sRessource, "", "coordonnées négatives : plnRessource rend une chaîne vide")
+
+	Ferme(FEN_PlanningSelectionInfoXY)
+FIN

@@ -1,0 +1,31 @@
+// Fenêtre voisine — un champ Planning dont le mode de vue est fixé en
+// PROPRIETES (déclaratif) à plnModeSemaine, SANS aucun appel PlanningChangeMode.
+// Ancre posée sur un lundi connu (15/06/2026) et deux rendez-vous sur deux jours
+// distincts de la semaine. Support du test du mode d'affichage déclaratif.
+
+FEN_PlanningDeclSemaine est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning mode déclaratif semaine"
+		Disposition = dispLibre
+		Largeur     = 900
+		Hauteur     = 460
+	FIN
+
+	PLN_Decl est un Champ Planning
+		PROPRIETES
+			X             = 10
+			Y             = 10
+			Largeur       = 860
+			Hauteur       = 400
+			ModeAffichage = plnModeSemaine
+		FIN
+	FIN
+
+	// Top-level fenêtre : configuration posée avant le montage du widget.
+	PlanningPosition(PLN_Decl, "20260615") // lundi 15/06/2026 = ancre
+	PlanningAjouteRessource(PLN_Decl, "Salle Atlas")
+
+	// Deux rendez-vous sur deux jours distincts de la semaine affichée.
+	PlanningAjouteRendezVous(PLN_Decl, "Salle Atlas", "Réunion lundi", "20260615090000", "20260615100000")
+	PlanningAjouteRendezVous(PLN_Decl, "Salle Atlas", "Réunion mercredi", "20260617140000", "20260617150000")
+FIN

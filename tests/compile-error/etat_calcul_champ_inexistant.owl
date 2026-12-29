@@ -1,0 +1,39 @@
+// Compile-time error (RED pré-implémentation — ) : le 2e argument
+// d'iCalcul doit référencer un champ existant du Corps qu'il agrège. Ici
+// "LIG_Inexistant" n'est déclaré nulle part dans l'État : la native ne
+// pourrait capturer aucune valeur à chaque impression de Corps.
+//
+// Oracle aspirationnel : à la date de dépôt de cette fixture, ni la native
+// iCalcul ni l'énumération etatCalcul n'existent encore, donc la sortie
+// réelle de --check aujourd'hui est "'iCalcul' : fonction/procedure
+// inconnue ou inaccessible." (sans rapport avec le message ci-dessous).
+// Une fois la native et la validation de référence de champ implémentées,
+// régénérer ce snapshot via --check pour verrouiller le message canon
+// définitif.
+ETAT_CalculChampInexistant est un État
+	corps est un Corps
+		LIG_Montant est un Champ Libellé
+			PROPRIETES
+				X       = 0
+				Y       = 0
+				Largeur = 40
+				Hauteur = 6
+			FIN
+		FIN
+	FIN
+
+	finGroupe est une FinDeRupture "Groupe"
+		PROCEDURE ValeurDeRupture() : booléen
+			RENVOYER Vrai
+		FIN
+		LIB_Erreur est un Champ Libellé
+			PROPRIETES
+				X       = 0
+				Y       = 0
+				Largeur = 60
+				Hauteur = 6
+			FIN
+		FIN
+		LIB_Erreur..Libellé = "" + iCalcul(calcSommeRupture, LIG_Inexistant)
+	FIN
+FIN

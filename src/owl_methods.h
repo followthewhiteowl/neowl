@@ -37,6 +37,7 @@ typedef enum {
     METHOD_TYPE_UI_INTERRUPTEUR, /* ObjUiControl with kind == OWL_CONTROL_INTERRUPTEUR */
     METHOD_TYPE_UI_ZONE_REPETEE, /* ObjUiControl with kind == OWL_CONTROL_ZONE_REPETEE */
     METHOD_TYPE_UI_TABLE,      /* ObjUiControl with kind == OWL_CONTROL_TABLE */
+    METHOD_TYPE_UI_PLANNING,   /* ObjUiControl with kind == OWL_CONTROL_PLANNING */
     METHOD_TYPE_SQL_CONNEXION, /* ObjInstance with structName == "sqlConnexion" */
     METHOD_TYPE_UUID,          /* ObjInstance with structName == "UUID" (128 bits) */
     METHOD_TYPE_ZIP_ARCHIVE,   /* ObjZipArchive (OBJ_ZIP_ARCHIVE) */

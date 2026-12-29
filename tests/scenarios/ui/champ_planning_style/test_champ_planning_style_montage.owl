@@ -1,0 +1,133 @@
+// @sujet : stylePlanning, Planning..Style, Scheduler
+// @résumé : au montage d'une fenêtre, la surcharge stylePlanning posée AVANT
+// que le widget n'existe (top-level fenêtre) est poussée vers le widget réel
+// — les couleurs EFFECTIVEMENT peintes (grille, carte) reflètent exactement
+// la surcharge, pas seulement le modèle (mirror styleAgenda).
+//
+// Plage ouvrable PAR DÉFAUT (09:00-17:00, sans rien poser) : le Champ
+// Planning ombre désormais sa grille même sans stylePlanning ni
+// PlanningHeureOuvrable (mirror Agenda).
+//
+// Setter runtime : affecter Planning..Style APRÈS l'ouverture (widget déjà
+// monté) re-synchronise immédiatement le rendu.
+//
+// Le crochet __DebugPlanningPixelGrille échantillonne la couleur RÉELLEMENT
+// peinte à une position de la grille partagée sur le widget monté.
+//
+// Ressources DSL voisines : FEN_PlanningStyleMontage.owl (stylePlanning posé,
+// plage 09:00-12:00 via le style) et FEN_PlanningStyleDefaut.owl (aucun
+// style, aucune heure posée).
+//
+// Note : TestModeHeadless(Faux) monte le widget réel (hors écran). En
+// headless pur le widget est NULL et le pixel mesuré serait -1.
+
+TestModeHeadless(Faux)
+
+
+// Positions en pour-mille de la grille (plage affichée 08:00-18:00, 600 min) :
+//   08:42 -> 70, 10:42 -> 270, 15:42 -> 770. y=500 = milieu de la lane unique.
+// Positions volontairement DÉCALÉES des traits d'heure/demi-heure (multiples
+// de 50 ‰) : un trait antialiasé mélangerait la couleur échantillonnée.
+//
+// Grille..CouleurFond = RVB(0,0,0), Grille..CouleurHorsPlage = RVB(120,120,120),
+// Carte..CouleurAccent = RVB(100,50,25), plage stylée 09:00-12:00. La tranche
+// hors-plage est peinte EXACTEMENT avec CouleurHorsPlage (aucun mélange). La
+// tranche travaillée est teintée à 9% vers Carte..CouleurAccent depuis
+// Grille..CouleurFond (mécanique de shading, mirror Agenda) : mix(0,0,0 ->
+// 100,50,25 @ 9%) = RVB(9,4,2), valeur EXACTE calculée depuis la formule de
+// mélange.
+PROCEDURE PUBLIQUE scenario_style_planning_grille_effective_au_montage()
+	OuvreSoeur(FEN_PlanningStyleMontage)
+	Temporise(50)
+
+	nOffMatin     est un entier = __DebugPlanningPixelGrille(PLN_StyleMontage, 70, 500)
+	nOffApresMidi est un entier = __DebugPlanningPixelGrille(PLN_StyleMontage, 770, 500)
+	nWork         est un entier = __DebugPlanningPixelGrille(PLN_StyleMontage, 270, 500)
+
+	dbgVérifieEgalité(nOffMatin, RVB(120, 120, 120),
+	"hors-plage (matin) : couleur EXACTE de Grille..CouleurHorsPlage posée au montage")
+	dbgVérifieEgalité(nOffApresMidi, RVB(120, 120, 120),
+	"hors-plage (après-midi) : couleur EXACTE de Grille..CouleurHorsPlage posée au montage")
+	dbgVérifieEgalité(nWork, RVB(9, 4, 2),
+	"travaillée : teinte EXACTE calculée depuis Grille..CouleurFond et Carte..CouleurAccent")
+
+	Ferme(FEN_PlanningStyleMontage)
+FIN
+
+
+// Une carte de rendez-vous SANS CouleurFond posée (ni catégorie) prend le
+// fond par défaut piloté par le style : mix(Grille..CouleurFond ->
+// Carte..CouleurAccent @ Carte..PourcentageTeinte) = mix(0,0,0 -> 100,50,25
+// @ 20%) = RVB(20,10,5), valeur EXACTE calculée depuis la formule de mélange.
+PROCEDURE PUBLIQUE scenario_style_planning_carte_effective_au_montage()
+	OuvreSoeur(FEN_PlanningStyleMontage)
+	Temporise(50)
+
+	rdv est un RendezVous
+	rdv..Ressource = "Salle A"
+	rdv..Titre     = "Comité"
+	rdv..DateDébut = "20260615130000"
+	rdv..DateFin   = "20260615150000"
+	PlanningAjouteRendezVous(PLN_StyleMontage, rdv)
+	Temporise(30)
+
+	nFond est un entier = __DebugPlanningPixelGrille(PLN_StyleMontage, 600, 500)
+	dbgVérifieEgalité(nFond, RVB(20, 10, 5),
+	"carte sans CouleurFond posée : teinte par défaut EXACTE pilotée par Carte..CouleurAccent/PourcentageTeinte")
+
+	Ferme(FEN_PlanningStyleMontage)
+FIN
+
+
+// Plage ouvrable PAR DÉFAUT (09:00-17:00) : sans stylePlanning ni
+// PlanningHeureOuvrable, la grille ombre quand même les heures ouvrables.
+// 08:30 (avant 9h) et 17:30 (après 17h) sont hors-plage et identiques ;
+// 10:30 (dans 09:00-17:00) est teinté différemment.
+PROCEDURE PUBLIQUE scenario_style_planning_shading_defaut_sans_pose()
+	OuvreSoeur(FEN_PlanningStyleDefaut)
+	Temporise(50)
+
+	nOffMatin est un entier = __DebugPlanningPixelGrille(PLN_Defaut, 50, 500)
+	nOffSoir  est un entier = __DebugPlanningPixelGrille(PLN_Defaut, 950, 500)
+	nWork     est un entier = __DebugPlanningPixelGrille(PLN_Defaut, 250, 500)
+
+	dbgVérifieVrai(nWork <> nOffMatin,
+	"sans rien poser, la plage 09:00-17:00 par défaut teinte 10:30 différemment de 08:30")
+	dbgVérifieVrai(nWork <> nOffSoir,
+	"sans rien poser, la plage 09:00-17:00 par défaut teinte 10:30 différemment de 17:30")
+	dbgVérifieEgalité(nOffMatin, nOffSoir,
+	"les deux tranches hors de la plage par défaut (08:30 et 17:30) prennent la même couleur")
+
+	Ferme(FEN_PlanningStyleDefaut)
+FIN
+
+
+// Affecter Planning..Style APRÈS l'ouverture (widget déjà monté) re-
+// synchronise le rendu : 09:42 (permille 170, décalé du trait de demi-heure
+// pour un échantillon sans mélange antialiasé), travaillée sous la plage par
+// défaut (09:00-17:00), redevient hors-plage une fois une plage 10h-11h
+// posée par le style, avec la couleur hors-plage EXACTE du nouveau style.
+PROCEDURE PUBLIQUE scenario_style_planning_set_style_resync_widget_monte()
+	OuvreSoeur(FEN_PlanningStyleDefaut)
+	Temporise(50)
+
+	nAvant est un entier = __DebugPlanningPixelGrille(PLN_Defaut, 170, 500)
+
+	STY_Nouveau est un stylePlanning
+	STY_Nouveau..Grille..DébutPlage       = 600
+	STY_Nouveau..Grille..FinPlage         = 660
+	STY_Nouveau..Grille..CouleurHorsPlage = RVB(200, 200, 200)
+	PLN_Defaut..Style                     = STY_Nouveau
+	Temporise(50)
+
+	nApres est un entier = __DebugPlanningPixelGrille(PLN_Defaut, 170, 500)
+
+	dbgVérifieVrai(nAvant <> nApres,
+	"le set_style re-synchronise le widget monté : le pixel change après la pose")
+	dbgVérifieEgalité(nApres, RVB(200, 200, 200),
+	"après pose, 09:42 est hors de la nouvelle plage 10h-11h : couleur hors-plage EXACTE")
+
+	Ferme(FEN_PlanningStyleDefaut)
+FIN
+
+dbgBilanTest()

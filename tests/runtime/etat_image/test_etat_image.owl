@@ -1,0 +1,25 @@
+// Témoin d'intégration  — 2e site CWE-377 (render_etat_image) : un
+// Champ Image bindé sur une instance Image en mémoire est rendu dans un
+// Etat (sortie PDF), exactement comme test_etat_codebarre.owl couvre
+// render_etat_codebarre. Non-régression : le rendu PDF avec Image
+// fonctionne toujours une fois le helper owl_os sécurisé câblé sur les 2
+// sites. Même recette de comparaison de taille (pas d'analyse interne du
+// PDF, juste "le PNG temp a bien été embarqué").
+
+TestModeHeadless(Vrai)
+
+iDestination(iPDFGénérique, "build/etat_img_avec.pdf")
+iImprimeEtat(ETAT_ImgAvec)
+iFinImprime()
+
+iDestination(iPDFGénérique, "build/etat_img_sans.pdf")
+iImprimeEtat(ETAT_ImgSans)
+iFinImprime()
+
+tailleAvec est un entier = fTaille("build/etat_img_avec.pdf")
+tailleSans est un entier = fTaille("build/etat_img_sans.pdf")
+
+dbgVérifieVrai(tailleAvec > tailleSans + 200,
+"Champ Image (instance mémoire) rendu en Etat : le PDF avec image embarque un PNG (plus gros)")
+
+dbgBilanTest()

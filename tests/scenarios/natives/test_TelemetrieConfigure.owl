@@ -1,0 +1,48 @@
+// @sujet : TélémétrieConfigure
+// @résumé : Applique une configuration TélémétrieParamètres à la télémétrie applicative (serveur de collecte, service, environnement, portée de capture, proxy, certificat). S'utilise avant TélémétrieActive pour piloter où et quoi la télémétrie envoie.
+
+
+// Cas canonique : configurer puis activer ne déclenche pas d'erreur. La
+// configuration est acceptée telle quelle, prête à être utilisée par le
+// cycle de vie (TélémétrieActive / TélémétrieDésactive).
+PROCEDURE PUBLIQUE scenario_configure_puis_active()
+	p est un TélémétrieParamètres
+	p..Serveur       = "https://collecte.example.com:4318"
+	p..Service       = "mon-application"
+	p..Environnement = "test"
+	p..Capture       = tempsTraitements + anomalies
+
+	TélémétrieConfigure(p)
+	dbgVérifieFaux(ErreurDétectée, "une configuration complète est acceptée sans erreur")
+
+	TélémétrieActive()
+	dbgVérifieVrai(TélémétrieEstActive(), "la télémétrie démarre après configuration")
+	TélémétrieDésactive()
+FIN
+
+
+// Reconfigurer en cours de route (nouvelle valeur de Service) ne déclenche
+// pas d'erreur non plus — la configuration est remplaçable.
+PROCEDURE PUBLIQUE scenario_reconfigure_remplace_la_precedente()
+	p1 est un TélémétrieParamètres
+	p1..Serveur = "https://collecte-a.example.com:4318"
+	p1..Service = "service-a"
+	TélémétrieConfigure(p1)
+	dbgVérifieFaux(ErreurDétectée, "première configuration acceptée sans erreur")
+
+	p2 est un TélémétrieParamètres
+	p2..Serveur = "https://collecte-b.example.com:4318"
+	p2..Service = "service-b"
+	TélémétrieConfigure(p2)
+	dbgVérifieFaux(ErreurDétectée, "reconfiguration acceptée sans erreur")
+FIN
+
+
+// Cas limite défensif : une configuration minimale (seul le serveur posé,
+// Capture et Activée restant à leurs défauts) est acceptée aussi.
+PROCEDURE PRIVÉE scenario_edge_configure_minimal()
+	p est un TélémétrieParamètres
+	p..Serveur = "https://collecte.example.com:4318"
+	TélémétrieConfigure(p)
+	dbgVérifieFaux(ErreurDétectée, "une configuration minimale ne déclenche pas d'erreur")
+FIN

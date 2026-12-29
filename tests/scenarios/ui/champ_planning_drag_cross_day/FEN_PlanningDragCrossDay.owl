@@ -1,0 +1,35 @@
+// Fenêtre voisine — ressource pour test_champ_planning_drag_cross_day.owl.
+//
+// Un champ Planning à deux ressources ("Salle Atlas", "Salle Orion"), posé en
+// vue « nombre de jours personnalisé » sur 2 jours (15 et 16 juin 2026), avec
+// un unique rendez-vous 09:00-10:00 sur "Salle Atlas" le 15 juin (plage
+// d'affichage par défaut 08:00-18:00, 600 minutes). Deux jours visibles sur
+// l'axe horizontal : c'est le cas qui révèle la cause racine  — un
+// déplacement qui franchit la frontière de jour n'est qu'un delta plus grand
+// sur le MÊME axe temps partagé, pas un calcul borné à la carte saisie.
+
+FEN_PlanningDragCrossDay est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning — glissement inter-jours"
+		Disposition = dispLibre
+		Largeur     = 900
+		Hauteur     = 460
+	FIN
+
+	PLN_CrossDay est un Champ Planning
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 860
+			Hauteur = 400
+		FIN
+	FIN
+
+	// Top-level fenêtre : configuration posée avant le montage du widget.
+	PlanningAjouteRessource(PLN_CrossDay, "Salle Atlas")
+	PlanningAjouteRessource(PLN_CrossDay, "Salle Orion")
+	PlanningChangeMode(PLN_CrossDay, plnModeNbJourPersonnalisé, 2)
+	PlanningPosition(PLN_CrossDay, ChaîneVersDate("20260615"))
+
+	PlanningAjouteRendezVous(PLN_CrossDay, "Salle Atlas", "Point d'équipe", "20260615090000", "20260615100000")
+FIN

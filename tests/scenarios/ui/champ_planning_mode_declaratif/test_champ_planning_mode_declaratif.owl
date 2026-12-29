@@ -1,0 +1,78 @@
+// @sujet : Champ Planning
+// @résumé : le mode de vue d'un champ Planning peut être fixé de façon
+// DÉCLARATIVE via la propriété ..ModeAffichage en PROPRIETES, sans aucun appel
+// PlanningChangeMode. Le rendu monté respecte ce mode : ..ModeAffichage =
+// plnModeSemaine affiche sept jours (pas un seul), et les rendez-vous répartis
+// sur la semaine sont rendus. Un appel PlanningChangeMode (mode natif) l'emporte
+// sur le déclaratif ; sans l'un ni l'autre, le mode par défaut est la semaine.
+//
+// Mesuré via __DebugPlanningLaneAxe ("debut=AAAAMMJJ|jours=N") et
+// __DebugPlanningCardBox ("lane=L|x0=P|x1=Q"), lus sur le widget monté.
+// Repère horaire : plage par défaut 08:00–18:00 (600 minutes) ; un rendez-vous
+// 09:00–10:00 occupe 100‰ à 200‰.
+//
+// Ressources DSL : FEN_PlanningDeclSemaine.owl, FEN_PlanningPrecedence.owl,
+// FEN_PlanningDefaut.owl (voisines). Ancre fixée au lundi 15/06/2026.
+//
+// Note : TestModeHeadless(Faux) est requis pour monter le widget réel (hors
+// écran). En headless pur le widget est NULL et l'axe ne peut pas être mesuré.
+
+TestModeHeadless(Faux)
+
+
+// ModeAffichage = plnModeSemaine posé en PROPRIETES (sans PlanningChangeMode) :
+// le rendu couvre sept jours, pas un seul.
+PROCEDURE PUBLIQUE scenario_mode_declaratif_semaine_rend_sept_jours()
+	OuvreSoeur(FEN_PlanningDeclSemaine)
+	Temporise(50)
+
+	dbgVérifieEgalité(__DebugPlanningLaneAxe(PLN_Decl, 1), "debut=20260615|jours=7",
+	"le mode déclaratif plnModeSemaine affiche la semaine (sept jours), pas un seul")
+
+	dbgVérifieEgalité(PlanningMode(PLN_Decl), plnModeSemaine,
+	"le mode courant lu reflète le mode déclaratif plnModeSemaine")
+
+	// Les deux rendez-vous (lundi et mercredi) sont rendus sur leur ressource.
+	dbgVérifieEgalité(__DebugPlanningCardBox(PLN_Decl, 1), "lane=0|x0=100|x1=200",
+	"le rendez-vous de lundi 09:00–10:00 est rendu")
+	dbgVérifieEgalité(__DebugPlanningCardBox(PLN_Decl, 2), "lane=0|x0=600|x1=700",
+	"le rendez-vous de mercredi 14:00–15:00 est rendu")
+
+	Ferme(FEN_PlanningDeclSemaine)
+FIN
+
+
+// Mode natif (PlanningChangeMode) prioritaire sur le déclaratif : le champ
+// déclare plnModeSemaine mais un appel plnModeJournée l'emporte -> un seul jour.
+PROCEDURE PUBLIQUE scenario_mode_natif_prime_sur_declaratif()
+	OuvreSoeur(FEN_PlanningPrecedence)
+	Temporise(50)
+
+	dbgVérifieEgalité(__DebugPlanningLaneAxe(PLN_Prec, 1), "debut=20260615|jours=1",
+	"PlanningChangeMode(plnModeJournée) l'emporte sur le déclaratif plnModeSemaine")
+
+	dbgVérifieEgalité(PlanningMode(PLN_Prec), plnModeJournée,
+	"le mode natif journée est le mode courant, malgré le déclaratif semaine")
+
+	Ferme(FEN_PlanningPrecedence)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Ni déclaratif ni natif : le mode par défaut est la vue semaine (sept jours).
+PROCEDURE PRIVÉE scenario_edge_mode_defaut_semaine()
+	OuvreSoeur(FEN_PlanningDefaut)
+	Temporise(50)
+
+	dbgVérifieEgalité(__DebugPlanningLaneAxe(PLN_Def, 1), "debut=20260615|jours=7",
+	"sans mode posé, le défaut est la vue semaine (sept jours)")
+
+	dbgVérifieEgalité(PlanningMode(PLN_Def), plnModeSemaine,
+	"sans mode posé, le mode courant par défaut est plnModeSemaine")
+
+	Ferme(FEN_PlanningDefaut)
+FIN

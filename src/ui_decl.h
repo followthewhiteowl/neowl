@@ -119,6 +119,14 @@ typedef enum {
                            * (aucune grille ni rendez-vous rendu). Le modele RDV
                            * (type RendezVous) et le rendu arrivent aux lots
                            * ulterieurs. */
+    OWL_CONTROL_PLANNING, /* Champ Planning — planning multi-ressources (N timelines
+                           * paralleles, une par ressource : salle, employe, machine).
+                           * Widget positionne (X/Y/Largeur/Hauteur). Lot 1 : socle &
+                           * modele headless (store ordonne de ressources + mapping
+                           * RDV->ressource via RendezVous..Ressource), materialise en
+                           * placeholder vide. Le rendu multi-ressources et la
+                           * navigation arrivent aux lots ulterieurs. Reutilise le type
+                           * partage RendezVous comme le Champ Agenda. */
     OWL_CONTROL_WINDOW,   /* Fenetre — virtuel, pas un sous-champ. Sert au
                            * dispatch runtime FEN_X..Prop via ObjUiControl. */
 } OwlControlKind;

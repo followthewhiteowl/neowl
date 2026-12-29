@@ -64,6 +64,12 @@ extern uint64_t owl_tcp_server_horloge_ms(void);
  * (elle bloque bien dans poll/sleep), c'est la granularité d'arrêt. */
 #define OWL_REAC_ARRET_LATENCE_MS 100
 
+/* Taille du scratch sur la pile (pollset / snapshot timers) pour le cas
+ * commun. Au-delà, malloc de repli libéré en sortie de tick. Le scratch
+ * est LOCAL à chaque tick : un tick imbriqué (callback qui relance tick)
+ * a son propre tampon, celui du tick externe reste intact. */
+#define OWL_REAC_SCRATCH_PILE 16
+
 typedef struct {
     owl_socket_fd_t   fd;        /* OWL_INVALID_SOCKET = jamais (tableau compact) */
     short             interet;
@@ -94,12 +100,6 @@ struct OwlReacteur {
      * Overridable par les tests (owl_reacteur_horloge_test) pour piloter
      * une horloge virtuelle déterministe. Jamais NULL après cree. */
     uint64_t (*horloge)(void);
-
-    owl_srv_pollfd* pollset;     /* scratch réutilisé entre ticks */
-    size_t          pollset_cap;
-
-    OwlTimerId*     due;         /* scratch : snapshot des timers échus */
-    size_t          due_cap;
 };
 
 /* ---------- Croissance des tableaux ---------- */
@@ -123,28 +123,6 @@ static bool reac_reserve_timers(OwlReacteur* r, size_t besoin) {
     if (!nv) return false;
     r->timers = nv;
     r->timers_cap = cap;
-    return true;
-}
-
-static bool reac_reserve_pollset(OwlReacteur* r, size_t besoin) {
-    if (besoin <= r->pollset_cap) return true;
-    size_t cap = r->pollset_cap ? r->pollset_cap * 2 : 8;
-    while (cap < besoin) cap *= 2;
-    owl_srv_pollfd* nv = (owl_srv_pollfd*)realloc(r->pollset, cap * sizeof(owl_srv_pollfd));
-    if (!nv) return false;
-    r->pollset = nv;
-    r->pollset_cap = cap;
-    return true;
-}
-
-static bool reac_reserve_due(OwlReacteur* r, size_t besoin) {
-    if (besoin <= r->due_cap) return true;
-    size_t cap = r->due_cap ? r->due_cap * 2 : 8;
-    while (cap < besoin) cap *= 2;
-    OwlTimerId* nv = (OwlTimerId*)realloc(r->due, cap * sizeof(OwlTimerId));
-    if (!nv) return false;
-    r->due = nv;
-    r->due_cap = cap;
     return true;
 }
 
@@ -181,8 +159,6 @@ void owl_reacteur_detruit(OwlReacteur* r) {
     if (!r) return;
     free(r->fds);
     free(r->timers);
-    free(r->pollset);
-    free(r->due);
     free(r);
 }
 
@@ -273,12 +249,12 @@ static int reac_timeout_effectif(OwlReacteur* r, uint64_t now, int plafond) {
     return (delta < plafond) ? delta : plafond;
 }
 
-static int reac_dispatch_fds(OwlReacteur* r, size_t np) {
+static int reac_dispatch_fds(OwlReacteur* r, const owl_srv_pollfd* pollset, size_t np) {
     int count = 0;
     for (size_t i = 0; i < np; i++) {
-        short rev = r->pollset[i].revents;
+        short rev = pollset[i].revents;
         if (rev == 0) continue;
-        owl_socket_fd_t fd = r->pollset[i].fd;
+        owl_socket_fd_t fd = pollset[i].fd;
         long idx = reac_find_fd(r, fd);
         if (idx < 0) continue;   /* retiré par un callback précédent de ce tick */
 
@@ -301,20 +277,31 @@ static int reac_dispatch_fds(OwlReacteur* r, size_t np) {
 }
 
 static int reac_dispatch_timers(OwlReacteur* r, uint64_t now) {
+    if (r->timers_n == 0) return 0;
+
     /* Snapshot des échus AVANT de fire : un callback peut annuler ou
      * ré-armer d'autres timers, ou en ajouter. Les timers ajoutés par un
-     * callback fireront à un tick ultérieur, jamais celui-ci. */
+     * callback fireront à un tick ultérieur, jamais celui-ci. Scratch
+     * LOCAL (comme le pollset) : un tick imbriqué ne corrompt pas le
+     * snapshot du tick externe. Majorant de la taille = timers_n. */
+    OwlTimerId pile[OWL_REAC_SCRATCH_PILE];
+    OwlTimerId* due = pile;
+    OwlTimerId* due_heap = NULL;
+    if (r->timers_n > OWL_REAC_SCRATCH_PILE) {
+        due_heap = (OwlTimerId*)malloc(r->timers_n * sizeof(OwlTimerId));
+        if (!due_heap) return 0;   /* OOM : pas de fire ce tick plutôt que crash */
+        due = due_heap;
+    }
+
     size_t nd = 0;
     for (size_t i = 0; i < r->timers_n; i++) {
-        if (r->timers[i].echeance_ms <= now) {
-            if (!reac_reserve_due(r, nd + 1)) break;
-            r->due[nd++] = r->timers[i].id;
-        }
+        if (r->timers[i].echeance_ms <= now)
+            due[nd++] = r->timers[i].id;
     }
 
     int count = 0;
     for (size_t k = 0; k < nd; k++) {
-        OwlTimerId id = r->due[k];
+        OwlTimerId id = due[k];
         long idx = reac_find_timer(r, id);
         if (idx < 0) continue;                       /* annulé entre-temps */
         if (r->timers[idx].echeance_ms > now) continue; /* ré-armé au futur */
@@ -328,6 +315,7 @@ static int reac_dispatch_timers(OwlReacteur* r, uint64_t now) {
         count++;
         cb(r, id, user);
     }
+    free(due_heap);
     return count;
 }
 
@@ -337,17 +325,29 @@ int owl_reacteur_tick(OwlReacteur* r, int timeout_plafond_ms) {
     uint64_t now = r->horloge();
     int eff = reac_timeout_effectif(r, now, timeout_plafond_ms);
 
-    /* Construire le pollset depuis les fds enregistrés. */
+    /* Construire le pollset depuis les fds enregistrés. Scratch LOCAL au
+     * tick (buffer pile pour le cas commun, malloc de repli au-delà) : un
+     * tick imbriqué relancé par un callback a son propre tampon, celui du
+     * tick externe — que reac_dispatch_fds parcourt encore au retour —
+     * reste intact. */
+    owl_srv_pollfd pile[OWL_REAC_SCRATCH_PILE];
+    owl_srv_pollfd* pollset = pile;
+    owl_srv_pollfd* pollset_heap = NULL;
+
     size_t np = 0;
     if (r->fds_n > 0) {
-        if (!reac_reserve_pollset(r, r->fds_n)) return -1;
+        if (r->fds_n > OWL_REAC_SCRATCH_PILE) {
+            pollset_heap = (owl_srv_pollfd*)malloc(r->fds_n * sizeof(owl_srv_pollfd));
+            if (!pollset_heap) return -1;
+            pollset = pollset_heap;
+        }
         for (size_t i = 0; i < r->fds_n; i++) {
             short ev = 0;
             if (r->fds[i].interet & OWL_REAC_LECTURE)  ev |= POLLIN;
             if (r->fds[i].interet & OWL_REAC_ECRITURE) ev |= POLLOUT;
-            r->pollset[np].fd = r->fds[i].fd;
-            r->pollset[np].events = ev;
-            r->pollset[np].revents = 0;
+            pollset[np].fd = r->fds[i].fd;
+            pollset[np].events = ev;
+            pollset[np].revents = 0;
             np++;
         }
     }
@@ -363,9 +363,10 @@ int owl_reacteur_tick(OwlReacteur* r, int timeout_plafond_ms) {
         if (eff > 0) REAC_SLEEP(eff);
     } else {
         for (;;) {
-            pr = owl_srv_poll(r->pollset, (unsigned)np, eff);
+            pr = owl_srv_poll(pollset, (unsigned)np, eff);
             if (pr >= 0) break;
             if (OWL_SRV_ERRNO == OWL_SRV_EINTR) continue;
+            free(pollset_heap);
             return -1;
         }
     }
@@ -373,8 +374,9 @@ int owl_reacteur_tick(OwlReacteur* r, int timeout_plafond_ms) {
     uint64_t now2 = r->horloge();
 
     int count = 0;
-    if (np > 0 && pr > 0) count += reac_dispatch_fds(r, np);
+    if (np > 0 && pr > 0) count += reac_dispatch_fds(r, pollset, np);
     count += reac_dispatch_timers(r, now2);
+    free(pollset_heap);
     return count;
 }
 

@@ -1,0 +1,43 @@
+// Fenêtre voisine — ressource pour test_champ_planning_edition_reel.owl.
+//
+// Un champ Planning à deux ressources ("Salle Atlas", "Salle Orion") et un
+// unique rendez-vous « Réunion » 09:00-10:00 sur "Salle Atlas" le 15/06/2026.
+// Le widget est monté offscreen par le test : un double-clic sur la carte (vue
+// jour/semaine) ou sur le bloc (vue mois) déclenche surÉditionRendezVous avec
+// le rendez-vous désigné. Le handler relaie l'état du rendez-vous reçu vers un
+// observateur défini côté test (pattern canevas_rendu / déplacement_réel).
+
+FEN_PlanningEdition est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning édition réelle"
+		Disposition = dispLibre
+		Largeur     = 900
+		Hauteur     = 460
+	FIN
+
+	PLN_Edit est un Champ Planning
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 860
+			Hauteur = 400
+		FIN
+
+		// Déclenché au double-clic sur un rendez-vous : le handler reçoit le
+		// rendez-vous désigné (identité résolue par le hit-test).
+		PROCEDURE surÉditionRendezVous(rendezVous est un RendezVous)
+			planning_edition_observe(rendezVous..Titre, rendezVous..DateDébut,
+			rendezVous..Ressource)
+		FIN
+	FIN
+
+	// Top-level fenêtre : configuration posée avant le montage du widget.
+	PlanningAjouteRessource(PLN_Edit, "Salle Atlas")
+	PlanningAjouteRessource(PLN_Edit, "Salle Orion")
+	PlanningChangeMode(PLN_Edit, plnModeNbJourPersonnalisé, 1)
+	PlanningPosition(PLN_Edit, ChaîneVersDate("20260615"))
+
+	// Plage horaire d'affichage non imposée => plage par défaut 08:00–18:00
+	// (600 minutes), repère de calcul des positions en pour-mille.
+	PlanningAjouteRendezVous(PLN_Edit, "Salle Atlas", "Réunion", "20260615090000", "20260615100000")
+FIN

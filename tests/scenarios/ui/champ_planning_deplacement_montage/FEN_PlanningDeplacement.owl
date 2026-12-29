@@ -1,0 +1,33 @@
+// Fenêtre voisine — ressource pour test_champ_planning_deplacement_montage.owl.
+//
+// Un champ Planning à deux ressources ("Salle Atlas", "Salle Orion") et un
+// unique rendez-vous 09:00-10:00 sur "Salle Atlas". Le widget est monté
+// offscreen par le test : la carte réelle sert de cible au déplacement et au
+// redimensionnement simulés (saisie/relâchement).
+
+FEN_PlanningDeplacement est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning déplacement"
+		Disposition = dispLibre
+		Largeur     = 900
+		Hauteur     = 460
+	FIN
+
+	PLN_Deplacement est un Champ Planning
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 860
+			Hauteur = 400
+		FIN
+	FIN
+
+	// Top-level fenêtre : configuration posée avant le montage du widget.
+	PlanningAjouteRessource(PLN_Deplacement, "Salle Atlas")
+	PlanningAjouteRessource(PLN_Deplacement, "Salle Orion")
+	PlanningChangeMode(PLN_Deplacement, plnModeNbJourPersonnalisé, 1)
+
+	// Plage horaire d'affichage non imposée => plage par défaut 08:00–18:00
+	// (600 minutes), repère de calcul des positions en pour-mille.
+	PlanningAjouteRendezVous(PLN_Deplacement, "Salle Atlas", "Point d'équipe", "20260615090000", "20260615100000")
+FIN

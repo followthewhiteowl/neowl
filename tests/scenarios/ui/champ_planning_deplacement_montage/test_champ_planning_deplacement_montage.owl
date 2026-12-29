@@ -1,0 +1,134 @@
+// @sujet : Champ Planning
+// @résumé : déplacer ou redimensionner un rendez-vous suit le MOUVEMENT RÉEL
+// de la souris (point de saisie -> point de relâchement) dans le repère
+// GRILLE PARTAGÉ, pas une fraction pour-mille de la durée propre de la carte.
+// Le déplacement HORIZONTAL décale l'heure (début et fin, durée préservée) ;
+// le déplacement VERTICAL change de ressource (la carte passe à la ligne
+// visée) ; une saisie sur le BORD DROIT de la carte redimensionne (seule la
+// fin bouge, ressource et début inchangés). Une saisie suivie d'un
+// relâchement AU MÊME point ne change rien.
+//
+// CONTRAT ABSOLU (, remplace le contrat pour-mille CARTE-RELATIVE de
+// ) : __DebugPlanningResultatDeplacement(planning, indiceRdv,
+// pressXPm, pressYPm, releaseXPm, releaseYPm) -> "ressource|débutKey|finKey"
+// (clés AAAAMMJJHHMMSS), SANS muter le modèle :
+//   - indiceRdv : 1-based, ordre du store (même convention que
+//     __DebugPlanningCardLane / __DebugPlanningCardBox).
+//   - X / Y : pour-mille du repère GRILLE PARTAGÉ — le MÊME repère que
+//     __DebugPlanningCardBox / __DebugPlanningInfoXY / __DebugPlanningHitId,
+//     PAS un repère relatif à la carte visée :
+//       x = pour-mille de l'axe temps horizontal affiché (tous les jours
+//           visibles confondus — un déplacement qui franchit une frontière
+//           de jour est un simple delta plus grand sur ce même axe) ;
+//       y = pour-mille de la hauteur totale du champ (lignes de ressource
+//           réparties également : lane i sur n lignes centrée à
+//           (i + 0,5) * 1000 / n).
+//   - Le delta réel appliqué = différence de date-heure entre le point de
+//     relâchement et le point de saisie, projetés sur l'axe temps (lecture
+//     pixel grille -> date-heure, comme l'Agenda), aimantée au pas de
+//     granularité de déplacement. Une carte de 60 min ou de 8 h subit EXACTEMENT
+//     le même delta temporel pour le même déplacement grille (c'est le point
+//     de rupture avec l'ancien contrat, qui scalait le delta par la durée
+//     propre de la carte).
+//   - Geste résolu par la position de SAISIE en X, comparée aux bords RENDUS
+//     de la carte visée (pas à des seuils fixes sur l'échelle 0..1000) : à
+//     ±15 pour-mille grille d'un bord => redimensionnement (seule la borne
+//     correspondante bouge, aimantée à la durée, l'axe Y est ignoré) ; sinon
+//     => déplacement du corps (début et fin décalés ensemble, et la ligne de
+//     relâchement peut changer de ressource).
+//   - "" si le champ est introuvable, non monté, ou l'indice hors plage.
+//
+// Ressource DSL : FEN_PlanningDeplacement.owl (voisine) — 2 ressources, un
+// rendez-vous 09:00-10:00 sur "Salle Atlas" (plage d'affichage par défaut
+// 08:00-18:00, 600 minutes, 1 seul jour visible => placement de la carte :
+// lane=0|x0=100|x1=200, mêmes bornes que __DebugPlanningCardBox). Centre du
+// corps de la carte (hors bords) : x=150. Lane 0 centrée à y=250, lane 1 à
+// y=750.
+//
+// Note : TestModeHeadless(Faux) monte le widget réel (hors écran). Les
+// scénarios sont ROUGES tant que l'interaction en espace absolu (et le
+// crochet de mesure au nouveau contrat) n'est pas implémentée.
+
+TestModeHeadless(Faux)
+
+
+PROCEDURE PUBLIQUE scenario_deplacement_horizontal_decale_heure()
+	OuvreSoeur(FEN_PlanningDeplacement)
+	Temporise(50)
+
+	// Saisie au corps de la carte (x=150, hors des bords 100/200), relâchement
+	// à x=250 : +100 pour-mille grille sur 600 minutes affichées sur 1000
+	// pour-mille => +60 minutes réelles, durée préservée (1h), même ressource.
+	sRes est une chaîne = __DebugPlanningResultatDeplacement(PLN_Deplacement, 1, 150, 250, 250, 250)
+	dbgVérifieEgalité(sRes, "Salle Atlas|20260615100000|20260615110000",
+	"déplacement horizontal de +100 pour-mille grille : +1 h réelle, durée préservée, même ressource")
+
+	Ferme(FEN_PlanningDeplacement)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_deplacement_vertical_change_ressource()
+	OuvreSoeur(FEN_PlanningDeplacement)
+	Temporise(50)
+
+	// Saisie au corps de la carte (x=150, lane 0 => y=250), relâchement au même
+	// x (aucun mouvement d'heure) mais y=750 (centre de la lane 1) => la carte
+	// passe sur la ressource suivante ("Salle Orion"), l'heure est inchangée.
+	sRes est une chaîne = __DebugPlanningResultatDeplacement(PLN_Deplacement, 1, 150, 250, 150, 750)
+	dbgVérifieEgalité(sRes, "Salle Orion|20260615090000|20260615100000",
+	"déplacement vertical d'une lane à l'autre : la ressource cible devient Salle Orion, heure inchangée")
+
+	Ferme(FEN_PlanningDeplacement)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_redimensionnement_bord_droit_etend_fin()
+	OuvreSoeur(FEN_PlanningDeplacement)
+	Temporise(50)
+
+	// Saisie exactement sur le bord droit RENDU de la carte (x=200=x1, zone de
+	// redimensionnement), relâchement à x=300 (+100 pour-mille grille = +1 h
+	// réelle) => la fin est étendue de +1h, le début et la ressource restent
+	// inchangés.
+	sRes est une chaîne = __DebugPlanningResultatDeplacement(PLN_Deplacement, 1, 200, 250, 300, 250)
+	dbgVérifieEgalité(sRes, "Salle Atlas|20260615090000|20260615110000",
+	"redimensionnement par le bord droit : la fin s'étend, début et ressource inchangés")
+
+	Ferme(FEN_PlanningDeplacement)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_clic_simple_aucune_derive()
+	OuvreSoeur(FEN_PlanningDeplacement)
+	Temporise(50)
+
+	// Saisie et relâchement AU MÊME point grille (corps de la carte) => aucun
+	// changement, quelle que soit la zone cliquée.
+	sRes est une chaîne = __DebugPlanningResultatDeplacement(PLN_Deplacement, 1, 150, 250, 150, 250)
+	dbgVérifieEgalité(sRes, "Salle Atlas|20260615090000|20260615100000",
+	"saisie=relâchement : aucun déplacement ni redimensionnement")
+
+	Ferme(FEN_PlanningDeplacement)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Un indice de rendez-vous hors plage ne fait planter ni la mesure : le
+// résultat renvoyé est une chaîne vide (même convention que
+// __DebugPlanningCardLane / __DebugPlanningCardBox).
+PROCEDURE PRIVÉE scenario_edge_deplacement_indice_invalide()
+	OuvreSoeur(FEN_PlanningDeplacement)
+	Temporise(50)
+
+	sRes est une chaîne = __DebugPlanningResultatDeplacement(PLN_Deplacement, 99, 150, 250, 150, 250)
+	dbgVérifieEgalité(sRes, "",
+	"un indice de rendez-vous hors plage renvoie une chaîne vide, pas de crash")
+
+	Ferme(FEN_PlanningDeplacement)
+FIN
+
+dbgBilanTest()

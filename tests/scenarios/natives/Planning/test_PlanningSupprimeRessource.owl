@@ -1,0 +1,74 @@
+// @sujet : PlanningSupprimeRessource, SchedulerDeleteResource
+// @résumé : retire une ressource d'un champ Planning par son nom ; renvoie
+// Vrai si une ressource a été supprimée, Faux sinon. Vérifié en relisant le
+// store via __DebugPlanningRessources (la ressource retirée n'y apparaît
+// plus, les autres restent dans l'ordre).
+//
+// Ressources DSL : FEN_Planning.owl (FR) et FEN_PlanningEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_planningSupprimeRessource_retire_la_ressource_visee()
+	Ouvre(FEN_Planning)
+
+	PlanningAjouteRessource(PLN_Principal, "Salle Atlas")
+
+	supprimee est un booléen = PlanningSupprimeRessource(PLN_Principal, "Salle Atlas")
+	dbgVérifieEgalité(supprimee, Vrai, "la suppression d'une ressource présente renvoie Vrai")
+	dbgVérifieEgalité(__DebugPlanningRessources(PLN_Principal), "",
+	"la ressource supprimée n'apparaît plus dans le store")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Supprimer une ressource ne touche pas les autres ressources du champ, et
+// préserve l'ordre de celles qui restent.
+PROCEDURE PUBLIQUE scenario_planningSupprimeRessource_preserve_les_autres()
+	Ouvre(FEN_Planning)
+
+	PlanningAjouteRessource(PLN_Principal, "Salle Atlas")
+	PlanningAjouteRessource(PLN_Principal, "Salle Orion")
+	PlanningAjouteRessource(PLN_Principal, "Salle Véga")
+
+	PlanningSupprimeRessource(PLN_Principal, "Salle Orion")
+
+	dbgVérifieEgalité(__DebugPlanningRessources(PLN_Principal), "Salle Atlas|Salle Véga",
+	"seule la ressource visée est retirée, les autres restent dans l'ordre")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Forme anglaise : SchedulerDeleteResource mirrore le même comportement.
+PROCEDURE PUBLIQUE scenario_schedulerDeleteResource_bilingue()
+	Ouvre(FEN_PlanningEN)
+
+	SchedulerAddResource(PLN_EN, "Meeting room A")
+	supprimee est un booléen = SchedulerDeleteResource(PLN_EN, "Meeting room A")
+	dbgCheckEqual(supprimee, Vrai, "SchedulerDeleteResource mirrors PlanningSupprimeRessource")
+
+	Ferme(FEN_PlanningEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Supprimer un nom de ressource inconnu (jamais ajouté) renvoie Faux et ne
+// touche pas les ressources existantes.
+PROCEDURE PRIVÉE scenario_edge_planningSupprimeRessource_nom_inconnu_sans_effet()
+	Ouvre(FEN_Planning)
+
+	PlanningAjouteRessource(PLN_Principal, "Salle Atlas")
+
+	supprimee est un booléen = PlanningSupprimeRessource(PLN_Principal, "Salle Inconnue")
+	dbgVérifieEgalité(supprimee, Faux, "supprimer un nom de ressource inconnu renvoie Faux")
+	dbgVérifieEgalité(__DebugPlanningRessources(PLN_Principal), "Salle Atlas",
+	"aucune ressource existante n'est retirée")
+
+	Ferme(FEN_Planning)
+FIN

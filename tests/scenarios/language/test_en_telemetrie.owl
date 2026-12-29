@@ -1,0 +1,67 @@
+// @subject: English forms of the application telemetry surface
+// @summary: Programs using the EN forms of the telemetry type, enum and
+// natives. Covers: TelemetrySettings, Capture (treatmentTimes / anomalies /
+// hardware), TelemetryConfigure, TelemetryEnable, TelemetryIsEnabled,
+// TelemetryDisable, TelemetryIdentifyUser, TelemetryFlush. Verifies that
+// each EN form compiles, executes and behaves like its FR counterpart.
+
+PROCEDURE PUBLIQUE scenario_settings_defaults_and_binding()
+	p is a TelemetrySettings
+	dbgCheckEqual(p..Enabled, False, "a fresh settings object starts disabled")
+
+	p..Server        = "https://collector.example.com:4318"
+	p..Service       = "my-application"
+	p..Environment   = "production"
+	p..Enabled       = True
+	p..Proxy         = "http://proxy.example.com:8080"
+	p..NoProxy       = "localhost,127.0.0.1"
+	p..CACertificate = "/etc/ssl/certs/collector-ca.pem"
+
+	dbgCheckEqual(p..Server, "https://collector.example.com:4318", "Server reads back as assigned")
+	dbgCheckEqual(p..Service, "my-application", "Service reads back as assigned")
+	dbgCheckEqual(p..Environment, "production", "Environment reads back as assigned")
+	dbgCheckEqual(p..Enabled, True, "Enabled reads back as assigned")
+	dbgCheckEqual(p..Proxy, "http://proxy.example.com:8080", "Proxy reads back as assigned")
+	dbgCheckEqual(p..NoProxy, "localhost,127.0.0.1", "NoProxy reads back as assigned")
+	dbgCheckEqual(p..CACertificate, "/etc/ssl/certs/collector-ca.pem", "CACertificate reads back as assigned")
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_capture_enum_combination()
+	p is a TelemetrySettings
+	p..Capture = treatmentTimes + anomalies + hardware
+
+	dbgCheckEqual(p..Capture, treatmentTimes + anomalies + hardware, "the assigned combination reads back identical")
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_configure_matches_french_form()
+	pEN is a TelemetrySettings
+	pEN..Server  = "https://collector.example.com:4318"
+	pEN..Service = "my-application"
+	TelemetryConfigure(pEN)
+	dbgCheckFalse(ErrorOccurred, "a complete settings object is accepted without error")
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_lifecycle_en()
+	dbgCheckFalse(TelemetryIsEnabled(), "disabled before any activation")
+
+	TelemetryEnable()
+	dbgCheckTrue(TelemetryIsEnabled(), "enabled after TelemetryEnable")
+
+	TelemetryDisable()
+	dbgCheckFalse(TelemetryIsEnabled(), "disabled after TelemetryDisable")
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_identify_user_en()
+	TelemetryIdentifyUser("user-42")
+	dbgCheckFalse(ErrorOccurred, "identifying a user with a non-empty name does not raise an error")
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_flush_en()
+	TelemetryFlush()
+	dbgCheckFalse(ErrorOccurred, "flushing with nothing pending does not raise an error")
+FIN

@@ -408,6 +408,12 @@ static OwlWindowDecl* g_current_window_decl = NULL;
  * titre que iImprimeBloc("..."). */
 static const OwlEtatDecl* g_current_etat_decl = NULL;
 
+/*  — genre de la bande d'Etat dont on compile le body (ou -1 hors
+ * bande). Set/restore par etat_compile_block_body. Permet a call() de valider
+ * qu'un agregat iCalcul d'etendue Rupture est bien ecrit dans une bande
+ * DébutDeRupture / FinDeRupture. */
+static int g_current_etat_block_kind = -1;
+
 /*  lot 1b — Pointeur sur le OwlControlDecl en cours de parsing
  * (symetrique de g_current_window_decl). Set au debut de
  * window_parse_subfield, restore au pop. NULL hors body de champ.
@@ -12301,6 +12307,36 @@ static const OwlParam* select_params_for_argcount(const OwlNativeDef* def,
                                                  : NULL;
 }
 
+/*  — un identifiant d'argument d'iCalcul designe-t-il une constante
+ * etatCalcul d'etendue Rupture ? (compare les formes canon FR + EN provisoires,
+ * casse-insensible). Sert a la validation de placement : seuls ces agregats
+ * exigent une bande de rupture pour leur remise a zero. */
+static bool etat_calc_name_is_rupture_scope(const char* n) {
+    static const char* const names[] = {
+        "calcSommeRupture", "calcCompteurRupture", "calcMoyenneRupture",
+        "calcSumBreak", "calcCountBreak", "calcAverageBreak",
+    };
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+        if (strcasecmp(n, names[i]) == 0) return true;
+    return false;
+}
+
+/*  — nom canon FR d'un genre de bande d'Etat, pour le message d'erreur
+ * de placement d'iCalcul. "?" si hors d'une bande connue. */
+static const char* etat_block_kind_fr_name(int kind) {
+    switch (kind) {
+        case OWL_ETAT_BLOCK_ENTETEDOC:     return "EnT\xc3\xaateDocument";
+        case OWL_ETAT_BLOCK_HAUTPAGE:      return "HautDePage";
+        case OWL_ETAT_BLOCK_CORPS:         return "Corps";
+        case OWL_ETAT_BLOCK_BASPAGE:       return "BasDePage";
+        case OWL_ETAT_BLOCK_FINDOC:        return "FinDeDocument";
+        case OWL_ETAT_BLOCK_ITERATION:     return "It\xc3\xa9ration";
+        case OWL_ETAT_BLOCK_DEBUT_RUPTURE: return "D\xc3\xa9" "butDeRupture";
+        case OWL_ETAT_BLOCK_FIN_RUPTURE:   return "FinDeRupture";
+        default:                           return "hors d'une bande de rupture";
+    }
+}
+
 static void call(bool canAssign) {
     (void)canAssign;
 
@@ -12396,6 +12432,28 @@ static void call(bool canAssign) {
                 emit_bytes(OP_CALL, 1);
                 return;
             }
+        }
+    }
+
+    /*  — placement d'iCalcul : une constante etatCalcul d'etendue
+     * Rupture n'a de sens que remise a zero par une rupture, donc elle doit etre
+     * appelee depuis une bande DébutDeRupture / FinDeRupture. On ne traite que le
+     * cas d'un 1er argument IDENTIFIANT (la constante ecrite litteralement) ;
+     * une expression/variable passe au runtime sans ce check statique. */
+    if (def && def->canonical && strcmp(def->canonical, "iCalcul") == 0
+        && parser.current.type == TOKEN_IDENTIFIER
+        && parser.current.length > 0 && parser.current.length < 64) {
+        char enBuf[64];
+        memcpy(enBuf, parser.current.start, (size_t)parser.current.length);
+        enBuf[parser.current.length] = '\0';
+        if (etat_calc_name_is_rupture_scope(enBuf)
+            && g_current_etat_block_kind != OWL_ETAT_BLOCK_DEBUT_RUPTURE
+            && g_current_etat_block_kind != OWL_ETAT_BLOCK_FIN_RUPTURE) {
+            owl_emit_error_at(&callee, E_SEM_ICALCUL_RUPTURE_HORS_BANDE,
+                              "enum", enBuf,
+                              "bande", etat_block_kind_fr_name(g_current_etat_block_kind),
+                              NULL);
+            /* On ne return PAS : laisser le parse des args continuer (anti-cascade). */
         }
     }
 
@@ -21050,6 +21108,22 @@ static char g_projet_fmn_sep_milliers[8]  = "";
 static int  g_projet_fmn_chiffres         = 2;   /* precision monetaire */
 static int  g_projet_fmn_negatif          = 0;   /* OWL_FMN_MOINS si non pose */
 
+/*  — capture compile-time du champ Télémétrie du bloc Projet. `set` =
+ * le projet a declare Télémétrie ; `active` = Activée posee a Vrai (opt-in de
+ * demarrage au lancement). Les scalaires sont resolus vers le canon (EN->FR).
+ * Sert a la materialisation precoce de MonApp..Télémétrie (cascade ) ET
+ * a l'auto-activation au lancement du projet (project_run, via
+ * compiler_projet_telemetrie). Buffers alignes sur OwlTelemetrieConfig. */
+static bool g_projet_tel_set          = false;
+static bool g_projet_tel_active       = false;
+static char g_projet_tel_serveur[512]     = "";
+static char g_projet_tel_service[128]     = "";
+static char g_projet_tel_environnement[64] = "";
+static int  g_projet_tel_capture          = 0;
+static char g_projet_tel_proxy[512]       = "";
+static char g_projet_tel_no_proxy[512]    = "";
+static char g_projet_tel_ca_path[512]     = "";
+
 /*  — declarations de variables GLOBAL du corps du bloc Projet, captees
  * au parse pour une materialisation precoce (Phase 1 de project_run). Un
  * compagnon lance avant le corps de projet.owl (Phase 2.c) doit resoudre la
@@ -21125,6 +21199,16 @@ void compiler_projet_boot_langue_reset(void) {
     g_projet_fmn_sep_milliers[0] = '\0';
     g_projet_fmn_chiffres     = 2;
     g_projet_fmn_negatif      = OWL_FMN_MOINS;
+    /*  — reset capture Télémétrie. */
+    g_projet_tel_set              = false;
+    g_projet_tel_active           = false;
+    g_projet_tel_serveur[0]       = '\0';
+    g_projet_tel_service[0]       = '\0';
+    g_projet_tel_environnement[0] = '\0';
+    g_projet_tel_capture          = 0;
+    g_projet_tel_proxy[0]         = '\0';
+    g_projet_tel_no_proxy[0]      = '\0';
+    g_projet_tel_ca_path[0]       = '\0';
 }
 
 const char* compiler_projet_boot_langue(void) {
@@ -21429,6 +21513,36 @@ bool compiler_projet_format_monetaire(char* symbole, int symboleCap,
         snprintf(sepMil, (size_t)sepMilCap, "%s", g_projet_fmn_sep_milliers);
     if (chiffres != NULL) *chiffres = g_projet_fmn_chiffres;
     if (negatif != NULL) *negatif = g_projet_fmn_negatif;
+    return true;
+}
+
+/*  — config du champ Télémétrie du bloc Projet, capturee au compile
+ * (g_projet_tel_*). Lue par project_run pour l'auto-activation declarative AVANT
+ * le top-level du projet. `*active` recoit Activée (opt-in de demarrage). Les
+ * chaines sont copiees dans les buffers fournis ("" = defaut). Retourne true si
+ * le projet a declare un champ Télémétrie, false sinon. Tout out-param NULLable. */
+bool compiler_projet_telemetrie(bool* active, int* capture,
+                                char* serveur, int serveurCap,
+                                char* service, int serviceCap,
+                                char* env,     int envCap,
+                                char* proxy,   int proxyCap,
+                                char* noproxy, int noproxyCap,
+                                char* ca,      int caCap) {
+    if (!g_projet_tel_set) return false;
+    if (active != NULL) *active = g_projet_tel_active;
+    if (capture != NULL) *capture = g_projet_tel_capture;
+    if (serveur != NULL && serveurCap > 0)
+        snprintf(serveur, (size_t)serveurCap, "%s", g_projet_tel_serveur);
+    if (service != NULL && serviceCap > 0)
+        snprintf(service, (size_t)serviceCap, "%s", g_projet_tel_service);
+    if (env != NULL && envCap > 0)
+        snprintf(env, (size_t)envCap, "%s", g_projet_tel_environnement);
+    if (proxy != NULL && proxyCap > 0)
+        snprintf(proxy, (size_t)proxyCap, "%s", g_projet_tel_proxy);
+    if (noproxy != NULL && noproxyCap > 0)
+        snprintf(noproxy, (size_t)noproxyCap, "%s", g_projet_tel_no_proxy);
+    if (ca != NULL && caCap > 0)
+        snprintf(ca, (size_t)caCap, "%s", g_projet_tel_ca_path);
     return true;
 }
 
@@ -22433,6 +22547,37 @@ void compiler_projet_meta_materialize(void) {
         vm_pop();  /* fmn */
     }
 
+    /*  — Télémétrie TOUJOURS materialisee comme OBJET (jamais nil),
+     * pour que la cascade MonApp..Télémétrie..Serveur soit lisible depuis un
+     * compagnon AVANT l'execution du corps. Configuree inline sinon
+     * defaut plat (tout vide, Activée = Faux). */
+    {
+        ObjString* telName = obj_copy_string(
+            "T\xc3\xa9l\xc3\xa9m\xc3\xa9trieParam\xc3\xa8tres", 24);
+        vm_push(OBJ_VAL(telName));
+        ObjInstance* tel = obj_new_instance(telName);
+        vm_pop();  /* telName : desormais reference par tel->structName */
+        vm_push(OBJ_VAL(tel));
+        inst_field_set_str (tel, "Serveur",
+                            g_projet_tel_set ? g_projet_tel_serveur : "");
+        inst_field_set_str (tel, "Service",
+                            g_projet_tel_set ? g_projet_tel_service : "");
+        inst_field_set_str (tel, "Environnement",
+                            g_projet_tel_set ? g_projet_tel_environnement : "");
+        inst_field_set_int (tel, "Capture",
+                            g_projet_tel_set ? g_projet_tel_capture : 0);
+        inst_field_set_bool(tel, "Activee",
+                            g_projet_tel_set ? g_projet_tel_active : false);
+        inst_field_set_str (tel, "Proxy",
+                            g_projet_tel_set ? g_projet_tel_proxy : "");
+        inst_field_set_str (tel, "SansProxy",
+                            g_projet_tel_set ? g_projet_tel_no_proxy : "");
+        inst_field_set_str (tel, "CertificatCA",
+                            g_projet_tel_set ? g_projet_tel_ca_path : "");
+        inst_field_set_value(inst, "Telemetrie", OBJ_VAL(tel));
+        vm_pop();  /* tel */
+    }
+
     ObjArray* langues = obj_new_array();
     vm_push(OBJ_VAL(langues));
     for (int i = 0; i < g_projet_meta_langues_count; i++) {
@@ -23155,6 +23300,104 @@ static const char* fmn_config_conflict(const char* symbole, const char* sepMil,
     return NULL;
 }
 
+/*  — normalise un nom de sous-champ (accents/casse) vers sa forme
+ * ASCII minuscule, pour le matcher contre les cles canon des captures projet.
+ * Partage entre le parse litteral `{ ... }` et la cascade `..` (meme table de
+ * correspondance scalaire -> g_projet_*). */
+static void projet_strip_field_lower(Token fname, char* out, size_t outCap) {
+    int sl = scanner_strip_accents(fname.start, fname.length, out, (int)outCap);
+    if (sl <= 0) {
+        sl = fname.length < (int)outCap - 1 ? fname.length : (int)outCap - 1;
+        memcpy(out, fname.start, (size_t)sl);
+        out[sl] = '\0';
+    }
+    for (int i = 0; i < sl; i++)
+        if (out[i] >= 'A' && out[i] <= 'Z') out[i] = (char)(out[i] - 'A' + 'a');
+}
+
+/*  — capture d'UN sous-champ FormatNombre dans g_projet_fnb_* (resolu
+ * EN->FR via la forme stripped minuscule). Partage litteral `{...}` / cascade
+ * `..`. Le caller a deja pose g_projet_fnb_set = true. */
+static void projet_capture_format_nombre_leaf(const char* strip, Value cval) {
+    if (strcmp(strip, "separateurdecimal") == 0
+        || strcmp(strip, "decimalseparator") == 0) {
+        if (IS_STRING(cval))
+            snprintf(g_projet_fnb_sep_decimal, sizeof(g_projet_fnb_sep_decimal),
+                     "%s", AS_CSTRING(cval));
+    } else if (strcmp(strip, "separateurmilliers") == 0
+               || strcmp(strip, "thousandsseparator") == 0) {
+        if (IS_STRING(cval))
+            snprintf(g_projet_fnb_sep_milliers, sizeof(g_projet_fnb_sep_milliers),
+                     "%s", AS_CSTRING(cval));
+    } else if (strcmp(strip, "chiffresapresvirgule") == 0
+               || strcmp(strip, "decimalplaces") == 0) {
+        if (IS_INTEGER(cval)) g_projet_fnb_chiffres = (int)AS_INTEGER(cval);
+    }
+}
+
+/*  — capture d'UN sous-champ FormatMonétaire dans g_projet_fmn_*. */
+static void projet_capture_format_monetaire_leaf(const char* strip, Value cval) {
+    if (strcmp(strip, "symbole") == 0 || strcmp(strip, "symbol") == 0) {
+        if (IS_STRING(cval))
+            snprintf(g_projet_fmn_symbole, sizeof(g_projet_fmn_symbole),
+                     "%s", AS_CSTRING(cval));
+    } else if (strcmp(strip, "positionsymbole") == 0
+               || strcmp(strip, "symbolposition") == 0) {
+        if (IS_INTEGER(cval)) g_projet_fmn_position = (int)AS_INTEGER(cval);
+    } else if (strcmp(strip, "separateurdecimal") == 0
+               || strcmp(strip, "decimalseparator") == 0) {
+        if (IS_STRING(cval))
+            snprintf(g_projet_fmn_sep_decimal, sizeof(g_projet_fmn_sep_decimal),
+                     "%s", AS_CSTRING(cval));
+    } else if (strcmp(strip, "separateurmilliers") == 0
+               || strcmp(strip, "thousandsseparator") == 0) {
+        if (IS_STRING(cval))
+            snprintf(g_projet_fmn_sep_milliers, sizeof(g_projet_fmn_sep_milliers),
+                     "%s", AS_CSTRING(cval));
+    } else if (strcmp(strip, "chiffresapresvirgule") == 0
+               || strcmp(strip, "decimalplaces") == 0) {
+        if (IS_INTEGER(cval)) g_projet_fmn_chiffres = (int)AS_INTEGER(cval);
+    } else if (strcmp(strip, "formatnegatif") == 0
+               || strcmp(strip, "negativeformat") == 0) {
+        if (IS_INTEGER(cval)) g_projet_fmn_negatif = (int)AS_INTEGER(cval);
+    }
+}
+
+/*  — capture d'UN sous-champ Télémétrie dans g_projet_tel_*. */
+static void projet_capture_telemetrie_leaf(const char* strip, Value cval) {
+    if (strcmp(strip, "serveur") == 0 || strcmp(strip, "server") == 0) {
+        if (IS_STRING(cval))
+            snprintf(g_projet_tel_serveur, sizeof(g_projet_tel_serveur),
+                     "%s", AS_CSTRING(cval));
+    } else if (strcmp(strip, "service") == 0) {
+        if (IS_STRING(cval))
+            snprintf(g_projet_tel_service, sizeof(g_projet_tel_service),
+                     "%s", AS_CSTRING(cval));
+    } else if (strcmp(strip, "environnement") == 0
+               || strcmp(strip, "environment") == 0) {
+        if (IS_STRING(cval))
+            snprintf(g_projet_tel_environnement, sizeof(g_projet_tel_environnement),
+                     "%s", AS_CSTRING(cval));
+    } else if (strcmp(strip, "capture") == 0) {
+        if (IS_INTEGER(cval)) g_projet_tel_capture = (int)AS_INTEGER(cval);
+    } else if (strcmp(strip, "activee") == 0 || strcmp(strip, "enabled") == 0) {
+        if (IS_BOOL(cval)) g_projet_tel_active = AS_BOOL(cval);
+    } else if (strcmp(strip, "proxy") == 0) {
+        if (IS_STRING(cval))
+            snprintf(g_projet_tel_proxy, sizeof(g_projet_tel_proxy),
+                     "%s", AS_CSTRING(cval));
+    } else if (strcmp(strip, "sansproxy") == 0 || strcmp(strip, "noproxy") == 0) {
+        if (IS_STRING(cval))
+            snprintf(g_projet_tel_no_proxy, sizeof(g_projet_tel_no_proxy),
+                     "%s", AS_CSTRING(cval));
+    } else if (strcmp(strip, "certificatca") == 0
+               || strcmp(strip, "cacertificate") == 0) {
+        if (IS_STRING(cval))
+            snprintf(g_projet_tel_ca_path, sizeof(g_projet_tel_ca_path),
+                     "%s", AS_CSTRING(cval));
+    }
+}
+
 /*  — parse la RHS du champ FormatNombre du bloc Projet : un litteral
  * composite inline `{ SéparateurMilliers = " ", ... }`. Emet le bytecode de
  * construction (__StructClone(FormatNombre) + STRUCT_SET par champ) pour le
@@ -23222,25 +23465,8 @@ static void projet_emit_format_nombre_value(Token fieldTok) {
 
         /* Capture EN->FR pour la materialisation precoce + le repli runtime. */
         char strip[64];
-        int sl = scanner_strip_accents(fname.start, fname.length,
-                                       strip, sizeof(strip));
-        if (sl <= 0) { sl = fname.length < 63 ? fname.length : 63; memcpy(strip, fname.start, (size_t)sl); strip[sl] = '\0'; }
-        for (int i = 0; i < sl; i++)
-            if (strip[i] >= 'A' && strip[i] <= 'Z') strip[i] = (char)(strip[i] - 'A' + 'a');
-        if (strcmp(strip, "separateurdecimal") == 0
-            || strcmp(strip, "decimalseparator") == 0) {
-            if (IS_STRING(cval))
-                snprintf(g_projet_fnb_sep_decimal, sizeof(g_projet_fnb_sep_decimal),
-                         "%s", AS_CSTRING(cval));
-        } else if (strcmp(strip, "separateurmilliers") == 0
-                   || strcmp(strip, "thousandsseparator") == 0) {
-            if (IS_STRING(cval))
-                snprintf(g_projet_fnb_sep_milliers, sizeof(g_projet_fnb_sep_milliers),
-                         "%s", AS_CSTRING(cval));
-        } else if (strcmp(strip, "chiffresapresvirgule") == 0
-                   || strcmp(strip, "decimalplaces") == 0) {
-            if (IS_INTEGER(cval)) g_projet_fnb_chiffres = (int)AS_INTEGER(cval);
-        }
+        projet_strip_field_lower(fname, strip, sizeof(strip));
+        projet_capture_format_nombre_leaf(strip, cval);
 
         /* Bytecode : DUP instance + const + STRUCT_SET field (EN->FR resolu
          * cote VM) + POP val. */
@@ -23329,35 +23555,8 @@ static void projet_emit_format_monetaire_value(Token fieldTok) {
 
         /* Capture EN->FR pour la materialisation precoce + le repli runtime. */
         char strip[64];
-        int sl = scanner_strip_accents(fname.start, fname.length,
-                                       strip, sizeof(strip));
-        if (sl <= 0) { sl = fname.length < 63 ? fname.length : 63; memcpy(strip, fname.start, (size_t)sl); strip[sl] = '\0'; }
-        for (int i = 0; i < sl; i++)
-            if (strip[i] >= 'A' && strip[i] <= 'Z') strip[i] = (char)(strip[i] - 'A' + 'a');
-        if (strcmp(strip, "symbole") == 0 || strcmp(strip, "symbol") == 0) {
-            if (IS_STRING(cval))
-                snprintf(g_projet_fmn_symbole, sizeof(g_projet_fmn_symbole),
-                         "%s", AS_CSTRING(cval));
-        } else if (strcmp(strip, "positionsymbole") == 0
-                   || strcmp(strip, "symbolposition") == 0) {
-            if (IS_INTEGER(cval)) g_projet_fmn_position = (int)AS_INTEGER(cval);
-        } else if (strcmp(strip, "separateurdecimal") == 0
-                   || strcmp(strip, "decimalseparator") == 0) {
-            if (IS_STRING(cval))
-                snprintf(g_projet_fmn_sep_decimal, sizeof(g_projet_fmn_sep_decimal),
-                         "%s", AS_CSTRING(cval));
-        } else if (strcmp(strip, "separateurmilliers") == 0
-                   || strcmp(strip, "thousandsseparator") == 0) {
-            if (IS_STRING(cval))
-                snprintf(g_projet_fmn_sep_milliers, sizeof(g_projet_fmn_sep_milliers),
-                         "%s", AS_CSTRING(cval));
-        } else if (strcmp(strip, "chiffresapresvirgule") == 0
-                   || strcmp(strip, "decimalplaces") == 0) {
-            if (IS_INTEGER(cval)) g_projet_fmn_chiffres = (int)AS_INTEGER(cval);
-        } else if (strcmp(strip, "formatnegatif") == 0
-                   || strcmp(strip, "negativeformat") == 0) {
-            if (IS_INTEGER(cval)) g_projet_fmn_negatif = (int)AS_INTEGER(cval);
-        }
+        projet_strip_field_lower(fname, strip, sizeof(strip));
+        projet_capture_format_monetaire_leaf(strip, cval);
 
         emit_byte(OP_DUP);
         emit_constant(cval);
@@ -23376,6 +23575,217 @@ static void projet_emit_format_monetaire_value(Token fieldTok) {
     if (badElem != NULL)
         owl_emit_error_at(&fieldTok, E_SEM_FORMAT_MONETAIRE_CONFIG_INVALIDE,
                           "elem", badElem, NULL);
+}
+
+/*  — parse la RHS du champ Télémétrie du bloc Projet : un litteral
+ * composite inline `{ Serveur = "...", Service = "...", Activée = Vrai, ... }`.
+ * Miroir strict de projet_emit_format_monetaire_value : emet le bytecode de
+ * construction (__StructClone(TélémétrieParamètres) + STRUCT_SET par champ) pour
+ * le STRUCT_SET du caller, ET capture les scalaires (g_projet_tel_*, resolus
+ * EN->FR) pour la materialisation precoce de MonApp..Télémétrie + l'auto-activation
+ * au lancement du projet. Laisse exactement une valeur sur la pile. */
+static void projet_emit_telemetrie_value(Token fieldTok) {
+    (void)fieldTok;
+    /* Une seule instance Télémétrie par projet : reset la capture. */
+    g_projet_tel_set              = true;
+    g_projet_tel_active           = false;
+    g_projet_tel_serveur[0]       = '\0';
+    g_projet_tel_service[0]       = '\0';
+    g_projet_tel_environnement[0] = '\0';
+    g_projet_tel_capture          = 0;
+    g_projet_tel_proxy[0]         = '\0';
+    g_projet_tel_no_proxy[0]      = '\0';
+    g_projet_tel_ca_path[0]       = '\0';
+
+    /* __StructClone(TélémétrieParamètres) -> instance fresh (defauts du template). */
+    Token cloneName; cloneName.start = "__StructClone"; cloneName.length = 13;
+    ConstIdx cloneIdx = identifier_constant(&cloneName);
+    emit_const_op(OP_GET_GLOBAL, cloneIdx);
+    Token typeTok;
+    typeTok.start = "T\xc3\xa9l\xc3\xa9m\xc3\xa9trieParam\xc3\xa8tres";
+    typeTok.length = 24;
+    ConstIdx typeIdx = identifier_constant(&typeTok);
+    emit_get_type_global("T\xc3\xa9l\xc3\xa9m\xc3\xa9trieParam\xc3\xa8tres", 24, typeIdx);
+    emit_bytes(OP_CALL, 1);
+
+    if (!check(TOKEN_LEFT_BRACE)) {
+        const char* got = "valeur";
+        if (check(TOKEN_STRING))                            got = "cha\xc3\xaene";
+        else if (check(TOKEN_INTEGER) || check(TOKEN_REAL)) got = "num\xc3\xa9rique";
+        owl_emit_error_at(&parser.current, E_SEM_DSL_OBJECT_PROP_SCALAR,
+                          "type", "T\xc3\xa9l\xc3\xa9m\xc3\xa9trieParam\xc3\xa8tres",
+                          "got", got, NULL);
+        while (!check(TOKEN_NEWLINE) && !check(TOKEN_FIN) && !check(TOKEN_EOF))
+            advance_token();
+        return;
+    }
+
+    advance_token();  /* consume '{' */
+    while (!check(TOKEN_RIGHT_BRACE) && !check(TOKEN_EOF)) {
+        while (check(TOKEN_NEWLINE) || check(TOKEN_COMMA)) advance_token();
+        if (check(TOKEN_RIGHT_BRACE) || check(TOKEN_EOF)) break;
+
+        if (parser.current.type < TOKEN_IDENTIFIER
+            || parser.current.type >= TOKEN_NEWLINE) {
+            owl_emit_error_current(E_SYNTAX_EXPECTED_FIELD_NAME_IN_BRACE);
+            break;
+        }
+        Token fname = parser.current;
+        advance_token();
+        if (!match_token(TOKEN_EQUAL)) {
+            owl_emit_error_at(&fname, E_SYNTAX_EXPECTED_EQUAL_AFTER_FIELD);
+            break;
+        }
+
+        Value cval;
+        if (!window_try_parse_const_literal(&cval)) {
+            char nameBuf[64];
+            snprintf(nameBuf, sizeof(nameBuf), "%.*s", fname.length, fname.start);
+            owl_emit_error_at(&fname, E_SEM_PROJET_METADATA_NOT_CONSTANT,
+                              "name", nameBuf, NULL);
+            while (!check(TOKEN_COMMA) && !check(TOKEN_NEWLINE)
+                   && !check(TOKEN_RIGHT_BRACE) && !check(TOKEN_EOF))
+                advance_token();
+            continue;
+        }
+
+        /* Capture EN->FR pour la materialisation precoce + l'auto-activation. */
+        char strip[64];
+        projet_strip_field_lower(fname, strip, sizeof(strip));
+        projet_capture_telemetrie_leaf(strip, cval);
+
+        /* Bytecode : DUP instance + const + STRUCT_SET field (EN->FR resolu
+         * cote VM) + POP val. */
+        emit_byte(OP_DUP);
+        emit_constant(cval);
+        ConstIdx setIdx = identifier_constant(&fname);
+        emit_const_op(OP_STRUCT_SET, setIdx);
+        emit_byte(OP_POP);
+    }
+    consume(TOKEN_RIGHT_BRACE, E_SYNTAX_EXP_RBRACE_INSTANCE_LITERAL);
+}
+
+/*  — type composite d'un champ Projet pour le routage de la cascade.
+ * 0 = none (scalaire / liste / reference), 1 = FormatNombre,
+ * 2 = FormatMonétaire, 3 = Télémétrie. Detection accent/casse-insensible,
+ * bilingue, miroir des detections isFormatNombre/... de la boucle PROPRIETES. */
+static int projet_composite_kind(Token tok) {
+    char probe[32];
+    projet_strip_field_lower(tok, probe, sizeof(probe));
+    if (strcmp(probe, "formatnombre") == 0 || strcmp(probe, "numberformat") == 0)
+        return 1;
+    if (strcmp(probe, "formatmonetaire") == 0 || strcmp(probe, "currencyformat") == 0)
+        return 2;
+    if (strcmp(probe, "telemetrie") == 0 || strcmp(probe, "telemetry") == 0)
+        return 3;
+    return 0;
+}
+
+/*  — cascade `Field..leaf[..leaf2...] = constExpr` sur une propriete
+ * COMPOSITE du bloc Projet. Forme alternative au litteral groupe
+ * `Field = { ... }`, alignee sur la cascade widget : MUTE EN PLACE l'instance
+ * deja portee par le champ (deep-clonee du template Projet -> isolation), donc
+ * un litteral posterieur reclone/efface tout, une cascade posterieure ne touche
+ * que le sous-champ vise, et un littéral antérieur voit ses autres champs
+ * survivre. Capture aussi le scalaire (g_projet_*) pour la materialisation
+ * precoce cross-fichier + l'auto-activation telemetrie, miroir du litteral.
+ * parser.current == TOKEN_DOUBLE_DOT, rootTok deja consomme. */
+/* Pourquoi une emission dediee plutot que le g_cascade_buffer des widgets :
+ * ce buffer est decl-based (il suppose un OwlWindowDecl materialise plus tard,
+ * la cascade n'etant appliquee qu'au flush de fin de bloc). Le bloc Projet est
+ * imperatif : on emet le bytecode directement et on capture en meme temps les
+ * scalaires (g_projet_*) pour que les metadonnees soient materialisables tot
+ * (cross-fichier) et que la telemetrie s'auto-active, ce que le flux differe du
+ * buffer widget ne permettrait pas. D'ou le mutate-in-place STRUCT_GET/STRUCT_SET
+ * sur l'instance deep-clonee du template Projet, au comportement identique au
+ * litteral { ... }. */
+static void projet_emit_cascade_property(Token projIdent, Token rootTok) {
+    int kind = projet_composite_kind(rootTok);
+    if (kind == 0) {
+        char nameBuf[128];
+        snprintf(nameBuf, sizeof(nameBuf), "%.*s", rootTok.length, rootTok.start);
+        owl_emit_error_at(&rootTok, E_SEM_PROJET_CASCADE_NON_COMPOSITE,
+                          "name", nameBuf, NULL);
+        while (!check(TOKEN_NEWLINE) && !check(TOKEN_FIN) && !check(TOKEN_EOF))
+            advance_token();
+        return;
+    }
+
+    /* Collecte la chaine de sous-champs apres chaque `..`. */
+    Token chain[8];
+    int   chainLen = 0;
+    while (check(TOKEN_DOUBLE_DOT)) {
+        advance_token();  /* consume .. */
+        if (!check(TOKEN_IDENTIFIER)) {
+            owl_emit_error_current(E_SYNTAX_EXPECTED_FIELD_NAME_IN_BRACE);
+            while (!check(TOKEN_NEWLINE) && !check(TOKEN_FIN) && !check(TOKEN_EOF))
+                advance_token();
+            return;
+        }
+        if (chainLen < (int)(sizeof(chain) / sizeof(chain[0])))
+            chain[chainLen] = parser.current;
+        chainLen++;
+        advance_token();  /* consume field */
+    }
+    if (chainLen == 0) return;  /* defensif : la boucle a vu au moins un `..` */
+
+    consume(TOKEN_EQUAL, E_SYNTAX_EXP_EQUAL_PROJET_FIELD);
+
+    /* La RHS d'une cascade projet doit etre une constante (meme contrat que le
+     * litteral composite : les metadonnees projet restent lisibles sans
+     * executer de code, ). */
+    Scanner vScan = parser.scanner;
+    Token   vCur  = parser.current;
+    Token   vPrev = parser.previous;
+    bool    vNl   = crossedNewline;
+    Value   cval;
+    bool isConst = window_try_parse_const_literal(&cval)
+        && (check(TOKEN_NEWLINE) || check(TOKEN_IDENTIFIER)
+            || check(TOKEN_FIN) || check(TOKEN_EOF));
+    if (!isConst) {
+        parser.scanner  = vScan;
+        parser.current  = vCur;
+        parser.previous = vPrev;
+        crossedNewline  = vNl;
+        char nameBuf[128];
+        snprintf(nameBuf, sizeof(nameBuf), "%.*s", rootTok.length, rootTok.start);
+        owl_emit_error_at(&rootTok, E_SEM_PROJET_METADATA_NOT_CONSTANT,
+                          "name", nameBuf, NULL);
+        condition_expression();
+        return;
+    }
+
+    /* Capture scalaire (cascade a 1 niveau uniquement : les composites projet
+     * sont plats ; une cascade plus profonde n'a pas de miroir de capture mais
+     * reste emise en bytecode). Pas de reset de la capture : accumule sur un
+     * litteral anterieur de la meme racine (mix littéral-puis-cascade). */
+    if (chainLen == 1) {
+        char strip[64];
+        projet_strip_field_lower(chain[0], strip, sizeof(strip));
+        switch (kind) {
+            case 1: g_projet_fnb_set = true;
+                    projet_capture_format_nombre_leaf(strip, cval); break;
+            case 2: g_projet_fmn_set = true;
+                    projet_capture_format_monetaire_leaf(strip, cval); break;
+            case 3: g_projet_tel_set = true;
+                    projet_capture_telemetrie_leaf(strip, cval); break;
+        }
+    }
+
+    /* Bytecode : lit l'instance deja portee par le champ racine et mute en place
+     * le sous-champ feuille. */
+    ConstIdx projConst = identifier_constant(&projIdent);
+    emit_const_op(OP_GET_GLOBAL, projConst);
+    ConstIdx rootIdx = identifier_constant(&rootTok);
+    emit_const_op(OP_STRUCT_GET, rootIdx);
+    for (int i = 0; i < chainLen - 1; i++) {
+        ConstIdx midIdx = identifier_constant(&chain[i]);
+        emit_const_op(OP_STRUCT_GET, midIdx);
+    }
+    emit_constant(cval);
+    ConstIdx leafIdx = identifier_constant(&chain[chainLen - 1]);
+    emit_const_op(OP_STRUCT_SET, leafIdx);
+    emit_byte(OP_POP);
 }
 
 /*  — une PROCEDURE declaree dans le corps d'un bloc Projet n'est
@@ -27751,6 +28161,31 @@ static void var_declaration_after_est(Token varName) {
                     emit_object_field_unknown("Projet", 6, varTok);
                 }
 
+                /*  — point SIMPLE sur une propriété composite : rejet
+                 * dédié (invariant 6 : le point simple désigne un membre, pas une
+                 * propriété ; la sous-propriété s'écrit en double point `..`,
+                 * forme déjà utilisée en lecture `MonApp..Prop..champ`). */
+                if (check(TOKEN_DOT)) {
+                    char nameBuf[128];
+                    snprintf(nameBuf, sizeof(nameBuf), "%.*s",
+                             varTok.length, varTok.start);
+                    owl_emit_error_current(E_SYNTAX_PROJET_FIELD_POINT_SIMPLE,
+                                           "name", nameBuf, NULL);
+                    while (!check(TOKEN_NEWLINE) && !check(TOKEN_FIN)
+                           && !check(TOKEN_EOF))
+                        advance_token();
+                    continue;
+                }
+
+                /*  — cascade `Prop..champ = valeur` sur une propriété
+                 * composite : forme alternative au littéral groupé `Prop = {...}`,
+                 * routée vers l'émission mutate-in-place dédiée (voie bytecode
+                 * distincte du chemin `=` ci-dessous). */
+                if (check(TOKEN_DOUBLE_DOT)) {
+                    projet_emit_cascade_property(varName, varTok);
+                    continue;
+                }
+
                 /* Push instance globale via OP_GET_GLOBAL <varName>. */
                 ConstIdx varConst = identifier_constant(&varName);
                 emit_const_op(OP_GET_GLOBAL, varConst);
@@ -27822,6 +28257,13 @@ static void var_declaration_after_est(Token varName) {
                     || (themeFieldLen == 14
                         && strncasecmp(themeFieldProbe, "CurrencyFormat", 14) == 0);
 
+                /*  — champ Télémétrie / Telemetry : litteral composite
+                 * inline `{ ... }`, voie dediee (miroir FormatNombre). */
+                bool isTelemetrie = (themeFieldLen == 10
+                        && strncasecmp(themeFieldProbe, "Telemetrie", 10) == 0)
+                    || (themeFieldLen == 9
+                        && strncasecmp(themeFieldProbe, "Telemetry", 9) == 0);
+
                 /*  — champ PropriétésPersonnaliséesTousChamps /
                  * CustomPropertiesAllFields : liste typee `[nom est un type,...]`
                  * (voie dediee ; l'idiome `est un` n'est pas une constante).
@@ -27856,6 +28298,8 @@ static void var_declaration_after_est(Token varName) {
                     projet_emit_format_nombre_value(varTok);
                 } else if (isFormatMonetaire) {
                     projet_emit_format_monetaire_value(varTok);
+                } else if (isTelemetrie) {
+                    projet_emit_telemetrie_value(varTok);
                 } else if (isCustomProps) {
                     projet_emit_custom_props_value(varTok);
                 } else {
@@ -40084,6 +40528,10 @@ static ObjFunction* etat_compile_block_body(OwlEtatDecl* decl,
     Compiler bcompiler;
     init_compiler(&bcompiler, TYPE_FUNCTION);
     begin_scope();
+    /*  — expose le genre de la bande courante au call() (validation de
+     * placement d'iCalcul). Restaure a la sortie (pas de nesting de bandes). */
+    int savedBlockKind = g_current_etat_block_kind;
+    g_current_etat_block_kind = b ? (int)b->kind : -1;
     char fnNameBuf[160];
     snprintf(fnNameBuf, sizeof(fnNameBuf), "__etat_block_%s",
              nameForFn ? nameForFn : "?");
@@ -40182,6 +40630,7 @@ static ObjFunction* etat_compile_block_body(OwlEtatDecl* decl,
         declaration();
     }
     consume(TOKEN_FIN, E_SYNTAX_EXP_FIN_ETAT_BLOCK);
+    g_current_etat_block_kind = savedBlockKind;  /*  */
     return end_compiler();
 }
 

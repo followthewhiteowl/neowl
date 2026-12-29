@@ -1,0 +1,42 @@
+// Fenêtre voisine — ressource pour test_champ_planning_style_montage.owl.
+//
+// Le stylePlanning est posé sur le Champ Planning dans le TOP-LEVEL de la
+// fenêtre, AVANT que le widget n'existe : la surcharge ne vit alors que dans
+// le modèle du champ, et c'est au montage qu'elle doit être poussée vers le
+// widget réel (même mécanique que styleAgenda, champ_agenda_style_montage).
+//
+// Grille..DébutPlage/FinPlage posent la plage ouvrable (09:00-12:00) PAR LE
+// STYLE plutôt que par PlanningHeureOuvrable. Carte..CouleurAccent et
+// Carte..PourcentageTeinte pilotent la teinte par défaut d'une carte de
+// rendez-vous SANS CouleurFond posée (ajoutée depuis le scénario).
+
+FEN_PlanningStyleMontage est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning style monté"
+		Disposition = dispLibre
+		Largeur     = 700
+		Hauteur     = 460
+	FIN
+
+	PLN_StyleMontage est un Champ Planning
+		PROPRIETES
+			X             = 10
+			Y             = 10
+			Largeur       = 660
+			Hauteur       = 400
+			ModeAffichage = plnModeJournée
+		FIN
+	FIN
+
+	STY_Montage est un stylePlanning
+	STY_Montage..Grille..CouleurFond      = RVB(0, 0, 0)
+	STY_Montage..Grille..CouleurHorsPlage = RVB(120, 120, 120)
+	STY_Montage..Grille..DébutPlage       = 540
+	STY_Montage..Grille..FinPlage         = 720
+	STY_Montage..Carte..CouleurAccent     = RVB(100, 50, 25)
+	STY_Montage..Carte..PourcentageTeinte = 20
+	PLN_StyleMontage..Style               = STY_Montage
+
+	PlanningAjouteRessource(PLN_StyleMontage, "Salle A")
+	PlanningPosition(PLN_StyleMontage, "20260615")
+FIN

@@ -2026,6 +2026,151 @@ void owl_ui_agenda_debug_move_result(OwlControl* c, int pressPm, int releasePm,
  * hauteur de la carte) du premier rendez-vous, "resize" / "move" / "defaut". ""
  * si widget NULL ou aucune carte valide. Test-only. */
 void owl_ui_agenda_debug_cursor_zone(OwlControl* c, int posPm, char* buf, int n);
+/* ============================================================
+ * Champ Planning — backend QWidget multi-ressources. N lanes
+ * empilees (une par ressource, ordre du store), axe temps HORIZONTAL partage
+ * (jours de la vue courante). Chaque lane reutilise le peintre du Champ Agenda
+ * (cartes, accent de categorie, style). Le modele headless (stdlib_ui.c) reste
+ * la source de verite ; le sync vide puis repousse l'etat vers le widget.
+ * ============================================================ */
+OwlControl* owl_ui_planning_create(OwlWindow* parent, int x, int y, int w, int h);
+/* Purge toutes les lanes et toutes les cartes du widget (avant un re-sync). */
+void owl_ui_planning_clear(OwlControl* c);
+/* Axe temps partage par toutes les lanes (vue courante). A poser AVANT l'ajout
+ * des ressources : chaque lane en herite. mode = sentinel modeAffichage,
+ * nbDays <= 0 = defaut du mode, (y,m,d) = ancre, plage horaire en minutes
+ * (hourStart < 0 => defaut du widget). */
+void owl_ui_planning_set_axis(OwlControl* c, int mode, int nbDays,
+                              int y, int m, int d, int hourStart, int hourEnd);
+/* Ajoute une lane (en-tete = nom de ressource). L'ordre d'appel fixe l'ordre
+ * des lanes rendues (miroir du store ordonne). */
+void owl_ui_planning_add_resource(OwlControl* c, const char* name);
+/* Pousse une carte dans la lane de sa ressource. Memes composantes que
+ * owl_ui_agenda_add_rdv ; resource = nom de ressource cible (lane). Une
+ * ressource inconnue => carte non rendue (l'indice reste trace cote store). */
+void owl_ui_planning_add_rdv(OwlControl* c, const char* resource,
+                             int sy, int smo, int sd, int sh, int smi,
+                             int ey, int emo, int ed, int eh, int emi,
+                             const char* title, const char* id,
+                             int bgFond, int fgTexte, const char* categorie,
+                             int journeeEntiere, const char* lieu);
+/* Granularite d'aimantation de l'interaction souris, en minutes (<= 0 ignore ;
+ * defaut 15) : pas du deplacement (debut) et pas de la duree (redimensionnement),
+ * reglables independamment. Mirror de l'Agenda, adapte a l'axe horizontal. */
+void owl_ui_planning_set_gran_mouvement(OwlControl* c, int minutes);
+void owl_ui_planning_set_gran_duree(OwlControl* c, int minutes);
+/* Premier jour de semaine (valeur jourSemaine 0=dimanche..6=samedi), honore en
+ * vue Semaine ; defaut lundi. Mirror de owl_ui_agenda_set_first_day. */
+void owl_ui_planning_set_first_day(OwlControl* c, int jourSemaine);
+/*  — crochets de test : lisent le widget Planning REELLEMENT monte,
+ * pas le store. lanes : noms de ressource des lanes rendues, jointes par « | »
+ * ("" si 0). card_lane : nom de la lane ou la carte du rendez-vous idxRdv
+ * (1-based, ordre store) est rendue ("" hors plage / non rendue). lane_axe :
+ * descripteur d'axe temps de la lane idxLane (1-based) "debut=AAAAMMJJ|jours=N"
+ * ("" hors plage). "" si widget NULL dans tous les cas. */
+void owl_ui_planning_debug_lanes(OwlControl* c, char* buf, int n);
+void owl_ui_planning_debug_card_lane(OwlControl* c, int idxRdv, char* buf, int n);
+void owl_ui_planning_debug_lane_axe(OwlControl* c, int idxLane, char* buf, int n);
+/*  — nombre de rendez-vous de la lane idxLane (1-based) comptes dans le
+ * sous-titre « N rendez-vous » (periode visible) ; -1 hors plage / widget NULL. */
+int owl_ui_planning_debug_lane_count(OwlControl* c, int idxLane);
+/*  — vue mois : contenu rendu d'une cellule (ligne idxLane 1-based, jour
+ * du mois 1..31) : "total=T|visible=V|plus=P" ; "" hors plage, hors vue mois ou
+ * widget NULL. Lit le widget monte, pas le store. */
+void owl_ui_planning_debug_month_cell(OwlControl* c, int idxLane, int dayOfMonth,
+                                      char* buf, int n);
+/*  — placement HORIZONTAL de la carte idxRdv (1-based, ordre store) :
+ * "lane=L|x0=P|x1=Q" (P,Q en pour-mille de la plage horaire visible) ; "" hors
+ * plage ou non rendue. Lit le widget monte, pas le store. */
+void owl_ui_planning_debug_card_box(OwlControl* c, int idxRdv, char* buf, int n);
+/*  — contenu de la sous-bande journee entiere de la lane idxLane
+ * (1-based) : "n=N|overflow=K|ids=..." ; "" hors plage ou widget NULL. Lit le
+ * widget monte, pas le store. */
+void owl_ui_planning_debug_band_allday(OwlControl* c, int idxLane, char* buf, int n);
+/*  — couleur reellement peinte a une position de la grille partagee
+ * (xPm, yPm en pour-mille) : fond de carte surchargeable, shading des heures.
+ * Entier couleur OWL, -1 en headless / hors image. Lit le widget monte. */
+int owl_ui_planning_debug_grid_pixel(OwlControl* c, int xPm, int yPm);
+/*  — aimantation EFFECTIVE du debut (pas de deplacement) appliquee a une
+ * minute-du-jour brute ; verrouille la granularite posee. -1 si widget NULL. */
+int owl_ui_planning_debug_aimante(OwlControl* c, int rawMin);
+/*  — selection single-select : pousse l'indice store (0-based) du
+ * rendez-vous en surbrillance (-1 = aucun). */
+void owl_ui_planning_set_selected(OwlControl* c, int idx0);
+/*  — hit-test INVERSE du placement des cartes (repere pour-mille, meme
+ * que debug_card_box). Remplit buf selon infoType (constante pln*) : plnRendezVous
+ * => indice 1-based ou "-1" ; plnRessource => nom de la ressource ou "" ;
+ * plnDateHeure => cle "AAAAMMJJHHMMSS" ou "". Lit le widget monte, pas le store. */
+void owl_ui_planning_debug_info_xy(OwlControl* c, int infoType,
+                                   int xPm, int yPm, char* buf, int n);
+/*  — identite de la carte couvrant (xPm, yPm), meme repere pour-mille que
+ * owl_ui_planning_debug_card_box ; "" hors de toute carte. Lit le widget monte. */
+void owl_ui_planning_debug_hit_id(OwlControl* c, int xPm, int yPm,
+                                  char* buf, int n);
+/*  — vue mois : identite du RDV dont le bloc empile couvre (xPm, yPm),
+ * repere pour-mille de la grille (x = largeur jours, y = hauteur ressources) ;
+ * "" hors de tout bloc. Lit le widget monte, pas le store. */
+void owl_ui_planning_debug_month_hit_id(OwlControl* c, int xPm, int yPm,
+                                        char* buf, int n);
+/*  — resultat d'un deplacement / redimensionnement simule de la carte
+ * idxRdv (1-based, ordre store) : X/Y en pour-mille de la largeur de carte /
+ * hauteur de ligne de ressource (saisie -> relachement), geste resolu par la
+ * saisie en X (bord => redimensionnement, corps => deplacement + ligne). Descripteur
+ * "ressource|debutKey|finKey" (cles AAAAMMJJHHMMSS) SANS muter le modele ; "" hors
+ * plage ou carte non rendue. Lit le widget monte. */
+void owl_ui_planning_debug_move_result(OwlControl* c, int idxRdv,
+                                       int pressXPm, int pressYPm,
+                                       int releaseXPm, int releaseYPm,
+                                       char* buf, int n);
+/*  — vue mois : resultat d'un deplacement CELLULAIRE (discret) de la carte
+ * idxRdv (1-based, ordre store) vers la cellule (cibleXPm, cibleYPm) en pour-mille
+ * de la grille mois (x = largeur jours, y = hauteur ressources) : nouveau jour =
+ * colonne cible, heure-de-jour et duree conservees, ressource = ligne cible.
+ * Descripteur "ressource|debutKey|finKey" SANS muter ; "" hors vue mois / plage /
+ * carte non rendue. Lit le widget monte. */
+void owl_ui_planning_debug_month_move_result(OwlControl* c, int idxRdv,
+                                             int cibleXPm, int cibleYPm,
+                                             char* buf, int n);
+/*  — plage travaillee resolue (cote store) poussee vers le widget pour
+ * le shading du fond (ligne, jour de semaine Qt 1..7). Bornes en minutes depuis
+ * minuit, -1 = tranche absente. */
+void owl_ui_planning_set_working_hours(OwlControl* c, int lane, int dowQt,
+                                       int m0, int m1, int a0, int a1);
+/*  — pont GUI de l'interaction souris du Champ Planning : au
+ * relachement d'un deplacement / redimensionnement, mute DateDebut / DateFin
+ * (et Ressource si newResource non vide = changement de ligne) du rendez-vous
+ * identifie, re-synchronise le widget, puis tire surDeplacementRendezVous.
+ * Cles date-heure "AAAAMMJJHHMMSS" ; newResource == "" => ressource inchangee. */
+void owl_planning_on_move_rdv(void* planningWidget, const char* id,
+                              const char* newResource,
+                              const char* newStartKey, const char* newEndKey);
+/*  — double-clic sur une carte (jour/semaine) ou un bloc (mois) : tire
+ * surEditionRendezVous avec le rendez-vous d'identite id (modele non mute). */
+void owl_planning_on_edit_rdv(void* planningWidget, const char* id);
+/*  — glisser sur plage vide / clic sur cellule mois vide : pose la plage
+ * dans ..DateDebut/..DateFin et tire surCreationRendezVous(ressource, debut, fin).
+ * Cles date-heure "AAAAMMJJHHMMSS" ; modele non mute (creation deleguee a l'hote). */
+void owl_planning_on_create_rdv(void* planningWidget, const char* resource,
+                                const char* startKey, const char* endKey);
+/*  — crochets de test : synthetisent le geste de production au point
+ * (pour-mille grille) sur le widget monte et remplissent buf ("" si widget NULL).
+ * edit_at -> identite du RDV double-clique ; apply_create / month_apply_create ->
+ * descripteur "ressource|debutKey|finKey" applique. */
+void owl_ui_planning_debug_edit_at(OwlControl* c, int xPm, int yPm,
+                                   char* buf, int n);
+void owl_ui_planning_debug_apply_create(OwlControl* c, int pressXPm, int pressYPm,
+                                        int releaseXPm, int releaseYPm,
+                                        char* buf, int n);
+void owl_ui_planning_debug_month_apply_create(OwlControl* c, int cibleXPm,
+                                              int cibleYPm, char* buf, int n);
+/*  — clic sur une fleche de navigation intrinseque du widget : decale la
+ * periode affichee (sens < 0 precedente, >= 0 suivante) selon le mode courant, en
+ * reutilisant la logique des natives PlanningAffichePeriode*. */
+void owl_planning_on_navigate(void* planningWidget, int sens);
+/*  — crochet de test : clique au centre de la fleche de navigation peinte
+ * (sens < 0 precedente, >= 0 suivante) du widget monte via son vrai hit-test, puis
+ * ecrit la plage visible resultante "debut=AAAAMMJJ|jours=N" ("" si widget NULL). */
+void owl_ui_planning_debug_click_nav(OwlControl* c, int sens, char* buf, int n);
 void owl_ui_calendrier_set_selected_date(OwlControl* c, int y, int m, int d);
 void owl_ui_calendrier_set_range(OwlControl* c,
                                  int hasMin, int miny, int minm, int mind,
@@ -2383,6 +2528,12 @@ void owl_ui_agenda_default_style(OwlAgendaStyleSpec* s);
  * feuille dans le m_style du widget (sentinelle -1 = champ non pose, defaut
  * inchange), puis repeint. Couleurs : RVB packe (R en octet de poids faible). */
 void owl_ui_agenda_set_style(OwlControl* c, const OwlAgendaStyleSpec* s);
+
+/*  — applique un stylePlanning surcharge au widget Planning : fusionne
+ * feuille par feuille dans le m_style du widget (sentinelle -1 = champ non pose,
+ * defaut inchange), puis repeint. Reutilise OwlAgendaStyleSpec cote interne (le
+ * Planning partage la palette de l'Agenda). Couleurs : RVB packe. */
+void owl_ui_planning_set_style(OwlControl* c, const OwlAgendaStyleSpec* s);
 
 /*  — crochet de test : style effectif du widget Agenda monte, descripteur
  * "header_h|time_col_w|card_radius" (hauteur d'en-tete, largeur de gouttiere,

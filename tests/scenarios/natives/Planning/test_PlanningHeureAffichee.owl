@@ -1,0 +1,47 @@
+// @sujet : PlanningHeureAffichée, SchedulerTimeDisplayed
+// @résumé : fixe la plage horaire visible (heure de début, heure de fin, au
+// format HHMM ou HH) d'un champ Planning en mode jour ou semaine. La plage
+// horaire visible se fixe mais ne se relit pas (aucune forme de lecture
+// documentée) : seul un smoke test de non-erreur est possible ici, à
+// l'identique du champ Agenda dont la machinerie est réutilisée.
+//
+// Ressources DSL : FEN_Planning.owl (FR) et FEN_PlanningEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_planningHeureAffichee_mode_jour_plage_valide()
+	Ouvre(FEN_Planning)
+
+	PlanningChangeMode(PLN_Principal, plnModeJournée)
+	PlanningHeureAffichée(PLN_Principal, "0900", "1930")
+
+	dbgVérifieVrai(ErreurDétectée = Faux, "poser une plage horaire valide en mode jour ne déclenche pas d'erreur")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planningHeureAffichee_mode_semaine_plage_valide()
+	Ouvre(FEN_Planning)
+
+	PlanningChangeMode(PLN_Principal, plnModeSemaine)
+	PlanningHeureAffichée(PLN_Principal, "08", "18")
+
+	dbgVérifieVrai(ErreurDétectée = Faux, "poser une plage horaire valide (format HH) en mode semaine ne déclenche pas d'erreur")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Forme anglaise.
+PROCEDURE PUBLIQUE scenario_schedulerTimeDisplayed_bilingue()
+	Ouvre(FEN_PlanningEN)
+
+	SchedulerChangeMode(PLN_EN, schModeDay)
+	SchedulerTimeDisplayed(PLN_EN, "0900", "1930")
+
+	dbgVérifieVrai(ErreurDétectée = Faux, "SchedulerTimeDisplayed mirrors PlanningHeureAffichée without error")
+
+	Ferme(FEN_PlanningEN)
+FIN

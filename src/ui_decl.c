@@ -662,6 +662,7 @@ const char* owl_control_kind_name(OwlControlKind kind) {
         case OWL_CONTROL_KANBAN_COLONNE: return "ListeKanban";
         case OWL_CONTROL_CALENDRIER: return "Calendrier";
         case OWL_CONTROL_AGENDA:    return "Agenda";
+        case OWL_CONTROL_PLANNING:  return "Planning";
         case OWL_CONTROL_WINDOW:    return "Fenetre";
     }
     return "?";
@@ -711,6 +712,8 @@ OwlControlKind owl_control_kind_from_name(const char* name) {
                                        return OWL_CONTROL_CALENDRIER;
     if (name_eq_ci(name, "Agenda") || name_eq_ci(name, "Organizer"))
                                        return OWL_CONTROL_AGENDA;
+    if (name_eq_ci(name, "Planning") || name_eq_ci(name, "Scheduler"))
+                                       return OWL_CONTROL_PLANNING;
     return OWL_CONTROL_LABEL; /* default fallback, ne devrait pas arriver */
 }
 
@@ -873,6 +876,17 @@ static const OwlControlKindInfo CONTROL_KINDS[] = {
      "Planning affichant des rendez-vous sur une échelle de temps, en vue jour, semaine ou mois.",
      "Scheduling view showing appointments on a time scale, in day, week or month view.",
      OWL_KIND_GENRE_M},   /* un agenda */
+    /* Champ Planning — cousin multi-ressources du Champ Agenda : plusieurs
+     * lignes parallèles (une par ressource : salle, employé, machine) partageant
+     * la même échelle de temps. Lot 1 : socle & modèle headless (store ordonné de
+     * ressources + rendez-vous rattachés par RendezVous..Ressource) ; le champ se
+     * matérialise en placeholder vide, le rendu multi-ressources arrive à un lot
+     * ultérieur. defaultProperty=NULL : le contenu est peuplé par les natives
+     * Planning*, pas une valeur scalaire affectable. */
+    {"Planning",            NULL,        "Scheduler",        true,  NULL, "PLN_",
+     "Planning multi-ressources affichant des rendez-vous sur plusieurs lignes parallèles, une par ressource (salle, employé, machine).",
+     "Multi-resource scheduler showing appointments on several parallel rows, one per resource (room, employee, machine).",
+     OWL_KIND_GENRE_M},   /* un planning */
     /* Colonne : sous-element de Table, pas un widget runtime independant.
      * is_widget=false car owl_control_kind_of_info ne resout pas
      * "Colonne" en OwlControlKind (il n'y a pas d'enum dedie). */
@@ -974,7 +988,7 @@ static bool kind_from_canon(const char* canon, OwlControlKind* out) {
         OWL_CONTROL_JAUGE, OWL_CONTROL_CODEBARRE,
         OWL_CONTROL_ONGLET, OWL_CONTROL_VOLET, OWL_CONTROL_ARBRE,
         OWL_CONTROL_CANEVAS, OWL_CONTROL_KANBAN, OWL_CONTROL_CALENDRIER,
-        OWL_CONTROL_AGENDA,
+        OWL_CONTROL_AGENDA, OWL_CONTROL_PLANNING,
         OWL_CONTROL_WINDOW,
     };
     for (size_t i = 0; i < sizeof(candidates)/sizeof(candidates[0]); i++) {

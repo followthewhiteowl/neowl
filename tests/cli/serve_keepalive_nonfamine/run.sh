@@ -21,7 +21,9 @@
 #      socket ouverte sans rien envoyer (sleep) -- colle un worker chacune.
 #   3. Mesure un GET statique FRAIS (nouvelle connexion curl) :
 #      `curl -w '%{time_total}'`. Exige < SEUIL_MS=100ms.
-#      AUJOURD'HUI (sans fix, 4 workers, 8 idle) : attendu ROUGE (~5s).
+#      Sans le fix park/resume : ce GET prendrait ~5s (ROUGE, 4 workers
+#      tous colles par les 8 idle). Avec le fix (, livre) : sous
+#      le seuil (VERT).
 #   4. Sanity : le meme GET SANS connexions idle doit etre rapide
 #      (< SEUIL_MS) -- prouve que l'assertion n'est pas triviale.
 #   5. Teardown systematique (sous-shells idle + serveur), succes ou echec.
@@ -37,10 +39,21 @@
 # Exit code : 0 si CIBLE + SANITY passent, 1 sinon (detail de la mauvaise
 # raison), 2 si owl.exe introuvable.
 #
-# NOTE GATING : ce test est ROUGE tant que le fix (park/resume
-# event-driven, ) n'est pas en place. NE PAS cabler dans
-# scripts/run_all_checks.sh avant que l'implementer confirme le vert --
-# sinon `make all` casse pour tout le monde.
+# STATUT : test VIVANT, cable dans scripts/run_all_checks.sh. Il verifie
+# que le fix keep-alive park/resume event-driven (, livre via
+# ) empeche la famine de workers : un worker IDLE entre deux
+# requetes keep-alive est PARKE (libere) au lieu de bloquer jusqu'au
+# timeout d'inactivite, donc une requete fraiche est servie immediatement
+# meme sous NB_IDLE connexions idle. Il doit donc passer au VERT : ce
+# n'est pas un faux-rouge attendu.
+#
+# Timing-sensible : il mesure un temps de service HTTP sous un seuil serre
+# (SEUIL_MS=100). Sous forte parallelisation (contention I/O + scan
+# antivirus par-process), la mesure peut occasionnellement flaker. C'est
+# pourquoi la batterie le serialise via les verrous `timing`+`serve`
+# (plafond de serveurs concurrents, SERVE_CAP=2) -- pas un signe de
+# regression, juste du bruit de mesure a encadrer, pas a interpreter
+# comme une famille de bug.
 
 set -uo pipefail
 
@@ -209,7 +222,7 @@ done
 sleep 2
 
 # --- CIBLE : GET statique FRAIS pendant que NB_IDLE connexions idle
-# collent les 4 workers. AUJOURD'HUI (sans fix) : attendu ROUGE (~5s). ---
+# collent les 4 workers. Sans le fix : ~5s (ROUGE) ; avec : immediat. ---
 CIBLE_RESULT="$(mesure_get_frais "$PORT")"
 CIBLE_CODE="${CIBLE_RESULT%%|*}"
 CIBLE_REST="${CIBLE_RESULT#*|}"

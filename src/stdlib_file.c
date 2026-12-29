@@ -2625,20 +2625,13 @@ static Value fn_ftempname(int argCount, Value* args) {
     const char* dir = NULL;
     if (argCount >= 1 && IS_STRING(args[0])) prefix = AS_CSTRING(args[0]);
     if (argCount >= 2 && IS_STRING(args[1])) dir = AS_CSTRING(args[1]);
-    if (dir == NULL || *dir == '\0') {
-        dir = owl_getenv("TEMP");
-        if (dir == NULL) dir = owl_getenv("TMPDIR");
-        if (dir == NULL) dir = "/tmp";
-    }
+    /* Nom imprévisible (CSPRNG) sans créer le fichier : le contrat WL est
+     * « produit un chemin, ne crée pas ». L'ancien nom time()+compteur était
+     * devinable -> course symlink TOCTOU sur temp partagé (CWE-377). */
     char out[1024];
-    static int counter = 0;
-    counter++;
-    /* Strip trailing separator from dir to avoid duplicates */
-    int dirLen = (int)strlen(dir);
-    while (dirLen > 0 && (dir[dirLen-1] == '/' || dir[dirLen-1] == '\\')) dirLen--;
-    snprintf(out, sizeof(out), "%.*s%c%s_%llx_%d.tmp",
-             dirLen, dir, PATH_SEP_CHAR, prefix,
-             (unsigned long long)time(NULL), counter);
+    if (!owl_fichier_temp_nom(dir, prefix, "tmp", out, sizeof(out))) {
+        return OBJ_VAL(obj_copy_string("", 0));
+    }
     return OBJ_VAL(obj_copy_string(out, (int)strlen(out)));
 }
 

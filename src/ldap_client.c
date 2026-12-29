@@ -2,6 +2,7 @@
 #include "ldap_client.h"
 #include "ldap_ber.h"
 #include "ldap_filter.h"
+#include "net_tcp_server.h"   /* owl_tcp_attend : poll de lisibilite borne */
 
 #include <stdlib.h>
 #include <string.h>
@@ -123,6 +124,22 @@ static bool rx_next_message(OwlLdapClient* c, LdapRx* r,
             r->start = 0;
         }
         if (!rx_ensure(r, 4096)) { set_error(c, "memoire epuisee (reception)"); return false; }
+        /* Timeout de lecture : un serveur qui garde la connexion ouverte sans
+         * jamais repondre (ou qui cesse de streamer en cours de recherche)
+         * ferait bloquer recv indefiniment. On attend la lisibilite au plus
+         * timeout_ms avant chaque lecture. En TLS, des octets applicatifs
+         * peuvent deja etre decodes et tamponnes par mbedtls : dans ce cas le
+         * fd sous-jacent peut ne rien signaler, on ne polle donc pas. */
+        if (c->timeout_ms > 0) {
+            bool tls_pending = c->use_tls
+                && mbedtls_ssl_get_bytes_avail(&c->tls.ssl) > 0;
+            if (!tls_pending) {
+                owl_socket_fd_t fd = c->use_tls ? c->tls.tcp.fd : c->tcp.fd;
+                int pr = owl_tcp_attend(fd, 1, c->timeout_ms);
+                if (pr == 0) { set_error(c, "delai de lecture LDAP depasse (serveur silencieux)"); return false; }
+                if (pr < 0)  { set_error(c, "erreur d'attente de lecture reseau"); return false; }
+            }
+        }
         int n = client_recv(c, r->buf + r->len, r->cap - r->len);
         if (n <= 0) {
             set_error(c, n == 0 ? "connexion fermee par le serveur"
@@ -162,6 +179,8 @@ void owl_ldap_client_init(OwlLdapClient* c) {
     memset(c, 0, sizeof(*c));
     c->next_message_id = 1;
     c->result.resultCode = -1;
+    c->search_max_entries = OWL_LDAP_DEFAULT_MAX_ENTRIES;
+    c->search_max_resp_bytes = OWL_LDAP_DEFAULT_MAX_RESP_BYTES;
 }
 
 const char* owl_ldap_client_last_error(const OwlLdapClient* c) {
@@ -273,16 +292,18 @@ bool owl_ldap_client_connect(OwlLdapClient* c, const char* host, int port,
         return false;
     }
     OwlLdapResult res;
-    bool ok = owl_ldap_parse_result(hdr.opContent, hdr.opLen, &res);
-    rx_free(&rx);
-    if (!ok) {
+    if (!owl_ldap_parse_result(hdr.opContent, hdr.opLen, &res)) {
+        rx_free(&rx);
         set_error(c, "BindResponse malforme (resultCode illisible)");
         client_transport_close(c);
         return false;
     }
+    /* res.diagnosticMessage pointe DANS rx.buf (zero-copie) : on le copie
+     * AVANT de liberer le buffer de reception, comme le chemin SASL. */
     *out_result_code = res.resultCode;
     if (res.resultCode != OWL_LDAP_SUCCESS)
         set_error_diag(c, res.diagnosticMessage, res.diagnosticMessageLen);
+    rx_free(&rx);
     return true;
 }
 
@@ -429,6 +450,7 @@ static const OwlLdapSearchResult* client_do_search(
     LdapRx rx;
     rx_init(&rx);
     bool done = false, failed = false;
+    size_t entry_count = 0;   /* entrees accumulees (cap agrege anti-DoS) */
 
     while (!done) {
         const unsigned char* msg;
@@ -447,6 +469,22 @@ static const OwlLdapSearchResult* client_do_search(
          * (ex. SearchResultReference) sont ignores dans le MVP. */
         if (tag == OWL_LDAP_OP_SEARCH_RESULT_ENTRY
             || tag == OWL_LDAP_OP_SEARCH_RESULT_DONE) {
+            /* Caps agreges (CWE-770) : un serveur hostile peut streamer des
+             * entrees sans jamais emettre de Done. On coupe proprement avant
+             * de copier des que le nombre d'entrees OU les octets accumules
+             * franchiraient la borne (0 => borne desactivee). */
+            if (tag == OWL_LDAP_OP_SEARCH_RESULT_ENTRY
+                && c->search_max_entries != 0
+                && entry_count >= c->search_max_entries) {
+                set_error(c, "recherche LDAP: trop d'entrees (limite anti-accumulation atteinte)");
+                failed = true; break;
+            }
+            if (c->search_max_resp_bytes != 0
+                && (c->resp_len > c->search_max_resp_bytes
+                    || msglen > c->search_max_resp_bytes - c->resp_len)) {
+                set_error(c, "recherche LDAP: reponse trop volumineuse (limite anti-accumulation atteinte)");
+                failed = true; break;
+            }
             size_t off;
             if (!resp_append(c, msg, msglen, &off)) {
                 set_error(c, "memoire epuisee (buffer reponse)");
@@ -461,6 +499,7 @@ static const OwlLdapSearchResult* client_do_search(
             refs[refs_n].off = off;
             refs[refs_n].len = msglen;
             refs_n++;
+            if (tag == OWL_LDAP_OP_SEARCH_RESULT_ENTRY) entry_count++;
         }
         if (tag == OWL_LDAP_OP_SEARCH_RESULT_DONE) done = true;
     }

@@ -1,0 +1,28 @@
+// Fenêtre voisine — un champ Planning en vue journée avec une ressource mais
+// AUCUN stylePlanning posé et AUCUNE heure ouvrable posée. Sert à mesurer :
+// (1) la plage ouvrable PAR DÉFAUT (09:00-17:00, mirror Agenda) qui ombre la
+// grille sans que l'utilisateur ne pose rien ;
+// (2) la re-synchronisation du widget monté quand un stylePlanning est posé
+// APRÈS l'ouverture (Planning..Style affecté sur le champ déjà affiché).
+
+FEN_PlanningStyleDefaut est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning style par défaut"
+		Disposition = dispLibre
+		Largeur     = 700
+		Hauteur     = 460
+	FIN
+
+	PLN_Defaut est un Champ Planning
+		PROPRIETES
+			X             = 10
+			Y             = 10
+			Largeur       = 660
+			Hauteur       = 400
+			ModeAffichage = plnModeJournée
+		FIN
+	FIN
+
+	PlanningAjouteRessource(PLN_Defaut, "Salle A")
+	PlanningPosition(PLN_Defaut, "20260615")
+FIN

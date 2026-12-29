@@ -12,6 +12,7 @@
  * la couche client). */
 
 #include "net_tcp.h"
+#include "net_tcp_server.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -392,6 +393,137 @@ static void test_epipe_broken_peer(void) {
     owl_tcp_global_shutdown();
 }
 
+/* ================================================================
+ * Front reacteur : plafond DUR des connexions tenues avant service.
+ *
+ * `connexions_max` ne borne que le SERVICE (workers). Le front reacteur
+ * accepte et TIENT des connexions non encore servies : en classification
+ * (`pending`), en file de dispatch, et garees keep-alive idle. Sans plafond,
+ * un flux de connexions ouvertes SANS ligne de requete remplit `pending`
+ * jusqu'a l'epuisement fd/tas, la seule purge etant le timer idle. Ces tests
+ * prouvent (1) que le flux est borne au plafond derive de connexions_max, et
+ * (2) que le service normal (control inline) n'est pas regresse par ce
+ * plafond (benefice  : avance d'accept preservee). */
+
+/* Classifieur minimal : une ligne complete (vue un '\n') -> route de controle,
+ * servie inline sur le thread reacteur. Rien recu -> INCOMPLET (reste pending :
+ * c'est exactement l'etat qu'un flux de connexions muettes fait enfler). */
+static int reac_classe_sur_nl(const char* o, size_t n, void* u) {
+    (void)u;
+    for (size_t i = 0; i < n; i++) if (o[i] == '\n') return OWL_TCPS_CLASSE_CONTROLE;
+    return OWL_TCPS_CLASSE_INCOMPLET;
+}
+
+/* Service de controle inline : repond "PONG\n" et rend la main. */
+static void reac_sert_pong(OwlTcpConn* c, void* u) {
+    (void)u;
+    owl_tcp_conn_ecrit(c, "PONG\n", 5, 1000);
+}
+
+static void reac_dodo_ms(int ms) {
+#ifdef _WIN32
+    Sleep(ms);
+#else
+    struct timespec ts = { ms / 1000, (long)(ms % 1000) * 1000 * 1000 };
+    nanosleep(&ts, NULL);
+#endif
+}
+
+static OwlTcpPool* reac_pool_demarre(OwlTcpListener* l, int connexions_max) {
+    if (!owl_tcp_listener_ouvre(l, "127.0.0.1", 0, 128, false)) return NULL;
+    OwlTcpPoolConfig cfg;
+    owl_tcp_pool_config_defaut(&cfg);
+    cfg.nb_workers             = 1;
+    cfg.connexions_max         = connexions_max;
+    cfg.reac_classe_timeout_ms = 5000;   /* pending survit a la mesure */
+    return owl_tcp_pool_reacteur_demarre(l, &cfg, reac_sert_pong, NULL,
+                                         reac_classe_sur_nl, NULL,
+                                         NULL, NULL, NULL, NULL, NULL,
+                                         NULL, NULL, 0);
+}
+
+/* Non-regression debit / famine : des connexions de controle legitimes sont
+ * toutes servies, et le front ne tient qu'une poignee de connexions a la fois
+ * (bien sous le plafond). Vert avec ou sans l'enforcement — c'est le garde-fou
+ * qui prouve que le plafond ne casse pas le service normal. */
+static void test_reac_front_debit(void) {
+    TCP_CHECK(owl_tcp_global_init(), "global_init pre reac_debit");
+    OwlTcpListener l;
+    OwlTcpPool* p = reac_pool_demarre(&l, 1);
+    TCP_CHECK(p != NULL, "pool reacteur demarre (debit)");
+    if (!p) { owl_tcp_global_shutdown(); return; }
+
+    const int N = 8;   /* < plafond (16) : tout doit passer */
+    int round_trips = 0;
+    for (int i = 0; i < N; i++) {
+        OwlTcpSocket s;
+        owl_tcp_init(&s);
+        if (!owl_tcp_connect(&s, "127.0.0.1", l.port, 2000)) { owl_tcp_close(&s); continue; }
+        if (owl_tcp_send(&s, "P\n", 2) == 2) {
+            char buf[8] = {0};
+            if (owl_tcp_recv_exact(&s, buf, 5) && memcmp(buf, "PONG\n", 5) == 0)
+                round_trips++;
+        }
+        owl_tcp_close(&s);
+    }
+    TCP_CHECK(round_trips == N, "8 connexions de controle servies (round-trip PONG)");
+
+    /* Attendre que le compteur `servies` rattrape (le dec de service est
+     * post-reponse sur le thread reacteur). */
+    int waited = 0;
+    while (owl_tcp_pool_connexions_servies(p) < (size_t)N && waited < 2000) {
+        reac_dodo_ms(20); waited += 20;
+    }
+    TCP_CHECK(owl_tcp_pool_connexions_servies(p) == (size_t)N, "servies == 8 (aucune perdue)");
+    TCP_CHECK(owl_tcp_pool_pic_front_tenues(p) <= owl_tcp_pool_front_tenues_max(p),
+              "pic front tenues reste sous le plafond en charge normale");
+
+    owl_tcp_pool_arrete(p);
+    owl_tcp_listener_ferme(&l);
+    owl_tcp_global_shutdown();
+}
+
+/* Securite (F10) : un flux de connexions ouvertes SANS ligne de requete ne doit
+ * JAMAIS faire tenir au front plus que son plafond. Sans enforcement, les 48
+ * connexions muettes restent toutes dans `pending` (pic == 48 > plafond) : ROUGE
+ * attendu avant le correctif. Avec enforcement, le front en tient exactement le
+ * plafond et refuse le reste (fermeture immediate, backlog noyau). */
+static void test_reac_front_cap(void) {
+    TCP_CHECK(owl_tcp_global_init(), "global_init pre reac_cap");
+    OwlTcpListener l;
+    OwlTcpPool* p = reac_pool_demarre(&l, 1);   /* plafond = 1 * 16 = 16 */
+    TCP_CHECK(p != NULL, "pool reacteur demarre (cap)");
+    if (!p) { owl_tcp_global_shutdown(); return; }
+
+    size_t cap = owl_tcp_pool_front_tenues_max(p);
+    TCP_CHECK(cap == 16, "plafond derive de connexions_max (1 * 16)");
+
+    const int FLOOD = 48;   /* 3x le plafond : sature largement */
+    OwlTcpSocket* flot = (OwlTcpSocket*)calloc((size_t)FLOOD, sizeof(OwlTcpSocket));
+    int ouverts = 0;
+    for (int i = 0; i < FLOOD; i++) {
+        owl_tcp_init(&flot[i]);
+        if (owl_tcp_connect(&flot[i], "127.0.0.1", l.port, 2000)) ouverts++;
+        /* On N'ENVOIE RIEN : la connexion reste en phase pending cote serveur. */
+    }
+    TCP_CHECK(ouverts == FLOOD, "48 connexions muettes ouvertes");
+
+    /* Laisser le reacteur drainer le backlog (accept par tick de 50 ms). Au
+     * repos, `front_tenues` se fige : soit au plafond (enforcement), soit au
+     * flot complet (sans). On echantillonne le pic observe. */
+    reac_dodo_ms(1500);
+
+    size_t pic = owl_tcp_pool_pic_front_tenues(p);
+    TCP_CHECK(pic <= cap, "flood borne : pic front tenues <= plafond");
+    TCP_CHECK(pic == cap, "flood borne au plafond exact (accept jusqu'au plafond, refus au-dela)");
+
+    for (int i = 0; i < FLOOD; i++) owl_tcp_close(&flot[i]);
+    free(flot);
+    owl_tcp_pool_arrete(p);
+    owl_tcp_listener_ferme(&l);
+    owl_tcp_global_shutdown();
+}
+
 int net_tcp_self_test_run(void) {
     g_pass = 0;
     g_fail = 0;
@@ -400,6 +532,8 @@ int net_tcp_self_test_run(void) {
     test_connect_refused();
     test_loopback();
     test_epipe_broken_peer();
+    test_reac_front_debit();
+    test_reac_front_cap();
 
     printf("net_tcp self-test: %d pass, %d fail\n", g_pass, g_fail);
     return g_fail;

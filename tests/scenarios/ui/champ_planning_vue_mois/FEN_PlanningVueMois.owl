@@ -1,0 +1,25 @@
+// Fenêtre voisine — un champ Planning avec une ressource et un rendez-vous,
+// support de test_champ_planning_vue_mois.owl. La vue mois est une grille
+// HORIZONTALE couvrant le mois entier (1er au dernier jour) : l'axe de lane
+// renvoie une plage mois réelle (plus de corps blanc / sentinelle « mois »).
+
+FEN_PlanningVueMois est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning vue mois"
+		Disposition = dispLibre
+		Largeur     = 900
+		Hauteur     = 460
+	FIN
+
+	PLN_Mois est un Champ Planning
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 860
+			Hauteur = 400
+		FIN
+	FIN
+
+	PlanningAjouteRessource(PLN_Mois, "Salle Atlas")
+	PlanningAjouteRendezVous(PLN_Mois, "Salle Atlas", "Comité", "20261215090000", "20261215100000")
+FIN

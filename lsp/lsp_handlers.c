@@ -2522,6 +2522,11 @@ static void scan_one_source_for_user_symbols(const char* source, int docIndex,
                      * Calendrier : `AGD est un Champ Agenda` enregistre le nom en
                      * property (vert fonce) a la decl comme a l'usage. */
                     bool isAgendaKind       = tokenIsWidget && tokenKind == OWL_CONTROL_AGENDA;
+                    /*  — Champ Planning : widget non ambigu (cousin de
+                     * l'Agenda). Meme traitement qu'Agenda : `PLN est un Champ
+                     * Planning` enregistre le nom en property (vert fonce) a la
+                     * decl comme a l'usage. */
+                    bool isPlanningKind     = tokenIsWidget && tokenKind == OWL_CONTROL_PLANNING;
                     /*  — Champ CodeBarres : widget MAIS nom ambigu (cf.
                      * isCodeBarreType). Gate comme Image : seul le prefixe `Champ`
                      * ou un bloc PROPRIETES en fait un widget. */
@@ -2628,6 +2633,7 @@ static void scan_one_source_for_user_symbols(const char* source, int docIndex,
                              || isKanbanKind
                              || isCalendrierKind
                              || isAgendaKind
+                             || isPlanningKind
                              || isCodeBarreKind)
                                && userControlCount < 1024) {
                         int n = tok.length < 127 ? tok.length : 127;
@@ -2652,6 +2658,7 @@ static void scan_one_source_for_user_symbols(const char* source, int docIndex,
                             : isKanbanKind                      ? 'H'
                             : isCalendrierKind                  ? 'c'
                             : isAgendaKind                      ? 'a'
+                            : isPlanningKind                    ? 'p'
                             : isCodeBarreKind                   ? 'D'
                             : '?';
                         userControlCount++;
@@ -4010,6 +4017,7 @@ static const DslKindCharMap DSL_KIND_CHARS[] = {
     {'H', OWL_CONTROL_KANBAN},       /* H = kanbaH (K pris par Combo) */
     {'c', OWL_CONTROL_CALENDRIER},   /* c = Calendrier (C majuscule pris par Colonne) */
     {'a', OWL_CONTROL_AGENDA},       /* a = Agenda (A pris par Arbre) */
+    {'p', OWL_CONTROL_PLANNING},     /* p = Planning */
     {'U', OWL_CONTROL_KANBAN_COLONNE}, /* U = colonne de kanban (ListeKanban,
                                         * receveur runtime non declarable : jamais
                                         * pousse par detect_dsl_context_ex, mais le

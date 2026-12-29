@@ -96,6 +96,12 @@ void stdlib_email_msg_init(void);
 void stdlib_mq_init(void);
 void stdlib_mqtt_init(void);
 void stdlib_amqp_init(void);
+void stdlib_telemetrie_init(void); /* Surface langage telemetrie (type + enum + natives) */
+/*  — active la telemetrie depuis la config declarative du bloc Projet
+ * (Télémétrie = { ... Activée = Vrai }), appelee par project_run au lancement
+ * AVANT le top-level. Idempotent si deja active. */
+struct OwlTelemetrieConfig;
+void stdlib_telemetrie_boot(const struct OwlTelemetrieConfig* cfg);
 void stdlib_stomp_init(void);
 void stdlib_nats_init(void);
 void stdlib_aws_init(void);
@@ -151,6 +157,7 @@ extern const OwlEnum E_IEchelle;
 extern const OwlEnum E_IInfoImpr;
 extern const OwlEnum E_EtatFormat;
 extern const OwlEnum E_EtatOrient;
+extern const OwlEnum E_EtatCalcul;
 extern const OwlEnum E_IDest;
 extern const OwlEnum E_IZoom;
 extern const OwlEnum E_IStyle;

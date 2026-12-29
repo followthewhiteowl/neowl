@@ -1,0 +1,55 @@
+// @sujet : PlanningSupprimeTout, SchedulerDeleteAll
+// @résumé : vide un champ Planning en un appel — tous les rendez-vous ET
+// toutes les ressources sont retirés (divergence canon à noter : l'équivalent
+// Agenda ne purge que les rendez-vous, un champ Agenda n'a pas de ressources).
+//
+// Ressources DSL : FEN_Planning.owl (FR) et FEN_PlanningEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_planningSupprimeTout_vide_rendezvous_et_ressources()
+	Ouvre(FEN_Planning)
+
+	PlanningAjouteRessource(PLN_Principal, "Salle Atlas")
+	PlanningAjouteRendezVous(PLN_Principal, "Salle Atlas", "Premier", "20260615090000", "20260615093000")
+	PlanningAjouteRendezVous(PLN_Principal, "Salle Atlas", "Second", "20260616090000", "20260616093000")
+
+	PlanningSupprimeTout(PLN_Principal)
+
+	tabRdv est un tableau de RendezVous = PlanningListeRendezVous(PLN_Principal)
+	dbgVérifieEgalité(tabRdv..Occurrence, 0, "PlanningSupprimeTout vide tous les rendez-vous du champ")
+	dbgVérifieEgalité(__DebugPlanningRessources(PLN_Principal), "", "PlanningSupprimeTout vide aussi toutes les ressources du champ")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Forme anglaise : SchedulerDeleteAll mirrore le même comportement.
+PROCEDURE PUBLIQUE scenario_schedulerDeleteAll_bilingue()
+	Ouvre(FEN_PlanningEN)
+
+	SchedulerAddAppointment(PLN_EN, "Meeting room A", "Status update", "20260618090000", "20260618093000")
+	SchedulerDeleteAll(PLN_EN)
+
+	tabRdv est un tableau de Appointment = SchedulerListAppointment(PLN_EN)
+	dbgCheckEqual(tabRdv..Count, 0, "SchedulerDeleteAll mirrors PlanningSupprimeTout")
+
+	Ferme(FEN_PlanningEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Champ déjà vide : no-op, aucune erreur.
+PROCEDURE PRIVÉE scenario_edge_planningSupprimeTout_champ_deja_vide()
+	Ouvre(FEN_Planning)
+
+	PlanningSupprimeTout(PLN_Principal)
+	dbgVérifieVrai(ErreurDétectée = Faux, "vider un champ Planning déjà vide ne déclenche pas d'erreur")
+
+	Ferme(FEN_Planning)
+FIN

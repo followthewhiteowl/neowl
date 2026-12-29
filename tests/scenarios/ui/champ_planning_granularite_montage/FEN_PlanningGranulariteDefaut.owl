@@ -1,0 +1,26 @@
+// Fenêtre voisine — ressource pour test_champ_planning_granularite_montage.owl.
+//
+// Le Champ Planning ne règle AUCUNE granularité : le pas d'aimantation par
+// défaut de 15 min est conservé des deux côtés (début et durée), comportement
+// historique (non-régression).
+
+FEN_PlanningGranulariteDefaut est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning granularité par défaut"
+		Disposition = dispLibre
+		Largeur     = 640
+		Hauteur     = 460
+	FIN
+
+	PLN_GranDefaut est un Champ Planning
+		PROPRIETES
+			X             = 10
+			Y             = 10
+			Largeur       = 600
+			Hauteur       = 400
+			ModeAffichage = plnModeSemaine
+		FIN
+	FIN
+
+	PlanningPosition(PLN_GranDefaut, "20260617")
+FIN

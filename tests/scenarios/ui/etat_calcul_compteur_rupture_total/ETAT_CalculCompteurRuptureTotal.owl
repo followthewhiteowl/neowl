@@ -1,0 +1,63 @@
+// Etat voisin — ressource pour test_etat_calcul_compteur_rupture_total.owl.
+// Vérifie qu'iCalcul(calcCompteurRupture) (sans argument champ) compte le
+// nombre de Corps imprimés dans le groupe courant, remis à zéro à chaque
+// rupture, et qu'iCalcul(calcCompteurTotal) compte l'ensemble du document.
+
+ETAT_CalculCompteurRuptureTotal est un État
+	PROPRIETES
+		Format      = formatA4
+		Orientation = orientPortrait
+	FIN
+
+	sVillePrec     est une chaîne = ""
+	sVilleCourante est une chaîne = ""
+
+	debVille est un DébutDeRupture "Ville"
+		PROCEDURE ValeurDeRupture() : booléen
+			RENVOYER sVilleCourante <> sVillePrec
+		FIN
+		sVillePrec = sVilleCourante
+	FIN
+
+	ligne est un Corps
+	FIN
+
+	finVille est une FinDeRupture "Ville"
+		LIB_NbArticles est un Champ Libellé
+			PROPRIETES
+				X       = 0
+				Y       = 10
+				Largeur = 60
+				Hauteur = 6
+			FIN
+		FIN
+		LIB_NbArticles..Libellé = iCalcul(calcCompteurRupture) + " articles"
+		callback_calc("compteur_ville:" + iCalcul(calcCompteurRupture))
+	FIN
+
+	totalDoc est une FinDeDocument
+		LIB_NbTotal est un Champ Libellé
+			PROPRIETES
+				X       = 0
+				Y       = 0
+				Largeur = 60
+				Hauteur = 6
+			FIN
+		FIN
+		LIB_NbTotal..Libellé = iCalcul(calcCompteurTotal) + " articles au total"
+		callback_calc("compteur_total:" + iCalcul(calcCompteurTotal))
+	FIN
+
+	PROCEDURE Lecture()
+		sVilleCourante = "Paris"
+		iImprimeBloc("ligne")
+		iImprimeBloc("ligne")
+
+		sVilleCourante = "Lyon"
+		iImprimeBloc("ligne")
+		iImprimeBloc("ligne")
+
+		// pas de 5e appel explicite : le rendu automatique final compte le
+		// dernier article du groupe Lyon (toujours même groupe, aucune rupture)
+	FIN
+FIN

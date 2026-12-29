@@ -1,0 +1,190 @@
+// @sujet : PlanningMoisDéplace, SchedulerMonthMove
+// @résumé : en vue MOIS, glisser le bloc d'un rendez-vous d'une cellule
+// (ressource × jour) à une autre le déplace de façon DISCRÈTE : le nouveau jour
+// est la colonne cible, l'heure-de-jour et la durée d'origine sont CONSERVÉES,
+// la ressource devient la ligne cible. C'est un chemin PROPRE à la vue mois,
+// distinct du drag temps continu (snap horaire, cross-day) des vues
+// jour/semaine : pas de snap horaire en mois, la granularité est le jour.
+//
+// Mesuré via deux crochets internes, repère pour-mille de la GRILLE mois (même
+// que __DebugPlanningMoisHitId : x = pour-mille de la largeur des jours, y =
+// pour-mille de la hauteur des ressources) :
+//   __DebugPlanningMoisResultatDeplacement(planning, indiceRdv, cibleXPm, cibleYPm)
+//     -> "ressource|débutKey|finKey" de la position candidate, SANS muter.
+//   __DebugPlanningMoisAppliqueDeplacement(planning, indiceRdv, cibleXPm, cibleYPm)
+//     -> même descripteur mais APPLIQUE (mute + re-sync + surDéplacementRendezVous),
+//        sauf cellule identique (aucune mutation, aucun événement).
+//
+// Ressource DSL : FEN_PlanningMoisDeplace.owl (voisine). Décembre 2026 = 31
+// colonnes (jours). Un rendez-vous 09:00-10:00 le 15 déc. sur "Salle Atlas"
+// (lane 0). Centre pour-mille d'une colonne-jour J ≈ (J-0,5)*1000/31 :
+//   jour 15 -> colonne 14 -> xPm ≈ 467
+//   jour 20 -> colonne 19 -> xPm ≈ 629
+// 2 ressources => lane i centrée à (i+0,5)*1000/2 : lane 0 (Salle Atlas) y=250,
+// lane 1 (Salle Orion) y=750. Bloc du haut d'une cellule : y≈25.
+//
+// Note : TestModeHeadless(Faux) monte le widget réel (hors écran). Les scénarios
+// sont ROUGES tant que le câblage mois (compute cellulaire + application par
+// identité + crochets) n'est pas implémenté.
+
+TestModeHeadless(Faux)
+
+gMois_nb    est un entier  = 0
+gMois_debut est une chaîne = ""
+gMois_fin   est une chaîne = ""
+gMois_res   est une chaîne = ""
+
+PROCEDURE planning_mois_observe(sDebut est une chaîne, sFin est une chaîne, sRes est une chaîne)
+	gMois_nb += 1
+	gMois_debut = sDebut
+	gMois_fin   = sFin
+	gMois_res   = sRes
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_mois_change_de_jour_conserve_heure_et_duree()
+	OuvreSoeur(FEN_PlanningMoisDeplace)
+	Temporise(50)
+	gMois_nb = 0
+
+	PlanningChangeMode(PLN_MoisDep, plnModeMois)
+	PlanningPosition(PLN_MoisDep, ChaîneVersDate("20261215"))
+
+	// Cible : cellule (Salle Atlas, 20 déc.). L'heure-de-jour (09:00) et la durée
+	// (1 h) sont conservées, seule la date change (15 -> 20 déc.).
+	sRes est une chaîne = __DebugPlanningMoisAppliqueDeplacement(PLN_MoisDep, 1, 629, 250)
+	dbgVérifieEgalité(sRes, "Salle Atlas|20261220090000|20261220100000",
+	"déplacement mois sur un autre jour : nouveau jour 20 déc., heure 09:00 et durée 1 h conservées")
+
+	// L'événement a été déclenché exactement une fois, avec le rendez-vous muté.
+	dbgVérifieEgalité(gMois_nb, 1, "surDéplacementRendezVous déclenché une fois")
+	dbgVérifieEgalité(gMois_debut, "20261220090000", "le handler reçoit le nouveau début (20 déc. 09:00)")
+	dbgVérifieEgalité(gMois_fin, "20261220100000", "le handler reçoit la nouvelle fin (20 déc. 10:00)")
+	dbgVérifieEgalité(gMois_res, "Salle Atlas", "ressource inchangée pour un déplacement horizontal")
+
+	// Re-sync du widget : le bloc est désormais rendu dans la cellule du 20,
+	// plus dans celle du 15.
+	dbgVérifieEgalité(__DebugPlanningMoisHitId(PLN_MoisDep, 629, 25), "rdv-1",
+	"après re-sync, le bloc du rendez-vous est rendu dans la cellule du 20 déc.")
+	dbgVérifieEgalité(__DebugPlanningMoisHitId(PLN_MoisDep, 467, 25), "",
+	"la cellule d'origine (15 déc.) ne porte plus de bloc")
+
+	Ferme(FEN_PlanningMoisDeplace)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_mois_change_de_ressource_conserve_jour()
+	OuvreSoeur(FEN_PlanningMoisDeplace)
+	Temporise(50)
+	gMois_nb = 0
+
+	PlanningChangeMode(PLN_MoisDep, plnModeMois)
+	PlanningPosition(PLN_MoisDep, ChaîneVersDate("20261215"))
+
+	// Cible : cellule (Salle Orion, 15 déc.). Déplacement VERTICAL pur : le jour et
+	// l'heure sont inchangés, seule la ressource (lane) change.
+	sRes est une chaîne = __DebugPlanningMoisAppliqueDeplacement(PLN_MoisDep, 1, 467, 750)
+	dbgVérifieEgalité(sRes, "Salle Orion|20261215090000|20261215100000",
+	"déplacement mois vertical : la ressource cible devient Salle Orion, jour et heure inchangés")
+
+	dbgVérifieEgalité(gMois_nb, 1, "surDéplacementRendezVous déclenché une fois")
+	dbgVérifieEgalité(gMois_res, "Salle Orion", "le handler reçoit la nouvelle ressource")
+	dbgVérifieEgalité(gMois_debut, "20261215090000", "début inchangé pour un déplacement vertical pur")
+
+	// Re-sync : le bloc est rendu sur la lane de Salle Orion (y≈750), plus sur
+	// celle de Salle Atlas (y≈25), à la même colonne-jour (15 déc.).
+	dbgVérifieEgalité(__DebugPlanningMoisHitId(PLN_MoisDep, 467, 525), "rdv-1",
+	"après re-sync, le bloc est rendu dans la cellule de Salle Orion")
+
+	Ferme(FEN_PlanningMoisDeplace)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_mois_change_jour_et_ressource()
+	OuvreSoeur(FEN_PlanningMoisDeplace)
+	Temporise(50)
+	gMois_nb = 0
+
+	PlanningChangeMode(PLN_MoisDep, plnModeMois)
+	PlanningPosition(PLN_MoisDep, ChaîneVersDate("20261215"))
+
+	// Cible : cellule (Salle Orion, 20 déc.) : les deux axes changent en un geste.
+	sRes est une chaîne = __DebugPlanningMoisAppliqueDeplacement(PLN_MoisDep, 1, 629, 750)
+	dbgVérifieEgalité(sRes, "Salle Orion|20261220090000|20261220100000",
+	"déplacement mois diagonal : nouveau jour 20 déc. ET nouvelle ressource Salle Orion, heure et durée conservées")
+
+	dbgVérifieEgalité(gMois_nb, 1, "surDéplacementRendezVous déclenché une fois")
+
+	Ferme(FEN_PlanningMoisDeplace)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Crochet NON mutant : donne la position candidate sans toucher au modèle ni
+// déclencher d'événement.
+PROCEDURE PRIVÉE scenario_edge_mois_resultat_ne_mute_pas()
+	OuvreSoeur(FEN_PlanningMoisDeplace)
+	Temporise(50)
+	gMois_nb = 0
+
+	PlanningChangeMode(PLN_MoisDep, plnModeMois)
+	PlanningPosition(PLN_MoisDep, ChaîneVersDate("20261215"))
+
+	sRes est une chaîne = __DebugPlanningMoisResultatDeplacement(PLN_MoisDep, 1, 629, 250)
+	dbgVérifieEgalité(sRes, "Salle Atlas|20261220090000|20261220100000",
+	"résultat candidat du déplacement vers le 20 déc. (heure/durée conservées)")
+
+	dbgVérifieEgalité(gMois_nb, 0, "le crochet non mutant ne déclenche aucun événement")
+	// Le modèle est inchangé : le bloc est toujours dans la cellule du 15.
+	dbgVérifieEgalité(__DebugPlanningMoisHitId(PLN_MoisDep, 467, 25), "rdv-1",
+	"sans application, le bloc reste rendu dans la cellule du 15 déc.")
+
+	Ferme(FEN_PlanningMoisDeplace)
+FIN
+
+
+// Cellule identique (déplacement nul) : aucune mutation, aucun événement.
+PROCEDURE PRIVÉE scenario_edge_mois_meme_cellule_aucune_mutation()
+	OuvreSoeur(FEN_PlanningMoisDeplace)
+	Temporise(50)
+	gMois_nb = 0
+
+	PlanningChangeMode(PLN_MoisDep, plnModeMois)
+	PlanningPosition(PLN_MoisDep, ChaîneVersDate("20261215"))
+
+	// Cible = cellule d'origine (Salle Atlas, 15 déc.).
+	sRes est une chaîne = __DebugPlanningMoisAppliqueDeplacement(PLN_MoisDep, 1, 467, 250)
+	dbgVérifieEgalité(sRes, "Salle Atlas|20261215090000|20261215100000",
+	"cellule identique : état candidat identique à l'initial")
+
+	dbgVérifieEgalité(gMois_nb, 0, "aucun déplacement effectif => surDéplacementRendezVous non déclenché")
+	dbgVérifieEgalité(__DebugPlanningMoisHitId(PLN_MoisDep, 467, 25), "rdv-1",
+	"le bloc reste dans sa cellule d'origine (15 déc., Salle Atlas)")
+
+	Ferme(FEN_PlanningMoisDeplace)
+FIN
+
+
+// Un indice de rendez-vous hors plage ne mute rien, ne déclenche rien et ne
+// plante pas : chaîne vide.
+PROCEDURE PRIVÉE scenario_edge_mois_indice_invalide()
+	OuvreSoeur(FEN_PlanningMoisDeplace)
+	Temporise(50)
+	gMois_nb = 0
+
+	PlanningChangeMode(PLN_MoisDep, plnModeMois)
+	PlanningPosition(PLN_MoisDep, ChaîneVersDate("20261215"))
+
+	sRes est une chaîne = __DebugPlanningMoisAppliqueDeplacement(PLN_MoisDep, 99, 629, 250)
+	dbgVérifieEgalité(sRes, "",
+	"un indice de rendez-vous hors plage renvoie une chaîne vide, pas de crash")
+	dbgVérifieEgalité(gMois_nb, 0, "aucun événement déclenché pour un indice invalide")
+
+	Ferme(FEN_PlanningMoisDeplace)
+FIN
+
+dbgBilanTest()

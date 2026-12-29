@@ -127,6 +127,41 @@ static void test_random_nonce_generation(void) {
     SCRAM_CHECK(true, "nonce ne contient pas ',' ou '=' ou non-printable");
 }
 
+static void test_iteration_cap(void) {
+    /* Un iteration count serveur demesure forcerait ~2 milliards de rounds
+     * PBKDF2-HMAC-SHA256 AVANT toute authentification du serveur (la verif de
+     * ServerSignature vient plus tard) -> thread client a 100% CPU plusieurs
+     * minutes (CPU DoS). Le client doit rejeter au-dela d'un plafond, en
+     * erreur de protocole propre, SANS lancer PBKDF2. Le return immediat (pas
+     * de 2e9 rounds) est ce qui rend ce test rapide. */
+    OwlScramSha256 s;
+    owl_scram_init(&s, RFC_USER, RFC_PASS);
+    char first[256], final[512];
+    owl_scram_client_first(&s, RFC_CLIENT_NONCE, first, sizeof(first));
+
+    const char* abusive_server_first =
+        "r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,"
+        "s=W22ZaJ0SNY7soEsUEjb6gQ==,i=2000000000";
+    bool ok = owl_scram_client_final(&s, abusive_server_first, final, sizeof(final));
+    SCRAM_CHECK(!ok, "client_final rejette iter demesure (anti-DoS PBKDF2)");
+    SCRAM_CHECK(strstr(owl_scram_last_error(&s), "iter") != NULL,
+                 "last_error mentionne iteration count");
+
+    /* Temoin legitime : un iteration count raisonnable (15000, au-dessus du
+     * plancher RFC 4096) passe sans regression. Reutilise salt/nonce du
+     * vecteur RFC ; on ne verifie pas le proof (pas de reference a 15000) mais
+     * le fait que client_final aille au bout. */
+    OwlScramSha256 s2;
+    owl_scram_init(&s2, RFC_USER, RFC_PASS);
+    char first2[256], final2[512];
+    owl_scram_client_first(&s2, RFC_CLIENT_NONCE, first2, sizeof(first2));
+    const char* legit_server_first =
+        "r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,"
+        "s=W22ZaJ0SNY7soEsUEjb6gQ==,i=15000";
+    ok = owl_scram_client_final(&s2, legit_server_first, final2, sizeof(final2));
+    SCRAM_CHECK(ok, "client_final accepte iter legitime (15000)");
+}
+
 int auth_scram_self_test_run(void) {
     g_pass = 0;
     g_fail = 0;
@@ -135,6 +170,7 @@ int auth_scram_self_test_run(void) {
     test_replay_protection();
     test_wrong_server_sig();
     test_random_nonce_generation();
+    test_iteration_cap();
 
     printf("auth_scram self-test: %d pass, %d fail\n", g_pass, g_fail);
     return g_fail;

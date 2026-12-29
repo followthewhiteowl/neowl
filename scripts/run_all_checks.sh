@@ -551,6 +551,11 @@ reg cli-serve-keepalive-nonfamine bin 0 cli-serve-keepalive-nonfamine.log \
     "Sous NB_IDLE=8 connexions HTTP/1.1 keep-alive tenues OUVERTES-IDLE (une requete statique servie puis plus rien envoye), un GET statique FRAIS doit repondre en MOINS de 100 ms de temps HTTP reel (mesure \`curl -w %{time_total}\`, hors cout de spawn curl). Sans le park/resume event-driven (ADR_0274), les 4 workers sont colles aux connexions idle et la fraiche attend ~5 s (timeout_inactivite_ms). Sanity prealable : la MEME requete SANS connexions idle doit deja etre rapide (assertion non triviale). Ce comportement est aussi verrouille deterministe par http_reacteur_keepalive_test.c (f0 discriminant de famine). Un rouge pointe la boucle keep-alive de http_server.c (conn_ka_avance / le park) ou le garage reacteur de net_tcp_server.c (owl_tcp_pool_reac_gare / reac_on_gare)." \
     'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/serve_keepalive_nonfamine/run.sh'
 
+reg cli-serve-control-plane-slowloris bin 0 cli-serve-control-plane-slowloris.log \
+    "SLOWLORIS PLAN DE CONTROLE violee (fix/2806, finding F4) : une requete plan de controle (/health, /sante, /v1/models) servie INLINE sur le thread reacteur mono-thread bloque sa lecture d'en-tetes jusqu'au timeout d'en-tetes (5000 ms), si bien qu'un pair qui envoie la ligne de requete puis trickle gele accept/dispatch de TOUTES les autres connexions." \
+    "Une connexion vers /health envoie SEULEMENT la ligne de requete puis NE RIEN envoyer pendant 3 s (trickle) : pendant ce temps, un GET statique FRAIS sur une AUTRE connexion doit repondre en MOINS de 800 ms de temps HTTP reel (mesure \`curl -w %{time_total}\`, hors cout de spawn curl). Sans le budget de lecture DUR du service control inline (ADR_0274/fix_2806), le thread reacteur reste bloque sur son read control -> la fraiche attend ~3 s (le trickle). Sanity prealable : la MEME requete SANS connexion control en trickle doit deja etre rapide (assertion non triviale). Un rouge pointe le service control inline de http_server.c (pool_sert_http_controle / le cap echeance_dure dans conn_ka_avance) ou la fermeture non drainante de net_tcp_server.c (owl_tcp_conn_ferme_immediat)." \
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/serve_control_plane_slowloris/run.sh'
+
 reg cli-sys-env bin 0 cli-sys-env.log \
     "LECTURE VARIABLE D'ENVIRONNEMENT violee : SysVariableEnvironnement ne lit pas une variable OS reellement posee, ou ne fait pas de correspondance EXACTE." \
     "SysVariableEnvironnement(<nom> [, <defaut>]) lit une variable d'environnement du systeme : correspondance EXACTE sur le nom (pas le match prefixe du canon legacy SysEnvironnement), renvoie la VALEUR seule (pas la paire NOM=VALEUR), <defaut> si absente sinon \"\". Le harnais pose OWL_TEST_MYVAR=hello et OWL_TEST_NOM_LONG=x (OWL_TEST_NOM non posee) dans l'environnement du processus owl.exe, cas impossible a exercer depuis un scenario auto-decouvert. S'appuie sur owl_getenv (src/stdlib_file.c). Un rouge pointe fn_sys_env_var (src/stdlib_file.c) (feat/2554)." \
@@ -666,6 +671,16 @@ reg cli-f9-fenetre-mono-ouverture bin 0 cli-f9-fenetre-mono-ouverture.log \
     "F9 dans l'éditeur lance \`owl <FEN>\` en mode FICHIER : un fichier-fenêtre pur s'auto-ouvre via le GO-mode (src/main.c, go_local_postrun). Quand le dossier contient un projet.owl avec \`FenêtreDémarrage = <cette FEN>\`, le lancement est résolu en mode projet (projet.owl ancêtre) et project_run ouvrait EN PLUS la fenêtre de démarrage -> double ouverture (ouvre #1, l'utilisateur ferme, ouvre #2). L'ouverture de la FenêtreDémarrage doit être réservée au lancement PROJET réel (entrée = projet.owl, \`owl <dossier>\` / Ctrl+F9) : gate \`projetIdx == entry\` dans src/project_run.c. Un rouge ici = soit la FenêtreDémarrage tire de nouveau en mode fichier (régression du gate), soit le GO-mode a cessé d'ouvrir (le cas sans projet.owl tomberait à 0). Le harnais compte les ouvertures via un marqueur tracé depuis FinInitialisation, en sous-process GUI offscreen (fix/2787)." \
     'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/f9_fenetre_demarrage_mono_ouverture/run.sh'
 
+reg cli-projet-telemetrie-declarative bin 0 cli-projet-telemetrie-declarative.log \
+    "ACTIVATION DECLARATIVE TELEMETRIE CASSEE : le champ Télémétrie de projet.owl n'auto-active/auto-configure plus, ou casse la cohérence avec les natives runtime." \
+    "\`Télémétrie = { Serveur = ..., Activée = Vrai, ... }\` dans le bloc PROPRIETES de \`projet.owl\` doit auto-configurer et auto-activer la télémétrie au lancement SANS appel natif dans le code métier, exposer la config en cascade (\`MonApp..Télémétrie..Serveur\`), atteindre le teardown (\`Fermeture\`) sans incident, cohabiter sans casse avec les natives runtime (\`TélémétrieDésactive\`/\`TélémétrieActive\`), et laisser le défaut OFF intact quand le bloc est absent (feat/2824, follow-up feat/2800). Le harnais joue 3 projets réels (\`case_active\`, \`case_defaut\`, \`case_coherence_native\`) et vérifie les PASS internes + exit 0 + absence de FAIL. Un rouge ici pointe soit le parsing du champ \`Télémétrie\` dans \`src/compiler.c\`, soit l'auto-configure/auto-active/auto-flush dans \`src/owl_telemetrie.{c,h}\`/\`src/stdlib_telemetrie.c\`." \
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/projet_telemetrie_declarative/run.sh'
+
+reg cli-projet-cascade-proprietes-composites bin 0 cli-projet-cascade-proprietes-composites.log \
+    "CASCADE PROPRIETE COMPOSITE PROJET CASSEE : le bloc PROPRIETES de projet.owl n'accepte plus la forme cascade \`Prop..champ = valeur\` sur une propriété composite, ou sa sémantique de mélange avec le littéral groupé a dérivé." \
+    "Le bloc PROPRIETES de \`projet.owl\` accepte, pour une propriété COMPOSITE (FormatNombre, FormatMonétaire, Télémétrie), la forme cascade \`Prop..champ = valeur\` en plus du littéral groupé \`Prop = { ... }\`, à l'identique de la cascade widget. Sémantique de mélange sur une même racine : une cascade MUTE l'instance en place (les champs non touchés survivent), un littéral RECLONE une instance fraîche (efface tout, y compris les champs non redéclarés). Le harnais joue 3 projets réels (\`case_cascade_simple\`, \`case_melange_litteral_puis_cascade\`, \`case_melange_cascade_puis_litteral\`) et vérifie les PASS internes + exit 0 + absence de FAIL. Un rouge ici pointe le routage de la cascade \`..\` dans le bloc PROPRIETES Projet (src/compiler.c, projet_emit_cascade_property). Le refus du point SIMPLE \`Prop.champ\` est verrouillé à part dans tests/compile-error/projet_propriete_composite_point_simple (self-test compile-error)." \
+    'OWL_BIN="$PWD/$BUILDDIR/owl$EXE" bash tests/cli/projet_cascade_proprietes_composites/run.sh'
+
 reg real-to-str-locale none 0 real-to-str-locale.log \
     "LOCALE VIOLEE : owl_real_to_str fuit le separateur decimal de LC_NUMERIC." \
     "owl_real_to_str (src/value.c) doit toujours serialiser un reel avec un point decimal, quel que soit le LC_NUMERIC actif du processus — c'est la fonction canon utilisee par TOUTE serialisation reelle (JSON, OOXML, console...). Le harnais force une locale a separateur virgule (fr_FR/de_DE) DANS SON PROPRE PROCESSUS puis appelle la fonction extraite EN DIRECT depuis src/value.c (pas de copie). Si aucune locale virgule n'est disponible sur la machine, le check est un SKIP explicite (exit 0 logge), jamais un vert silencieux qui ne prouve rien (cf fix/1805)." \
@@ -675,6 +690,11 @@ reg sentinel-offset-dup none 0 sentinel-offset-dup.log \
     "DETECTION DE COLLISION D'OFFSET SENTINELLE cassee : owl_sentinel_scan_duplicates ne rapporte plus les doublons." \
     "La regle no_duplicate_sentinel_offset (registry self-test, Regle 68) attrape deux bases '#define OWL_X_BASE OWL_SENTINEL_OFFSET(n)' au meme n, qui produisent des valeurs int32 identiques (OWL_SENTINEL_OFFSET est une fonction pure de n) — collision bit-a-bit entre familles de constantes, invisible pour --self-test-registry qui itere le registre et non la source (classe du bug feat_2359 : OWL_CONTINENT_BASE vs OWL_LOG_BASE a l'offset 108). Le harnais extrait owl_sentinel_scan_duplicates EN DIRECT depuis src/registry_self_test.c (pas de copie) et la nourrit de buffers synthetiques : collision cross-famille, anti-faux-positif (ligne de definition de la macro + commentaire), offsets distincts, redefinition de meme nom, doublons multiples. Un rouge ici pointe la fonction de detection, pas le registre (cf fix/2369)." \
     'bash tests/runtime_c/sentinel_offset_dup/run.sh'
+
+reg payload-cache-secure none 0 payload-cache-secure.log \
+    "CACHE D'EXTRACTION NON DURCI : secure_cache_dir adopte un repertoire de cache hostile (symlink / dossier d'autrui / world-writable)." \
+    "Le cache single-file <TEMP>/owl-build-<size_hex> (owl-build/mega) a un nom PREVISIBLE (cle = taille du payload). Sur un /tmp POSIX partage, un attaquant local pre-cree ce dossier + une toolchain malveillante ; sans garde owl-build l'adopte et l'execute (RCE). secure_cache_dir (src/payload_extract.c) cree le dossier en EXCLUSIVITE (mkdir 0700 : echec si deja present) OU, s'il pre-existe, n'y fait confiance que si c'est un vrai dossier (pas un symlink), possede par l'uid courant, non accessible en ecriture par group/other. Le harnais extrait la fonction EN DIRECT depuis le source (pas de copie) et la nourrit de fixtures de systeme de fichiers synthetiques : creation fraiche, reutilisation saine, symlink, fichier, dossier 0777. Un rouge ici pointe la fonction de durcissement, pas le packager. POSIX only (SKIP sur Windows : %TEMP% per-user, menace neutralisee) — cf fix/2813." \
+    'bash tests/runtime_c/payload_cache_secure/run.sh'
 
 reg translate-iteration bin 0 translate-iteration.log \
     "TRADUCTION DU MOT D'ITERATION violee : owl translate laisse du francais dans une sortie EN (ou l'inverse)." \
@@ -846,6 +866,16 @@ reg const-index bin 0 const-index-test.log \
     "Build OK mais l'encodage 16 bits de l'index de constante (fix/1504) a derive — la table chunk_opcode_shape et les sites d'emission ne s'accordent plus. Corriger src/chunk.c / src/compiler.c avant commit." \
     '"$OWL" --self-test-const-index'
 
+reg telemetrie-hook bin 0 telemetrie-hook-test.log \
+    "TELEMETRIE HOOK SELF-TESTS echecs detectes apres ce build :" \
+    "Build OK mais l'auto-capture de telemetrie dans la VM (feat/2796) a derive : le hook call()/OP_RETURN doit compter EXACTEMENT les procedures OWL utilisateur (recursion comprise, top-level exclu), runtime_error() doit compter les anomalies, et hooks eteints le coût doit rester nul. Corriger src/vm.c avant commit." \
+    '"$OWL" --self-test-telemetrie-hook'
+
+reg telemetrie-e2e bin 0 telemetrie-e2e-test.log \
+    "TELEMETRIE E2E SELF-TESTS echecs detectes apres ce build :" \
+    "Build OK mais la chaine complete de telemetrie (fix/2841) a derive : un programme OWL execute avec la telemetrie activee doit faire arriver dans l'export OTLP les metriques auto-captees de l'execution reelle (noms de procedures, compteurs d'appels coherents dont la recursive = N, durees > 0, attributs ressource). Verifier le branchement hook VM -> moteur -> export avant commit." \
+    '"$OWL" --self-test-telemetrie-e2e'
+
 reg go-local bin 0 go-local-test.log \
     "GO LOCAL SELF-TESTS echecs detectes apres ce build :" \
     "Build OK mais la detection fichier-fenetre pur (feat/0488) a derive — corriger src/main.c avant commit." \
@@ -855,6 +885,16 @@ reg process bin 0 process-test.log \
     "PROCESS DETACHE SELF-TESTS echecs detectes apres ce build :" \
     "Build OK mais le lancement detache fire-and-forget (ExecuteCommande ..Detache, feat/2730) a derive : le double-fork+setsid POSIX / DETACHED_PROCESS Windows doit rendre la main avant la fin du child avec un PID reel, et echouer proprement (launched=0) sur programme introuvable. Corriger src/owl_process.c avant commit." \
     '"$OWL" --self-test-process'
+
+reg temp-file-cree bin 0 temp-file-cree-test.log \
+    "TEMP FILE SELF-TESTS echecs detectes apres ce build :" \
+    "Build OK mais le helper temp securise owl_os (fix/2886 + fix/2889, CWE-377) a derive : owl_fichier_temp_cree (nom imprevisible + creation atomique exclusive) et owl_fichier_temp_nom (nom imprevisible SANS creation, contrat fFichierTemp) doivent produire des chemins tous distincts, sans pid ni time previsible, et ne jamais ecraser/creer a tort. Corriger src/owl_os.c avant commit." \
+    '"$OWL" --self-test-temp-file-cree'
+
+reg multipart-temp bin 0 multipart-temp-test.log \
+    "MULTIPART TEMP SELF-TESTS echecs detectes apres ce build :" \
+    "Build OK mais le temp d'upload securise (fix/2889, CWE-377) a derive : owl_multipart_write_temp (src/http_multipart.c) doit deposer la donnee client via owl_fichier_temp_cree (nom imprevisible + creation exclusive), pas via un nom pid-previsible. Le chemin ne doit pas contenir le pid nu, N uploads doivent produire N fichiers distincts, le contenu doit etre relu intact et le temp efface sans fuite. Corriger src/http_multipart.c avant commit." \
+    '"$OWL" --self-test-multipart-temp'
 
 reg repl-completion bin 0 repl-completion-test.log \
     "REPL COMPLETION SELF-TESTS echecs detectes apres ce build :" \
@@ -1171,6 +1211,7 @@ declare -A CHK_LOCKS=(
     [ce-workdir-isolation]="workdir timing"
     [cli-serve-famine-sse]="timing serve"
     [cli-serve-keepalive-nonfamine]="timing serve"
+    [cli-serve-control-plane-slowloris]="timing serve"
     [cli-dev-famine-sse]="timing serve"
     [cli-serve]="serve"
     [cli-serve-sse]="serve"

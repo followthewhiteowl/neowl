@@ -1,0 +1,26 @@
+// Fenêtre voisine — un champ Planning en vue journée avec une ressource mais
+// AUCUNE plage d'heures ouvrables posée et aucun style : la cellule de la lane
+// reste neutre (surface), sans shading. Sert de référence « fallback sans
+// heures » pour la mesure de parité du shading.
+
+FEN_PlanningShadingNeutre est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning sans heures"
+		Disposition = dispLibre
+		Largeur     = 700
+		Hauteur     = 460
+	FIN
+
+	PLN_Neutre est un Champ Planning
+		PROPRIETES
+			X             = 10
+			Y             = 10
+			Largeur       = 660
+			Hauteur       = 400
+			ModeAffichage = plnModeJournée
+		FIN
+	FIN
+
+	PlanningAjouteRessource(PLN_Neutre, "Salle A")
+	PlanningPosition(PLN_Neutre, "20260615")
+FIN

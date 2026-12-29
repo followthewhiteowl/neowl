@@ -1286,6 +1286,10 @@ static void calendrier_sync_widget(ObjUiControlInstance* uici);
  * ici pour le sync initial dans build_control. No-op si le champ n'a pas de
  * widget (headless / console). */
 static void agenda_initial_sync(ObjUiControlInstance* uici);
+/*  — pousse l'etat du store Planning (ressources ordonnees + rendez-vous
+ * rattaches par ..Ressource) vers son widget multi-ressources frais. Declaree ici
+ * pour le sync initial dans build_control. No-op si pas de widget. */
+static void planning_initial_sync(ObjUiControlInstance* uici);
 
 /*  lot 3 — retrouve l'ObjUiControlInstance de la fenetre courante
  * correspondant a un OwlControlDecl (ou a un nom). Le store de cette instance
@@ -2727,6 +2731,15 @@ static OwlControl* build_control(OwlWindow* parent, const OwlControlDecl* ctrl,
              * lots ulterieurs. */
             widget = owl_ui_agenda_create(parent, x, y, w, h);
             break;
+        case OWL_CONTROL_PLANNING:
+            /*  lot 1 — Champ Planning : socle & modele headless. Le
+             * modele (ressources ordonnees + rendez-vous rattaches par
+             * RendezVous..Ressource) vit dans le store de l'instance ; le champ
+             * se materialise en widget multi-ressources (, lot 2) :
+             * N lanes empilees (une par ressource), axe temps horizontal partage,
+             * chaque lane reutilisant le peintre du Champ Agenda pour ses cartes. */
+            widget = owl_ui_planning_create(parent, x, y, w, h);
+            break;
         case OWL_CONTROL_WINDOW:
             /* Virtuel — un controle de kind WINDOW ne devrait pas atterrir
              * dans build_control. Silencieux pour eviter warning -Wswitch. */
@@ -2769,6 +2782,11 @@ static OwlControl* build_control(OwlWindow* parent, const OwlControlDecl* ctrl,
              * grille s'affichait au defaut malgre un modele correct. */
             if (ctrl->kind == OWL_CONTROL_AGENDA)
                 agenda_initial_sync(uici);
+            /*  — Planning : pousse ressources + rendez-vous vers le
+             * widget multi-ressources frais. Couvre une config posee avant le
+             * montage (top-level fenetre, widget encore NULL). */
+            if (ctrl->kind == OWL_CONTROL_PLANNING)
+                planning_initial_sync(uici);
         }
 
         bool visible = prop_bool(ctrl->properties, ctrl->property_count,
@@ -6959,6 +6977,18 @@ static void apply_style_to_control(OwlControl* w, ObjInstance* style,
         OwlAgendaStyleSpec spec;
         read_agenda_style(style, &spec);
         owl_ui_agenda_set_style(w, &spec);
+    }
+
+    /*  — Champ Planning stylé (stylePlanning widget). Le Planning partage
+     * la palette interne de l'Agenda (OwlAgendaStyleSpec) : read_agenda_style lit par
+     * NOM de champ, donc les 3 sous-elements du stylePlanning (Grille/Entête/Carte)
+     * remplissent la spec, les feuilles absentes (CarteSélectionnée/Aperçu) restent à
+     * -1. La plage ouvrable (Grille..DébutPlage/FinPlage) est appliquée à m_style et
+     * sert de défaut de shading quand aucune heure n'est posée. */
+    if (kind == OWL_CONTROL_PLANNING) {
+        OwlAgendaStyleSpec spec;
+        read_agenda_style(style, &spec);
+        owl_ui_planning_set_style(w, &spec);
     }
 
     /*  — Champ Conteneur stylé (styleConteneur widget). Groupeur passif :
@@ -22112,6 +22142,1935 @@ void owl_agenda_on_edit_rdv(void* agendaWidget, const char* id) {
     invoke_callback_payload_with_sender(fn, s, payload, 1, sender);
 }
 
+/* ===========================================================================
+ * Champ Planning — socle & modele multi-ressources (lot 1, ).
+ *
+ * Cousin multi-ressources du Champ Agenda : N lignes paralleles (une par
+ * ressource : salle, employe, machine) partageant la meme echelle de temps.
+ * Modele headless source de verite (comme l'Agenda) : le champ porte, dans son
+ * store, une liste ORDONNEE de noms de ressources (PLN_K_RES) et sa collection
+ * de rendez-vous clones (PLN_K_RDV). Un rendez-vous est rattache a une ressource
+ * par RendezVous..Ressource. Pas de rendu Qt a ce lot (coquille vide) : les
+ * natives operent sur le store seul. Reutilise les helpers date-cle de la
+ * section Agenda (agenda_rdv_datekey / agz_key_to_sec).
+ * =========================================================================== */
+#define PLN_K_RES "__PlnRes"   /* ObjArray de noms de ressources (chaines), ordonne */
+#define PLN_K_RDV "__PlnRdv"   /* ObjArray de RendezVous clones */
+#define PLN_K_SEQ "__PlnSeq"   /* compteur monotone des identites de rendez-vous */
+
+/* Fabrique une instance RendezVous fraiche (forme courte). Defini dans
+ * stdlib_builtin_types.c (type partage Agenda/Planning). */
+ObjInstance* owl_builtin_rendezVous_new(void);
+
+/* Resout l'instance du Champ Planning depuis le 1er argument (reference ou nom). */
+static ObjUiControlInstance* planning_from_arg(Value v) {
+    const char* name = resolve_ui_control_name_arg(v);
+    if (!name) return NULL;
+    ObjUiControlInstance* uici = current_window_uici_by_name(name);
+    if (!uici || !uici->decl || uici->decl->kind != OWL_CONTROL_PLANNING) return NULL;
+    return uici;
+}
+
+/* Liste ordonnee des noms de ressources du champ. create = la cree si absente. */
+static ObjArray* planning_res_array(ObjUiControlInstance* uici, bool create) {
+    Value v;
+    if (obj_ui_control_instance_headless_get(uici, PLN_K_RES, &v) && IS_ARRAY(v))
+        return AS_ARRAY(v);
+    if (!create) return NULL;
+    ObjArray* arr = obj_new_array();
+    obj_ui_control_instance_headless_set(uici, PLN_K_RES, OBJ_VAL(arr));
+    return arr;
+}
+
+/* Collection des rendez-vous du champ. create = la cree si absente. */
+static ObjArray* planning_rdv_array(ObjUiControlInstance* uici, bool create) {
+    Value v;
+    if (obj_ui_control_instance_headless_get(uici, PLN_K_RDV, &v) && IS_ARRAY(v))
+        return AS_ARRAY(v);
+    if (!create) return NULL;
+    ObjArray* arr = obj_new_array();
+    obj_ui_control_instance_headless_set(uici, PLN_K_RDV, OBJ_VAL(arr));
+    return arr;
+}
+
+/* Indice (0-based) de la ressource nommee dans le store ordonne, ou -1. Exact. */
+static int planning_res_index(ObjArray* arr, const char* name) {
+    if (!arr || !name) return -1;
+    for (int i = 0; i < arr->elements.count; i++) {
+        Value rv = arr->elements.values[i];
+        if (IS_STRING(rv) && strcmp(AS_CSTRING(rv), name) == 0) return i;
+    }
+    return -1;
+}
+
+/* Cree la ressource nommee si elle est absente et non vide (auto-creation lors
+ * de l'ajout d'un rendez-vous sur une ressource inconnue). */
+static void planning_ensure_resource(ObjUiControlInstance* uici, const char* name) {
+    if (!name || !name[0]) return;
+    ObjArray* arr = planning_res_array(uici, true);
+    if (planning_res_index(arr, name) >= 0) return;
+    Value sv = OBJ_VAL(obj_copy_string(name, (int)strlen(name)));
+    vm_push(sv);
+    obj_array_push(arr, sv);
+    vm_pop();
+}
+
+/* Ressource associee a un rendez-vous (RendezVous..Ressource), "" si absente. */
+static const char* planning_rdv_resource(ObjInstance* rdv) {
+    Value v;
+    if (instance_get_value(rdv, "Ressource", &v) && IS_STRING(v))
+        return AS_CSTRING(v);
+    return "";
+}
+
+/* --- Navigation & periode (lot 3, ) : axe temps PARTAGE -------------
+ * Le mode de vue (constante plnMode*), le nombre de jours et la plage horaire
+ * visible vivent une seule fois dans le store du champ ; la date d'ancrage
+ * reutilise la cle AGZ_K_ANCRE (meme machinerie calendaire que l'Agenda). Au
+ * sync, cet etat est repousse A L'IDENTIQUE vers chaque lane -> l'axe temps est
+ * partage par toutes les ressources. Divergence assumee vs Agenda : une semaine
+ * de 5 jours reste plnModeSemaine (pas de constante SemaineSur5 cote Planning),
+ * d'ou le stockage de la constante plnMode* telle quelle. */
+#define PLN_K_MODE    "__PlnMode"
+#define PLN_K_NBJOURS "__PlnNbJours"
+#define PLN_K_HDEBUT  "__PlnHDebut"
+#define PLN_K_HFIN    "__PlnHFin"
+#define PLN_K_INVIS   "__PlnInvis"   /* ObjArray de cles "AAAAMMJJ" rendues invisibles */
+
+/* Heures ouvrables & couleur de fond (lot 4, ). Les plages travaillees
+ * sont pre-formatees ("HHMM-HHMM" ou "HHMM-HHMM|HHMM-HHMM") et rangees dans des
+ * associatifs headless : cle jour = chiffre "0".."7" (0 = tous les jours), cle
+ * ressource = nom + '\x01' + chiffre jour. */
+#define PLN_K_WH  "__PlnHeureOuvr"     /* assoc jour -> plage */
+#define PLN_K_WHR "__PlnHeureOuvrRes"  /* assoc (ressource\x01jour) -> plage */
+#define PLN_K_BG  "__PlnCouleurFond"   /* ObjArray de descripteurs couleur de fond */
+#define PLN_K_SEL "__PlnSel"           /* indice 1-based du RDV selectionne (single-select) */
+
+/* Mode de vue courant : mode natif (PlanningChangeMode) prioritaire, puis mode
+ * declaratif pose en PROPRIETES (..ModeAffichage / ..DisplayMode, deja une
+ * constante plnMode*), puis defaut plnModeSemaine (aligne sur le defaut de
+ * l'enum registry modeAffichagePlanning). */
+static int planning_current_mode(ObjUiControlInstance* uici) {
+    Value v;
+    if (obj_ui_control_instance_headless_get(uici, PLN_K_MODE, &v) && IS_INTEGER(v))
+        return (int)AS_INTEGER(v);
+    if ((obj_ui_control_instance_headless_get(uici, "ModeAffichage", &v)
+         || obj_ui_control_instance_headless_get(uici, "DisplayMode", &v))
+        && IS_INTEGER(v))
+        return (int)AS_INTEGER(v);
+    return OWL_PLN_MODE_SEMAINE;
+}
+static int planning_current_nbjours(ObjUiControlInstance* uici) {
+    Value v;
+    if (obj_ui_control_instance_headless_get(uici, PLN_K_NBJOURS, &v) && IS_INTEGER(v))
+        return (int)AS_INTEGER(v);
+    return -1;
+}
+/* Nombre de jours affiches (pas de navigation) selon le mode jour/semaine/perso. */
+static int planning_span_days(int mode, int nb) {
+    switch (mode) {
+        case OWL_PLN_MODE_SEMAINE:       return nb > 0 ? nb : 7;
+        case OWL_PLN_MODE_NB_JOUR_PERSO: return nb > 0 ? nb : 1;
+        default:                         return 1;   /* journee / selon rdv */
+    }
+}
+/* Premier jour de la plage affichee selon le mode : date d'ancrage en vue jour /
+ * personnalisee, lundi de la semaine en vue semaine, 1er du mois en vue mois. */
+static void planning_first_day(int mode, int ay, int am, int ad,
+                               int* y, int* m, int* d) {
+    *y = ay; *m = am; *d = ad;
+    if (mode == OWL_PLN_MODE_SEMAINE)
+        agz_add_days(y, m, d, -agz_dow(ay, am, ad));
+    else if (mode == OWL_PLN_MODE_MOIS)
+        *d = 1;
+}
+/* Mode de lane (agz*) equivalent au mode Planning, pour le rendu du widget. */
+static int planning_mode_to_agz(int mode) {
+    switch (mode) {
+        case OWL_PLN_MODE_SEMAINE:       return OWL_AGZ_SEMAINE;
+        case OWL_PLN_MODE_MOIS:          return OWL_AGZ_MOIS;
+        case OWL_PLN_MODE_NB_JOUR_PERSO: return OWL_AGZ_NB_JOUR_PERSO;
+        default:                         return OWL_AGZ_JOUR;   /* journee */
+    }
+}
+/* Etendue [min..max] des dates de debut de TOUS les rendez-vous du champ (vue
+ * selon rendez-vous). false si aucun rendez-vous date. */
+static bool planning_rdv_date_span(ObjUiControlInstance* uici,
+                                   int* y, int* m, int* d, int* days) {
+    ObjArray* arr = planning_rdv_array(uici, false);
+    if (!arr) return false;
+    int64_t jmin = 0, jmax = 0;
+    bool any = false;
+    for (int i = 0; i < arr->elements.count; i++) {
+        Value cv = arr->elements.values[i];
+        if (!IS_INSTANCE(cv)) continue;
+        char ks[16];
+        if (!agenda_rdv_datekey(AS_INSTANCE(cv), "DateDebut", ks, sizeof ks)) continue;
+        int yy, mo, dd, hh, mi;
+        agenda_split_key(ks, &yy, &mo, &dd, &hh, &mi);
+        int64_t j = agz_to_jdn(yy, mo, dd);
+        if (!any) { jmin = jmax = j; any = true; }
+        else { if (j < jmin) jmin = j; if (j > jmax) jmax = j; }
+    }
+    if (!any) return false;
+    agz_from_jdn(jmin, y, m, d);
+    *days = (int)(jmax - jmin + 1);
+    return true;
+}
+/* Axe (mode lane agz*, nombre de jours, ancre, plage horaire) a repousser vers le
+ * widget pour l'etat courant du store. En vue selon rendez-vous, l'axe couvre la
+ * plage des rendez-vous (vue personnalisee bornee min..max), ou une journee a
+ * l'ancre si le champ est vide. */
+static void planning_compute_axis(ObjUiControlInstance* uici,
+                                  int* agzMode, int* nbDays,
+                                  int* y, int* m, int* d,
+                                  int* h0, int* h1) {
+    int mode = planning_current_mode(uici);
+    int nb   = planning_current_nbjours(uici);
+    agenda_anchor(uici, y, m, d);
+    *nbDays = nb;
+    if (mode == OWL_PLN_MODE_SELON_RDV) {
+        int sy, sm, sd, span;
+        if (planning_rdv_date_span(uici, &sy, &sm, &sd, &span)) {
+            *agzMode = OWL_AGZ_NB_JOUR_PERSO;
+            *nbDays = span;
+            *y = sy; *m = sm; *d = sd;
+        } else {
+            *agzMode = OWL_AGZ_JOUR;
+            *nbDays = -1;
+        }
+    } else {
+        *agzMode = planning_mode_to_agz(mode);
+    }
+    *h0 = -1; *h1 = -1;
+    Value v;
+    if (obj_ui_control_instance_headless_get(uici, PLN_K_HDEBUT, &v) && IS_INTEGER(v))
+        *h0 = (int)AS_INTEGER(v);
+    if (obj_ui_control_instance_headless_get(uici, PLN_K_HFIN, &v) && IS_INTEGER(v))
+        *h1 = (int)AS_INTEGER(v);
+}
+/* Date passee a une native Planning : objet Date ou chaine "AAAAMMJJ". */
+static bool planning_parse_date_arg(Value v, int* y, int* m, int* d) {
+    if (IS_DATE(v)) {
+        ObjDate* dt = AS_DATE(v);
+        *y = dt->year; *m = dt->month; *d = dt->day;
+        return true;
+    }
+    if (IS_STRING(v)) {
+        const char* s = AS_CSTRING(v);
+        if ((int)strlen(s) != 8) return false;
+        for (int i = 0; i < 8; i++) if (s[i] < '0' || s[i] > '9') return false;
+        *y = (s[0]-'0')*1000 + (s[1]-'0')*100 + (s[2]-'0')*10 + (s[3]-'0');
+        *m = (s[4]-'0')*10 + (s[5]-'0');
+        *d = (s[6]-'0')*10 + (s[7]-'0');
+        return true;
+    }
+    return false;
+}
+
+/*  — resolution des heures ouvrables (definie plus bas). */
+static void planning_resolve_working_hours(ObjUiControlInstance* uici,
+                                           const char* res, int jour,
+                                           char* out, size_t outsz);
+
+/* "HHMM" (4 chiffres) -> minutes depuis minuit ; -1 si invalide. */
+static int planning_hhmm_to_min(const char* s) {
+    for (int i = 0; i < 4; i++) if (s[i] < '0' || s[i] > '9') return -1;
+    return ((s[0]-'0')*10 + (s[1]-'0')) * 60 + (s[2]-'0')*10 + (s[3]-'0');
+}
+
+/* Parse une plage resolue "HHMM-HHMM" (matin seul) ou "HHMM-HHMM|HHMM-HHMM"
+ * (matin|apres-midi) en 4 bornes minutes ; -1 = tranche absente. */
+static void planning_parse_range(const char* r, int* m0, int* m1,
+                                 int* a0, int* a1) {
+    *m0 = *m1 = *a0 = *a1 = -1;
+    if (!r) return;
+    size_t n = strlen(r);
+    if (n >= 9 && r[4] == '-') {
+        *m0 = planning_hhmm_to_min(r);
+        *m1 = planning_hhmm_to_min(r + 5);
+    }
+    if (n >= 19 && r[9] == '|' && r[14] == '-') {
+        *a0 = planning_hhmm_to_min(r + 10);
+        *a1 = planning_hhmm_to_min(r + 15);
+    }
+}
+
+/*  — pousse l'etat du store (ressources ordonnees + rendez-vous) vers le
+ * widget multi-ressources : vide puis repousse (mirror d'agenda_sync_widget). Les
+ * cartes sont poussees dans l'ORDRE DU STORE, chacune une fois (indice carte ==
+ * indice store, aligne avec __DebugPlanningCardLane) : un rendez-vous sans date de
+ * debut exploitable est pousse comme NON rendu (ressource "" -> aucune lane) pour
+ * ne pas rompre cet alignement. Reutilise les helpers date/categorie de l'Agenda.
+ * Axe temps : lot 2 = vue jour, ancre du jour ; le mode + navigation = lot 3. */
+static void planning_sync_widget(ObjUiControlInstance* uici) {
+    if (!uici || !uici->widget) return;
+    OwlControl* w = (OwlControl*)uici->widget;
+    owl_ui_planning_clear(w);
+    int agzMode, nbDays, ay, am, ad, h0, h1;
+    planning_compute_axis(uici, &agzMode, &nbDays, &ay, &am, &ad, &h0, &h1);
+    owl_ui_planning_set_axis(w, agzMode, nbDays, ay, am, ad, h0, h1);
+    /* Premier jour de semaine (enum jourSemaine 0=dim..6=sam). Absent du store
+     * => defaut lundi (1), comportement historique de firstDay(). Mirror Agenda. */
+    Value vJour;
+    int premierJour = 1;   /* jourLundi */
+    if ((obj_ui_control_instance_headless_get(uici, "Num1erJourDeLaSemaine", &vJour)
+         || obj_ui_control_instance_headless_get(uici, "Num1stDayOfTheWeek", &vJour))
+        && IS_INTEGER(vJour))
+        premierJour = (int)AS_INTEGER(vJour);
+    owl_ui_planning_set_first_day(w, premierJour);
+    /* Granularite d'aimantation de l'interaction (minutes). Absente du store =>
+     * defaut 15 (mirror Agenda). Deplacement (debut) et duree (redimensionnement)
+     * reglables independamment par propriete. */
+    Value vGMov;
+    if ((obj_ui_control_instance_headless_get(uici, "Granularit\xc3\xa9""D\xc3\xa9placement", &vGMov)
+         || obj_ui_control_instance_headless_get(uici, "GranularityMovement", &vGMov))
+        && IS_INTEGER(vGMov))
+        owl_ui_planning_set_gran_mouvement(w, (int)AS_INTEGER(vGMov));
+    Value vGDur;
+    if ((obj_ui_control_instance_headless_get(uici, "Granularit\xc3\xa9""Dur\xc3\xa9""e", &vGDur)
+         || obj_ui_control_instance_headless_get(uici, "GranularityDuration", &vGDur))
+        && IS_INTEGER(vGDur))
+        owl_ui_planning_set_gran_duree(w, (int)AS_INTEGER(vGDur));
+    ObjArray* res = planning_res_array(uici, false);
+    if (res) {
+        for (int i = 0; i < res->elements.count; i++) {
+            Value rv = res->elements.values[i];
+            if (IS_STRING(rv)) owl_ui_planning_add_resource(w, AS_CSTRING(rv));
+        }
+        /*  — plages travaillees resolues poussees pour le shading du
+         * fond (par ligne de ressource, jour de semaine 1..7). */
+        for (int i = 0; i < res->elements.count; i++) {
+            Value rv = res->elements.values[i];
+            if (!IS_STRING(rv)) continue;
+            const char* name = AS_CSTRING(rv);
+            for (int dow = 1; dow <= 7; dow++) {
+                char range[64];
+                planning_resolve_working_hours(uici, name, dow, range, sizeof range);
+                int m0, m1, a0, a1;
+                planning_parse_range(range, &m0, &m1, &a0, &a1);
+                if (m0 >= 0)
+                    owl_ui_planning_set_working_hours(w, i, dow, m0, m1, a0, a1);
+            }
+        }
+    }
+    ObjArray* arr = planning_rdv_array(uici, false);
+    if (!arr) return;
+    for (int i = 0; i < arr->elements.count; i++) {
+        Value cv = arr->elements.values[i];
+        if (!IS_INSTANCE(cv)) continue;
+        ObjInstance* rdv = AS_INSTANCE(cv);
+        char ks[16], ke[16];
+        if (!agenda_rdv_datekey(rdv, "DateDebut", ks, sizeof ks)) {
+            /* non rendu, indice conserve pour l'alignement avec l'ordre du store. */
+            owl_ui_planning_add_rdv(w, "", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                    "", "", -1, -1, "", 0, "");
+            continue;
+        }
+        if (!agenda_rdv_datekey(rdv, "DateFin", ke, sizeof ke))
+            memcpy(ke, ks, sizeof ke);
+        int sy, smo, sd, sh, smi, ey, emo, ed, eh, emi;
+        agenda_split_key(ks, &sy, &smo, &sd, &sh, &smi);
+        agenda_split_key(ke, &ey, &emo, &ed, &eh, &emi);
+        const char* title = "";
+        Value tv;
+        if (instance_get_value(rdv, "Titre", &tv) && IS_STRING(tv))
+            title = AS_CSTRING(tv);
+        const char* id = "";
+        Value idv;
+        if (instance_get_value(rdv, "_id", &idv) && IS_STRING(idv))
+            id = AS_CSTRING(idv);
+        int bg, bgA, fg, fgA;
+        instance_get_color(rdv, "CouleurFond", &bg, &bgA);
+        instance_get_color(rdv, "CouleurTexte", &fg, &fgA);
+        const char* cat = agenda_rdv_categorie(rdv);
+        int allDay = agenda_rdv_journee_entiere(rdv);
+        const char* lieu = agenda_rdv_lieu(rdv);
+        owl_ui_planning_add_rdv(w, planning_rdv_resource(rdv),
+                                sy, smo, sd, sh, smi, ey, emo, ed, eh, emi,
+                                title, id, bg, fg, cat, allDay, lieu);
+    }
+    /* Surbrillance de la selection courante (single-select) : indice store
+     * 0-based pousse au widget, -1 si aucune. */
+    Value selv;
+    int selIdx0 = -1;
+    if (obj_ui_control_instance_headless_get(uici, PLN_K_SEL, &selv) && IS_INTEGER(selv)) {
+        int s1 = (int)AS_INTEGER(selv);
+        if (s1 >= 1 && s1 <= arr->elements.count) selIdx0 = s1 - 1;
+    }
+    owl_ui_planning_set_selected(w, selIdx0);
+}
+
+/* Re-sync tous les Champs Planning de la fenetre courante (apres mutation). */
+static void planning_sync_current_window(void) {
+    ObjWindowInstance* inst = vm_window_stack_top();
+    if (!inst) return;
+    for (int i = 0; i < inst->control_count; i++) {
+        ObjUiControlInstance* u = inst->controls[i];
+        if (u && u->decl && u->decl->kind == OWL_CONTROL_PLANNING)
+            planning_sync_widget(u);
+    }
+}
+
+/* Sync initial au montage : couvre une config posee AVANT que le widget existe
+ * (top-level fenetre). Mirror d'agenda_initial_sync. */
+static void planning_initial_sync(ObjUiControlInstance* uici) {
+    planning_sync_widget(uici);
+}
+
+/* Resout l'instance du Champ Planning monte a partir de son widget Qt (mirror
+ * d'agenda_inst_from_widget). */
+static ObjUiControlInstance* planning_inst_from_widget(void* planningWidget) {
+    if (!planningWidget) return NULL;
+    ObjWindowInstance* inst = vm_window_stack_top();
+    if (!inst) return NULL;
+    for (int i = 0; i < inst->control_count; i++) {
+        ObjUiControlInstance* u = inst->controls[i];
+        if (u && u->decl && u->decl->kind == OWL_CONTROL_PLANNING
+            && (void*)u->widget == planningWidget) return u;
+    }
+    return NULL;
+}
+
+/* Rendez-vous stocke (mutable) d'identite id dans le store du champ, ou NULL
+ * (mirror d'agenda_rdv_by_id sur la collection du Planning). */
+static ObjInstance* planning_rdv_by_id(ObjUiControlInstance* uici, const char* id) {
+    ObjArray* arr = planning_rdv_array(uici, false);
+    if (!arr || !id) return NULL;
+    for (int i = 0; i < arr->elements.count; i++) {
+        Value cv = arr->elements.values[i];
+        if (!IS_INSTANCE(cv)) continue;
+        Value idv;
+        if (instance_get_value(AS_INSTANCE(cv), "_id", &idv) && IS_STRING(idv)
+            && strcmp(AS_CSTRING(idv), id) == 0)
+            return AS_INSTANCE(cv);
+    }
+    return NULL;
+}
+
+/*  — deplacement / redimensionnement termine sur une carte du Planning :
+ * repose DateDebut/DateFin, et Ressource si newResource non vide (changement de
+ * ligne), re-synchronise le widget, puis tire surDeplacementRendezVous(rdv). Le
+ * modele headless reste seule verite (meme contrat qu'owl_agenda_on_move_rdv,
+ * enrichi de la ressource). Les cles date-heure sont au format "AAAAMMJJHHMMSS".
+ * Appele par le backend Qt au relachement ET par le crochet de test d'application :
+ * les deux partagent la meme math (OwlPlanningWidget::debugMoveResult2D). */
+void owl_planning_on_move_rdv(void* planningWidget, const char* id,
+                              const char* newResource,
+                              const char* newStartKey, const char* newEndKey) {
+    ObjUiControlInstance* uici = planning_inst_from_widget(planningWidget);
+    if (!uici) return;
+    ObjInstance* rdv = planning_rdv_by_id(uici, id);
+    if (!rdv) return;
+    if (newStartKey && newStartKey[0])
+        inst_field_set_str(rdv, "DateDebut", newStartKey);
+    if (newEndKey && newEndKey[0])
+        inst_field_set_str(rdv, "DateFin", newEndKey);
+    if (newResource && newResource[0])
+        inst_field_set_str(rdv, "Ressource", newResource);
+    planning_sync_current_window();
+
+    if (!uici->decl) return;
+    CallbackSource s = CB_SOURCE_NONE;
+    ObjFunction* fn = find_callback_fn(uici->decl,
+        "surD\xc3\xa9""placementRendezVous", "onMoveAppointment", &s);
+    if (!fn) return;
+    Value sender = moimeme_widget_value_for_name(uici->decl->name);
+    Value payload[1] = { OBJ_VAL(rdv) };
+    invoke_callback_payload_with_sender(fn, s, payload, 1, sender);
+}
+
+/*  — double-clic sur une carte (jour/semaine) ou un bloc (mois) du
+ * Planning : tire surEditionRendezVous(rendezVous) avec le rendez-vous designe
+ * par identite (mirror owl_agenda_on_edit_rdv, sur la collection du Planning).
+ * Le modele n'est PAS mute : l'edition est deleguee a l'application hote. */
+void owl_planning_on_edit_rdv(void* planningWidget, const char* id) {
+    ObjUiControlInstance* uici = planning_inst_from_widget(planningWidget);
+    if (!uici || !uici->decl) return;
+    ObjInstance* rdv = planning_rdv_by_id(uici, id);
+    if (!rdv) return;
+    CallbackSource s = CB_SOURCE_NONE;
+    ObjFunction* fn = find_callback_fn(uici->decl,
+        "sur\xc3\x89""ditionRendezVous", "onEditAppointment", &s);
+    if (!fn) return;
+    Value sender = moimeme_widget_value_for_name(uici->decl->name);
+    Value payload[1] = { OBJ_VAL(rdv) };
+    invoke_callback_payload_with_sender(fn, s, payload, 1, sender);
+}
+
+/*  — glisser sur une plage vide (jour/semaine) ou clic sur une cellule
+ * vide (mois) termine : pose la plage designee dans ..DateDebut/..DateFin, puis
+ * tire surCreationRendezVous(ressource, debut, fin). Cousin d'owl_agenda_on_create_rdv
+ * enrichi de la RESSOURCE (la lane du geste), premier argument de l'event. Cles
+ * date-heure "AAAAMMJJHHMMSS". Le modele n'est PAS mute : la creation est deleguee
+ * a l'application hote. */
+void owl_planning_on_create_rdv(void* planningWidget, const char* resource,
+                                const char* startKey, const char* endKey) {
+    ObjUiControlInstance* uici = planning_inst_from_widget(planningWidget);
+    if (!uici) return;
+    /* vd, vf et vres doivent rester enracinees en continu : chaque allocation
+     * (datetime, headless_set, obj_copy_string, dispatch) peut declencher un GC. */
+    Value vd = agenda_datetime_from_key(startKey);
+    if (IS_OBJ(vd)) vm_push(vd);
+    Value vf = agenda_datetime_from_key(endKey);
+    if (IS_OBJ(vf)) vm_push(vf);
+    obj_ui_control_instance_headless_set(uici, "DateD\xc3\xa9""but", vd);
+    obj_ui_control_instance_headless_set(uici, "DateFin", vf);
+
+    if (!uici->decl) { if (IS_OBJ(vf)) vm_pop(); if (IS_OBJ(vd)) vm_pop(); return; }
+    CallbackSource s = CB_SOURCE_NONE;
+    ObjFunction* fn = find_callback_fn(uici->decl,
+        "surCr\xc3\xa9""ationRendezVous", "onCreateAppointment", &s);
+    if (!fn) { if (IS_OBJ(vf)) vm_pop(); if (IS_OBJ(vd)) vm_pop(); return; }
+    Value vres = OBJ_VAL(obj_copy_string(resource ? resource : "",
+                                         resource ? (int)strlen(resource) : 0));
+    vm_push(vres);
+    Value sender = moimeme_widget_value_for_name(uici->decl->name);
+    Value payload[3] = { vres, vd, vf };
+    invoke_callback_payload_with_sender(fn, s, payload, 3, sender);
+    vm_pop();   /* vres */
+    if (IS_OBJ(vf)) vm_pop();
+    if (IS_OBJ(vd)) vm_pop();
+}
+
+/* PlanningAjouteRessource(<Planning>, <ressource> [, <image>]) — ajoute une
+ * ressource en fin de store ordonne, renvoie son indice (1 pour le 1er ajout).
+ * L'image d'en-tete optionnelle n'est exploitee qu'au rendu (lot ulterieur). */
+static Value fn_planning_ajoute_ressource(int argCount, Value* args) {
+    if (argCount < 2 || argCount > 3) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningAjouteRessource", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = planning_from_arg(args[0]);
+    if (!uici || !IS_STRING(args[1])) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningAjouteRessource", NULL);
+        return NIL_VAL;
+    }
+    const char* name = AS_CSTRING(args[1]);
+    ObjArray* arr = planning_res_array(uici, true);
+    Value sv = OBJ_VAL(obj_copy_string(name, (int)strlen(name)));
+    vm_push(sv);
+    obj_array_push(arr, sv);
+    vm_pop();
+    planning_sync_current_window();
+    return INTEGER_VAL(arr->elements.count);
+}
+
+/* PlanningSupprimeRessource(<Planning>, <ressource>) — retire la ressource
+ * nommee du store ; renvoie Vrai si une ressource a ete retiree, Faux sinon. */
+static Value fn_planning_supprime_ressource(int argCount, Value* args) {
+    if (argCount != 2) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningSupprimeRessource", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = planning_from_arg(args[0]);
+    if (!uici || !IS_STRING(args[1])) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningSupprimeRessource", NULL);
+        return NIL_VAL;
+    }
+    ObjArray* arr = planning_res_array(uici, false);
+    int idx = planning_res_index(arr, AS_CSTRING(args[1]));
+    if (idx < 0) return BOOL_VAL(false);
+    for (int j = idx; j < arr->elements.count - 1; j++)
+        arr->elements.values[j] = arr->elements.values[j+1];
+    arr->elements.count--;
+    planning_sync_current_window();
+    return BOOL_VAL(true);
+}
+
+/* PlanningSupprimeTout(<Planning>) — vide le champ : tous les rendez-vous ET
+ * toutes les ressources (divergence assumee avec l'Agenda, qui n'a pas de
+ * ressources). Champ deja vide = sans effet. */
+static Value fn_planning_supprime_tout(int argCount, Value* args) {
+    if (argCount != 1) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningSupprimeTout", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = planning_from_arg(args[0]);
+    if (!uici) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningSupprimeTout", NULL);
+        return NIL_VAL;
+    }
+    ObjArray* res = planning_res_array(uici, false);
+    if (res) res->elements.count = 0;
+    ObjArray* rdv = planning_rdv_array(uici, false);
+    if (rdv) rdv->elements.count = 0;
+    planning_sync_current_window();
+    return NIL_VAL;
+}
+
+/* PlanningPositionRessource(<Planning> [, <ressource>]) — en lecture, renvoie le
+ * nom de la ressource en tete du store ordonne ("" si aucune) ; en ecriture
+ * (2e argument), deplace la ressource nommee en tete (premiere position visible)
+ * puis renvoie la tete courante. */
+static Value fn_planning_position_ressource(int argCount, Value* args) {
+    if (argCount < 1 || argCount > 2) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningPositionRessource", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = planning_from_arg(args[0]);
+    if (!uici) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningPositionRessource", NULL);
+        return NIL_VAL;
+    }
+    ObjArray* arr = planning_res_array(uici, false);
+    if (argCount == 2 && IS_STRING(args[1]) && arr) {
+        int idx = planning_res_index(arr, AS_CSTRING(args[1]));
+        if (idx > 0) {
+            Value v = arr->elements.values[idx];
+            for (int j = idx; j > 0; j--)
+                arr->elements.values[j] = arr->elements.values[j-1];
+            arr->elements.values[0] = v;
+            planning_sync_current_window();
+        }
+    }
+    if (arr && arr->elements.count > 0 && IS_STRING(arr->elements.values[0]))
+        return arr->elements.values[0];
+    return OBJ_VAL(obj_copy_string("", 0));
+}
+
+/* PlanningAjouteRendezVous — 2 surcharges :
+ *  - forme courte : (<Planning>, <ressource>, <titre>, <dateDebut> [, <dateFin>
+ *    [, <categorie>]]) construit un RendezVous frais ;
+ *  - forme objet  : (<Planning>, <rendezVous>) ajoute par copie, la ressource
+ *    etant lue sur <rendezVous>..Ressource.
+ * Une ressource nommee absente du champ est AUTO-CREEE. Renvoie l'indice (base 1)
+ * du rendez-vous ajoute. */
+static Value fn_planning_ajoute_rdv(int argCount, Value* args) {
+    ObjUiControlInstance* uici = (argCount >= 1) ? planning_from_arg(args[0]) : NULL;
+    if (!uici) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningAjouteRendezVous", NULL);
+        return NIL_VAL;
+    }
+    Value cloned;
+    char resbuf[256];
+    resbuf[0] = '\0';
+    if (argCount == 2 && IS_INSTANCE(args[1])) {
+        /* forme objet : ressource lue sur ..Ressource, ajout par copie. */
+        snprintf(resbuf, sizeof resbuf, "%s", planning_rdv_resource(AS_INSTANCE(args[1])));
+        cloned = owl_value_deep_clone(args[1]);
+        vm_push(cloned);
+    } else if (argCount >= 4 && argCount <= 6 && IS_STRING(args[1])
+               && IS_STRING(args[2]) && IS_STRING(args[3])) {
+        /* forme courte : construit un RendezVous frais depuis les champs donnes. */
+        snprintf(resbuf, sizeof resbuf, "%s", AS_CSTRING(args[1]));
+        ObjInstance* ri = owl_builtin_rendezVous_new();
+        cloned = OBJ_VAL(ri);
+        vm_push(cloned);   /* root pendant les poses de champs (allouent). */
+        inst_field_set_str(ri, "Ressource", AS_CSTRING(args[1]));
+        inst_field_set_str(ri, "Titre",     AS_CSTRING(args[2]));
+        inst_field_set_str(ri, "DateDebut", AS_CSTRING(args[3]));
+        if (argCount >= 5 && IS_STRING(args[4]))
+            inst_field_set_str(ri, "DateFin", AS_CSTRING(args[4]));
+        if (argCount >= 6 && IS_STRING(args[5]))
+            inst_field_set_str(ri, "Categorie", AS_CSTRING(args[5]));
+    } else {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningAjouteRendezVous", NULL);
+        return NIL_VAL;
+    }
+    /* cloned est roote : auto-creation de la ressource + stockage peuvent allouer. */
+    planning_ensure_resource(uici, resbuf);
+    /* Identite chaine unique et stable, posee a l'ajout (mirror Agenda) : c'est
+     * elle, et non un indice positionnel, qui designe la carte lors d'un
+     * deplacement souris. Sans identite, planning_rdv_by_id("") retombait
+     * toujours sur le premier rendez-vous => une AUTRE carte bougeait. */
+    if (IS_INSTANCE(cloned)) {
+        int64_t seq = 0;
+        Value sv;
+        if (obj_ui_control_instance_headless_get(uici, PLN_K_SEQ, &sv) && IS_INTEGER(sv))
+            seq = AS_INTEGER(sv);
+        seq += 1;
+        char idbuf[32];
+        snprintf(idbuf, sizeof idbuf, "rdv-%lld", (long long)seq);
+        inst_field_set_str(AS_INSTANCE(cloned), "_id", idbuf);
+        obj_ui_control_instance_headless_set(uici, PLN_K_SEQ, INTEGER_VAL(seq));
+    }
+    ObjArray* arr = planning_rdv_array(uici, true);
+    obj_array_push(arr, cloned);
+    vm_pop(); /* cloned */
+    planning_sync_current_window();
+    return INTEGER_VAL(arr->elements.count);
+}
+
+/* PlanningSupprimeRendezVous(<Planning>, <indice>) — retire le rendez-vous a
+ * l'indice (base 1) donne. Divergence canon assumee : le Planning retire par
+ * indice (l'Agenda retire par identite). Indice hors bornes = sans effet. */
+static Value fn_planning_supprime_rdv(int argCount, Value* args) {
+    if (argCount != 2) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningSupprimeRendezVous", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = planning_from_arg(args[0]);
+    if (!uici || !IS_INTEGER(args[1])) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningSupprimeRendezVous", NULL);
+        return NIL_VAL;
+    }
+    int n = (int)AS_INTEGER(args[1]);
+    ObjArray* arr = planning_rdv_array(uici, false);
+    if (arr && n >= 1 && n <= arr->elements.count) {
+        for (int j = n - 1; j < arr->elements.count - 1; j++)
+            arr->elements.values[j] = arr->elements.values[j+1];
+        arr->elements.count--;
+        planning_sync_current_window();
+    }
+    return NIL_VAL;
+}
+
+/* PlanningListeRendezVous(<Planning> [, <ressource> [, <debut>, <fin>]]) —
+ * renvoie les rendez-vous du champ, filtres optionnellement par ressource puis
+ * par periode (debut inclus, fin exclue, sur la date de debut du rendez-vous).
+ * Ressource vide "" = pas de filtre de ressource. */
+static Value fn_planning_liste_rdv(int argCount, Value* args) {
+    if (argCount < 1 || argCount == 3 || argCount > 4) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningListeRendezVous", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = planning_from_arg(args[0]);
+    if (!uici) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningListeRendezVous", NULL);
+        return NIL_VAL;
+    }
+    const char* resFilter = NULL;
+    if (argCount >= 2 && IS_STRING(args[1]) && AS_CSTRING(args[1])[0] != '\0')
+        resFilter = AS_CSTRING(args[1]);
+    bool periodFilter = false;
+    int64_t debSec = 0, finSec = 0;
+    if (argCount == 4 && IS_STRING(args[2]) && IS_STRING(args[3])) {
+        periodFilter = true;
+        if (!agz_key_to_sec(AS_CSTRING(args[2]), &debSec)) debSec = 0;
+        if (!agz_key_to_sec(AS_CSTRING(args[3]), &finSec)) finSec = 0;
+    }
+
+    ObjArray* out = obj_new_array();
+    vm_push(OBJ_VAL(out));
+    ObjArray* src = planning_rdv_array(uici, false);
+    if (src) {
+        for (int i = 0; i < src->elements.count; i++) {
+            Value cv = src->elements.values[i];
+            if (!IS_INSTANCE(cv)) continue;
+            ObjInstance* rdv = AS_INSTANCE(cv);
+            if (resFilter && strcmp(planning_rdv_resource(rdv), resFilter) != 0)
+                continue;
+            if (periodFilter) {
+                char ks[16];
+                if (!agenda_rdv_datekey(rdv, "DateDebut", ks, sizeof ks)) continue;
+                int64_t sec;
+                if (!agz_key_to_sec(ks, &sec)) continue;
+                if (!(sec >= debSec && sec < finSec)) continue;
+            }
+            Value cloned = owl_value_deep_clone(cv);
+            vm_push(cloned);
+            obj_array_push(out, cloned);
+            vm_pop();
+        }
+    }
+    vm_pop(); /* out */
+    return OBJ_VAL(out);
+}
+
+/* __DebugPlanningRessources(<Planning>) — liste ordonnee des noms de ressources
+ * jointe par "|" ("" si aucune). API interne de test (OWL_NAT_INTERNAL). */
+static Value fn_debug_planning_ressources(int argCount, Value* args) {
+    if (argCount != 1) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "__DebugPlanningRessources", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = planning_from_arg(args[0]);
+    ObjArray* arr = uici ? planning_res_array(uici, false) : NULL;
+    if (!arr || arr->elements.count == 0)
+        return OBJ_VAL(obj_copy_string("", 0));
+    size_t total = 0;
+    for (int i = 0; i < arr->elements.count; i++) {
+        Value rv = arr->elements.values[i];
+        if (IS_STRING(rv)) total += strlen(AS_CSTRING(rv));
+        total += 1; /* separateur / terminaison */
+    }
+    char* b = (char*)malloc(total + 1);
+    b[0] = '\0';
+    size_t pos = 0;
+    for (int i = 0; i < arr->elements.count; i++) {
+        Value rv = arr->elements.values[i];
+        if (i > 0) b[pos++] = '|';
+        if (IS_STRING(rv)) {
+            const char* s = AS_CSTRING(rv);
+            size_t ln = strlen(s);
+            memcpy(b + pos, s, ln);
+            pos += ln;
+        }
+    }
+    b[pos] = '\0';
+    Value v = OBJ_VAL(obj_copy_string(b, (int)pos));
+    free(b);
+    return v;
+}
+
+/* __DebugPlanningLanes(<Planning>) — noms des ressources des lanes REELLEMENT
+ * rendues par le widget monte, dans l'ordre, jointes par "|" ("" si 0). Lit le
+ * widget, PAS le store. API interne de test (OWL_NAT_INTERNAL). */
+static Value fn_debug_planning_lanes(int argCount, Value* args) {
+    char buf[1024] = "";
+    if (argCount == 1) {
+        ObjUiControlInstance* uici = planning_from_arg(args[0]);
+        if (uici && uici->widget)
+            owl_ui_planning_debug_lanes((OwlControl*)uici->widget,
+                                        buf, (int)sizeof(buf));
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/* __DebugPlanningCardLane(<Planning>, <indiceRdv>) — nom de la lane (ressource)
+ * ou la carte du rendez-vous d'indice indiceRdv (1-based, ordre du store) est
+ * rendue ; "" si hors plage ou non rendue (pas de crash). Lit le widget. */
+static Value fn_debug_planning_card_lane(int argCount, Value* args) {
+    char buf[512] = "";
+    if (argCount == 2 && IS_INTEGER(args[1])) {
+        ObjUiControlInstance* uici = planning_from_arg(args[0]);
+        if (uici && uici->widget)
+            owl_ui_planning_debug_card_lane((OwlControl*)uici->widget,
+                                            (int)AS_INTEGER(args[1]),
+                                            buf, (int)sizeof(buf));
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/* __DebugPlanningLaneAxe(<Planning>, <indiceLane>) — descripteur d'axe temps de
+ * la lane d'indice indiceLane (1-based) : "debut=AAAAMMJJ|jours=N" ; "" hors
+ * plage. Lit le widget, PAS le store. API interne de test. */
+static Value fn_debug_planning_lane_axe(int argCount, Value* args) {
+    char buf[64] = "";
+    if (argCount == 2 && IS_INTEGER(args[1])) {
+        ObjUiControlInstance* uici = planning_from_arg(args[0]);
+        if (uici && uici->widget)
+            owl_ui_planning_debug_lane_axe((OwlControl*)uici->widget,
+                                           (int)AS_INTEGER(args[1]),
+                                           buf, (int)sizeof(buf));
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/* __DebugPlanningLaneCompte(<Planning>, <indiceLane>) — nombre de rendez-vous
+ * comptes dans le sous-titre « N rendez-vous » de la lane d'indice indiceLane
+ * (1-based), soit ceux de la periode visible ; -1 hors plage. Lit le widget,
+ * PAS le store. API interne de test. */
+static Value fn_debug_planning_lane_count(int argCount, Value* args) {
+    int count = -1;
+    if (argCount == 2 && IS_INTEGER(args[1])) {
+        ObjUiControlInstance* uici = planning_from_arg(args[0]);
+        if (uici && uici->widget)
+            count = owl_ui_planning_debug_lane_count((OwlControl*)uici->widget,
+                                                     (int)AS_INTEGER(args[1]));
+    }
+    return INTEGER_VAL(count);
+}
+
+/* __DebugPlanningMoisCellule(<Planning>, <indiceLane>, <jourDuMois>) — contenu
+ * rendu d'une cellule de la vue mois (ligne 1-based, jour du mois 1..31) :
+ * "total=T|visible=V|plus=P" ou T = rendez-vous du jour pour la ressource, V =
+ * blocs effectivement peints, P = masques par le badge « +P » ; "" hors plage ou
+ * hors vue mois. Lit le widget, PAS le store. API interne de test. */
+static Value fn_debug_planning_mois_cellule(int argCount, Value* args) {
+    char buf[64] = "";
+    if (argCount == 3 && IS_INTEGER(args[1]) && IS_INTEGER(args[2])) {
+        ObjUiControlInstance* uici = planning_from_arg(args[0]);
+        if (uici && uici->widget)
+            owl_ui_planning_debug_month_cell((OwlControl*)uici->widget,
+                                             (int)AS_INTEGER(args[1]),
+                                             (int)AS_INTEGER(args[2]),
+                                             buf, (int)sizeof(buf));
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/* __DebugPlanningCardBox(<Planning>, <indiceRdv>) — placement HORIZONTAL de la
+ * carte du rendez-vous idxRdv (1-based, ordre du store) : "lane=L|x0=P|x1=Q" (P,Q
+ * en pour-mille de la plage horaire visible) ; "" hors plage ou non rendue. Lit
+ * le widget, PAS le store. API interne de test. */
+static Value fn_debug_planning_card_box(int argCount, Value* args) {
+    char buf[64] = "";
+    if (argCount == 2 && IS_INTEGER(args[1])) {
+        ObjUiControlInstance* uici = planning_from_arg(args[0]);
+        if (uici && uici->widget)
+            owl_ui_planning_debug_card_box((OwlControl*)uici->widget,
+                                           (int)AS_INTEGER(args[1]),
+                                           buf, (int)sizeof(buf));
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/* __DebugPlanningBandeAllDay(<Planning>, <indiceLane>) — contenu de la sous-bande
+ * journee entiere de la lane indiceLane (1-based) : "n=N|overflow=K|ids=..." ou N
+ * = rendez-vous journee entiere visibles dans la bande de la lane, K = masques
+ * au-dela des voies affichees (badge « +K »), ids = leurs identites en ordre de
+ * store ; "" hors plage. Lit le widget, PAS le store. API interne de test. */
+static Value fn_debug_planning_band_allday(int argCount, Value* args) {
+    char buf[256] = "";
+    if (argCount == 2 && IS_INTEGER(args[1])) {
+        ObjUiControlInstance* uici = planning_from_arg(args[0]);
+        if (uici && uici->widget)
+            owl_ui_planning_debug_band_allday((OwlControl*)uici->widget,
+                                              (int)AS_INTEGER(args[1]),
+                                              buf, (int)sizeof(buf));
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/* __DebugPlanningPixelGrille(<Planning>, <xPm>, <yPm>) — couleur REELLEMENT PEINTE
+ * a une position de la grille partagee (pour-mille), echantillonnee sur un grab
+ * offscreen du widget monte : fond de carte surchargeable, shading des heures.
+ * Entier couleur OWL ; -1 en headless / hors image. API interne de test. */
+static Value fn_debug_planning_pixel_grille(int argCount, Value* args) {
+    int col = -1;
+    if (argCount == 3 && IS_INTEGER(args[1]) && IS_INTEGER(args[2])) {
+        ObjUiControlInstance* uici = planning_from_arg(args[0]);
+        if (uici && uici->widget)
+            col = owl_ui_planning_debug_grid_pixel((OwlControl*)uici->widget,
+                                                   (int)AS_INTEGER(args[1]),
+                                                   (int)AS_INTEGER(args[2]));
+    }
+    return INTEGER_VAL(col);
+}
+
+/* __DebugPlanningAimante(<Planning>, <minuteBrute>) — aimantation EFFECTIVE du
+ * debut (pas de deplacement) du widget monte appliquee a une minute-du-jour brute :
+ * verrouille que la granularite posee par propriete pilote bien le pas. -1 si widget
+ * NULL. API interne de test. */
+static Value fn_debug_planning_aimante(int argCount, Value* args) {
+    int snapped = -1;
+    if (argCount == 2 && IS_INTEGER(args[1])) {
+        ObjUiControlInstance* uici = planning_from_arg(args[0]);
+        if (uici && uici->widget)
+            snapped = owl_ui_planning_debug_aimante((OwlControl*)uici->widget,
+                                                    (int)AS_INTEGER(args[1]));
+    }
+    return INTEGER_VAL(snapped);
+}
+
+/* __DebugPlanningResultatDeplacement(<Planning>, <indiceRdv>, <pressXPm>,
+ * <pressYPm>, <releaseXPm>, <releaseYPm>) — resultat d'un deplacement /
+ * redimensionnement simule de la carte idxRdv (1-based, ordre store), X/Y en
+ * pour-mille de la largeur de carte / hauteur de ligne de ressource : descripteur
+ * "ressource|debutKey|finKey" (cles AAAAMMJJHHMMSS) SANS muter le modele ; "" hors
+ * plage ou non rendue. Lit le widget. API interne de test. */
+static Value fn_debug_planning_resultat_deplacement(int argCount, Value* args) {
+    char buf[128] = "";
+    if (argCount == 6 && IS_INTEGER(args[1]) && IS_INTEGER(args[2]) &&
+        IS_INTEGER(args[3]) && IS_INTEGER(args[4]) && IS_INTEGER(args[5])) {
+        ObjUiControlInstance* uici = planning_from_arg(args[0]);
+        if (uici && uici->widget)
+            owl_ui_planning_debug_move_result((OwlControl*)uici->widget,
+                                              (int)AS_INTEGER(args[1]),
+                                              (int)AS_INTEGER(args[2]),
+                                              (int)AS_INTEGER(args[3]),
+                                              (int)AS_INTEGER(args[4]),
+                                              (int)AS_INTEGER(args[5]),
+                                              buf, (int)sizeof(buf));
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/* __DebugPlanningAppliqueDeplacement(<Planning>, <indiceRdv>, <pressXPm>,
+ * <pressYPm>, <releaseXPm>, <releaseYPm>) — comme __DebugPlanningResultatDeplacement
+ * (meme math) mais APPLIQUE le geste : mute le rendez-vous (DateDebut/DateFin, et
+ * Ressource si la carte change de ligne), re-synchronise le widget et tire
+ * surDeplacementRendezVous, SAUF si le geste laisse la carte a sa position (aucune
+ * mutation, aucun event). Renvoie le descripteur "ressource|debutKey|finKey"
+ * applique ; "" hors plage / non rendue. API interne de test : le chemin de
+ * production (souris) passe par le MEME pont owl_planning_on_move_rdv. */
+static Value fn_debug_planning_applique_deplacement(int argCount, Value* args) {
+    char buf[128] = "";
+    if (argCount == 6 && IS_INTEGER(args[1]) && IS_INTEGER(args[2]) &&
+        IS_INTEGER(args[3]) && IS_INTEGER(args[4]) && IS_INTEGER(args[5])) {
+        ObjUiControlInstance* uici = planning_from_arg(args[0]);
+        int idx = (int)AS_INTEGER(args[1]);
+        if (uici && uici->widget) {
+            owl_ui_planning_debug_move_result((OwlControl*)uici->widget, idx,
+                                              (int)AS_INTEGER(args[2]),
+                                              (int)AS_INTEGER(args[3]),
+                                              (int)AS_INTEGER(args[4]),
+                                              (int)AS_INTEGER(args[5]),
+                                              buf, (int)sizeof(buf));
+            ObjArray* arr = planning_rdv_array(uici, false);
+            ObjInstance* rdv = (buf[0] && arr && idx >= 1 && idx <= arr->elements.count
+                                && IS_INSTANCE(arr->elements.values[idx - 1]))
+                               ? AS_INSTANCE(arr->elements.values[idx - 1]) : NULL;
+            if (rdv) {
+                /* buf = "ressource|debutKey|finKey" : decoupe en place. */
+                char work[128];
+                snprintf(work, sizeof work, "%s", buf);
+                char* p1 = strchr(work, '|');
+                char* p2 = p1 ? strchr(p1 + 1, '|') : NULL;
+                if (p1 && p2) {
+                    *p1 = '\0'; *p2 = '\0';
+                    const char* res = work;
+                    const char* sk  = p1 + 1;
+                    const char* ek  = p2 + 1;
+                    /* No-op : l'etat applique egale l'etat courant du rendez-vous
+                     * => pas de mutation ni d'event (mirror du garde DragMove de
+                     * l'Agenda : zero mouvement = zero commit). */
+                    char curS[16] = "", curE[16] = "";
+                    agenda_rdv_datekey(rdv, "DateDebut", curS, sizeof curS);
+                    agenda_rdv_datekey(rdv, "DateFin", curE, sizeof curE);
+                    bool changed = strcmp(res, planning_rdv_resource(rdv)) != 0
+                                || strcmp(sk, curS) != 0
+                                || strcmp(ek, curE) != 0;
+                    if (changed) {
+                        Value idv;
+                        const char* id = (instance_get_value(rdv, "_id", &idv)
+                                          && IS_STRING(idv)) ? AS_CSTRING(idv) : "";
+                        owl_planning_on_move_rdv(uici->widget, id, res, sk, ek);
+                    }
+                }
+            }
+        }
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/* __DebugPlanningMoisResultatDeplacement(<Planning>, <indiceRdv>, <cibleXPm>,
+ * <cibleYPm>) — resultat d'un deplacement CELLULAIRE (vue mois) de la carte idxRdv
+ * (1-based, ordre store) vers la cellule (cibleXPm, cibleYPm) en pour-mille de la
+ * grille mois (x = largeur jours, y = hauteur ressources) : descripteur
+ * "ressource|debutKey|finKey" SANS muter ; "" hors vue mois / plage / non rendue.
+ * Lit le widget. API interne de test. */
+static Value fn_debug_planning_mois_resultat_deplacement(int argCount, Value* args) {
+    char buf[128] = "";
+    if (argCount == 4 && IS_INTEGER(args[1]) && IS_INTEGER(args[2]) &&
+        IS_INTEGER(args[3])) {
+        ObjUiControlInstance* uici = planning_from_arg(args[0]);
+        if (uici && uici->widget)
+            owl_ui_planning_debug_month_move_result((OwlControl*)uici->widget,
+                                                    (int)AS_INTEGER(args[1]),
+                                                    (int)AS_INTEGER(args[2]),
+                                                    (int)AS_INTEGER(args[3]),
+                                                    buf, (int)sizeof(buf));
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/* __DebugPlanningMoisAppliqueDeplacement(<Planning>, <indiceRdv>, <cibleXPm>,
+ * <cibleYPm>) — comme __DebugPlanningMoisResultatDeplacement (meme math) mais
+ * APPLIQUE le geste cellulaire : mute le rendez-vous (DateDebut/DateFin, et
+ * Ressource si la cellule change de ligne), re-synchronise le widget et tire
+ * surDeplacementRendezVous, SAUF si la cellule cible egale la cellule d'origine
+ * (aucune mutation, aucun event). Renvoie le descripteur applique ; "" hors vue
+ * mois / plage / non rendue. Le chemin de production (souris, vue mois) passe par
+ * le MEME pont owl_planning_on_move_rdv. API interne de test. */
+static Value fn_debug_planning_mois_applique_deplacement(int argCount, Value* args) {
+    char buf[128] = "";
+    if (argCount == 4 && IS_INTEGER(args[1]) && IS_INTEGER(args[2]) &&
+        IS_INTEGER(args[3])) {
+        ObjUiControlInstance* uici = planning_from_arg(args[0]);
+        int idx = (int)AS_INTEGER(args[1]);
+        if (uici && uici->widget) {
+            owl_ui_planning_debug_month_move_result((OwlControl*)uici->widget, idx,
+                                                    (int)AS_INTEGER(args[2]),
+                                                    (int)AS_INTEGER(args[3]),
+                                                    buf, (int)sizeof(buf));
+            ObjArray* arr = planning_rdv_array(uici, false);
+            ObjInstance* rdv = (buf[0] && arr && idx >= 1 && idx <= arr->elements.count
+                                && IS_INSTANCE(arr->elements.values[idx - 1]))
+                               ? AS_INSTANCE(arr->elements.values[idx - 1]) : NULL;
+            if (rdv) {
+                /* buf = "ressource|debutKey|finKey" : decoupe en place. */
+                char work[128];
+                snprintf(work, sizeof work, "%s", buf);
+                char* p1 = strchr(work, '|');
+                char* p2 = p1 ? strchr(p1 + 1, '|') : NULL;
+                if (p1 && p2) {
+                    *p1 = '\0'; *p2 = '\0';
+                    const char* res = work;
+                    const char* sk  = p1 + 1;
+                    const char* ek  = p2 + 1;
+                    /* Cellule identique => pas de mutation ni d'event (mirror du
+                     * garde zero-mouvement du drag jour/semaine). */
+                    char curS[16] = "", curE[16] = "";
+                    agenda_rdv_datekey(rdv, "DateDebut", curS, sizeof curS);
+                    agenda_rdv_datekey(rdv, "DateFin", curE, sizeof curE);
+                    bool changed = strcmp(res, planning_rdv_resource(rdv)) != 0
+                                || strcmp(sk, curS) != 0
+                                || strcmp(ek, curE) != 0;
+                    if (changed) {
+                        Value idv;
+                        const char* id = (instance_get_value(rdv, "_id", &idv)
+                                          && IS_STRING(idv)) ? AS_CSTRING(idv) : "";
+                        owl_planning_on_move_rdv(uici->widget, id, res, sk, ek);
+                    }
+                }
+            }
+        }
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/* __DebugPlanningAppliqueEdition(<Planning>, <xPm>, <yPm>) — synthetise un VRAI
+ * double-clic au point (xPm, yPm) en pour-mille de la grille partagee, passe par
+ * le hit-test de production (carte jour/semaine ou bloc mois) et declenche
+ * surEditionRendezVous via owl_planning_on_edit_rdv. Renvoie l'identite du
+ * rendez-vous double-clique ("" si aucun). API interne de test : le chemin de
+ * production (souris) passe par le MEME mouseDoubleClickEvent. */
+static Value fn_debug_planning_applique_edition(int argCount, Value* args) {
+    char buf[128] = "";
+    if (argCount == 3 && IS_INTEGER(args[1]) && IS_INTEGER(args[2])) {
+        ObjUiControlInstance* uici = planning_from_arg(args[0]);
+        if (uici && uici->widget)
+            owl_ui_planning_debug_edit_at((OwlControl*)uici->widget,
+                                          (int)AS_INTEGER(args[1]),
+                                          (int)AS_INTEGER(args[2]),
+                                          buf, (int)sizeof(buf));
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/* __DebugPlanningAppliqueCreation(<Planning>, <pressXPm>, <pressYPm>,
+ * <releaseXPm>, <releaseYPm>) — applique un glisser sur une plage VIDE (vue
+ * jour/semaine) : ressource = lane de saisie (pressYPm), plage = intervalle de
+ * temps saisie->relachement sur l'axe horizontal (aimante a la granularite),
+ * declenche surCreationRendezVous via owl_planning_on_create_rdv. Renvoie le
+ * descripteur "ressource|debutKey|finKey" applique ; "" sans lane. API interne
+ * de test : le chemin de production (souris) passe par le MEME pont. */
+static Value fn_debug_planning_applique_creation(int argCount, Value* args) {
+    char buf[128] = "";
+    if (argCount == 5 && IS_INTEGER(args[1]) && IS_INTEGER(args[2]) &&
+        IS_INTEGER(args[3]) && IS_INTEGER(args[4])) {
+        ObjUiControlInstance* uici = planning_from_arg(args[0]);
+        if (uici && uici->widget)
+            owl_ui_planning_debug_apply_create((OwlControl*)uici->widget,
+                                               (int)AS_INTEGER(args[1]),
+                                               (int)AS_INTEGER(args[2]),
+                                               (int)AS_INTEGER(args[3]),
+                                               (int)AS_INTEGER(args[4]),
+                                               buf, (int)sizeof(buf));
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/* __DebugPlanningMoisAppliqueCreation(<Planning>, <cibleXPm>, <cibleYPm>) —
+ * applique un clic sur une cellule VIDE de la vue mois : ressource = ligne
+ * (cibleYPm), jour = colonne (cibleXPm), creneau par defaut au debut de plage
+ * (duree = un pas de granularite), declenche surCreationRendezVous via
+ * owl_planning_on_create_rdv. Renvoie le descripteur "ressource|debutKey|finKey"
+ * applique ; "" hors vue mois / hors grille. API interne de test. */
+static Value fn_debug_planning_mois_applique_creation(int argCount, Value* args) {
+    char buf[128] = "";
+    if (argCount == 3 && IS_INTEGER(args[1]) && IS_INTEGER(args[2])) {
+        ObjUiControlInstance* uici = planning_from_arg(args[0]);
+        if (uici && uici->widget)
+            owl_ui_planning_debug_month_apply_create((OwlControl*)uici->widget,
+                                                     (int)AS_INTEGER(args[1]),
+                                                     (int)AS_INTEGER(args[2]),
+                                                     buf, (int)sizeof(buf));
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/* --- Heures ouvrables & couleur de fond (lot 4, ) -------------------
+ * Trois paliers peuvent definir la plage travaillee d'un couple (jour,
+ * ressource) : la plage de la ressource (la plus prioritaire), la plage du jour,
+ * et a defaut la plage globale du style (styleAgenda.Grille.DebutPlage/FinPlage,
+ * en minutes depuis minuit). La resolution est tout-ou-rien : le palier le plus
+ * prioritaire qui a une entree l'emporte integralement, sans fusion. */
+
+/* Associatif headless (jour -> plage ou ressource\x01jour -> plage). create le
+ * cree si absent. */
+static ObjAssocArray* planning_wh_map(ObjUiControlInstance* uici, const char* key,
+                                      bool create) {
+    Value v;
+    if (obj_ui_control_instance_headless_get(uici, key, &v) && IS_ASSOC_ARRAY(v))
+        return AS_ASSOC_ARRAY(v);
+    if (!create) return NULL;
+    ObjAssocArray* m = obj_new_assoc(ASSOC_KEY_STRING, ASSOC_OPT_NONE, ASSOC_VALUE_CHAINE);
+    vm_push(OBJ_VAL(m));   /* root : headless_set peut grow -> GC */
+    obj_ui_control_instance_headless_set(uici, key, OBJ_VAL(m));
+    vm_pop();
+    return m;
+}
+
+/* Formate une plage : "HHMM-HHMM" (matin seul) ou "HHMM-HHMM|HHMM-HHMM" quand la
+ * tranche d'apres-midi est fournie (bornes non vides). */
+static void planning_fmt_range(const char* mS, const char* mE,
+                               const char* aS, const char* aE,
+                               char* out, size_t outsz) {
+    if (aS && aS[0] && aE && aE[0])
+        snprintf(out, outsz, "%s-%s|%s-%s", mS, mE, aS, aE);
+    else
+        snprintf(out, outsz, "%s-%s", mS, mE);
+}
+
+/* Lit la plage stockee sous une cle d'associatif ; false si absente. */
+static bool planning_wh_lookup(ObjAssocArray* m, const char* key, size_t klen,
+                               char* out, size_t outsz) {
+    if (!m) return false;
+    ObjString* k = obj_copy_string(key, (int)klen);
+    int exists = 0;
+    Value v = obj_assoc_get(m, k, &exists);   /* ne grow pas : k non roote OK */
+    if (!exists || !IS_STRING(v)) return false;
+    snprintf(out, outsz, "%s", AS_CSTRING(v));
+    return true;
+}
+
+/* Plage travaillee EFFECTIVE pour (ressource, jour) apres priorite ressource >
+ * jour > style. "" si aucun palier ne resout. ressource vide = palier ressource
+ * ignore. Dans chaque palier, une entree du jour precis prime sur l'entree «
+ * tous les jours » (cle 0). */
+static void planning_resolve_working_hours(ObjUiControlInstance* uici,
+                                           const char* res, int jour,
+                                           char* out, size_t outsz) {
+    out[0] = '\0';
+    char kbuf[128];
+    int n;
+    if (res && res[0]) {
+        ObjAssocArray* mr = planning_wh_map(uici, PLN_K_WHR, false);
+        if (mr) {
+            n = snprintf(kbuf, sizeof kbuf, "%s\x01%d", res, jour);
+            if (n > 0 && planning_wh_lookup(mr, kbuf, (size_t)n, out, outsz)) return;
+            n = snprintf(kbuf, sizeof kbuf, "%s\x01%d", res, 0);
+            if (n > 0 && planning_wh_lookup(mr, kbuf, (size_t)n, out, outsz)) return;
+        }
+    }
+    ObjAssocArray* md = planning_wh_map(uici, PLN_K_WH, false);
+    if (md) {
+        n = snprintf(kbuf, sizeof kbuf, "%d", jour);
+        if (n > 0 && planning_wh_lookup(md, kbuf, (size_t)n, out, outsz)) return;
+        n = snprintf(kbuf, sizeof kbuf, "%d", 0);
+        if (n > 0 && planning_wh_lookup(md, kbuf, (size_t)n, out, outsz)) return;
+    }
+    Value sv = NIL_VAL;
+    if (obj_ui_control_instance_headless_get(uici, "Style", &sv) && IS_INSTANCE(sv)) {
+        ObjInstance* grille = instance_get_instance(AS_INSTANCE(sv), "Grille");
+        if (grille) {
+            int ds = instance_get_int(grille, "DebutPlage", -1);
+            int fs = instance_get_int(grille, "FinPlage",   -1);
+            if (ds >= 0 && fs >= 0)
+                snprintf(out, outsz, "%02d%02d-%02d%02d",
+                         ds / 60, ds % 60, fs / 60, fs % 60);
+        }
+    }
+}
+
+/* PlanningHeureOuvrable(<Planning>, <débMatin>, <finMatin> [, <débAM> [, <finAM>
+ * [, <jourSemaine>]]]) — pose la plage travaillee par jour (0/omis = tous). */
+static Value fn_planning_heure_ouvrable(int argCount, Value* args) {
+    if (argCount < 3 || argCount > 6 || !IS_STRING(args[1]) || !IS_STRING(args[2])) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningHeureOuvrable", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = planning_from_arg(args[0]);
+    if (!uici) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningHeureOuvrable", NULL);
+        return NIL_VAL;
+    }
+    const char* aS = (argCount >= 4 && IS_STRING(args[3])) ? AS_CSTRING(args[3]) : "";
+    const char* aE = (argCount >= 5 && IS_STRING(args[4])) ? AS_CSTRING(args[4]) : "";
+    int jour = (argCount >= 6 && IS_INTEGER(args[5])) ? (int)AS_INTEGER(args[5]) : 0;
+    char range[64];
+    planning_fmt_range(AS_CSTRING(args[1]), AS_CSTRING(args[2]), aS, aE,
+                       range, sizeof range);
+    char key[8];
+    int n = snprintf(key, sizeof key, "%d", jour);
+    ObjAssocArray* m = planning_wh_map(uici, PLN_K_WH, true);
+    Value rv = OBJ_VAL(obj_copy_string(range, (int)strlen(range)));
+    vm_push(rv);   /* root : put_cstr alloue la cle -> GC */
+    obj_assoc_put_cstr(m, key, n, rv);
+    vm_pop();
+    planning_sync_current_window();   /* repeint le shading si widget monte */
+    return NIL_VAL;
+}
+
+/* PlanningHeureOuvrableRessource(<Planning>, <ressource>, <débMatin>, <finMatin>
+ * [, <débAM> [, <finAM> [, <jourSemaine>]]]) — idem mais par ressource. */
+static Value fn_planning_heure_ouvrable_res(int argCount, Value* args) {
+    if (argCount < 4 || argCount > 7 || !IS_STRING(args[1]) ||
+        !IS_STRING(args[2]) || !IS_STRING(args[3])) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningHeureOuvrableRessource", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = planning_from_arg(args[0]);
+    if (!uici) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningHeureOuvrableRessource", NULL);
+        return NIL_VAL;
+    }
+    const char* aS = (argCount >= 5 && IS_STRING(args[4])) ? AS_CSTRING(args[4]) : "";
+    const char* aE = (argCount >= 6 && IS_STRING(args[5])) ? AS_CSTRING(args[5]) : "";
+    int jour = (argCount >= 7 && IS_INTEGER(args[6])) ? (int)AS_INTEGER(args[6]) : 0;
+    char range[64];
+    planning_fmt_range(AS_CSTRING(args[2]), AS_CSTRING(args[3]), aS, aE,
+                       range, sizeof range);
+    char key[128];
+    int n = snprintf(key, sizeof key, "%s\x01%d", AS_CSTRING(args[1]), jour);
+    if (n < 0) return NIL_VAL;
+    if (n >= (int)sizeof key) n = (int)sizeof key - 1;
+    ObjAssocArray* m = planning_wh_map(uici, PLN_K_WHR, true);
+    Value rv = OBJ_VAL(obj_copy_string(range, (int)strlen(range)));
+    vm_push(rv);
+    obj_assoc_put_cstr(m, key, n, rv);
+    vm_pop();
+    planning_sync_current_window();   /* repeint le shading si widget monte */
+    return NIL_VAL;
+}
+
+/* PlanningCouleurFond(<Planning>, <débPlage>, <finPlage>, <ressource>, <couleur>)
+ * — enregistre une couleur de fond sur une plage horaire (ressource vide =
+ * toutes les ressources). Le descripteur est conserve pour le rendu. */
+static Value fn_planning_couleur_fond(int argCount, Value* args) {
+    if (argCount != 5 || !IS_STRING(args[1]) || !IS_STRING(args[2]) ||
+        !IS_STRING(args[3])) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningCouleurFond", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = planning_from_arg(args[0]);
+    if (!uici) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningCouleurFond", NULL);
+        return NIL_VAL;
+    }
+    long color = IS_INTEGER(args[4]) ? (long)AS_INTEGER(args[4])
+               : (IS_REAL(args[4]) ? (long)AS_REAL(args[4]) : -1);
+    char desc[192];
+    snprintf(desc, sizeof desc, "%s\x01%s\x01%s\x01%ld",
+             AS_CSTRING(args[1]), AS_CSTRING(args[2]), AS_CSTRING(args[3]), color);
+    Value v;
+    ObjArray* arr;
+    if (obj_ui_control_instance_headless_get(uici, PLN_K_BG, &v) && IS_ARRAY(v)) {
+        arr = AS_ARRAY(v);
+    } else {
+        arr = obj_new_array();
+        vm_push(OBJ_VAL(arr));
+        obj_ui_control_instance_headless_set(uici, PLN_K_BG, OBJ_VAL(arr));
+        vm_pop();
+    }
+    Value sv = OBJ_VAL(obj_copy_string(desc, (int)strlen(desc)));
+    vm_push(sv);
+    obj_array_push(arr, sv);
+    vm_pop();
+    return NIL_VAL;
+}
+
+/* __DebugPlanningHeureOuvrable(<Planning>, <ressource>, <jourSemaine>) — plage
+ * travaillee EFFECTIVE resolue apres priorite. API interne de test. */
+static Value fn_debug_planning_heure_ouvrable(int argCount, Value* args) {
+    char out[64] = "";
+    if (argCount == 3 && IS_STRING(args[1]) && IS_INTEGER(args[2])) {
+        ObjUiControlInstance* uici = planning_from_arg(args[0]);
+        if (uici)
+            planning_resolve_working_hours(uici, AS_CSTRING(args[1]),
+                                           (int)AS_INTEGER(args[2]),
+                                           out, sizeof out);
+    }
+    return OBJ_VAL(obj_copy_string(out, (int)strlen(out)));
+}
+
+/* PlanningChangeMode(<Planning>, <mode plnMode*> [, <nombre de jours>]) — pose le
+ * mode de vue PARTAGE par toutes les lanes. Le nombre de jours n'a de sens que
+ * pour plnModeSemaine (5 ou 7) et plnModeNbJourPersonnalise ; fourni avec un
+ * autre mode, il est rejete. */
+static Value fn_planning_change_mode(int argCount, Value* args) {
+    if (argCount < 2 || argCount > 3) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningChangeMode", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = planning_from_arg(args[0]);
+    if (!uici || !IS_INTEGER(args[1])) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningChangeMode", NULL);
+        return NIL_VAL;
+    }
+    int mode = (int)AS_INTEGER(args[1]);
+    int nb = (argCount == 3 && IS_INTEGER(args[2])) ? (int)AS_INTEGER(args[2]) : -1;
+    int storedNb = -1;
+    if (mode == OWL_PLN_MODE_SEMAINE || mode == OWL_PLN_MODE_NB_JOUR_PERSO) {
+        storedNb = (nb >= 0) ? nb : -1;
+    } else if (nb >= 0) {
+        /* plnModeJournee / plnModeMois / plnModeSelonRdv : nombre de jours rejete. */
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningChangeMode", NULL);
+        return NIL_VAL;
+    }
+    obj_ui_control_instance_headless_set(uici, PLN_K_MODE, INTEGER_VAL(mode));
+    obj_ui_control_instance_headless_set(uici, PLN_K_NBJOURS, INTEGER_VAL(storedNb));
+    planning_sync_current_window();
+    return NIL_VAL;
+}
+
+/* PlanningMode(<Planning>) — relit le mode de vue courant (constante plnMode*). */
+static Value fn_planning_mode(int argCount, Value* args) {
+    if (argCount != 1) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningMode", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = planning_from_arg(args[0]);
+    if (!uici) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningMode", NULL);
+        return NIL_VAL;
+    }
+    return INTEGER_VAL(planning_current_mode(uici));
+}
+
+/* PlanningPosition — 2 formes :
+ *  - SET : PlanningPosition(<Planning>, <date>) positionne la date affichee.
+ *  - LIRE: <date> = PlanningPosition(<Planning>) renvoie le premier jour de la
+ *          plage affichee (date posee en vue jour, lundi en vue semaine, 1er du
+ *          mois en vue mois). */
+static Value fn_planning_position(int argCount, Value* args) {
+    if (argCount < 1 || argCount > 2) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningPosition", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = planning_from_arg(args[0]);
+    if (!uici) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningPosition", NULL);
+        return NIL_VAL;
+    }
+    if (argCount == 2 && (IS_DATE(args[1]) || IS_STRING(args[1]))) {
+        int y, m, d;
+        if (!planning_parse_date_arg(args[1], &y, &m, &d)) {
+            owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningPosition", NULL);
+            return NIL_VAL;
+        }
+        ObjDate* dt = obj_new_date(y, m, d);
+        vm_push(OBJ_VAL(dt));
+        obj_ui_control_instance_headless_set(uici, AGZ_K_ANCRE, OBJ_VAL(dt));
+        vm_pop();
+        planning_sync_current_window();
+        return NIL_VAL;
+    }
+    /* LIRE : premier jour de la plage affichee selon le mode courant. */
+    int mode = planning_current_mode(uici);
+    int ay, am, ad;
+    agenda_anchor(uici, &ay, &am, &ad);
+    int fy, fm, fd;
+    planning_first_day(mode, ay, am, ad, &fy, &fm, &fd);
+    ObjDate* out = obj_new_date(fy, fm, fd);
+    return OBJ_VAL(out);
+}
+
+/* Extrait le jour (y/m/d) d'une dateheure : objet DateHeure, objet Date, ou
+ * chaine "AAAAMMJJ" (8 chiffres) / "AAAAMMJJHHMMSS" (>= 8 chiffres, l'heure est
+ * ignoree pour l'ancrage). L'ancre d'un Planning est un jour ; l'heure n'est
+ * qu'une precision secondaire tant qu'aucun defilement intra-journee n'existe. */
+static bool planning_parse_dateheure_arg(Value v, int* y, int* m, int* d) {
+    if (IS_DATETIME(v)) {
+        ObjDateTime* dt = AS_DATETIME(v);
+        *y = dt->year; *m = dt->month; *d = dt->day;
+        return true;
+    }
+    if (IS_STRING(v)) {
+        const char* s = AS_CSTRING(v);
+        int len = (int)strlen(s);
+        if (len != 8 && len != 14) return false;
+        for (int i = 0; i < len; i++) if (s[i] < '0' || s[i] > '9') return false;
+        *y = (s[0]-'0')*1000 + (s[1]-'0')*100 + (s[2]-'0')*10 + (s[3]-'0');
+        *m = (s[4]-'0')*10 + (s[5]-'0');
+        *d = (s[6]-'0')*10 + (s[7]-'0');
+        return true;
+    }
+    /* Date nue : delegue au parse existant (objet Date). */
+    return planning_parse_date_arg(v, y, m, d);
+}
+
+/* PlanningPositionDateHeure(<Planning>, <dateheure>) — positionne la vue a la
+ * dateheure fournie. Le jour de la dateheure devient le jour d'ancrage (meme
+ * machinerie que PlanningPosition en pose) ; l'heure est une precision
+ * secondaire. Egalement exposee en methode prefixe <Planning>.PositionDateHeure. */
+static Value fn_planning_position_dateheure(int argCount, Value* args) {
+    if (argCount != 2) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningPositionDateHeure", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = planning_from_arg(args[0]);
+    int y, m, d;
+    if (!uici || !planning_parse_dateheure_arg(args[1], &y, &m, &d)) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningPositionDateHeure", NULL);
+        return NIL_VAL;
+    }
+    ObjDate* dt = obj_new_date(y, m, d);
+    vm_push(OBJ_VAL(dt));
+    obj_ui_control_instance_headless_set(uici, AGZ_K_ANCRE, OBJ_VAL(dt));
+    vm_pop();
+    planning_sync_current_window();
+    return NIL_VAL;
+}
+
+/* Decale l'ancre d'une periode selon le mode courant (sens = +1 suivante, -1
+ * precedente), puis re-sync (axe partage par toutes les lanes). */
+static void planning_shift_period_core(ObjUiControlInstance* uici, int sens) {
+    int mode = planning_current_mode(uici);
+    int nb   = planning_current_nbjours(uici);
+    int ay, am, ad;
+    agenda_anchor(uici, &ay, &am, &ad);
+    if (mode == OWL_PLN_MODE_MOIS)
+        agz_add_months_first(&ay, &am, &ad, sens);
+    else
+        agz_add_days(&ay, &am, &ad, sens * planning_span_days(mode, nb));
+    ObjDate* dt = obj_new_date(ay, am, ad);
+    vm_push(OBJ_VAL(dt));
+    obj_ui_control_instance_headless_set(uici, AGZ_K_ANCRE, OBJ_VAL(dt));
+    vm_pop();
+    planning_sync_current_window();
+}
+static Value planning_shift_period(const char* fnName, int argCount, Value* args, int sens) {
+    if (argCount != 1) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, fnName, NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = planning_from_arg(args[0]);
+    if (!uici) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, fnName, NULL);
+        return NIL_VAL;
+    }
+    planning_shift_period_core(uici, sens);
+    return NIL_VAL;
+}
+static Value fn_planning_periode_suivante(int argCount, Value* args) {
+    return planning_shift_period("PlanningAffichePeriodeSuivante", argCount, args, +1);
+}
+static Value fn_planning_periode_precedente(int argCount, Value* args) {
+    return planning_shift_period("PlanningAffichePeriodePrecedente", argCount, args, -1);
+}
+
+/*  — clic sur une fleche de navigation intrinseque du widget Planning :
+ * resout l'instance depuis le widget et decale la periode affichee en reutilisant
+ * exactement la logique des natives PlanningAffichePeriode*. */
+void owl_planning_on_navigate(void* planningWidget, int sens) {
+    ObjUiControlInstance* uici = planning_inst_from_widget(planningWidget);
+    if (!uici) return;
+    planning_shift_period_core(uici, sens);
+}
+
+/* __DebugPlanningClicNavigation(<Planning>, <sens>) — simule un clic au centre de
+ * la fleche de navigation peinte du widget monte (sens < 0 precedente, > 0
+ * suivante), puis renvoie la plage visible resultante "debut=AAAAMMJJ|jours=N".
+ * "" si le champ est introuvable ou non monte. API interne de test. */
+static Value fn_debug_planning_clic_navigation(int argCount, Value* args) {
+    char buf[64] = "";
+    if (argCount == 2 && IS_INTEGER(args[1])) {
+        ObjUiControlInstance* uici = planning_from_arg(args[0]);
+        if (uici && uici->widget)
+            owl_ui_planning_debug_click_nav((OwlControl*)uici->widget,
+                                            (int)AS_INTEGER(args[1]),
+                                            buf, (int)sizeof(buf));
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/* Indice de la cle "AAAAMMJJ" dans le tableau des jours invisibles, -1 si absente. */
+static int planning_invis_index(ObjArray* arr, const char* key8) {
+    if (!arr) return -1;
+    for (int i = 0; i < arr->elements.count; i++) {
+        Value v = arr->elements.values[i];
+        if (IS_STRING(v) && strcmp(AS_CSTRING(v), key8) == 0) return i;
+    }
+    return -1;
+}
+/* PlanningDateVisible(<Planning>, <date> [, <visible>]) — rend un jour visible ou
+ * invisible (3 arguments) ou relit cet etat (2 arguments). Jour jamais touche =
+ * visible par defaut. */
+static Value fn_planning_date_visible(int argCount, Value* args) {
+    if (argCount < 2 || argCount > 3) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningDateVisible", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = planning_from_arg(args[0]);
+    int y, m, d;
+    if (!uici || !planning_parse_date_arg(args[1], &y, &m, &d)) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningDateVisible", NULL);
+        return NIL_VAL;
+    }
+    char key8[9];
+    snprintf(key8, sizeof key8, "%04d%02d%02d", y, m, d);
+    Value lv;
+    ObjArray* arr = NULL;
+    if (obj_ui_control_instance_headless_get(uici, PLN_K_INVIS, &lv) && IS_ARRAY(lv))
+        arr = AS_ARRAY(lv);
+
+    if (argCount == 3) {
+        bool visible = IS_BOOL(args[2]) ? AS_BOOL(args[2]) : true;
+        if (!visible) {
+            if (!arr) {
+                arr = obj_new_array();
+                vm_push(OBJ_VAL(arr));
+                obj_ui_control_instance_headless_set(uici, PLN_K_INVIS, OBJ_VAL(arr));
+                vm_pop();
+            }
+            if (planning_invis_index(arr, key8) < 0) {
+                Value sv = OBJ_VAL(obj_copy_string(key8, (int)strlen(key8)));
+                vm_push(sv);
+                obj_array_push(arr, sv);
+                vm_pop();
+            }
+        } else if (arr) {
+            int idx = planning_invis_index(arr, key8);
+            if (idx >= 0) {
+                for (int j = idx; j < arr->elements.count - 1; j++)
+                    arr->elements.values[j] = arr->elements.values[j+1];
+                arr->elements.count--;
+            }
+        }
+        planning_sync_current_window();
+        return NIL_VAL;
+    }
+    /* LIRE : visible tant que la cle n'est pas marquee invisible. */
+    return BOOL_VAL(planning_invis_index(arr, key8) < 0);
+}
+
+/* PlanningHeureAffichee(<Planning> [, <heure debut>, <heure fin>]) — fixe la plage
+ * horaire visible des vues jour/semaine (format "HHMM" ou "HH"). Pose uniquement :
+ * pas de relecture (mirror Agenda). */
+static Value fn_planning_heure_affichee(int argCount, Value* args) {
+    if (argCount != 1 && argCount != 3) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningHeureAffichee", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = planning_from_arg(args[0]);
+    if (!uici) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningHeureAffichee", NULL);
+        return NIL_VAL;
+    }
+    if (argCount == 1) return NIL_VAL;   /* rien a poser. */
+    int deb = agz_parse_hhmm(IS_STRING(args[1]) ? AS_CSTRING(args[1]) : NULL);
+    int fin = agz_parse_hhmm(IS_STRING(args[2]) ? AS_CSTRING(args[2]) : NULL);
+    if (deb < 0 || fin < 0 || fin <= deb) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningHeureAffichee", NULL);
+        return NIL_VAL;
+    }
+    obj_ui_control_instance_headless_set(uici, PLN_K_HDEBUT, INTEGER_VAL(deb));
+    obj_ui_control_instance_headless_set(uici, PLN_K_HFIN, INTEGER_VAL(fin));
+    planning_sync_current_window();
+    return NIL_VAL;
+}
+
+/* ===========================================================================
+ * Champ Planning — selection de rendez-vous + hit-test InfoXY (lot 5, ).
+ *
+ * Mirror du lot 5 Agenda, plus la dimension RESSOURCE (axe vertical propre au
+ * Planning). La selection est SINGLE (un appel remplace le precedent), stockee
+ * comme indice 1-based dans le store (PLN_K_SEL) : le Planning identifie ses
+ * rendez-vous par indice (comme PlanningSupprimeRendezVous), divergence assumee
+ * avec l'Agenda qui les identifie par chaine. Le hit-test public (PlanningInfoXY)
+ * est une FORMULE C PURE depuis le modele (headless OK) ; le crochet de test
+ * __DebugPlanningInfoXY lit le widget monte (inverse exact du placement des
+ * cartes). Plage selectionnee : bornes horaires posees en propriete (..DateDebut
+ * /..DateFin), Null si absentes (mirror de fn_agenda_plage_selectionnee).
+ * =========================================================================== */
+
+/* Indice 1-based dans le store d'un rendez-vous egal (par contenu) a la fiche
+ * sondee, ou -1. Le Planning n'attribue pas d'identite chaine a ses rendez-vous
+ * (ajout par indice) : on apparie sur Ressource + Titre + DateDebut + DateFin. */
+static int planning_rdv_match_index(ObjUiControlInstance* uici, ObjInstance* probe) {
+    ObjArray* arr = planning_rdv_array(uici, false);
+    if (!arr || !probe) return -1;
+    char pks[16] = "", pke[16] = "";
+    agenda_rdv_datekey(probe, "DateDebut", pks, sizeof pks);
+    agenda_rdv_datekey(probe, "DateFin", pke, sizeof pke);
+    const char* pres = planning_rdv_resource(probe);
+    const char* ptit = "";
+    Value tv;
+    if (instance_get_value(probe, "Titre", &tv) && IS_STRING(tv)) ptit = AS_CSTRING(tv);
+    for (int i = 0; i < arr->elements.count; i++) {
+        Value cv = arr->elements.values[i];
+        if (!IS_INSTANCE(cv)) continue;
+        ObjInstance* rdv = AS_INSTANCE(cv);
+        char ks[16] = "", ke[16] = "";
+        agenda_rdv_datekey(rdv, "DateDebut", ks, sizeof ks);
+        agenda_rdv_datekey(rdv, "DateFin", ke, sizeof ke);
+        const char* tit = "";
+        if (instance_get_value(rdv, "Titre", &tv) && IS_STRING(tv)) tit = AS_CSTRING(tv);
+        if (strcmp(ks, pks) == 0 && strcmp(ke, pke) == 0
+            && strcmp(planning_rdv_resource(rdv), pres) == 0
+            && strcmp(tit, ptit) == 0)
+            return i + 1;
+    }
+    return -1;
+}
+
+/* Resout le 2e argument de Select+/Select- en indice 1-based : entier (indice
+ * direct) ou RendezVous (apparie par contenu). 0/-1 si non resoluble. */
+static int planning_select_arg_index(ObjUiControlInstance* uici, Value v) {
+    if (IS_INTEGER(v)) return (int)AS_INTEGER(v);
+    if (IS_INSTANCE(v)) return planning_rdv_match_index(uici, AS_INSTANCE(v));
+    return -1;
+}
+
+/* PlanningSelectPlus(<Planning>, <indice|rdv>) — selectionne un rendez-vous
+ * (selection unique : remplace la precedente). Indice hors plage ou rendez-vous
+ * introuvable = sans effet. */
+static Value fn_planning_select_plus(int argCount, Value* args) {
+    if (argCount != 2) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningSelectPlus", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = planning_from_arg(args[0]);
+    if (!uici || (!IS_INTEGER(args[1]) && !IS_INSTANCE(args[1]))) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningSelectPlus", NULL);
+        return NIL_VAL;
+    }
+    int idx = planning_select_arg_index(uici, args[1]);
+    ObjArray* arr = planning_rdv_array(uici, false);
+    int count = arr ? arr->elements.count : 0;
+    if (idx >= 1 && idx <= count) {
+        obj_ui_control_instance_headless_set(uici, PLN_K_SEL, INTEGER_VAL(idx));
+        planning_sync_current_window();
+    }
+    return NIL_VAL;
+}
+
+/* PlanningSelectMoins(<Planning> [, <indice|rdv>]) — desellectionne. Sans 2e
+ * argument : vide la selection courante. Avec un indice/rendez-vous : ne vide que
+ * s'il correspond a la selection courante (sinon sans effet). */
+static Value fn_planning_select_moins(int argCount, Value* args) {
+    if (argCount < 1 || argCount > 2) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningSelectMoins", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = planning_from_arg(args[0]);
+    if (!uici) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningSelectMoins", NULL);
+        return NIL_VAL;
+    }
+    bool clear = true;
+    if (argCount == 2) {
+        if (!IS_INTEGER(args[1]) && !IS_INSTANCE(args[1])) {
+            owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningSelectMoins", NULL);
+            return NIL_VAL;
+        }
+        int cand = planning_select_arg_index(uici, args[1]);
+        Value sv;
+        clear = obj_ui_control_instance_headless_get(uici, PLN_K_SEL, &sv)
+                && IS_INTEGER(sv) && (int)AS_INTEGER(sv) == cand;
+    }
+    if (clear) {
+        obj_ui_control_instance_headless_set(uici, PLN_K_SEL, NIL_VAL);
+        planning_sync_current_window();
+    }
+    return NIL_VAL;
+}
+
+/* Geometrie declaree du champ Planning (modele, pas Qt). Defauts = catalogue. */
+static void planning_field_size(ObjUiControlInstance* uici, int* w, int* h) {
+    int W = 460, H = 340;
+    if (uici->decl) {
+        W = prop_int(uici->decl->properties, uici->decl->property_count,
+                     "Largeur", "Width", 460);
+        H = prop_int(uici->decl->properties, uici->decl->property_count,
+                     "Hauteur", "Height", 340);
+    }
+    if (W <= 0) W = 460;
+    if (H <= 0) H = 340;
+    *w = W; *h = H;
+}
+
+/* Projette une position pixel (relative au champ) sur une date-heure du modele
+ * (axe temps partage). false si hors des bornes du champ. Formule sobre, le cas
+ * positif n'est pas fige par un test (revisable a l'habillage), mirror de
+ * agenda_xy_to_datetime sur l'axe Planning. */
+static bool planning_xy_to_datetime(ObjUiControlInstance* uici, int x, int y,
+                                    int* oy, int* omo, int* od, int* oh, int* omi) {
+    int W, H;
+    planning_field_size(uici, &W, &H);
+    if (x < 0 || y < 0 || x >= W || y >= H) return false;
+
+    int agzMode, nbDays, ay, am, ad, h0, h1;
+    planning_compute_axis(uici, &agzMode, &nbDays, &ay, &am, &ad, &h0, &h1);
+    int span = agenda_span_days(agzMode, nbDays);
+    if (span < 1) span = 1;
+    int fy, fm, fd;
+    agenda_first_day(agzMode, ay, am, ad, &fy, &fm, &fd);
+    int col = (x * span) / W; if (col >= span) col = span - 1;
+    agz_add_days(&fy, &fm, &fd, col);
+
+    int mStart = (h0 >= 0) ? h0 : 8 * 60;
+    int mEnd   = (h1 >= 0) ? h1 : 18 * 60;
+    if (mEnd <= mStart) { mStart = 8 * 60; mEnd = 18 * 60; }
+    int minutes = mStart + (int)(((int64_t)y * (mEnd - mStart)) / (H > 0 ? H : 1));
+    if (minutes < 0) minutes = 0;
+    if (minutes > 23 * 60 + 59) minutes = 23 * 60 + 59;
+    *oy = fy; *omo = fm; *od = fd;
+    *oh = minutes / 60; *omi = minutes % 60;
+    return true;
+}
+
+/* Indice 1-based du rendez-vous dont la periode [debut, fin[ contient la
+ * date-heure (y,mo,d,h,mi) ET dont la ressource occupe la ligne survolee, ou -1.
+ * laneRes vide ("") = pas de contrainte de ligne. */
+static int planning_rdv_index_at(ObjUiControlInstance* uici,
+                                 int y, int mo, int d, int h, int mi,
+                                 const char* laneRes) {
+    ObjArray* arr = planning_rdv_array(uici, false);
+    if (!arr) return -1;
+    char hit[16];
+    snprintf(hit, sizeof hit, "%04d%02d%02d%02d%02d00", y, mo, d, h, mi);
+    for (int i = 0; i < arr->elements.count; i++) {
+        Value cv = arr->elements.values[i];
+        if (!IS_INSTANCE(cv)) continue;
+        ObjInstance* rdv = AS_INSTANCE(cv);
+        if (laneRes && laneRes[0]
+            && strcmp(planning_rdv_resource(rdv), laneRes) != 0) continue;
+        char ks[16], ke[16];
+        if (!agenda_rdv_datekey(rdv, "DateDebut", ks, sizeof ks)) continue;
+        if (!agenda_rdv_datekey(rdv, "DateFin", ke, sizeof ke))
+            memcpy(ke, ks, sizeof ke);
+        if (strcmp(ks, hit) <= 0 && strcmp(hit, ke) < 0)
+            return i + 1;
+    }
+    return -1;
+}
+
+/* Nom de la ressource de la ligne a la position verticale y (lignes reparties
+ * egalement sur la hauteur du champ), ou "" hors plage / aucune ressource. */
+static const char* planning_resource_at_y(ObjUiControlInstance* uici, int y, int H) {
+    ObjArray* res = planning_res_array(uici, false);
+    int n = res ? res->elements.count : 0;
+    if (n <= 0 || y < 0 || y >= H) return "";
+    int lane = (int)(((int64_t)y * n) / (H > 0 ? H : 1));
+    if (lane < 0 || lane >= n) return "";
+    Value rv = res->elements.values[lane];
+    return IS_STRING(rv) ? AS_CSTRING(rv) : "";
+}
+
+/* PlanningInfoXY(<Planning>, <type pln*>, <X>, <Y>) — hit-test pixel -> info.
+ * plnRendezVous -> indice (ou -1). plnDateHeure -> date-heure (ou chaine vide).
+ * plnRessource -> nom de la ressource de la ligne (ou chaine vide). plnOrigine-
+ * Ecran est un modificateur combinable (par addition) : repere ecran. */
+static Value fn_planning_info_xy(int argCount, Value* args) {
+    if (argCount != 4) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningInfoXY", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = planning_from_arg(args[0]);
+    if (!uici || !IS_INTEGER(args[1]) || !IS_INTEGER(args[2]) || !IS_INTEGER(args[3])) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningInfoXY", NULL);
+        return NIL_VAL;
+    }
+    int64_t info = AS_INTEGER(args[1]);
+    int x = (int)AS_INTEGER(args[2]);
+    int y = (int)AS_INTEGER(args[3]);
+
+    /* Modificateur combinable plnOrigineEcran (addition) : detache pour retrouver
+     * le type simple. Sans widget monte, la conversion ecran->champ est
+     * indisponible : coordonnees traitees telles quelles (meilleur effort). */
+    if (info == (int64_t)OWL_PLN_INFO_DATEHEURE + OWL_PLN_INFO_ORIGINE_ECRAN)
+        info = OWL_PLN_INFO_DATEHEURE;
+    else if (info == (int64_t)OWL_PLN_INFO_RENDEZVOUS + OWL_PLN_INFO_ORIGINE_ECRAN)
+        info = OWL_PLN_INFO_RENDEZVOUS;
+    else if (info == (int64_t)OWL_PLN_INFO_RESSOURCE + OWL_PLN_INFO_ORIGINE_ECRAN)
+        info = OWL_PLN_INFO_RESSOURCE;
+
+    int W, H;
+    planning_field_size(uici, &W, &H);
+    int ry, rmo, rd, rh, rmi;
+    bool valid = planning_xy_to_datetime(uici, x, y, &ry, &rmo, &rd, &rh, &rmi);
+
+    if (info == OWL_PLN_INFO_RENDEZVOUS) {
+        if (!valid) return INTEGER_VAL(-1);
+        const char* lane = planning_resource_at_y(uici, y, H);
+        return INTEGER_VAL(planning_rdv_index_at(uici, ry, rmo, rd, rh, rmi, lane));
+    }
+    if (info == OWL_PLN_INFO_DATEHEURE) {
+        if (!valid) return OBJ_VAL(obj_copy_string("", 0));
+        return OBJ_VAL(obj_new_datetime(ry, rmo, rd, rh, rmi, 0, 0));
+    }
+    if (info == OWL_PLN_INFO_RESSOURCE) {
+        if (!valid) return OBJ_VAL(obj_copy_string("", 0));
+        const char* lane = planning_resource_at_y(uici, y, H);
+        return OBJ_VAL(obj_copy_string(lane, (int)strlen(lane)));
+    }
+    /* plnOrigineEcran seule ou type inconnu : usage invalide (cf. canon). */
+    owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningInfoXY", NULL);
+    return NIL_VAL;
+}
+
+/* PlanningPlageSelectionnee(<Planning> [, <borne pln*>]) — lit une borne de la
+ * plage horaire selectionnee (..DateDebut / ..DateFin), Null si non posee (aucune
+ * selection). Mirror de fn_agenda_plage_selectionnee. */
+static Value fn_planning_plage_selectionnee(int argCount, Value* args) {
+    if (argCount < 1 || argCount > 2) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningPlageS\xc3\xa9lectionn\xc3\xa9""e", NULL);
+        return NIL_VAL;
+    }
+    ObjUiControlInstance* uici = planning_from_arg(args[0]);
+    if (!uici) {
+        owl_emit_native_error(E_NATIVE_ARG_INVALID, "PlanningPlageS\xc3\xa9lectionn\xc3\xa9""e", NULL);
+        return NIL_VAL;
+    }
+    int which = OWL_PLN_POS_DEBUT;   /* defaut : debut de la plage. */
+    if (argCount == 2 && IS_INTEGER(args[1])) which = (int)AS_INTEGER(args[1]);
+
+    const char* key = (which == OWL_PLN_POS_FIN) ? "DateFin" : "DateD\xc3\xa9""but";
+    Value v;
+    if (obj_ui_control_instance_headless_get(uici, key, &v) && !IS_NIL(v))
+        return v;
+    return NIL_VAL;   /* aucune selection -> Null (idiome OWL). */
+}
+
+/* __DebugPlanningSelection(<Planning>) — indice 1-based du rendez-vous selectionne
+ * (single-select), ou "" si aucun. Lit le store. API interne de test. */
+static Value fn_debug_planning_selection(int argCount, Value* args) {
+    char buf[16] = "";
+    if (argCount == 1) {
+        ObjUiControlInstance* uici = planning_from_arg(args[0]);
+        Value sv;
+        if (uici
+            && obj_ui_control_instance_headless_get(uici, PLN_K_SEL, &sv)
+            && IS_INTEGER(sv)) {
+            int s1 = (int)AS_INTEGER(sv);
+            ObjArray* arr = planning_rdv_array(uici, false);
+            int count = arr ? arr->elements.count : 0;
+            if (s1 >= 1 && s1 <= count) snprintf(buf, sizeof buf, "%d", s1);
+        }
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/* __DebugPlanningInfoXY(<Planning>, <type pln*>, <xPm>, <yPm>) — hit-test INVERSE
+ * du placement des cartes dans le repere pour-mille de __DebugPlanningCardBox.
+ * plnRendezVous -> indice 1-based (ou -1) ; plnRessource -> nom de ressource (ou
+ * "") ; plnDateHeure -> cle "AAAAMMJJHHMMSS" (ou ""). Lit le widget monte. */
+static Value fn_debug_planning_info_xy(int argCount, Value* args) {
+    char buf[32] = "";
+    int info = 0;
+    bool wantIndex = false;
+    if (argCount == 4 && IS_INTEGER(args[1]) && IS_INTEGER(args[2]) && IS_INTEGER(args[3])) {
+        info = (int)AS_INTEGER(args[1]);
+        wantIndex = (info == OWL_PLN_INFO_RENDEZVOUS);
+        ObjUiControlInstance* uici = planning_from_arg(args[0]);
+        if (uici && uici->widget)
+            owl_ui_planning_debug_info_xy((OwlControl*)uici->widget, info,
+                                          (int)AS_INTEGER(args[2]),
+                                          (int)AS_INTEGER(args[3]),
+                                          buf, (int)sizeof(buf));
+    }
+    if (wantIndex) return INTEGER_VAL(buf[0] ? atoi(buf) : -1);
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/* __DebugPlanningHitId(<Planning>, <xPm>, <yPm>) — identite de la carte couvrant
+ * la position, meme repere pour-mille que __DebugPlanningCardBox ; "" hors de
+ * toute carte. Lit le widget monte (API interne de test). */
+static Value fn_debug_planning_hit_id(int argCount, Value* args) {
+    char buf[64] = "";
+    if (argCount == 3 && IS_INTEGER(args[1]) && IS_INTEGER(args[2])) {
+        ObjUiControlInstance* uici = planning_from_arg(args[0]);
+        if (uici && uici->widget)
+            owl_ui_planning_debug_hit_id((OwlControl*)uici->widget,
+                                         (int)AS_INTEGER(args[1]),
+                                         (int)AS_INTEGER(args[2]),
+                                         buf, (int)sizeof(buf));
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
+/* __DebugPlanningMoisHitId(<Planning>, <xPm>, <yPm>) — identite du rendez-vous dont
+ * le bloc empile de la vue mois couvre la position (repere pour-mille de la grille) ;
+ * "" hors de tout bloc. Lit le widget monte, PAS le store. API interne de test. */
+static Value fn_debug_planning_mois_hit_id(int argCount, Value* args) {
+    char buf[64] = "";
+    if (argCount == 3 && IS_INTEGER(args[1]) && IS_INTEGER(args[2])) {
+        ObjUiControlInstance* uici = planning_from_arg(args[0]);
+        if (uici && uici->widget)
+            owl_ui_planning_debug_month_hit_id((OwlControl*)uici->widget,
+                                               (int)AS_INTEGER(args[1]),
+                                               (int)AS_INTEGER(args[2]),
+                                               buf, (int)sizeof(buf));
+    }
+    return OBJ_VAL(obj_copy_string(buf, (int)strlen(buf)));
+}
+
 /* Injecte les implementations Qt (fn_*) dans l'array DEFS Qt-free de
  * stdlib_ui_defs.c. A appeler AVANT stdlib_ui_defs_register() (owl_stdlib.c,
  * ordre wire-before-register -> register_module prend le chemin normal et le
@@ -22147,6 +24106,64 @@ void stdlib_ui_impls_wire(void) {
     /* Champ Agenda — interactions (lot 5) : hit-test + plage selectionnee. */
     stdlib_ui_defs_set_impl("AgendaInfoXY", fn_agenda_info_xy);
     stdlib_ui_defs_set_impl("AgendaPlageS\xc3\xa9lectionn\xc3\xa9""e", fn_agenda_plage_selectionnee);
+    /* Champ Planning — ressources + rendez-vous CRUD (lot 1, ). */
+    stdlib_ui_defs_set_impl("PlanningAjouteRessource", fn_planning_ajoute_ressource);
+    stdlib_ui_defs_set_impl("PlanningSupprimeRessource", fn_planning_supprime_ressource);
+    stdlib_ui_defs_set_impl("PlanningSupprimeTout", fn_planning_supprime_tout);
+    stdlib_ui_defs_set_impl("PlanningPositionRessource", fn_planning_position_ressource);
+    stdlib_ui_defs_set_impl("PlanningAjouteRendezVous", fn_planning_ajoute_rdv);
+    stdlib_ui_defs_set_impl("PlanningSupprimeRendezVous", fn_planning_supprime_rdv);
+    stdlib_ui_defs_set_impl("PlanningListeRendezVous", fn_planning_liste_rdv);
+    stdlib_ui_defs_set_impl("__DebugPlanningRessources", fn_debug_planning_ressources);
+    /* Champ Planning — rendu multi-ressources (lot 2, ). */
+    stdlib_ui_defs_set_impl("__DebugPlanningLanes", fn_debug_planning_lanes);
+    stdlib_ui_defs_set_impl("__DebugPlanningCardLane", fn_debug_planning_card_lane);
+    stdlib_ui_defs_set_impl("__DebugPlanningLaneAxe", fn_debug_planning_lane_axe);
+    stdlib_ui_defs_set_impl("__DebugPlanningLaneCompte", fn_debug_planning_lane_count);
+    stdlib_ui_defs_set_impl("__DebugPlanningMoisCellule", fn_debug_planning_mois_cellule);
+    stdlib_ui_defs_set_impl("__DebugPlanningCardBox", fn_debug_planning_card_box);
+    stdlib_ui_defs_set_impl("__DebugPlanningBandeAllDay", fn_debug_planning_band_allday);
+    stdlib_ui_defs_set_impl("__DebugPlanningPixelGrille", fn_debug_planning_pixel_grille);
+    stdlib_ui_defs_set_impl("__DebugPlanningAimante", fn_debug_planning_aimante);
+    stdlib_ui_defs_set_impl("__DebugPlanningResultatDeplacement",
+                            fn_debug_planning_resultat_deplacement);
+    stdlib_ui_defs_set_impl("__DebugPlanningMoisResultatDeplacement",
+                            fn_debug_planning_mois_resultat_deplacement);
+    stdlib_ui_defs_set_impl("__DebugPlanningMoisAppliqueDeplacement",
+                            fn_debug_planning_mois_applique_deplacement);
+    stdlib_ui_defs_set_impl("__DebugPlanningAppliqueDeplacement",
+                            fn_debug_planning_applique_deplacement);
+    stdlib_ui_defs_set_impl("__DebugPlanningAppliqueEdition",
+                            fn_debug_planning_applique_edition);
+    stdlib_ui_defs_set_impl("__DebugPlanningAppliqueCreation",
+                            fn_debug_planning_applique_creation);
+    stdlib_ui_defs_set_impl("__DebugPlanningMoisAppliqueCreation",
+                            fn_debug_planning_mois_applique_creation);
+    /* Champ Planning — navigation & periode (lot 3, ). */
+    stdlib_ui_defs_set_impl("PlanningChangeMode", fn_planning_change_mode);
+    stdlib_ui_defs_set_impl("PlanningMode", fn_planning_mode);
+    stdlib_ui_defs_set_impl("PlanningPosition", fn_planning_position);
+    stdlib_ui_defs_set_impl("PlanningPositionDateHeure", fn_planning_position_dateheure);
+    stdlib_ui_defs_set_impl("PlanningAffichePeriodeSuivante", fn_planning_periode_suivante);
+    stdlib_ui_defs_set_impl("PlanningAffichePeriodePrecedente", fn_planning_periode_precedente);
+    stdlib_ui_defs_set_impl("PlanningDateVisible", fn_planning_date_visible);
+    stdlib_ui_defs_set_impl("PlanningHeureAffichee", fn_planning_heure_affichee);
+    /* Champ Planning — heures ouvrables & couleur de fond (lot 4, ). */
+    stdlib_ui_defs_set_impl("PlanningHeureOuvrable", fn_planning_heure_ouvrable);
+    stdlib_ui_defs_set_impl("PlanningHeureOuvrableRessource", fn_planning_heure_ouvrable_res);
+    stdlib_ui_defs_set_impl("PlanningCouleurFond", fn_planning_couleur_fond);
+    stdlib_ui_defs_set_impl("__DebugPlanningHeureOuvrable", fn_debug_planning_heure_ouvrable);
+    /* Champ Planning — selection + hit-test InfoXY (lot 5, ). */
+    stdlib_ui_defs_set_impl("PlanningSelectPlus", fn_planning_select_plus);
+    stdlib_ui_defs_set_impl("PlanningSelectMoins", fn_planning_select_moins);
+    stdlib_ui_defs_set_impl("PlanningInfoXY", fn_planning_info_xy);
+    stdlib_ui_defs_set_impl("PlanningPlageS\xc3\xa9lectionn\xc3\xa9""e", fn_planning_plage_selectionnee);
+    stdlib_ui_defs_set_impl("__DebugPlanningSelection", fn_debug_planning_selection);
+    stdlib_ui_defs_set_impl("__DebugPlanningInfoXY", fn_debug_planning_info_xy);
+    stdlib_ui_defs_set_impl("__DebugPlanningHitId", fn_debug_planning_hit_id);
+    stdlib_ui_defs_set_impl("__DebugPlanningMoisHitId", fn_debug_planning_mois_hit_id);
+    stdlib_ui_defs_set_impl("__DebugPlanningClicNavigation",
+                            fn_debug_planning_clic_navigation);
     stdlib_ui_defs_set_impl("Info", fn_info);
     stdlib_ui_defs_set_impl("Erreur", fn_erreur);
     stdlib_ui_defs_set_impl("Avertissement", fn_avertissement);

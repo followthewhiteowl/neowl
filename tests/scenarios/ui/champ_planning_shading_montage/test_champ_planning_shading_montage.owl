@@ -1,0 +1,67 @@
+// @sujet : Champ Planning, Scheduler
+// @résumé : le Champ Planning ombre les heures ouvrables d'une lane (ressource)
+// quand une plage travaillée y est résolue : les tranches travaillées sont
+// teintées, les tranches hors-plage (avant début / après fin) grisées. Le
+// crochet __DebugPlanningPixelGrille échantillonne la couleur RÉELLEMENT PEINTE
+// à une position de la grille. Avec 09:00-12:00 posé : une position en heure
+// travaillée (10:30) et une position hors-plage (08:30 / 15:30) prennent des
+// teintes DIFFÉRENTES, et les deux tranches hors-plage sont identiques.
+//
+// Fallback sans heures posées : la lane shade quand même la plage ouvrable par
+// défaut (09:00-17:00), comme l'Agenda. Une position dans la plage par défaut
+// (10:30) prend donc une teinte distincte d'une position hors-plage (08:30).
+//
+// Ressources DSL voisines : FEN_PlanningShadingHeures.owl (09:00-12:00 posé) et
+// FEN_PlanningShadingNeutre.owl (aucune heure posée, aucun style — vérifie la
+// plage par défaut).
+//
+// Note : TestModeHeadless(Faux) monte le widget réel (hors écran). En headless
+// pur le widget est NULL et le pixel mesuré serait -1.
+
+TestModeHeadless(Faux)
+
+
+// Positions en pour-mille de la grille (plage affichée 08:00-18:00, 600 min) :
+//   08:30 -> 50, 10:30 -> 250, 15:30 -> 750 (entre les lignes d'heures).
+// y=500 = milieu de la lane unique.
+PROCEDURE PUBLIQUE scenario_planning_shading_heures_ouvrables()
+	OuvreSoeur(FEN_PlanningShadingHeures)
+	Temporise(50)
+
+	nOffMatin     est un entier = __DebugPlanningPixelGrille(PLN_Shade, 50, 500)
+	nWork         est un entier = __DebugPlanningPixelGrille(PLN_Shade, 250, 500)
+	nOffApresMidi est un entier = __DebugPlanningPixelGrille(PLN_Shade, 750, 500)
+
+	// La tranche travaillée (10:30) et les tranches hors-plage ont des teintes
+	// distinctes : le shading des heures ouvrables est effectivement peint.
+	dbgVérifieVrai(nWork <> nOffMatin,
+	"la tranche travaillée est teintée différemment de la tranche hors-plage du matin")
+	dbgVérifieVrai(nWork <> nOffApresMidi,
+	"la tranche travaillée est teintée différemment de la tranche hors-plage de l'après-midi")
+
+	// Les deux tranches hors-plage (avant début et après fin) sont grisées à
+	// l'identique.
+	dbgVérifieEgalité(nOffMatin, nOffApresMidi,
+	"les deux tranches hors-plage (matin et après-midi) prennent le même gris hors-plage")
+
+	Ferme(FEN_PlanningShadingHeures)
+FIN
+
+
+// Fallback sans heures posées : la plage ouvrable par défaut (09:00-17:00) est
+// shadée quand même. 10:30 (250) est dans la plage par défaut, 08:30 (50) est
+// hors-plage (avant 09:00).
+PROCEDURE PUBLIQUE scenario_planning_shading_fallback_sans_heures()
+	OuvreSoeur(FEN_PlanningShadingNeutre)
+	Temporise(50)
+
+	nDans est un entier = __DebugPlanningPixelGrille(PLN_Neutre, 250, 500)
+	nHors est un entier = __DebugPlanningPixelGrille(PLN_Neutre, 50, 500)
+
+	dbgVérifieVrai(nDans <> nHors,
+	"sans aucune heure posée, la plage ouvrable par défaut (09:00-17:00) est déjà shadée (10:30 dans, 08:30 hors)")
+
+	Ferme(FEN_PlanningShadingNeutre)
+FIN
+
+dbgBilanTest()

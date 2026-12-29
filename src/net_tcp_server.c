@@ -572,6 +572,19 @@ struct OwlTcpPool {
      * Ecrits sous p->m par le thread boucle, lus sans verrou (comme `pic`). */
     size_t            reac_en_vol;
     size_t            reac_pic;
+
+    /* Plafond DUR des connexions TENUES par le front reacteur AVANT service :
+     * phase de classification (`pending`), file de dispatch (`disp_queue`) et
+     * connexions keep-alive garees idle (`garees`). `connexions_max` ne borne
+     * que le SERVICE (workers) ; sans ce plafond, un flux de connexions ouvertes
+     * sans ligne de requete remplit `pending` jusqu'a l'epuisement fd/tas, la
+     * seule purge etant le timer idle (plusieurs secondes). Le compteur suit 1:1
+     * les objets RConn + ConnGaree vivants (1 inc par calloc, 1 dec par free) =
+     * exactement le tas + les fd tenus par le front. Ecrit par le thread reacteur
+     * ET par un worker (free d'une RConn dispatchee) -> sous p->m. */
+    size_t            reac_tenues;      /* RConn + ConnGaree vivants */
+    size_t            reac_tenues_pic;  /* pic observe */
+    int               reac_tenues_max;  /* plafond dur (derive de connexions_max) */
 };
 
 /* Cap transport de la lecture de la ligne de requete AVANT classification
@@ -588,6 +601,16 @@ struct OwlTcpPool {
  * version) tient tres en-dessous. Au-dela, la cible est trop longue -> le
  * parser du service tranchera (414), on classe data-plane par defaut. */
 #define OWL_TCPS_REAC_PEEK 8192
+/* Le front reacteur TIENT des connexions non encore servies : en phase de
+ * classification (pending), en file de dispatch, et garees keep-alive idle.
+ * `connexions_max` ne borne que le SERVICE (workers). Ce facteur derive le
+ * plafond DUR du front depuis connexions_max : la capacite de service multipliee
+ * par la marge d'avance d'accept / de garage keep-alive que le front a le droit
+ * de tenir. Assez haut pour preserver l'avance d'accept (benefice  : pas
+ * de famine worker sur l'accept, park keep-alive genereux) ; assez bas pour
+ * borner tas et fd face a un flux de connexions muettes. Au-dela, l'accept est
+ * refuse (fermeture immediate), le reste restant dans le backlog noyau. */
+#define OWL_TCPS_REAC_TENUES_FACTEUR 16
 
 void owl_tcp_pool_config_defaut(OwlTcpPoolConfig* cfg) {
     memset(cfg, 0, sizeof(*cfg));
@@ -741,6 +764,22 @@ OwlTcpPool* owl_tcp_pool_demarre(OwlTcpListener* l, const OwlTcpPoolConfig* cfg,
  * compteurs sont partages avec les workers (sous p->m).
  * ================================================================ */
 
+/* Compteur des connexions TENUES par le front (RConn + ConnGaree vivants).
+ * 1 inc par calloc reussi, 1 dec par free : le compteur suit donc exactement le
+ * nombre d'objets de connexion vivants = tas + fd tenus avant service. Pris sous
+ * p->m car le free d'une RConn dispatchee tombe sur un thread worker. */
+static void reac_tenue_inc(OwlTcpPool* p) {
+    tp_verrouille(&p->m);
+    p->reac_tenues++;
+    if (p->reac_tenues > p->reac_tenues_pic) p->reac_tenues_pic = p->reac_tenues;
+    tp_deverrouille(&p->m);
+}
+static void reac_tenue_dec(OwlTcpPool* p) {
+    tp_verrouille(&p->m);
+    if (p->reac_tenues > 0) p->reac_tenues--;
+    tp_deverrouille(&p->m);
+}
+
 static void reac_pending_ajoute(OwlTcpPool* p, RConn* rc) {
     rc->prec = NULL;
     rc->suiv = p->pending;
@@ -754,12 +793,21 @@ static void reac_pending_retire(OwlTcpPool* p, RConn* rc) {
     rc->prec = rc->suiv = NULL;
 }
 
-/* Ferme une connexion encore en phase pending (jamais dispatchee). */
+/* Ferme une connexion encore en phase pending (jamais dispatchee).
+ *
+ * Fermeture IMMEDIATE sans drain : une connexion pending n'a jamais
+ * fini sa 1re requete, donc AUCUNE reponse n'a jamais ete emise -> rien n'est
+ * en vol, le drain ne protege rien (invariant plus fort que la connexion garee
+ * idle de ). Comme pour , cette fermeture tourne sur le thread
+ * reacteur mono-thread : un drain bloquant y gelerait le reacteur jusqu'a
+ * 500 ms par connexion, et N echeances pending groupees (slowloris coupes en
+ * rafale par reac_on_idle) enchaineraient N x 500 ms. */
 static void reac_ferme_pending(OwlTcpPool* p, RConn* rc) {
     if (rc->idle != OWL_TIMER_NUL) owl_reacteur_annule_timer(p->reacteur, rc->idle);
     owl_reacteur_retire_fd(p->reacteur, rc->conn.fd);
     reac_pending_retire(p, rc);
-    owl_tcp_conn_ferme(&rc->conn);
+    owl_tcp_conn_ferme_immediat(&rc->conn);
+    reac_tenue_dec(p);
     free(rc);
 }
 
@@ -824,6 +872,7 @@ static void reac_on_conn(OwlReacteur* r, owl_socket_fd_t fd, short evts, void* u
         p->en_vol--;
         p->servies++;
         tp_deverrouille(&p->m);
+        reac_tenue_dec(p);
         free(rc);
     } else {
         /* Data-plane : dispatch FIFO aux workers. */
@@ -846,12 +895,26 @@ static void reac_on_listener(OwlReacteur* r, owl_socket_fd_t fd, short evts, voi
         int rc = owl_tcp_listener_accepte(p->l, 0, &conn);
         if (rc != OWL_TCPS_OK) break;   /* TIMEOUT (plus rien) ou ERREUR */
 
+        /* Plafond DUR du front : au-dela, REFUSER (fermeture immediate, rien en
+         * vol) plutot que tenir la connexion. Sans ce frein, un flux de
+         * connexions ouvertes sans ligne de requete remplit `pending` jusqu'a
+         * l'epuisement fd/tas (`connexions_max` ne borne que le service). On ferme
+         * vite (drainer le backlog > le laisser s'empiler cote noyau) ; les
+         * connexions legitimes restent acceptees tant qu'on est sous le plafond,
+         * donc ni famine d'accept ni perte de debit (benefice  intact). */
+        tp_verrouille(&p->m);
+        int au_plafond = (p->reac_tenues >= (size_t)p->reac_tenues_max);
+        tp_deverrouille(&p->m);
+        if (au_plafond) { owl_tcp_conn_ferme_immediat(&conn); continue; }
+
         RConn* rcn = (RConn*)calloc(1, sizeof(RConn));
         if (!rcn) { owl_tcp_conn_ferme(&conn); continue; }
         rcn->conn = conn;
         rcn->p    = p;
+        reac_tenue_inc(p);
 
         if (!owl_reacteur_ajoute_fd(r, conn.fd, OWL_REAC_LECTURE, reac_on_conn, rcn)) {
+            reac_tenue_dec(p);
             owl_tcp_conn_ferme(&rcn->conn);
             free(rcn);
             continue;
@@ -874,6 +937,10 @@ static void reac_on_flux(OwlReacteur* r, owl_socket_fd_t fd, short evts, void* u
 static void reac_on_gare(OwlReacteur* r, owl_socket_fd_t fd, short evts, void* user);
 static void reac_on_gare_echeance(OwlReacteur* r, OwlTimerId id, void* user);
 static void reac_gare_finalise(OwlTcpPool* p, ConnGaree* cg);
+
+/* Fermeture immediate (sans drain) sur le thread reacteur (, ).
+ * Declaree dans net_tcp_server.h, definie avec owl_tcp_conn_ferme en fin de
+ * fichier. */
 
 static void reac_flux_actif_retire(OwlTcpPool* p, FluxActif* fa) {
     FluxActif** pp = &p->flux_actifs;
@@ -1056,6 +1123,7 @@ static void reac_reveil_cb(void* user) {
         GareRemis* nx = gr->suiv;
         ConnGaree* cg = (ConnGaree*)calloc(1, sizeof(ConnGaree));
         if (cg) {
+            reac_tenue_inc(p);
             cg->conn = gr->conn;
             cg->ctx  = gr->ctx;
             cg->p    = p;
@@ -1069,19 +1137,21 @@ static void reac_reveil_cb(void* user) {
                 p->garees = cg;
             } else {
                 /* Enregistrement impossible : finaliser (fermer + compter +
-                 * liberer le ctx) plutot que fuir. */
+                 * liberer le ctx) plutot que fuir. Conn jamais garee : sans
+                 * reponse en vol -> fermeture immediate (thread reacteur). */
                 tp_verrouille(&p->m);
                 p->servies++;
                 tp_deverrouille(&p->m);
-                owl_tcp_conn_ferme(&cg->conn);
+                owl_tcp_conn_ferme_immediat(&cg->conn);
                 if (p->gare_detruit) p->gare_detruit(cg->ctx, p->user);
+                reac_tenue_dec(p);
                 free(cg);
             }
         } else {
             tp_verrouille(&p->m);
             p->servies++;
             tp_deverrouille(&p->m);
-            owl_tcp_conn_ferme(&gr->conn);
+            owl_tcp_conn_ferme_immediat(&gr->conn);
             if (p->gare_detruit) p->gare_detruit(gr->ctx, p->user);
         }
         free(gr);
@@ -1137,8 +1207,12 @@ static void reac_gare_finalise(OwlTcpPool* p, ConnGaree* cg) {
     tp_verrouille(&p->m);
     p->servies++;
     tp_deverrouille(&p->m);
-    owl_tcp_conn_ferme(&cg->conn);
+    /* Conn garee idle coupee par le reacteur (echeance / EOF au creux) : la
+     * reponse precedente date de >= l'inactivite, rien en vol. Fermeture
+     * immediate -> le drain bloquant ne gele plus le reacteur. */
+    owl_tcp_conn_ferme_immediat(&cg->conn);
     if (p->gare_detruit) p->gare_detruit(cg->ctx, p->user);
+    reac_tenue_dec(p);
     free(cg);
 }
 
@@ -1188,18 +1262,23 @@ static void reac_on_gare(OwlReacteur* r, owl_socket_fd_t fd, short evts, void* u
 
     RConn* rc = (RConn*)calloc(1, sizeof(RConn));
     if (!rc) {
-        /* Dispatch impossible : finaliser (fermer + compter + liberer ctx). */
+        /* Dispatch impossible : finaliser (fermer + compter + liberer ctx).
+         * Le pair a deja emis la requete suivante (ligne complete peekee) donc
+         * lu la reponse precedente : rien en vol -> fermeture immediate. */
         tp_verrouille(&p->m);
         p->servies++;
         tp_deverrouille(&p->m);
-        owl_tcp_conn_ferme(&cg->conn);
+        owl_tcp_conn_ferme_immediat(&cg->conn);
         if (p->gare_detruit) p->gare_detruit(cg->ctx, p->user);
+        reac_tenue_dec(p);
         free(cg);
         return;
     }
+    reac_tenue_inc(p);            /* nouvelle RConn tenue... */
     rc->conn        = cg->conn;
     rc->p           = p;
     rc->reprise_ctx = cg->ctx;
+    reac_tenue_dec(p);            /* ...en remplacement de la ConnGaree liberee */
     free(cg);
 
     tp_verrouille(&p->m);
@@ -1300,8 +1379,9 @@ static void tp_reacteur_boucle(OwlTcpPool* p) {
         p->garees = cg->suiv;
         if (cg->idle != OWL_TIMER_NUL) owl_reacteur_annule_timer(p->reacteur, cg->idle);
         owl_reacteur_retire_fd(p->reacteur, cg->conn.fd);
-        owl_tcp_conn_ferme(&cg->conn);
+        owl_tcp_conn_ferme_immediat(&cg->conn);   /* garee idle : rien en vol */
         if (p->gare_detruit) p->gare_detruit(cg->ctx, p->user);
+        reac_tenue_dec(p);
         free(cg);
     }
 
@@ -1312,7 +1392,7 @@ static void tp_reacteur_boucle(OwlTcpPool* p) {
     tp_deverrouille(&p->m);
     while (gr) {
         GareRemis* nx = gr->suiv;
-        owl_tcp_conn_ferme(&gr->conn);
+        owl_tcp_conn_ferme_immediat(&gr->conn);   /* garage idle : rien en vol */
         if (p->gare_detruit) p->gare_detruit(gr->ctx, p->user);
         free(gr);
         gr = nx;
@@ -1370,6 +1450,7 @@ static void tp_reac_worker(OwlTcpPool* p) {
             p->en_vol--;
             if (!pris) p->servies++;
             tp_deverrouille(&p->m);
+            reac_tenue_dec(p);
             free(rc);
             continue;
         }
@@ -1424,6 +1505,11 @@ OwlTcpPool* owl_tcp_pool_reacteur_demarre(OwlTcpListener* l,
     if (nw > OWL_TCPS_WORKERS_MAX) nw = OWL_TCPS_WORKERS_MAX;
     int cmax = (cfg && cfg->connexions_max > 0) ? cfg->connexions_max : nw;
     p->connexions_max = cmax;
+    /* Plafond DUR du front : derive de la capacite de service. Au-dela, l'accept
+     * est refuse (cf. reac_on_listener) -> `pending`/dispatch/garees bornes. */
+    p->reac_tenues_max = cmax * OWL_TCPS_REAC_TENUES_FACTEUR;
+    if (p->reac_tenues_max < OWL_TCPS_REAC_TENUES_FACTEUR)
+        p->reac_tenues_max = OWL_TCPS_REAC_TENUES_FACTEUR;
     /* Concurrence data-plane = min(nb_workers, connexions_max) : un worker
      * = une connexion en service, comme le pool historique bornait par
      * `reserves`. Un worker au moins. */
@@ -1545,6 +1631,7 @@ void owl_tcp_pool_arrete(OwlTcpPool* p) {
             p->disp_tete = rc->dnext;
             owl_tcp_conn_ferme(&rc->conn);
             if (rc->reprise_ctx && p->gare_detruit) p->gare_detruit(rc->reprise_ctx, p->user);
+            reac_tenue_dec(p);
             free(rc);
         }
         owl_reacteur_detruit(p->reacteur);
@@ -1571,10 +1658,27 @@ void owl_tcp_pool_arrete(OwlTcpPool* p) {
 size_t owl_tcp_pool_connexions_servies(const OwlTcpPool* p) { return p ? p->servies : 0; }
 size_t owl_tcp_pool_pic_simultanees(const OwlTcpPool* p)    { return p ? p->pic : 0; }
 size_t owl_tcp_pool_pic_reac_tenue(const OwlTcpPool* p)     { return p ? p->reac_pic : 0; }
+size_t owl_tcp_pool_front_tenues(const OwlTcpPool* p)       { return p ? p->reac_tenues : 0; }
+size_t owl_tcp_pool_pic_front_tenues(const OwlTcpPool* p)   { return p ? p->reac_tenues_pic : 0; }
+size_t owl_tcp_pool_front_tenues_max(const OwlTcpPool* p)   { return p ? (size_t)p->reac_tenues_max : 0; }
 size_t owl_tcp_pool_nb_workers(const OwlTcpPool* p)         { return p ? (size_t)p->nb_lances : 0; }
 size_t owl_tcp_pool_handshakes_echoues(const OwlTcpPool* p) { return p ? p->handshakes_echoues : 0; }
 
-void owl_tcp_conn_ferme(OwlTcpConn* c) {
+/* Fermeture d'une connexion.
+ *
+ * `drain` = true : apres shutdown(envoi), absorber les octets en vol du pair
+ * jusqu'a EOF ou echeance (OWL_TCPS_DRAIN_FERMETURE_MS). Sans ca Windows repond
+ * RST et efface du tampon de reception du pair la reponse qu'on VIENT d'ecrire.
+ * Obligatoire sur toute fermeture POST-REPONSE (worker, flux).
+ *
+ * `drain` = false : shutdown + close immediats, sans boucle d'attente. Reserve
+ * aux fermetures ou AUCUNE reponse n'est en vol -- une connexion keep-alive
+ * GAREE idle (reponse precedente emise il y a >= l'inactivite, rien a proteger).
+ * Ces fermetures tournent sur le thread reacteur mono-thread : y drainer
+ * bloquerait le reacteur jusqu'a 500 ms PAR connexion quand le pair idle est
+ * silencieux, et N echeances groupees gelent l'acceptation/le dispatch d'une
+ * requete fraiche pendant N x 500 ms. */
+static void conn_ferme_impl(OwlTcpConn* c, bool drain) {
     if (c->fd == OWL_INVALID_SOCKET) return;
     /* close_notify AVANT le shutdown : l'alerte de fermeture TLS est un
      * enregistrement comme un autre, elle doit partir sur une socket
@@ -1583,8 +1687,6 @@ void owl_tcp_conn_ferme(OwlTcpConn* c) {
         owl_tls_session_ferme(c->tls);
         c->tls = NULL;
     }
-    /* shutdown(envoi) puis drain a echeance : sans ca Windows repond RST
-     * et le client perd la reponse qu'on vient d'ecrire. */
     shutdown(c->fd,
 #ifdef _WIN32
              SD_SEND
@@ -1592,15 +1694,25 @@ void owl_tcp_conn_ferme(OwlTcpConn* c) {
              SHUT_WR
 #endif
     );
-    char poubelle[1024];
-    uint64_t fin = owl_tcp_server_horloge_ms() + OWL_TCPS_DRAIN_FERMETURE_MS;
-    for (;;) {
-        uint64_t maintenant = owl_tcp_server_horloge_ms();
-        if (maintenant >= fin) break;
-        if (srv_attend(c->fd, POLLIN, (int)(fin - maintenant)) != 1) break;
-        int n = recv(c->fd, poubelle, (int)sizeof(poubelle), 0);
-        if (n <= 0) break;   /* EOF : le pair a fini, plus rien en vol */
+    if (drain) {
+        char poubelle[1024];
+        uint64_t fin = owl_tcp_server_horloge_ms() + OWL_TCPS_DRAIN_FERMETURE_MS;
+        for (;;) {
+            uint64_t maintenant = owl_tcp_server_horloge_ms();
+            if (maintenant >= fin) break;
+            if (srv_attend(c->fd, POLLIN, (int)(fin - maintenant)) != 1) break;
+            int n = recv(c->fd, poubelle, (int)sizeof(poubelle), 0);
+            if (n <= 0) break;   /* EOF : le pair a fini, plus rien en vol */
+        }
     }
     OWL_SRV_CLOSE(c->fd);
     c->fd = OWL_INVALID_SOCKET;
 }
+
+void owl_tcp_conn_ferme(OwlTcpConn* c) { conn_ferme_impl(c, true); }
+
+/* Fermeture immediate sans drain (cf. conn_ferme_impl + net_tcp_server.h) :
+ * reservee aux fermetures sur le thread reacteur ou aucune reponse n'est en vol
+ * (connexion garee idle, service control inline coupe) et ou le drain bloquant
+ * gelerait le reacteur. */
+void owl_tcp_conn_ferme_immediat(OwlTcpConn* c) { conn_ferme_impl(c, false); }

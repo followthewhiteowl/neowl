@@ -339,6 +339,93 @@ static void test_reassembler_reset(void) {
 }
 
 /* ================================================================
+ * Reassembler : plafond d'octets total (anti-DoS CWE-770)
+ *
+ * Un serveur qui stream des paquets non-EOM a payload volumineux ferait
+ * croitre r->payload sans borne. Au-dela du plafond -> erreur dure, jamais
+ * complete (pas d'EOM).
+ * ================================================================ */
+
+static void test_reassembler_cap_total_bytes(void) {
+    OwlTdsPacketReassembler r;
+    owl_tds_packet_reassembler_init(&r);
+    r.max_total_payload = 100;   /* petit plafond pour un test rapide */
+
+    /* Paquets non-EOM de 40 octets de payload. Au 3e, total 120 > 100. */
+    uint8_t pkt[TDS_HEADER_SIZE + 40];
+    owl_tds_packet_write_header(pkt, TDS_PKT_TABULAR_RESULT,
+                                  TDS_STATUS_NORMAL, TDS_HEADER_SIZE + 40, 0);
+    memset(pkt + TDS_HEADER_SIZE, 0xAB, 40);
+
+    CHECK(owl_tds_packet_reassembler_push(&r, pkt, sizeof(pkt)),  "p1 OK (40 <= 100)");
+    CHECK(owl_tds_packet_reassembler_push(&r, pkt, sizeof(pkt)),  "p2 OK (80 <= 100)");
+    CHECK(!owl_tds_packet_reassembler_push(&r, pkt, sizeof(pkt)), "p3 rejected (120 > 100)");
+    CHECK(!r.complete,                                             "jamais complete (plafond, pas d'EOM)");
+    CHECK(r.error[0] != '\0',                                      "error message set sur plafond octets");
+
+    owl_tds_packet_reassembler_free(&r);
+}
+
+/* ================================================================
+ * Reassembler : plafond du nombre de paquets (anti-boucle infinie)
+ *
+ * Paquets non-EOM a payload NUL : zero octet accumule, donc le plafond
+ * d'octets ne les attrape jamais. Seul le plafond de paquets borne la
+ * boucle de reception et evite le while(!complete) infini.
+ * ================================================================ */
+
+static void test_reassembler_cap_packet_count(void) {
+    OwlTdsPacketReassembler r;
+    owl_tds_packet_reassembler_init(&r);
+    r.max_packets = 5;   /* petit plafond */
+
+    uint8_t pkt[TDS_HEADER_SIZE];
+    owl_tds_packet_write_header(pkt, TDS_PKT_TABULAR_RESULT,
+                                  TDS_STATUS_NORMAL, TDS_HEADER_SIZE, 0);
+
+    bool got_hard_error = false;
+    for (int i = 0; i < 1000; ++i) {
+        if (!owl_tds_packet_reassembler_push(&r, pkt, sizeof(pkt))) {
+            got_hard_error = true;
+            break;
+        }
+    }
+    CHECK(got_hard_error,       "flux de paquets vides non-EOM coupe au plafond (pas de boucle infinie)");
+    CHECK(!r.complete,          "jamais complete (aucun EOM)");
+    CHECK(r.error[0] != '\0',   "error message set sur plafond paquets");
+    CHECK(r.payload.length == 0, "aucun octet accumule (payloads nuls)");
+
+    owl_tds_packet_reassembler_free(&r);
+}
+
+/* ================================================================
+ * Reassembler : temoin legitime sous les plafonds -> OK
+ * ================================================================ */
+
+static void test_reassembler_legit_under_cap(void) {
+    OwlTdsPacketReassembler r;
+    owl_tds_packet_reassembler_init(&r);
+    r.max_total_payload = 1000;
+    r.max_packets       = 100;
+
+    /* 5 paquets de 10 octets, dernier avec EOM : message legitime. */
+    uint8_t p[TDS_HEADER_SIZE + 10];
+    for (int i = 0; i < 5; ++i) {
+        bool last = (i == 4);
+        owl_tds_packet_write_header(p, TDS_PKT_TABULAR_RESULT,
+                                      last ? TDS_STATUS_EOM : TDS_STATUS_NORMAL,
+                                      TDS_HEADER_SIZE + 10, (uint8_t)i);
+        memset(p + TDS_HEADER_SIZE, (uint8_t)('A' + i), 10);
+        CHECK(owl_tds_packet_reassembler_push(&r, p, sizeof(p)), "push legit");
+    }
+    CHECK(r.complete,                "message legit complete (EOM final)");
+    CHECK(r.payload.length == 50,    "50 octets reassembles");
+    CHECK(r.error[0] == '\0',        "aucune erreur sur flux legitime");
+
+    owl_tds_packet_reassembler_free(&r);
+}
+
+/* ================================================================
  * Round-trip : sender -> reassembler
  * ================================================================ */
 
@@ -396,6 +483,9 @@ int sql_mssql_packet_self_test_run(void) {
     test_reassembler_type_mismatch();
     test_reassembler_truncated();
     test_reassembler_reset();
+    test_reassembler_cap_total_bytes();
+    test_reassembler_cap_packet_count();
+    test_reassembler_legit_under_cap();
     test_sender_reassembler_roundtrip();
 
     printf("sql_mssql_packet self-test: %d pass, %d fail\n", g_pass, g_fail);

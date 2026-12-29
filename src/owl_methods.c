@@ -194,6 +194,8 @@ int method_receiver_type(Value receiver) {
                 return METHOD_TYPE_UI_ZONE_REPETEE;
             if ((OwlControlKind)uic->kind == OWL_CONTROL_TABLE)
                 return METHOD_TYPE_UI_TABLE;
+            if ((OwlControlKind)uic->kind == OWL_CONTROL_PLANNING)
+                return METHOD_TYPE_UI_PLANNING;
             return -1;
         }
         /*  — dispatch methode sur les proxies / instances de sous-controle.
@@ -211,6 +213,7 @@ int method_receiver_type(Value receiver) {
                 case OWL_CONTROL_INTERRUPTEUR: return METHOD_TYPE_UI_INTERRUPTEUR;
                 case OWL_CONTROL_ZONE_REPETEE: return METHOD_TYPE_UI_ZONE_REPETEE;
                 case OWL_CONTROL_TABLE:        return METHOD_TYPE_UI_TABLE;
+                case OWL_CONTROL_PLANNING:     return METHOD_TYPE_UI_PLANNING;
                 default: return -1;
             }
         }
@@ -224,6 +227,7 @@ int method_receiver_type(Value receiver) {
                 case OWL_CONTROL_INTERRUPTEUR: return METHOD_TYPE_UI_INTERRUPTEUR;
                 case OWL_CONTROL_ZONE_REPETEE: return METHOD_TYPE_UI_ZONE_REPETEE;
                 case OWL_CONTROL_TABLE:        return METHOD_TYPE_UI_TABLE;
+                case OWL_CONTROL_PLANNING:     return METHOD_TYPE_UI_PLANNING;
                 default: return -1;
             }
         }
@@ -262,6 +266,7 @@ static const MethodReceiverInfo METHOD_RECEIVER_INFO[METHOD_TYPE_COUNT] = {
     [METHOD_TYPE_UI_INTERRUPTEUR]   = {"ChampInterrupteur", NULL},
     [METHOD_TYPE_UI_ZONE_REPETEE]   = {"ChampZoneRepetee",  NULL},
     [METHOD_TYPE_UI_TABLE]          = {"ChampTable",        NULL},
+    [METHOD_TYPE_UI_PLANNING]       = {"ChampPlanning",     NULL},
     [METHOD_TYPE_SQL_CONNEXION]     = {"sqlConnexion",      "sqlconnection"},
     [METHOD_TYPE_UUID]              = {"UUID",              NULL},
     [METHOD_TYPE_ZIP_ARCHIVE]       = {"zipArchive",        NULL},

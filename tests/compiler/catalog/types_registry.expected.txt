@@ -52,6 +52,7 @@ Répétition
 Style
 Timer
 Trait
+TélémétrieParamètres
 UUID
 UploadedFile
 amqpConnection
@@ -76,6 +77,7 @@ natsMessage
 organizerStyle
 pdfParametre
 pdfParamètre
+schedulerStyle
 sqlConnection
 sqlConnexion
 sqlQuery
@@ -190,10 +192,21 @@ styleOuterFrameStates
 stylePane
 stylePaneBase
 stylePaneStates
+stylePlanning
+stylePlanningApercu
+stylePlanningCarte
+stylePlanningCarteEtat
+stylePlanningEntete
+stylePlanningGrille
 stylePuce
 styleQuadrillage
 styleRadioMark
 styleSaisie
+styleSchedulerCard
+styleSchedulerCardState
+styleSchedulerGrid
+styleSchedulerHeader
+styleSchedulerPreview
 styleSelecteur
 styleSelector
 styleShadow

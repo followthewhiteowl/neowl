@@ -1,0 +1,97 @@
+// @sujet : PlanningMoisHitId, SchedulerMonthHitId
+// @résumé : en vue MOIS, le hit-test retrouve, à partir d'une position, l'identité
+// du rendez-vous dont le bloc couvre ce point — inverse de l'empilement rendu par
+// la vue mois (cellule ressource × jour, blocs empilés dans l'ordre du store).
+// C'est l'oracle de la sélection au clic en vue mois : le clic désigne un bloc,
+// donc un rendez-vous, par cette identité.
+//
+// Mesuré via __DebugPlanningMoisHitId(planning, xPm, yPm) -> identité (chaîne) du
+// rendez-vous couvrant la position, dans le MÊME repère pour-mille que les autres
+// crochets Planning (x = pour-mille de la largeur de la grille jours, y =
+// pour-mille de la hauteur de la grille ressources). "" hors de tout bloc.
+//
+// Ressource DSL : FEN_PlanningMoisHit.owl (voisine). Décembre 2026 = 31 colonnes
+// (jours). Le 15 porte deux rendez-vous empilés (rdv-1 puis rdv-2), le 5 un seul
+// (rdv-3). Colonne du jour J = (J-1)/31 ; centre pour-mille ≈ (J-0,5)*1000/31.
+//   jour 15 -> colonne 14 -> xPm ≈ 467
+//   jour  5 -> colonne  4 -> xPm ≈ 145
+//   jour 20 -> colonne 19 -> xPm ≈ 629 (aucun rendez-vous)
+//
+// Note : TestModeHeadless(Faux) est requis pour monter le widget réel (hors
+// écran). En headless pur le widget est NULL et le hit-test ne mesure rien.
+
+TestModeHeadless(Faux)
+
+
+PROCEDURE PUBLIQUE scenario_moisHit_premier_bloc_retrouve_le_rendezVous()
+	OuvreSoeur(FEN_PlanningMoisHit)
+	Temporise(50)
+
+	PlanningChangeMode(PLN_MoisHit, plnModeMois)
+	PlanningPosition(PLN_MoisHit, ChaîneVersDate("20261215"))
+
+	// Haut de la cellule du 15 (premier bloc empilé) -> premier rendez-vous ajouté.
+	dbgVérifieEgalité(__DebugPlanningMoisHitId(PLN_MoisHit, 467, 25), "rdv-1",
+	"le premier bloc empilé de la cellule du 15 désigne le rendez-vous rdv-1")
+
+	// Deuxième bloc de la même cellule -> deuxième rendez-vous ajouté.
+	dbgVérifieEgalité(__DebugPlanningMoisHitId(PLN_MoisHit, 467, 71), "rdv-2",
+	"le deuxième bloc empilé de la cellule du 15 désigne le rendez-vous rdv-2")
+
+	Ferme(FEN_PlanningMoisHit)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_moisHit_autre_colonne_retrouve_son_rendezVous()
+	OuvreSoeur(FEN_PlanningMoisHit)
+	Temporise(50)
+
+	PlanningChangeMode(PLN_MoisHit, plnModeMois)
+	PlanningPosition(PLN_MoisHit, ChaîneVersDate("20261215"))
+
+	// La colonne du 5 (autre jour) porte son propre rendez-vous (rdv-3), pas celui
+	// du 15 : le hit-test distingue bien les colonnes-jours.
+	dbgVérifieEgalité(__DebugPlanningMoisHitId(PLN_MoisHit, 145, 25), "rdv-3",
+	"le premier bloc de la cellule du 5 désigne le rendez-vous rdv-3 (pas rdv-1)")
+
+	Ferme(FEN_PlanningMoisHit)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Une colonne-jour sans rendez-vous ne couvre aucun bloc : identité vide.
+PROCEDURE PRIVÉE scenario_edge_moisHit_colonne_vide_identite_vide()
+	OuvreSoeur(FEN_PlanningMoisHit)
+	Temporise(50)
+
+	PlanningChangeMode(PLN_MoisHit, plnModeMois)
+	PlanningPosition(PLN_MoisHit, ChaîneVersDate("20261215"))
+
+	dbgVérifieEgalité(__DebugPlanningMoisHitId(PLN_MoisHit, 629, 25), "",
+	"une colonne-jour sans rendez-vous ne désigne aucun bloc : identité vide")
+
+	Ferme(FEN_PlanningMoisHit)
+FIN
+
+
+// Sous la pile de blocs d'une cellule (zone vide sous le dernier bloc rendu) :
+// identité vide, aucun bloc n'y est peint.
+PROCEDURE PRIVÉE scenario_edge_moisHit_sous_la_pile_identite_vide()
+	OuvreSoeur(FEN_PlanningMoisHit)
+	Temporise(50)
+
+	PlanningChangeMode(PLN_MoisHit, plnModeMois)
+	PlanningPosition(PLN_MoisHit, ChaîneVersDate("20261215"))
+
+	// Colonne du 5 (un seul bloc en haut), point très bas dans la cellule.
+	dbgVérifieEgalité(__DebugPlanningMoisHitId(PLN_MoisHit, 145, 600), "",
+	"sous l'unique bloc de la cellule du 5, l'espace vide ne désigne aucun rendez-vous")
+
+	Ferme(FEN_PlanningMoisHit)
+FIN
+
+dbgBilanTest()

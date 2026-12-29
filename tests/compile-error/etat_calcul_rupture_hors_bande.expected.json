@@ -1,0 +1,1 @@
+{"errors":[{"line":35,"column":31,"message":"iCalcul(calcSommeRupture, ...) doit être appelé depuis une bande DébutDeRupture ou FinDeRupture ; trouvé dans FinDeDocument."}],"warnings":[]}

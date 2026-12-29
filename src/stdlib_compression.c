@@ -37,6 +37,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <limits.h>
 
 #include "miniz.h"
 #include <time.h>
@@ -407,6 +408,89 @@ static Value fn_compresse(int argCount, Value* args) {
 }
 
 /* ================================================================
+ * Garde anti-« bombe de décompression » (CWE-409).
+ *
+ * tinfl_decompress_mem_to_heap() double sa capacité de sortie sans
+ * aucune borne : un blob minuscule mais extrêmement compressible peut
+ * faire gonfler l'allocation à plusieurs Go (OOM / DoS). owl_inflate_borne
+ * fait le même inflate streaming mais plafonne la capacité à une limite
+ * effective — au-delà, échec propre (NULL), jamais d'allocation non bornée.
+ *
+ * Divergence canon assumée : le modèle de référence n'impose aucun plafond de
+ * décompression. C'est une garde de sécurité pure, propre à OWL.
+ *
+ * Pas de garde ratio : les contenus légitimes très répétitifs (logs,
+ * textes dupliqués) atteignent couramment des ratios > 1000:1 ; un garde
+ * ratio rejetterait ces cas légitimes. Seul le plafond absolu est appliqué.
+ * ================================================================ */
+
+/* 1 Gio : généreux pour toute archive in-memory légitime, mais ferme la
+ * porte aux bombes multi-Go. */
+#define OWL_INFLATE_DEFAULT_MAX_OUT ((size_t)1024 * 1024 * 1024)
+
+static size_t g_inflate_max_out = OWL_INFLATE_DEFAULT_MAX_OUT;
+
+/* Seam de test : 0 restaure le plafond généreux de prod, >0 pose un
+ * plafond bas déterministe (VM mono-thread en test, global process-wide). */
+void owl_decompression_limite_test(size_t max_octets) {
+    g_inflate_max_out = (max_octets == 0) ? OWL_INFLATE_DEFAULT_MAX_OUT : max_octets;
+}
+
+/* Inflate streaming borné. Retourne 1 si succès (*out = bloc malloc'd à
+ * free par l'appelant, *outLen rempli), 0 sinon (dépassement plafond,
+ * corruption, OOM) avec *out = NULL. Modelé sur tinfl_decompress_mem_to_heap
+ * mais la capacité ne dépasse jamais la limite effective. */
+int owl_inflate_borne(const void* src, size_t srcLen, int flags,
+                      void** out, size_t* outLen) {
+    *out = NULL;
+    *outLen = 0;
+    size_t maxOut = g_inflate_max_out;
+
+    tinfl_decompressor decomp;
+    tinfl_init(&decomp);
+
+    void* pBuf = NULL;
+    size_t src_ofs = 0, out_len = 0, capacity = 0;
+
+    for (;;) {
+        size_t src_size = srcLen - src_ofs;
+        size_t dst_size = capacity - out_len;
+        tinfl_status status = tinfl_decompress(
+            &decomp, (const mz_uint8*)src + src_ofs, &src_size,
+            (mz_uint8*)pBuf, pBuf ? (mz_uint8*)pBuf + out_len : NULL, &dst_size,
+            (flags & ~TINFL_FLAG_HAS_MORE_INPUT) | TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF);
+
+        if (status < 0 || status == TINFL_STATUS_NEEDS_MORE_INPUT) {
+            free(pBuf);
+            return 0;
+        }
+        src_ofs += src_size;
+        out_len += dst_size;
+        if (status == TINFL_STATUS_DONE) break;
+
+        /* Besoin de plus de place : grandir sans jamais franchir le plafond. */
+        size_t new_cap = capacity ? capacity * 2 : 128;
+        if (new_cap > maxOut) new_cap = maxOut;
+        if (new_cap <= capacity) {
+            /* Impossible de grandir sans dépasser le plafond -> bombe. */
+            free(pBuf);
+            return 0;
+        }
+        void* pNew = realloc(pBuf, new_cap);
+        if (!pNew) {
+            free(pBuf);
+            return 0;
+        }
+        pBuf = pNew;
+        capacity = new_cap;
+    }
+
+    *out = pBuf;
+    *outLen = out_len;
+    return 1;
+}
+
+/* ================================================================
  * Décompresse(bufferCompressé [, type])
  * ================================================================ */
 
@@ -472,24 +556,33 @@ static Value fn_decompresse(int argCount, Value* args) {
         }
     }
 
-    /* Décompression raw deflate vers heap. */
+    /* Décompression raw deflate vers heap (bornée anti-bombe). */
     size_t outLen = 0;
-    void* heapOut = tinfl_decompress_mem_to_heap(deflStart, (size_t)deflLen,
-                                                  &outLen, 0 /* raw deflate */);
-    if (heapOut == NULL) {
+    void* heapOut = NULL;
+    int ok = owl_inflate_borne(deflStart, (size_t)deflLen, 0 /* raw deflate */,
+                               &heapOut, &outLen);
+    if (!ok) {
         /* Fallback : si type=auto et pas gzip, peut-être que l'entrée a
          * un header zlib (0x78 0x9C / 0x78 0xDA / 0x78 0x01). Réessayons
          * avec TINFL_FLAG_PARSE_ZLIB_HEADER. */
         if (type == -1 || type == COMP_LZW || type == COMP_CHAINE_COURTE) {
-            heapOut = tinfl_decompress_mem_to_heap(src, (size_t)srcLen, &outLen,
-                                                    TINFL_FLAG_PARSE_ZLIB_HEADER);
+            ok = owl_inflate_borne(src, (size_t)srcLen, TINFL_FLAG_PARSE_ZLIB_HEADER,
+                                   &heapOut, &outLen);
         }
-        if (heapOut == NULL) {
+        if (!ok) {
             owl_emit_native_error(E_NATIVE_COMPRESSION_CORRUPT_DATA, "Décompresse",
                                   "native", "Décompresse",
                                   NULL);
             return NIL_VAL;
         }
+    }
+
+    /* Contrat : décompresser une sortie vide rend Null (pas un buffer de
+     * taille 0). free(NULL) est sûr, peu importe la voie d'inflate. */
+    if (outLen == 0) {
+        free(heapOut);
+        owl_clear_error();
+        return NIL_VAL;
     }
 
     ObjBuffer* out = obj_new_buffer(heapOut, (int)outLen);
@@ -713,6 +806,13 @@ static int tar_parse_all(TarState* t) {
          * through; we still try to parse them). */
         uint64_t size = tar_read_octal((char*)hdr + 124, 12);
         i += 512;
+        /* Le champ size du header est attaquant-contrôlé : une entrée qui
+         * prétend plus de données que l'archive n'en contient réellement est
+         * corrompue/hostile. On compare sans addition (dataLen - i, jamais
+         * i + size) pour éviter tout débordement uint64. Ici offset == i et
+         * i <= dataLen par la condition de boucle, donc dataLen - i est sûr.
+         * On arrête le parsing net plutôt que de tronquer silencieusement. */
+        if (size > (uint64_t)(t->dataLen - i)) break;
         if (t->entryCount >= cap) {
             cap = cap ? cap * 2 : 16;
             t->entries = (TarEntry*)realloc(t->entries, cap * sizeof(TarEntry));
@@ -817,10 +917,10 @@ static int tar_open_reader(ObjZipArchive* z) {
         int deflLen = (int)sz - hdr - 8;
         if (deflLen < 0) { free(raw); free(t); return -1; }
         size_t outLen = 0;
-        void* plain = tinfl_decompress_mem_to_heap(raw + hdr, (size_t)deflLen,
-                                                     &outLen, 0);
+        void* plain = NULL;
+        int ok = owl_inflate_borne(raw + hdr, (size_t)deflLen, 0, &plain, &outLen);
         free(raw);
-        if (!plain) { free(t); return -1; }
+        if (!ok) { free(t); return -1; }
         t->data = (unsigned char*)plain;
         t->dataLen = outLen;
     } else {
@@ -1481,8 +1581,28 @@ static Value fn_zip_extrait_fichier(int argCount, Value* args) {
                                       NULL);
                 return NIL_VAL;
             }
+        } else {
+            /* Même garde que la branche ZIP sœur : sans ce rejet, idx reste
+             * à -1 et &t->entries[-1] est lu hors tableau. */
+            owl_emit_native_error(E_NATIVE_ARG_TYPE_MISMATCH, "zipExtraitFichier",
+                                  "native", "zipExtraitFichier",
+                                  "arg", "indexOuNom",
+                                  "expected", "entier ou chaîne",
+                                  "actual", "autre type",
+                                  NULL);
+            return NIL_VAL;
         }
         TarEntry* e = &t->entries[idx];
+        /* e->size est borné à dataLen par tar_parse_all, mais obj_new_buffer
+         * prend un int : une entrée > INT_MAX passerait en longueur négative
+         * (buffer vide muet). On rejette proprement au lieu de tronquer. */
+        if (e->size > (uint64_t)INT_MAX) {
+            owl_emit_native_error(E_NATIVE_ZIP_CORRUPT_ARCHIVE, "zipExtraitFichier",
+                                  "native", "zipExtraitFichier",
+                                  "detail", "entrée trop volumineuse",
+                                  NULL);
+            return NIL_VAL;
+        }
         if (toMem) {
             ObjBuffer* b = obj_new_buffer(t->data + e->offset, (int)e->size);
             owl_clear_error();
@@ -1601,6 +1721,24 @@ static Value fn_zip_extrait_fichier(int argCount, Value* args) {
             free(pt);
             owl_clear_error();
             return BOOL_VAL(true);
+        }
+    }
+
+    /* Garde anti-« bombe de décompression » (CWE-409), 5e site — même racine
+     * que les 4 sites tinfl nus déjà bornés. miniz alloue (heap) ou écrit
+     * (fichier) sur la base de la taille décompressée déclarée de l'entrée
+     * (m_uncomp_size), contrôlée par l'attaquant via l'entête ZIP. Un pré-check
+     * contre le plafond effectif partagé (g_inflate_max_out, même seam de test
+     * __DecompressionLimiteTest) tue la grosse allocation AVANT extraction. */
+    {
+        mz_zip_archive_file_stat cap_st;
+        if (mz_zip_reader_file_stat(ar, (mz_uint)idx, &cap_st) &&
+            (size_t)cap_st.m_uncomp_size > g_inflate_max_out) {
+            owl_emit_native_error(E_NATIVE_ZIP_CORRUPT_ARCHIVE, "zipExtraitFichier",
+                                  "native", "zipExtraitFichier",
+                                  "detail", "taille décompressée au-delà du plafond autorisé",
+                                  NULL);
+            return NIL_VAL;
         }
     }
 
@@ -1804,6 +1942,92 @@ static Value fn_ae2_decrypt(int argCount, Value* args) {
     return OBJ_VAL(b);
 }
 
+/* Seam de test exposé à OWL : pose/restaure le plafond d'inflate borné.
+ * nOctets == 0 -> plafond généreux de prod. Réservé aux tests du cap
+ * anti-bombe (plafond prod infranchissable par un blob de test cheap). */
+static Value fn_decompression_limite_test(int argCount, Value* args) {
+    OWL_REQUIRE_ARG("__DecompressionLimiteTest", "nOctets", 0, IS_INTEGER(args[0]),
+                    "entier", NIL_VAL);
+    (void)argCount;
+    long long n = AS_INTEGER(args[0]);
+    owl_decompression_limite_test(n > 0 ? (size_t)n : 0);
+    owl_clear_error();
+    return BOOL_VAL(true);
+}
+
+/* ================================================================
+ * Garde anti-« zip-slip » (path traversal à l'extraction).
+ *
+ * Le nom d'entrée d'une archive est contrôlé par l'auteur de l'archive,
+ * pas par l'appelant. Concaténé verbatim à destDir, une entrée du type
+ * "../../x" ou "C:\x" écrit hors du dossier de destination. On résout
+ * donc le nom lexicalement en chemin RELATIF à séparateur '/' avant toute
+ * écriture, et on refuse l'entrée si :
+ *   - elle est absolue : '/' ou '\' en tête, lettre de lecteur "C:", UNC "\\" ;
+ *   - un composant ".." remonterait au-dessus de la racine d'extraction.
+ * La résolution lexicale (plutôt que realpath) est portable Windows/POSIX,
+ * ne dépend pas de l'existence du chemin ni des symlinks, et garantit par
+ * construction que le résultat reste confiné sous destDir (chemin relatif
+ * sans remontée). destDir est un chemin de confiance fourni par l'appelant.
+ *
+ * Retourne true et remplit out (relatif, confiné) si l'entrée est sûre ;
+ * false si l'entrée doit être ignorée. Un séparateur final est préservé
+ * pour que la détection d'entrée-répertoire côté appelant reste valable.
+ * ================================================================ */
+
+static bool zip_sanitize_entry_name(const char* name, char* out, size_t outSize) {
+    if (!name || !*name) return false;
+    /* Chemin absolu POSIX / séparateur en tête, ou UNC "\\". */
+    if (name[0] == '/' || name[0] == '\\') return false;
+    /* Lettre de lecteur Windows "C:...". */
+    if (name[1] == ':') return false;
+
+    bool trailingSep = false;
+    {
+        size_t nl = strlen(name);
+        if (nl > 0 && (name[nl - 1] == '/' || name[nl - 1] == '\\')) trailingSep = true;
+    }
+
+    char tmp[1024];
+    size_t ti = 0;
+    const char* p = name;
+    while (*p) {
+        const char* start = p;
+        while (*p && *p != '/' && *p != '\\') p++;
+        size_t compLen = (size_t)(p - start);
+        /* Composant vide (séparateur double) ou "." : ignoré. */
+        if (compLen == 0 || (compLen == 1 && start[0] == '.')) {
+            if (*p) p++;
+            continue;
+        }
+        if (compLen == 2 && start[0] == '.' && start[1] == '.') {
+            /* Remontée : échoue si on sort de la racine d'extraction. */
+            if (ti == 0) return false;
+            while (ti > 0 && tmp[ti - 1] != '/') ti--; /* retire le composant */
+            if (ti > 0) ti--;                          /* retire le '/' */
+            if (*p) p++;
+            continue;
+        }
+        if (ti > 0) {
+            if (ti + 1 >= sizeof(tmp)) return false;
+            tmp[ti++] = '/';
+        }
+        if (ti + compLen >= sizeof(tmp)) return false;
+        memcpy(tmp + ti, start, compLen);
+        ti += compLen;
+        if (*p) p++;
+    }
+    if (ti == 0) return false; /* rien d'extractible (nom vide / "." / "./") */
+    if (trailingSep) {
+        if (ti + 1 >= sizeof(tmp)) return false;
+        tmp[ti++] = '/';
+    }
+    if (ti + 1 > outSize) return false;
+    memcpy(out, tmp, ti);
+    out[ti] = '\0';
+    return true;
+}
+
 /* ================================================================
  * zipExtraitTout(archive [, destination]) -> entier (code d'erreur)
  *   destination : répertoire disque. Par défaut = répertoire courant.
@@ -1856,7 +2080,10 @@ static Value fn_zip_extrait_tout(int argCount, Value* args) {
             TarEntry* e = &t->entries[i];
             int pct = total > 0 ? (int)((int64_t)(i + 1) * 100 / total) : 100;
             if (progress_call(progressCb, e->name, pct, 0)) { rc = -1; break; }
-            snprintf(path, sizeof(path), "%s/%s", destDir, e->name);
+            char safeName[1024];
+            /* Zip-slip : neutralise les entrées qui s'échapperaient de destDir. */
+            if (!zip_sanitize_entry_name(e->name, safeName, sizeof(safeName))) continue;
+            snprintf(path, sizeof(path), "%s/%s", destDir, safeName);
             for (char* p = path + strlen(destDir) + 1; *p; p++) {
                 if (*p == '/' || *p == '\\') {
                     char sep = *p; *p = '\0';
@@ -1879,7 +2106,10 @@ static Value fn_zip_extrait_tout(int argCount, Value* args) {
             if (mz_zip_reader_get_filename(ar, i, name, sizeof(name)) == 0) continue;
             int pct = n > 0 ? (int)((int64_t)(i + 1) * 100 / n) : 100;
             if (progress_call(progressCb, name, pct, 0)) { rc = -1; break; }
-            snprintf(path, sizeof(path), "%s/%s", destDir, name);
+            char safeName[1024];
+            /* Zip-slip : neutralise les entrées qui s'échapperaient de destDir. */
+            if (!zip_sanitize_entry_name(name, safeName, sizeof(safeName))) continue;
+            snprintf(path, sizeof(path), "%s/%s", destDir, safeName);
             for (char* p = path + strlen(destDir) + 1; *p; p++) {
                 if (*p == '/' || *p == '\\') {
                     char sep = *p; *p = '\0';
@@ -2289,6 +2519,8 @@ static const OwlParam p_adddir6[]     = { {"archive", "zipArchive", "Archive"},
 static const OwlParam p_ae2[]         = { {"donn\xc3\xa9""es", "buffer|cha\xc3\xaene", "Données"},
                                            {"motDePasse", "cha\xc3\xaene", "Mot de passe UTF-8"},
                                            {NULL,NULL,NULL} };
+static const OwlParam p_declimit[]    = { {"nOctets", "entier", "Plafond d'inflate (0 = défaut)"},
+                                           {NULL,NULL,NULL} };
 
 static const OwlSignature sig_cree[]     = { {1, p_path_f1, "zipArchive", "Archive ouverte en écriture"},
                                               {2, p_path_f,  "zipArchive", "Archive ouverte en écriture"}, {0} };
@@ -2324,6 +2556,7 @@ static const OwlSignature sig_adddir[]   = { {2, p_adddir2, "bool\xc3\xa9""en", 
                                               {5, p_adddir5, "bool\xc3\xa9""en", "Vrai si ajouté"},
                                               {6, p_adddir6, "bool\xc3\xa9""en", "Vrai si ajouté"}, {0} };
 static const OwlSignature sig_ae2[]      = { {2,  p_ae2,        "buffer", "Résultat"}, {0} };
+static const OwlSignature sig_declimit[]  = { {1,  p_declimit,   "bool\xc3\xa9""en", "Vrai"}, {0} };
 
 /* methodBindings — re-exposition des opérations zipXxx en méthodes sur le
  * receveur zipArchive (formes courtes, calquées sur sqlConnexion). Même impl,
@@ -2424,6 +2657,12 @@ static const OwlNativeDef ARCHIVE_DEFS[] = {
       .descFR="Dechiffre un buffer WinZip AES-2 (API interne).",
       .descEN="Decrypt a WinZip AES-2 buffer (internal API).",
       .signatures=sig_ae2, .impl=fn_ae2_decrypt },
+    { .canonical="__DecompressionLimiteTest", .canonicalAscii="__DecompressionLimiteTest",
+      .nameEN="__DecompressionLimiteTest",
+      .category="Compression", .flags=OWL_NAT_INTERNAL,
+      .descFR="Pose le plafond d'inflate pour les tests anti-bombe (API interne).",
+      .descEN="Set the inflate cap for decompression-bomb tests (internal API).",
+      .signatures=sig_declimit, .impl=fn_decompression_limite_test },
 };
 
 void stdlib_compression_init(void) {

@@ -77,6 +77,35 @@ int owl_fullpath(char* out, const char* in, size_t outSize);
  * (le caller gère via fork/exec). */
 bool owl_shellexecute(const char* verb, const char* file, const char* params);
 
+/* Crée un fichier temporaire sécurisé : TEMPDIR/<prefixe>_<aléatoire>.<ext>
+ * (TEMPDIR = %TEMP%/%TMP% sinon /tmp). Le suffixe vient d'un CSPRNG OS (128
+ * bits) : imprévisible, PAS un dérivé devinable (pid, pointeur, compteur). La
+ * création est ATOMIQUE EXCLUSIVE — POSIX open(O_CREAT|O_EXCL|O_NOFOLLOW, 0600),
+ * Windows CreateFileW(CREATE_NEW) : échoue si la cible existe déjà et, sous
+ * POSIX, refuse de suivre un symlink pré-planté. Nom imprévisible + réservation
+ * atomique = course symlink TOCTOU cassée sur /tmp partagé (CWE-377).
+ *
+ * Le fichier est créé VIDE puis le descripteur interne fermé avant le retour :
+ * le caller réécrit PAR CHEMIN (reopen). C'est l'imprévisibilité du nom qui
+ * protège ce reopen, pas un fd conservé. Écrit le chemin dans out_chemin
+ * (respecte cap). Renvoie true en cas de succès, false sinon (cap trop petit,
+ * épuisement des tentatives, erreur I/O). */
+bool owl_fichier_temp_cree(const char* prefixe, const char* ext,
+                           char* out_chemin, size_t cap);
+
+/* Variante NOM-SEUL : génère <dir>/<prefixe>_<aléatoire>.<ext> mais NE CRÉE
+ * PAS le fichier. Même source d'entropie que owl_fichier_temp_cree (CSPRNG OS,
+ * 128 bits) : nom imprévisible, pas un dérivé devinable (pid, time, compteur).
+ * `dir` NULL/vide -> répertoire temp résolu (%TEMP%/%TMP%/$TMPDIR sinon /tmp) ;
+ * sinon le dossier fourni (séparateur final retiré). Destiné aux contrats qui
+ * exigent un chemin sans création (fFichierTemp) : l'imprévisibilité du nom
+ * casse la course symlink TOCTOU sur temp partagé (CWE-377) alors même que le
+ * fichier n'est pas réservé d'avance. Écrit le chemin dans out_chemin (respecte
+ * cap). Renvoie true en cas de succès, false sinon (cap trop petit, échec
+ * CSPRNG). */
+bool owl_fichier_temp_nom(const char* dir, const char* prefixe, const char* ext,
+                          char* out_chemin, size_t cap);
+
 #if defined(_WIN32)
   #ifndef FILE_ATTRIBUTE_HIDDEN
     #define FILE_ATTRIBUTE_HIDDEN 0x00000002

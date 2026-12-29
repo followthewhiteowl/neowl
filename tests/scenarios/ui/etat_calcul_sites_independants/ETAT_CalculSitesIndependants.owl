@@ -1,0 +1,75 @@
+// Etat voisin — ressource pour test_etat_calcul_sites_independants.owl.
+// Deux ruptures imbriquées (Région > Ville) appellent chacune
+// iCalcul(calcSommeRupture, LIG_Montant) — même constante d'énumération,
+// même champ référencé — depuis leur propre bande FinDeRupture. Vérifie
+// que l'accumulateur est propre à chaque SITE D'APPEL (pas à la paire
+// type+champ) : les deux sommes évoluent indépendamment, sans effet de
+// bord de l'une sur l'autre.
+
+ETAT_CalculSitesIndependants est un État
+	PROPRIETES
+		Format      = formatA4
+		Orientation = orientPortrait
+	FIN
+
+	sRegionPrec     est une chaîne = ""
+	sRegionCourante est une chaîne = ""
+	sVillePrec      est une chaîne = ""
+	sVilleCourante  est une chaîne = ""
+	rMontantLigne   est un réel    = 0
+
+	debRegion est un DébutDeRupture "Région"
+		PROCEDURE ValeurDeRupture() : booléen
+			RENVOYER sRegionCourante <> sRegionPrec
+		FIN
+		sRegionPrec = sRegionCourante
+	FIN
+
+	debVille est un DébutDeRupture "Ville"
+		PROCEDURE ValeurDeRupture() : booléen
+			RENVOYER sVilleCourante <> sVillePrec
+		FIN
+		sVillePrec = sVilleCourante
+	FIN
+
+	ligne est un Corps
+		LIG_Montant est un Champ Libellé
+			PROPRIETES
+				X       = 0
+				Y       = 0
+				Largeur = 40
+				Hauteur = 6
+			FIN
+		FIN
+		LIG_Montant..Libellé = rMontantLigne
+	FIN
+
+	finVille est une FinDeRupture "Ville"
+		callback_calc("fin_ville:" + sVillePrec + ":" + iCalcul(calcSommeRupture, LIG_Montant))
+	FIN
+
+	finRegion est une FinDeRupture "Région"
+		callback_calc("fin_region:" + sRegionPrec + ":" + iCalcul(calcSommeRupture, LIG_Montant))
+	FIN
+
+	PROCEDURE Lecture()
+		sRegionCourante = "Nord"
+		sVilleCourante  = "Paris"
+		rMontantLigne   = 100
+		iImprimeBloc("ligne")
+
+		rMontantLigne = 50
+		iImprimeBloc("ligne")
+
+		sVilleCourante = "Lyon"
+		rMontantLigne  = 10
+		iImprimeBloc("ligne")
+
+		sRegionCourante = "Sud"
+		sVilleCourante  = "Marseille"
+		rMontantLigne   = 5
+		iImprimeBloc("ligne")
+
+		rMontantLigne = 5 // dernière ligne : captée par le rendu automatique final
+	FIN
+FIN

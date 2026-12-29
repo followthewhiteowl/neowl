@@ -5606,27 +5606,25 @@ int handle_check_command_overlay(const char* filepath) {
  * ================================================================ */
 
 #ifdef _WIN32
-#  include <process.h>          /* _getpid : nom de fichier de capture unique */
+#  include <io.h>               /* _fileno/_dup/_close/_open/_unlink */
 #  define owl_srv_fileno  _fileno
 #  define owl_srv_dup     _dup
 #  define owl_srv_dup2    _dup2
 #  define owl_srv_close   _close
 #  define owl_srv_open    _open
 #  define owl_srv_unlink  _unlink
-#  define owl_srv_getpid  _getpid
 #  ifndef O_BINARY
 #    define O_BINARY _O_BINARY
 #  endif
 #else
 #  include <fcntl.h>            /* open, O_WRONLY/O_CREAT/O_TRUNC : musl a des includes stricts */
-#  include <unistd.h>           /* close, dup, dup2, unlink, getpid */
+#  include <unistd.h>           /* close, dup, dup2, unlink */
 #  define owl_srv_fileno  fileno
 #  define owl_srv_dup     dup
 #  define owl_srv_dup2    dup2
 #  define owl_srv_close   close
 #  define owl_srv_open    open
 #  define owl_srv_unlink  unlink
-#  define owl_srv_getpid  getpid
 #  ifndef O_BINARY
 #    define O_BINARY 0
 #  endif
@@ -5728,13 +5726,17 @@ int handle_check_server_command(void) {
      * se remplit (~64 Ko) et, comme le serveur est mono-thread, il se
      * bloquerait lui-meme sur un gros projet. Meme recette que le self-test
      * compile-error. */
-    const char* tmpDir = owl_getenv("TMP");
-    if (tmpDir == NULL || tmpDir[0] == '\0') tmpDir = owl_getenv("TEMP");
-    if (tmpDir == NULL || tmpDir[0] == '\0') tmpDir = owl_getenv("TMPDIR");
-    if (tmpDir == NULL || tmpDir[0] == '\0') tmpDir = ".";
+    /* Nom CSPRNG + creation atomique exclusive (, CWE-377) : le nom
+     * pid-previsible precedent permettait, sur /tmp partage, de pre-planter un
+     * symlink et de faire O_TRUNC ce fichier capture a travers le lien ->
+     * ecrasement d'un fichier victime possede par l'utilisateur. Cree une fois
+     * ici (fichier vide), reouvert par chemin a chaque requete (O_TRUNC) puis
+     * supprime a la sortie. */
     char capturePath[1024];
-    snprintf(capturePath, sizeof(capturePath), "%s/owl_check_server_%lu.out",
-             tmpDir, (unsigned long)owl_srv_getpid());
+    if (!owl_fichier_temp_cree("owl_check_server", "out",
+                               capturePath, sizeof(capturePath))) {
+        return 1;
+    }
 
     for (;;) {
         char* request = check_server_read_request();
@@ -9074,6 +9076,19 @@ int main(int argc, char* argv[]) {
              * owl_process_run ne touche pas la VM. */
             extern int owl_process_self_test_run(void);
             exitCode = (owl_process_self_test_run() > 0) ? 1 : 0;
+        } else if (strcmp(argv[1], "--self-test-temp-file-cree") == 0) {
+            /*  (CWE-377) — helper owl_os de creation de fichier temp
+             * securise : nom imprevisible + creation exclusive, utilise par
+             * render_etat_image/render_etat_codebarre. C pur, pas de VM. */
+            extern int owl_temp_file_self_test_run(void);
+            exitCode = (owl_temp_file_self_test_run() > 0) ? 1 : 0;
+        } else if (strcmp(argv[1], "--self-test-multipart-temp") == 0) {
+            /*  (CWE-377) — temp d'upload securise : owl_multipart_write_temp
+             * depose la donnee client (attaquant) sur owl_fichier_temp_cree (nom
+             * imprevisible + creation exclusive) au lieu d'un nom pid-previsible.
+             * C pur, pas de VM. */
+            extern int http_multipart_temp_self_test_run(void);
+            exitCode = (http_multipart_temp_self_test_run() > 0) ? 1 : 0;
         } else if (strcmp(argv[1], "--self-test-repl-completion") == 0) {
             /*  — complétion Tab du REPL branchée sur le registre
              * vivant (natives/types/consts/enums) au lieu de listes figées.
@@ -9176,6 +9191,29 @@ int main(int argc, char* argv[]) {
             extern int const_index_test_main(void);
             vm_init();
             exitCode = const_index_test_main();
+            vm_free();
+        } else if (strcmp(argv[1], "--self-test-telemetrie-hook") == 0) {
+            /*  — auto-capture de telemetrie DANS la VM. Pose des hooks
+             * recorders de test (bascule C-niveau), compile+execute des
+             * programmes OWL (recursion, erreur runtime, boucle de bench) et
+             * asserte compteurs d'appels exacts + anomalie comptee + coût zero
+             * hook eteint. Requiert vm_init (compile + execute du code OWL). */
+            extern int telemetrie_hook_self_test_run(void);
+            vm_init();
+            exitCode = telemetrie_hook_self_test_run();
+            vm_free();
+        } else if (strcmp(argv[1], "--self-test-telemetrie-e2e") == 0) {
+            /*  — chaine COMPLETE de telemetrie, bout en bout. Un vrai
+             * programme OWL s'execute avec la telemetrie activee (hooks VM +
+             * thread exporteur, comme TelemetrieActive), le hook aplatit les
+             * noms/durees reels, le moteur POST en OTLP/HTTP+JSON vers un faux
+             * collecteur local qui capture le corps : on asserte que les
+             * metriques auto-captees (noms de procedures, compteurs d'appels
+             * coherents dont la recursive = N, durees > 0, attributs ressource)
+             * arrivent reellement dans l'export. Requiert vm_init (exec OWL). */
+            extern int telemetrie_e2e_self_test_run(void);
+            vm_init();
+            exitCode = telemetrie_e2e_self_test_run();
             vm_free();
         } else if (strcmp(argv[1], "--self-test-vm-dispatch") == 0) {
             /* Self-test coherence dispatch VM : verifie table
@@ -9310,6 +9348,14 @@ int main(int argc, char* argv[]) {
                 failures += http_proxy_connect_self_test_run(); net_familles++;
                 vm_free();
             }
+            /*  — moteur d'export de telemetrie OTLP. Mock sink
+             * (direct clair), proxy forward et sink TLS (verify + CA custom)
+             * contre des pairs locaux. Le moteur est 100 % C et ne touche
+             * jamais la VM (regle d'or GC) : pas de vm_init. */
+            {
+                extern int telemetrie_export_self_test_run(void);
+                failures += telemetrie_export_self_test_run(); net_familles++;
+            }
             /*  — precedence entre le proxy explicite et les
              * variables de proxy de l'environnement. En clair, donc sans
              * CONNECT : le sujet est resolve_proxy, qui est static — d'ou
@@ -9327,6 +9373,35 @@ int main(int argc, char* argv[]) {
                 extern int http_jar_redirect_self_test_run(void);
                 vm_init();
                 failures += http_jar_redirect_self_test_run(); net_familles++;
+                vm_free();
+            }
+            /*  — credentials non rejoues sur redirection cross-origine
+             * et downgrade HTTPS->HTTP. vm_init : HTTPEnvoie et la boucle de
+             * redirection sont static, la native est le seul point d'entree. */
+            {
+                extern int http_redirect_credentials_self_test_run(void);
+                vm_init();
+                failures += http_redirect_credentials_self_test_run(); net_familles++;
+                vm_free();
+            }
+            /*  — portee des bits httpRequete..IgnoreErreur : un bit
+             * cible (hostname/expiry/revocation) ne doit pas eteindre toute la
+             * validation TLS. vm_init : HTTPEnvoie et le handshake sont static,
+             * la native est le seul point d'entree. */
+            {
+                extern int http_tls_ignore_scope_self_test_run(void);
+                vm_init();
+                failures += http_tls_ignore_scope_self_test_run(); net_familles++;
+                vm_free();
+            }
+            /*  — durcissement anti-injection CRLF du client sortant
+             * (F8 en-tetes Entete, F14 path d'URL, F17 metadonnees multipart).
+             * Les fonctions de construction sont static ; les hooks de test
+             * marshalent des objets OWL (Entete/multipart) -> vm_init. */
+            {
+                extern int http_injection_crlf_self_test_run(void);
+                vm_init();
+                failures += http_injection_crlf_self_test_run(); net_familles++;
                 vm_free();
             }
             /*  — split des deux timeouts du client (connexion vs
@@ -9397,6 +9472,32 @@ int main(int argc, char* argv[]) {
             {
                 extern int mqtt_connexion_self_test_run(void);
                 failures += mqtt_connexion_self_test_run(); net_familles++;
+            }
+            /*  — bornes anti-DoS de l'attente synchrone AMQP (F5,
+             * CWE-400, pré-auth). amqp_expect / amqp_await_confirm bornent les
+             * trames async re-injectees (nombre, octets, echeance) ; flood de
+             * heartbeats/content-frames via un pair mock + temoin legitime.
+             * Possede sa propre VM (vm_init/vm_free par famille). */
+            {
+                extern int amqp_securite_self_test_run(void);
+                failures += amqp_securite_self_test_run(); net_familles++;
+            }
+            /*  — injection CRLF commande SMTP sortante (F2). Mini-
+             * serveur SMTP maison qui compte les commandes RCPT TO reellement
+             * recues ; le harnais OWL pilote les vraies natives email, d'ou
+             * son propre vm_init/vm_free (pas de vm_init ici). */
+            {
+                extern int email_injection_crlf_smtp_self_test_run(void);
+                failures += email_injection_crlf_smtp_self_test_run(); net_familles++;
+            }
+            /*  — STARTTLS buffer pre-TLS non purge (F4, CWE-345/74,
+             * classe CVE-2011-0411). Des octets pipelines apres le 220 STARTTLS
+             * restaient dans rbuf et etaient relus post-handshake. Mini-serveur
+             * SMTP maison qui observe si le client entame le handshake apres un
+             * 220 propre (temoin) vs un 220 suivi d'octets pipelines (abort). */
+            {
+                extern int email_starttls_pipeline_self_test_run(void);
+                failures += email_starttls_pipeline_self_test_run(); net_familles++;
             }
             /*  — politique et service statique (phase A0.3).
              * Familles 4 et 5 du corpus. Deux familles y font leur propre
@@ -9548,6 +9649,7 @@ int main(int argc, char* argv[]) {
             extern int sql_mssql_query_self_test_run(void);
             extern int sql_mssql_types_self_test_run(void);
             extern int sql_cnx_string_self_test_run(void);
+            extern int sql_tls_handshake_leak_self_test_run(void);
             failures += sql_postgres_wire_self_test_run(); net_familles++;
             failures += sql_postgres_types_self_test_run(); net_familles++;
             failures += sql_postgres_conn_self_test_run(); net_familles++;
@@ -9570,6 +9672,7 @@ int main(int argc, char* argv[]) {
              * seule chose verifiable pour HFSQL, qui n'a pas d'instance en
              * integration continue. */
             failures += sql_cnx_string_self_test_run(); net_familles++;
+            failures += sql_tls_handshake_leak_self_test_run(); net_familles++;
 #endif
             fprintf(stderr, "net: %d familles executees, %d en echec\n",
                     net_familles, failures);
@@ -9579,6 +9682,20 @@ int main(int argc, char* argv[]) {
                 failures++;
             }
             exitCode = (failures > 0) ? 1 : 0;
+        } else if (strcmp(argv[1], "--self-test-sql-tls-leak") == 0) {
+            /*  — fuite d'etat mbedTLS sur echec de handshake TLS
+             * (MSSQL/Postgres/MySQL). Famille isolable : la batterie net
+             * globale peut casser en amont sur un environnement degrade, ce
+             * flag ne lance QUE ce controle. */
+            setvbuf(stdout, NULL, _IONBF, 0);
+#ifdef OWL_HAS_SQL
+            extern int sql_tls_handshake_leak_self_test_run(void);
+            int failures = sql_tls_handshake_leak_self_test_run();
+            exitCode = (failures > 0) ? 1 : 0;
+#else
+            fprintf(stderr, "sql-tls-leak: binaire sans SQL\n");
+            exitCode = 0;
+#endif
         } else if (strcmp(argv[1], "--self-test-http-dsl-service") == 0) {
             /*  — fondation runtime du DSL de service : compilation de
              * surRequete en callable, registre de routes runtime, MoiMême =

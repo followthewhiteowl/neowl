@@ -263,6 +263,7 @@ static ObjInstance* build_CadreOnglet_template(void) {
 
 static ObjInstance* build_FormatNombre_template(void);  /*  */
 static ObjInstance* build_FormatMonetaire_template(void);  /*  */
+static ObjInstance* build_Telemetrie_default_template(void);  /*  */
 
 /* Projet — catalogue figé de métadonnées. Trois champs chaîne défaut "".
  * L'instance globale MonApp est un clone de ce template ; ses champs sont
@@ -292,6 +293,13 @@ static ObjInstance* build_Projet_template(void) {
     {
         ObjInstance* fmnDef = build_FormatMonetaire_template();
         inst_field_set_value(tpl, "FormatMonetaire", OBJ_VAL(fmnDef));
+    }
+    /*  — Télémétrie : objet par defaut (jamais nil, Activée = Faux).
+     * L'activation reelle vient d'un bloc inline `Télémétrie = { ... Activée =
+     * Vrai }` dans PROPRIETES, honore au lancement du projet. */
+    {
+        ObjInstance* telDef = build_Telemetrie_default_template();
+        inst_field_set_value(tpl, "Telemetrie", OBJ_VAL(telDef));
     }
     /* Langues : tableau vide par defaut (projet.owl sans champ Langues =>
      * langue source implicite fr-FR, cf. owl_i18n_set_project_source). */
@@ -1687,6 +1695,138 @@ static ObjInstance* build_styleAgenda_template(void) {
     return tpl;
 }
 
+/* stylePlanningGrille — grille horaire du Champ Planning. Feuilles plates :
+ * couleurs de fond/traits + bornes de la plage ouvrable. Sentinelles -1 = « non pose ». */
+static ObjInstance* build_stylePlanningGrille_template(void) {
+    ObjString* name = obj_copy_string("stylePlanningGrille", 19);
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    inst_field_set_int(tpl, "CouleurGouttiere",      -1);
+    inst_field_set_int(tpl, "CouleurFond",           -1);
+    inst_field_set_int(tpl, "CouleurHorsPlage",      -1);
+    inst_field_set_int(tpl, "DebutPlage",            -1);
+    inst_field_set_int(tpl, "FinPlage",              -1);
+    inst_field_set_int(tpl, "CouleurTraitHeure",     -1);
+    inst_field_set_int(tpl, "CouleurTraitDemiHeure", -1);
+    inst_field_set_int(tpl, "CouleurTraitColonne",   -1);
+    vm_pop();
+    return tpl;
+}
+
+/* stylePlanningEntete — bandeau d'en-tete des colonnes-jours. Feuilles
+ * plates : couleurs jour/date/heure, accent du jour courant, hauteur du bandeau,
+ * largeur de la gouttiere des heures. Sentinelles -1 = « non pose ». */
+static ObjInstance* build_stylePlanningEntete_template(void) {
+    ObjString* name = obj_copy_string("stylePlanningEntete", 19);
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    inst_field_set_int(tpl, "CouleurJour",           -1);
+    inst_field_set_int(tpl, "CouleurDate",           -1);
+    inst_field_set_int(tpl, "CouleurFondAujourdhui", -1);
+    inst_field_set_int(tpl, "CouleurAujourdhui",     -1);
+    inst_field_set_int(tpl, "Hauteur",               -1);
+    inst_field_set_int(tpl, "LargeurGouttiere",      -1);
+    inst_field_set_int(tpl, "CouleurHeure",          -1);
+    vm_pop();
+    return tpl;
+}
+
+/* stylePlanningCarte — carte de rendez-vous (etat de base). Feuilles
+ * plates : fond/bordure/arrondi/accent/titre/heure + pourcentage de teinte du
+ * fond vers l'accent. Sentinelles -1 = « non pose ». */
+static ObjInstance* build_stylePlanningCarte_template(void) {
+    ObjString* name = obj_copy_string("stylePlanningCarte", 18);
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    inst_field_set_int(tpl, "CouleurFond",       -1);
+    inst_field_set_int(tpl, "CouleurBordure",    -1);
+    inst_field_set_int(tpl, "Arrondi",           -1);
+    inst_field_set_int(tpl, "CouleurAccent",     -1);
+    inst_field_set_int(tpl, "CouleurTitre",      -1);
+    inst_field_set_int(tpl, "CouleurHeure",      -1);
+    inst_field_set_int(tpl, "PourcentageTeinte", -1);
+    vm_pop();
+    return tpl;
+}
+
+/* stylePlanningCarteEtat — surcharge plate d'une carte de rendez-vous
+ * sous interaction (CarteSélectionnée) : CouleurBordure. Sentinelle -1 = « non pose ». */
+static ObjInstance* build_stylePlanningCarteEtat_template(void) {
+    ObjString* name = obj_copy_string("stylePlanningCarteEtat", 22);
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    inst_field_set_int(tpl, "CouleurBordure", -1);
+    vm_pop();
+    return tpl;
+}
+
+/* stylePlanningApercu — apercu de geste (creation/deplacement/redim).
+ * Feuilles plates : remplissage/bordure/texte. Sentinelles -1 = « non pose ». */
+static ObjInstance* build_stylePlanningApercu_template(void) {
+    ObjString* name = obj_copy_string("stylePlanningApercu", 19);
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    inst_field_set_int(tpl, "CouleurFond",    -1);
+    inst_field_set_int(tpl, "CouleurBordure", -1);
+    inst_field_set_int(tpl, "CouleurTexte",   -1);
+    vm_pop();
+    return tpl;
+}
+
+/* stylePlanning — modele de style typé du Champ Planning. Cinq
+ * sous-elements : Grille, Entête, Carte, CarteSélectionnée, Aperçu. Surcharge le
+ * defaut (owl_ui_agenda_default_style reutilise cote widget), feuille par feuille
+ * (sentinelle -1 = defaut inchange). */
+static ObjInstance* build_stylePlanning_template(void) {
+    ObjString* name = obj_copy_string("stylePlanning", 13);
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    {
+        ObjInstance* g = build_stylePlanningGrille_template();
+        vm_push(OBJ_VAL(g));
+        set_field_instance(tpl, "Grille", g);
+        vm_pop();
+    }
+    {
+        ObjInstance* e = build_stylePlanningEntete_template();
+        vm_push(OBJ_VAL(e));
+        set_field_instance(tpl, "Entete", e);
+        vm_pop();
+    }
+    {
+        ObjInstance* c = build_stylePlanningCarte_template();
+        vm_push(OBJ_VAL(c));
+        set_field_instance(tpl, "Carte", c);
+        vm_pop();
+    }
+    {
+        ObjInstance* sel = build_stylePlanningCarteEtat_template();
+        vm_push(OBJ_VAL(sel));
+        set_field_instance(tpl, "CarteSelectionnee", sel);
+        vm_pop();
+    }
+    {
+        ObjInstance* ap = build_stylePlanningApercu_template();
+        vm_push(OBJ_VAL(ap));
+        set_field_instance(tpl, "Apercu", ap);
+        vm_pop();
+    }
+    vm_pop();
+    return tpl;
+}
+
 /* styleCalendrierCellule — brique texte d'une categorie de cellule
  * du Calendrier (jour, week-end, en-tete, ...). Feuilles plates CouleurFond /
  * Couleur + sous-objet Police (surcharge). Sentinelles -1 = « non pose ». */
@@ -2377,6 +2517,30 @@ static ObjInstance* build_FormatMonetaire_template(void) {
     return tpl;
 }
 
+/*  — TélémétrieParamètres par defaut porte par le champ Projet..Télémétrie.
+ * Miroir des defauts du type (surface langage, stdlib_telemetrie.c) : tout vide,
+ * capture nulle, Activée = Faux (aucune collecte sans opt-in explicite). Le type
+ * lui-meme (natives + enregistrement du global de type) vit dans stdlib_telemetrie.c ;
+ * on ne reproduit ici que l'instance defaut du conteneur Projet. */
+static ObjInstance* build_Telemetrie_default_template(void) {
+    ObjString* name = obj_copy_string(
+        "T\xc3\xa9l\xc3\xa9m\xc3\xa9trieParam\xc3\xa8tres", 24);
+    vm_push(OBJ_VAL(name));
+    ObjInstance* tpl = obj_new_instance(name);
+    vm_pop();
+    vm_push(OBJ_VAL(tpl));
+    inst_field_set_str (tpl, "Serveur",       "");
+    inst_field_set_str (tpl, "Service",       "");
+    inst_field_set_str (tpl, "Environnement", "");
+    inst_field_set_int (tpl, "Capture",       0);
+    inst_field_set_bool(tpl, "Activee",       false);
+    inst_field_set_str (tpl, "Proxy",         "");
+    inst_field_set_str (tpl, "SansProxy",     "");
+    inst_field_set_str (tpl, "CertificatCA",  "");
+    vm_pop();
+    return tpl;
+}
+
 /* ================================================================
  * Registry declarations — builtin types & constants.
  * Each entry publishes metadata (name, category, fields) to the registry
@@ -2722,6 +2886,7 @@ static ObjInstance* build_rendezVous_instance(void) {
     inst_field_set_bool(tpl, "JourneeEntiere", false);
     inst_field_set_str(tpl, "Categorie",      "");
     inst_field_set_str(tpl, "Lieu",           "");
+    inst_field_set_str(tpl, "Ressource",      "");
     inst_field_set_str(tpl, "CouleurFond",    "");
     inst_field_set_str(tpl, "CouleurTexte",   "");
     inst_field_set_str(tpl, "Bulle",          "");
@@ -2747,6 +2912,13 @@ static Value fn_repetition_nouveau(int argCount, Value* args) {
 static Value fn_rendezVous_nouveau(int argCount, Value* args) {
     (void)argCount; (void)args;
     return OBJ_VAL(build_rendezVous_instance());
+}
+
+/* Fabrique une instance RendezVous fraîche depuis le C (forme courte de
+ * PlanningAjouteRendezVous, stdlib_ui.c). Même instance que `rdv est un
+ * RendezVous` : sous-objet Répétition neuf, champs aux défauts. */
+ObjInstance* owl_builtin_rendezVous_new(void) {
+    return build_rendezVous_instance();
 }
 
 static const OwlField FIELDS_repetition[] = {
@@ -2807,6 +2979,12 @@ static const OwlField FIELDS_rendezVous[] = {
      "catégorie du rendez-vous", "appointment category", .nameEN="Category"},
     {"Lieu",           NULL,            "chaîne",    "\"\"",
      "lieu du rendez-vous", "appointment location", .nameEN="Location"},
+    {"Ressource",      NULL,            "chaîne",    "\"\"",
+     "nom de la ressource associée au rendez-vous (salle, employé, machine...) ; "
+     "prise en compte uniquement par un champ Planning, ignorée par un champ Agenda",
+     "name of the resource associated with the appointment (room, employee, machine...); "
+     "taken into account only by a Scheduler field, ignored by an Organizer field",
+     .nameEN="Resource"},
     {"CouleurFond",    NULL,            "chaîne",    "\"\"",
      "couleur de fond du rendez-vous", "appointment background color", .nameEN="BackgroundColor"},
     {"CouleurTexte",   NULL,            "chaîne",    "\"\"",
@@ -3081,6 +3259,16 @@ static const char* const ALIAS_styleAgendaEntete[]     = { "styleOrganizerHeader
 static const char* const ALIAS_styleAgendaCarte[]      = { "styleOrganizerCard", NULL };
 static const char* const ALIAS_styleAgendaCarteEtat[]  = { "styleOrganizerCardState", NULL };
 static const char* const ALIAS_styleAgendaApercu[]     = { "styleOrganizerPreview", NULL };
+
+/*  — stylePlanning : type racine avec forme EN distincte ("schedulerStyle",
+ * coherente avec le Champ Planning ⇄ Scheduler), sous-types avec formes EN
+ * parent-prefixees (styleScheduler*). */
+static const char* const ALIAS_stylePlanning[]         = { "schedulerStyle", NULL };
+static const char* const ALIAS_stylePlanningGrille[]   = { "styleSchedulerGrid", NULL };
+static const char* const ALIAS_stylePlanningEntete[]   = { "styleSchedulerHeader", NULL };
+static const char* const ALIAS_stylePlanningCarte[]    = { "styleSchedulerCard", NULL };
+static const char* const ALIAS_stylePlanningCarteEtat[] = { "styleSchedulerCardState", NULL };
+static const char* const ALIAS_stylePlanningApercu[]    = { "styleSchedulerPreview", NULL };
 
 /*  — styleCalendrier : type racine avec forme EN distincte
  * ("Calendar"), sous-types avec formes EN parent-prefixees. */
@@ -4130,6 +4318,167 @@ static const OwlField FIELDS_styleAgenda[] = {
     {0},
 };
 
+/* stylePlanningGrille — grille horaire : couleurs de fond + traits
+ * et bornes de la plage ouvrable (en minutes depuis minuit). */
+static const OwlField FIELDS_stylePlanningGrille[] = {
+    {"CouleurGouttiere", NULL, "entier", "-1",
+     "Couleur de fond de la gouttière des heures, colonne de gauche (RVB packé BGR ; -1 = défaut).",
+     "Background color of the hours gutter, left column (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="GutterColor"},
+    {"CouleurFond", NULL, "entier", "-1",
+     "Couleur de fond des cellules de la grille (RVB packé BGR ; -1 = défaut).",
+     "Background color of the grid cells (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="BackgroundColor"},
+    {"CouleurHorsPlage", NULL, "entier", "-1",
+     "Teinte des heures hors de la plage ouvrable (RVB packé BGR ; -1 = défaut).",
+     "Tint of the hours outside the working range (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="OffHoursColor"},
+    {"DebutPlage", "D\xc3\xa9""butPlage", "entier", "-1",
+     "Début de la plage ouvrable en minutes depuis minuit (-1 = défaut).",
+     "Working range start in minutes since midnight (-1 = default).",
+     .nameEN="RangeStart"},
+    {"FinPlage", NULL, "entier", "-1",
+     "Fin de la plage ouvrable en minutes depuis minuit (-1 = défaut).",
+     "Working range end in minutes since midnight (-1 = default).",
+     .nameEN="RangeEnd"},
+    {"CouleurTraitHeure", NULL, "entier", "-1",
+     "Couleur du trait horaire plein (RVB packé BGR ; -1 = défaut).",
+     "Color of the solid hour line (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="HourLineColor"},
+    {"CouleurTraitDemiHeure", NULL, "entier", "-1",
+     "Couleur du trait de demi-heure atténué (RVB packé BGR ; -1 = défaut).",
+     "Color of the faint half-hour line (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="HalfHourLineColor"},
+    {"CouleurTraitColonne", NULL, "entier", "-1",
+     "Couleur du trait vertical entre les colonnes-jours (RVB packé BGR ; -1 = défaut).",
+     "Color of the vertical line between day columns (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="ColumnLineColor"},
+    {0},
+};
+
+/* stylePlanningEntete — bandeau d'en-tete des colonnes-jours : couleurs
+ * de texte, accent du jour courant, hauteur du bandeau, largeur de gouttiere. */
+static const OwlField FIELDS_stylePlanningEntete[] = {
+    {"CouleurJour", NULL, "entier", "-1",
+     "Couleur du nom du jour, étage haut de l'en-tête (RVB packé BGR ; -1 = défaut).",
+     "Color of the day name, top row of the header (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="DayColor"},
+    {"CouleurDate", NULL, "entier", "-1",
+     "Couleur du numéro de date, étage bas de l'en-tête (RVB packé BGR ; -1 = défaut).",
+     "Color of the date number, bottom row of the header (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="DateColor"},
+    {"CouleurFondAujourdhui", NULL, "entier", "-1",
+     "Teinte du fond de la colonne du jour courant (RVB packé BGR ; -1 = défaut).",
+     "Tint of the current day column background (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="TodayBackgroundColor"},
+    {"CouleurAujourdhui", NULL, "entier", "-1",
+     "Couleur d'accent du jour courant, date et trait d'heure (RVB packé BGR ; -1 = défaut).",
+     "Accent color of the current day, date and current-time line (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="TodayColor"},
+    {"Hauteur", NULL, "entier", "-1",
+     "Hauteur du bandeau d'en-tête en pixels (-1 = défaut).",
+     "Header band height in pixels (-1 = default).",
+     .nameEN="Height"},
+    {"LargeurGouttiere", "LargeurGoutti\xc3\xa8re", "entier", "-1",
+     "Largeur de la gouttière des heures en pixels (-1 = défaut).",
+     "Width of the hours gutter in pixels (-1 = default).",
+     .nameEN="GutterWidth"},
+    {"CouleurHeure", NULL, "entier", "-1",
+     "Couleur des libellés d'heures dans la gouttière (RVB packé BGR ; -1 = défaut).",
+     "Color of the hour labels in the gutter (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="HourColor"},
+    {0},
+};
+
+/* stylePlanningCarte — carte de rendez-vous (etat de base) : fond,
+ * bordure, arrondi, accent, textes, pourcentage de teinte du fond vers l'accent. */
+static const OwlField FIELDS_stylePlanningCarte[] = {
+    {"CouleurFond", NULL, "entier", "-1",
+     "Couleur de fond par défaut de la carte, sans catégorie (RVB packé BGR ; -1 = défaut).",
+     "Default card background color, with no category (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="BackgroundColor"},
+    {"CouleurBordure", NULL, "entier", "-1",
+     "Couleur du cadre de la carte (RVB packé BGR ; -1 = défaut).",
+     "Card frame color (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="BorderColor"},
+    {"Arrondi", NULL, "entier", "-1",
+     "Rayon des coins de la carte en pixels (-1 = défaut).",
+     "Card corner radius in pixels (-1 = default).",
+     .nameEN="CornerRadius"},
+    {"CouleurAccent", NULL, "entier", "-1",
+     "Couleur d'accent par défaut, bande de gauche sans catégorie (RVB packé BGR ; -1 = défaut).",
+     "Default accent color, left strip with no category (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="AccentColor"},
+    {"CouleurTitre", NULL, "entier", "-1",
+     "Couleur du titre du rendez-vous (RVB packé BGR ; -1 = défaut).",
+     "Appointment title color (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="TitleColor"},
+    {"CouleurHeure", NULL, "entier", "-1",
+     "Couleur de la ligne d'heure sous le titre (RVB packé BGR ; -1 = défaut).",
+     "Color of the time line under the title (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="HourColor"},
+    {"PourcentageTeinte", NULL, "entier", "-1",
+     "Pourcentage de teinte de l'accent vers la surface pour le fond de carte (-1 = défaut).",
+     "Tint percentage from accent toward the surface for the card background (-1 = default).",
+     .nameEN="TintPercent"},
+    {0},
+};
+
+/* stylePlanningCarteEtat — surcharge d'une carte sous interaction
+ * (CarteSélectionnée). Une feuille : CouleurBordure. */
+static const OwlField FIELDS_stylePlanningCarteEtat[] = {
+    {"CouleurBordure", NULL, "entier", "-1",
+     "Couleur du cadre d'accent de la carte sélectionnée (RVB packé BGR ; -1 = défaut).",
+     "Accent frame color of the selected card (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="BorderColor"},
+    {0},
+};
+
+/* stylePlanningApercu — apercu de geste (creation/deplacement/redim) :
+ * remplissage, bordure, texte du candidat. */
+static const OwlField FIELDS_stylePlanningApercu[] = {
+    {"CouleurFond", NULL, "entier", "-1",
+     "Couleur de remplissage léger de l'aperçu (RVB packé BGR ; -1 = défaut).",
+     "Light fill color of the preview (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="BackgroundColor"},
+    {"CouleurBordure", NULL, "entier", "-1",
+     "Couleur du cadre plein de l'aperçu (RVB packé BGR ; -1 = défaut).",
+     "Solid frame color of the preview (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="BorderColor"},
+    {"CouleurTexte", NULL, "entier", "-1",
+     "Couleur du texte de l'aperçu, heure et titre du candidat (RVB packé BGR ; -1 = défaut).",
+     "Color of the preview text, candidate time and title (RGB packed BGR ; -1 = default).",
+     .allowedBase=&E_Couleur, .nameEN="TextColor"},
+    {0},
+};
+
+/* stylePlanning — modele de style typé du Champ Planning. Cinq
+ * sous-elements : Grille, Entête, Carte, CarteSélectionnée, Aperçu. Pas de props
+ * plates a la racine. */
+static const OwlField FIELDS_stylePlanning[] = {
+    {"Grille", NULL, "stylePlanningGrille", "{}",
+     "Sous-élément grille horaire (couleurs de fond et de traits, bornes de la plage ouvrable).",
+     "Time grid sub-element (background and line colors, working range bounds).",
+     .nameEN="Grid"},
+    {"Entete", "Ent\xc3\xaate", "stylePlanningEntete", "{}",
+     "Sous-élément en-tête des colonnes-jours (couleurs de texte, accent du jour courant, hauteur, largeur de gouttière).",
+     "Day columns header sub-element (text colors, current day accent, height, gutter width).",
+     .nameEN="Header"},
+    {"Carte", NULL, "stylePlanningCarte", "{}",
+     "Sous-élément carte de rendez-vous (fond, bordure, arrondi, accent, titre, heure, teinte).",
+     "Appointment card sub-element (background, border, radius, accent, title, time, tint).",
+     .nameEN="Card"},
+    {"CarteSelectionnee", "CarteS\xc3\xa9lectionn\xc3\xa9""e", "stylePlanningCarteEtat", "{}",
+     "Sous-élément carte sélectionnée (CouleurBordure).",
+     "Selected card sub-element (BorderColor).",
+     .nameEN="SelectedCard"},
+    {"Apercu", "Aper\xc3\xa7u", "stylePlanningApercu", "{}",
+     "Sous-élément aperçu de geste (remplissage, bordure, texte du candidat).",
+     "Gesture preview sub-element (fill, border, candidate text).",
+     .nameEN="Preview"},
+    {0},
+};
+
 /* styleCalendrierCellule — brique texte d'une categorie de cellule
  * du Calendrier. CouleurFond + Couleur + sous-objet Police. */
 static const OwlField FIELDS_styleCalendrierCellule[] = {
@@ -4790,6 +5139,18 @@ static const OwlField FIELDS_Projet[] = {
      "controls without their own CurrencyFormat. Unset = current plain "
      "display.",
      .nameEN="CurrencyFormat"},
+    {"Telemetrie", "T\xc3\xa9l\xc3\xa9m\xc3\xa9trie",
+     "T\xc3\xa9l\xc3\xa9m\xc3\xa9trieParam\xc3\xa8tres", "{}",
+     "T\xc3\xa9l\xc3\xa9m\xc3\xa9trie applicative du projet : litt\xc3\xa9ral "
+     "inline `{ Serveur = ..., Service = ..., Activ\xc3\xa9" "e = Vrai, ... }`. "
+     "Activ\xc3\xa9" "e = Vrai configure et d\xc3\xa9marre la collecte au "
+     "lancement du projet, sans aucun appel de code. Non renseign\xc3\xa9 ou "
+     "Activ\xc3\xa9" "e = Faux = aucune collecte.",
+     "Application telemetry for the project: inline literal `{ Server = ..., "
+     "Service = ..., Enabled = True, ... }`. Enabled = True configures and "
+     "starts collection when the project launches, with no code at all. Unset "
+     "or Enabled = False = no collection.",
+     .nameEN="Telemetry"},
     {"ActiveAvertissementConventionDeNommage", NULL, "booléen", "Faux",
      "Active la vérification des préfixes de nommage des champs. À Vrai, "
      "chaque champ dont le nom ne commence pas par le préfixe canonique de "
@@ -5327,6 +5688,60 @@ static const OwlTypeDef TYPES[] = {
       .fields         = FIELDS_styleAgendaApercu,
       .nameEN         = "styleOrganizerPreview",
       .genre          = OWL_GENRE_M },   /* l'aperçu */
+    { .canonical      = "stylePlanning",
+      .canonicalAscii = "stylePlanning",
+      .aliases        = ALIAS_stylePlanning,
+      .category       = "Affichage",
+      .descFR         = "Descripteur de style typé du Champ Planning (planning multi-ressources). Struct de sous-éléments : Grille (couleurs de fond et de traits, bornes de la plage ouvrable DébutPlage/FinPlage), Entête (couleurs des noms de jour, dates et heures, accent du jour courant, Hauteur du bandeau et LargeurGouttière des heures), Carte (CouleurFond, CouleurBordure, Arrondi, CouleurAccent, CouleurTitre, CouleurHeure et PourcentageTeinte), CarteSélectionnée (CouleurBordure) et Aperçu (CouleurFond, CouleurBordure, CouleurTexte du geste en cours). Surcharge l'apparence par défaut feuille par feuille. Appliqué via 'PLN_X..Style = STY_Y'.",
+      .descEN         = "Typed style descriptor for the Scheduler field (multi-resource planner). Struct of sub-elements: Grid (background and line colors, working range bounds RangeStart/RangeEnd), Header (day name, date and hour colors, current day accent, band Height and hours GutterWidth), Card (BackgroundColor, BorderColor, CornerRadius, AccentColor, TitleColor, HourColor and TintPercent), SelectedCard (BorderColor) and Preview (BackgroundColor, BorderColor, TextColor of the ongoing gesture). Overrides the default appearance leaf by leaf. Applied via 'PLN_X..Style = STY_Y'.",
+      .fields         = FIELDS_stylePlanning,
+      .nameEN         = "schedulerStyle",
+      .genre          = OWL_GENRE_M },   /* le style de Planning */
+    { .canonical      = "stylePlanningGrille",
+      .canonicalAscii = "stylePlanningGrille",
+      .aliases        = ALIAS_stylePlanningGrille,
+      .category       = "Affichage",
+      .descFR         = "Sous-élément grille horaire d'un stylePlanning. Feuilles : CouleurGouttiere, CouleurFond, CouleurHorsPlage, DébutPlage, FinPlage, CouleurTraitHeure, CouleurTraitDemiHeure et CouleurTraitColonne. Statique.",
+      .descEN         = "Time grid sub-element of a stylePlanning. Leaves: GutterColor, BackgroundColor, OffHoursColor, RangeStart, RangeEnd, HourLineColor, HalfHourLineColor and ColumnLineColor. Static.",
+      .fields         = FIELDS_stylePlanningGrille,
+      .nameEN         = "styleSchedulerGrid",
+      .genre          = OWL_GENRE_F },   /* la grille */
+    { .canonical      = "stylePlanningEntete",
+      .canonicalAscii = "stylePlanningEntete",
+      .aliases        = ALIAS_stylePlanningEntete,
+      .category       = "Affichage",
+      .descFR         = "Sous-élément en-tête des colonnes-jours d'un stylePlanning. Feuilles : CouleurJour, CouleurDate, CouleurFondAujourdhui, CouleurAujourdhui, Hauteur, LargeurGouttière et CouleurHeure. Statique.",
+      .descEN         = "Day columns header sub-element of a stylePlanning. Leaves: DayColor, DateColor, TodayBackgroundColor, TodayColor, Height, GutterWidth and HourColor. Static.",
+      .fields         = FIELDS_stylePlanningEntete,
+      .nameEN         = "styleSchedulerHeader",
+      .genre          = OWL_GENRE_M },   /* l'en-tête */
+    { .canonical      = "stylePlanningCarte",
+      .canonicalAscii = "stylePlanningCarte",
+      .aliases        = ALIAS_stylePlanningCarte,
+      .category       = "Affichage",
+      .descFR         = "Sous-élément carte de rendez-vous d'un stylePlanning. Feuilles : CouleurFond, CouleurBordure, Arrondi, CouleurAccent, CouleurTitre, CouleurHeure et PourcentageTeinte. Statique.",
+      .descEN         = "Appointment card sub-element of a stylePlanning. Leaves: BackgroundColor, BorderColor, CornerRadius, AccentColor, TitleColor, HourColor and TintPercent. Static.",
+      .fields         = FIELDS_stylePlanningCarte,
+      .nameEN         = "styleSchedulerCard",
+      .genre          = OWL_GENRE_F },   /* la carte */
+    { .canonical      = "stylePlanningCarteEtat",
+      .canonicalAscii = "stylePlanningCarteEtat",
+      .aliases        = ALIAS_stylePlanningCarteEtat,
+      .category       = "Affichage",
+      .descFR         = "Surcharge d'une carte de rendez-vous sous interaction (CarteSélectionnée). Une feuille : CouleurBordure. Statique.",
+      .descEN         = "Override of an appointment card under interaction (SelectedCard). One leaf: BorderColor. Static.",
+      .fields         = FIELDS_stylePlanningCarteEtat,
+      .nameEN         = "styleSchedulerCardState",
+      .genre          = OWL_GENRE_M },   /* le style d'état de carte */
+    { .canonical      = "stylePlanningApercu",
+      .canonicalAscii = "stylePlanningApercu",
+      .aliases        = ALIAS_stylePlanningApercu,
+      .category       = "Affichage",
+      .descFR         = "Sous-élément aperçu de geste d'un stylePlanning (création, déplacement, redimensionnement). Feuilles : CouleurFond, CouleurBordure et CouleurTexte. Statique.",
+      .descEN         = "Gesture preview sub-element of a stylePlanning (create, move, resize). Leaves: BackgroundColor, BorderColor and TextColor. Static.",
+      .fields         = FIELDS_stylePlanningApercu,
+      .nameEN         = "styleSchedulerPreview",
+      .genre          = OWL_GENRE_M },   /* l'aperçu */
     { .canonical      = "styleCalendrier",
       .canonicalAscii = "styleCalendrier",
       .aliases        = ALIAS_styleCalendrier,
@@ -5651,8 +6066,8 @@ static const OwlTypeDef TYPES[] = {
       .genre          = OWL_GENRE_F },   /* une action autorisée */
     { .canonical      = "RendezVous",
       .category       = "Agenda",
-      .descFR         = "Rendez-vous d'un champ Agenda ou Planning : données pures d'une fiche (titre, période, catégorie, lieu, présentation, priorité, statut). ..DateDébut / ..DateFin délimitent la période (fin exclusive). ..JournéeEntière marque un rendez-vous sur la journée complète. ..Répétition porte la récurrence (sous-objet Répétition). ..ID est en lecture seule : l'identité est attribuée par le champ qui porte le rendez-vous. Le rendu et la planification sont l'affaire du champ, pas de ce type.",
-      .descEN         = "Appointment of an Agenda or Planning field: pure data of an entry (title, period, category, location, presentation, priority, status). ..StartDate / ..EndDate delimit the period (exclusive end). ..AllDay marks a whole-day appointment. ..Recurrence holds the recurrence (Répétition sub-object). ..ID is read-only: identity is assigned by the field holding the appointment. Rendering and scheduling are the control's job, not this type's.",
+      .descFR         = "Rendez-vous d'un champ Agenda ou Planning : données pures d'une fiche (titre, période, catégorie, lieu, ressource, présentation, priorité, statut). ..DateDébut / ..DateFin délimitent la période (fin exclusive). ..JournéeEntière marque un rendez-vous sur la journée complète. ..Ressource nomme la ressource associée (prise en compte par un champ Planning seulement). ..Répétition porte la récurrence (sous-objet Répétition). ..ID est en lecture seule : l'identité est attribuée par le champ qui porte le rendez-vous. Le rendu et la planification sont l'affaire du champ, pas de ce type.",
+      .descEN         = "Appointment of an Agenda or Planning field: pure data of an entry (title, period, category, location, resource, presentation, priority, status). ..StartDate / ..EndDate delimit the period (exclusive end). ..AllDay marks a whole-day appointment. ..Resource names the associated resource (taken into account by a Scheduler field only). ..Recurrence holds the recurrence (Répétition sub-object). ..ID is read-only: identity is assigned by the field holding the appointment. Rendering and scheduling are the control's job, not this type's.",
       .fields         = FIELDS_rendezVous,
       .hasDefault     = true,
       .defaultValue   = NIL_VAL,
@@ -6299,6 +6714,40 @@ void register_builtin_types(void) {
         vm_push(OBJ_VAL(styleAgendaTpl));
         register_global_instance("styleAgenda",    styleAgendaTpl);
         register_global_instance("organizerStyle", styleAgendaTpl);  /* alias EN */
+
+        /* stylePlanning (, ) — modele widget du Champ Planning.
+         * 5 sous-elements (Grille, Entête, Carte, CarteSélectionnée, Aperçu). Forme EN
+         * distincte "schedulerStyle" ; sous-types avec alias EN parent-prefixes
+         * (styleScheduler*). */
+        ObjInstance* stylePlnGrilleTpl = build_stylePlanningGrille_template();
+        vm_push(OBJ_VAL(stylePlnGrilleTpl));
+        register_global_instance("stylePlanningGrille", stylePlnGrilleTpl);
+        register_global_instance("styleSchedulerGrid",  stylePlnGrilleTpl);  /* alias EN */
+
+        ObjInstance* stylePlnEnteteTpl = build_stylePlanningEntete_template();
+        vm_push(OBJ_VAL(stylePlnEnteteTpl));
+        register_global_instance("stylePlanningEntete",   stylePlnEnteteTpl);
+        register_global_instance("styleSchedulerHeader",  stylePlnEnteteTpl);  /* alias EN */
+
+        ObjInstance* stylePlnCarteTpl = build_stylePlanningCarte_template();
+        vm_push(OBJ_VAL(stylePlnCarteTpl));
+        register_global_instance("stylePlanningCarte", stylePlnCarteTpl);
+        register_global_instance("styleSchedulerCard", stylePlnCarteTpl);  /* alias EN */
+
+        ObjInstance* stylePlnCarteEtatTpl = build_stylePlanningCarteEtat_template();
+        vm_push(OBJ_VAL(stylePlnCarteEtatTpl));
+        register_global_instance("stylePlanningCarteEtat",    stylePlnCarteEtatTpl);
+        register_global_instance("styleSchedulerCardState",   stylePlnCarteEtatTpl);  /* alias EN */
+
+        ObjInstance* stylePlnApercuTpl = build_stylePlanningApercu_template();
+        vm_push(OBJ_VAL(stylePlnApercuTpl));
+        register_global_instance("stylePlanningApercu",     stylePlnApercuTpl);
+        register_global_instance("styleSchedulerPreview",   stylePlnApercuTpl);  /* alias EN */
+
+        ObjInstance* stylePlanningTpl = build_stylePlanning_template();
+        vm_push(OBJ_VAL(stylePlanningTpl));
+        register_global_instance("stylePlanning",  stylePlanningTpl);
+        register_global_instance("schedulerStyle", stylePlanningTpl);  /* alias EN */
 
         /* styleCalendrier — modele widget du Champ Calendrier.
          * 9 sous-elements (Fond + 8 cellules par categorie). Forme EN distincte

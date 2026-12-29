@@ -1,0 +1,62 @@
+// @sujet : audit sécurité #5, finding F2 (CWE-409) — Décompresse appelle
+// tinfl_decompress_mem_to_heap(...) sans aucun plafond de sortie. Un blob
+// très compressible (quelques Ko) peut gonfler à plusieurs Go une fois
+// décompressé → épuisement mémoire (bombe de décompression / DoS).
+//
+// @résumé : le seam de test owl_decompression_limite_test / native interne
+// __DecompressionLimiteTest(nMaxOctets) permet de poser un plafond BAS et
+// déterministe (au lieu du plafond généreux de prod, infranchissable par un
+// blob de test raisonnable). Le blob "bombe" ici ne fait que quelques Mio une
+// fois décompressé — cheap, pas de risque d'OOM sur la suite — mais dépasse
+// largement le plafond de test posé. Le témoin reste sous ce même plafond et
+// doit restituer le contenu intégral.
+//
+// RED ATTENDU tant que le seam __DecompressionLimiteTest n'existe pas côté
+// runtime (erreur de compilation : symbole inconnu). Une fois le seam câblé,
+// RED ATTENDU jusqu'à ce que le plafond soit effectivement appliqué par
+// Décompresse (scenario_bombe_depasse_plafond_est_rejetee rougit pour la
+// bonne raison : décompression intégrale au lieu d'une erreur propre).
+
+PROCEDURE avantChaqueTest()
+	ErreurRAZ()
+	__DecompressionLimiteTest(0) // repart du plafond par défaut généreux de prod
+FIN
+
+
+// Un blob de 3 000 000 octets de zéros compresse en quelques Ko (ratio
+// extrême). Avec un plafond de test posé à 1 000 000 octets, décompresser ce
+// blob dépasse largement le plafond : doit échouer proprement (Null +
+// ErreurInfo renseigné), jamais une allocation intégrale silencieuse.
+PROCEDURE PUBLIQUE scenario_bombe_depasse_plafond_est_rejetee()
+	__DecompressionLimiteTest(1000000)
+
+	sExplosif est une chaîne = Répète("0", 3000000)
+	bBombe    est un buffer  = Compresse(sExplosif, compresseGZIP, 9)
+	dbgVérifieVrai(Taille(bBombe) < 50000, "le blob bombe compresse à moins de 50 Ko (ratio extrême attendu)")
+
+	bRestau est un buffer = Décompresse(bBombe)
+	dbgVérifieVrai(EstNul(bRestau), "dépassement du plafond de test : Décompresse renvoie Null au lieu de la sortie intégrale")
+	dbgVérifieVrai(ErreurInfo() <> "", "dépassement du plafond de test : ErreurInfo renseigné")
+
+	__DecompressionLimiteTest(0)
+FIN
+
+
+// Témoin : sous le même plafond de test bas, un contenu légitime (quelques
+// centaines d'octets décompressés) doit rester intact. Preuve que le plafond
+// ne casse pas la décompression légitime, seulement les dépassements.
+PROCEDURE PUBLIQUE scenario_temoin_sous_plafond_contenu_integral()
+	__DecompressionLimiteTest(1000000)
+
+	sLegitime est une chaîne = Répète("Texte légitime éàü. ", 50)
+	bComp     est un buffer  = Compresse(sLegitime, compresseGZIP, 9)
+	bDec      est un buffer  = Décompresse(bComp)
+	sRestau   est une chaîne = BufferVersChaîne(bDec)
+
+	dbgVérifieEgalité(sRestau, sLegitime, "sous le plafond de test, le contenu décompressé est restitué intégralement")
+
+	__DecompressionLimiteTest(0)
+FIN
+
+
+dbgBilanTest()

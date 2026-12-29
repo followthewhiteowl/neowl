@@ -32,6 +32,7 @@
 #include <mbedtls/x509_crt.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <errno.h>
 
@@ -188,6 +189,76 @@ static void test_bind_mauvais_mdp(void) {
     ldap_mock_server_join(srv);
     CHECK(ldap_mock_server_saw_bind(srv) == 1, "echec: mock a vu 1 bind");
     ldap_mock_server_free(srv);
+}
+
+/* ================================================================
+ * Scenario d'echec + diagnosticMessage serveur : verrou anti use-after-free.
+ *
+ * Un simple bind refuse (resultCode 49) dont la reponse porte un
+ * diagnosticMessage NON vide. Ce message est expose zero-copie : il pointe
+ * DANS le buffer de reception du client. Le client doit le COPIER dans son
+ * last_error AVANT de liberer ce buffer. Si l'ordre est inverse (copie
+ * apres free), il lit de la memoire liberee.
+ *
+ * Le diag est volumineux (1 MiB) a dessein : il force une grande allocation
+ * du buffer de reception. Sur la plupart des allocateurs, une telle region
+ * est rendue a l'OS (munmap/VirtualFree) des le free -> une lecture apres
+ * free faute (crash net), ce qui transforme la regression en echec dur.
+ * A defaut de crash, l'assertion de contenu ci-dessous attrape une copie
+ * corrompue : apres correctif, last_error contient EXACTEMENT le debut du
+ * diag serveur (255 octets + NUL), intact.
+ * ================================================================ */
+
+static void test_bind_echec_diag_uaf(void) {
+    const size_t diag_len = 1u << 20;   /* 1 MiB */
+    unsigned char* diag = (unsigned char*)malloc(diag_len);
+    CHECK(diag != NULL, "uaf: buffer diag alloue");
+    if (!diag) return;
+    /* Motif deterministe : octet i = 'A' + (i % 26). Les 255 premiers
+     * octets (ce que last_error peut contenir) sont ainsi predictibles. */
+    for (size_t i = 0; i < diag_len; i++)
+        diag[i] = (unsigned char)('A' + (i % 26));
+
+    LdapMockConfig cfg;
+    ldap_mock_config_defaut(&cfg);
+    cfg.bind_dn = kBindDn;
+    cfg.bind_password = kBindPw;
+    cfg.bind_fail_diag = diag;
+    cfg.bind_fail_diag_len = diag_len;
+
+    LdapMockServer* srv = ldap_mock_server_start(&cfg);
+    CHECK(srv != NULL, "uaf: mock demarre");
+    if (!srv) { free(diag); return; }
+    int port = ldap_mock_server_port(srv);
+
+    OwlLdapClient c;
+    owl_ldap_client_init(&c);
+
+    int rc = -1;
+    bool ok = owl_ldap_client_connect(&c, "127.0.0.1", port,
+                                      false, 0, NULL, NULL, NULL, kBindDn,
+                                      (const unsigned char*)"mauvais", 7,
+                                      false, 3, 2000, &rc);
+    CHECK(ok, "uaf: connect transport ok malgre bind refuse");
+    CHECK(ok && rc == 49, "uaf: bind resultCode 49 (invalidCredentials)");
+
+    /* last_error = debut du diag serveur, copie intact (255 octets + NUL). */
+    const char* le = owl_ldap_client_last_error(&c);
+    CHECK(strlen(le) == 255, "uaf: last_error rempli (255 octets du diag)");
+    bool intact = true;
+    for (size_t i = 0; i < 255; i++) {
+        if ((unsigned char)le[i] != (unsigned char)('A' + (i % 26))) {
+            intact = false;
+            break;
+        }
+    }
+    CHECK(intact, "uaf: diagnosticMessage serveur copie intact (pas de lecture apres free)");
+
+    owl_ldap_client_close(&c);
+    ldap_mock_server_join(srv);
+    CHECK(ldap_mock_server_saw_bind(srv) == 1, "uaf: mock a vu 1 bind");
+    ldap_mock_server_free(srv);
+    free(diag);
 }
 
 /* ================================================================
@@ -965,6 +1036,196 @@ static void test_sasl_multiround(void) {
     CHECK(s.saw_unbind == 1, "sasl: serveur a vu l'unbind");
 }
 
+/* ================================================================
+ * Scenario anti-DoS (CWE-770, F2/F5) : accumulation non bornee des
+ * resultats de recherche.
+ *
+ * Un serveur hostile stream des SearchResultEntry en masse. Le client doit
+ * borner ce qu'il accumule (nb d'entrees ET octets agreges) et couper
+ * proprement au cap avec une erreur, au lieu d'avaler jusqu'a l'OOM.
+ *
+ * Preuve : avec un cap bas, un flux de 50 entrees (suivi d'un Done) est
+ * coupe -> search renvoie NULL + erreur ; SANS cap (etat pre-correctif), le
+ * client accumulerait les 50 et renverrait un resultat non nul.
+ * ================================================================ */
+
+static void test_search_cap_entries(void) {
+    LdapMockConfig cfg;
+    ldap_mock_config_defaut(&cfg);
+    cfg.bind_dn = kBindDn;
+    cfg.bind_password = kBindPw;
+    cfg.search_flood_entries = 50;   /* flux hostile puis Done */
+
+    LdapMockServer* srv = ldap_mock_server_start(&cfg);
+    CHECK(srv != NULL, "cap-entries: mock demarre");
+    if (!srv) return;
+    int port = ldap_mock_server_port(srv);
+
+    OwlLdapClient c;
+    owl_ldap_client_init(&c);
+    /* Cap bas pour le test : 10 entrees max (les defauts de prod restent
+     * generaux ; on ne teste pas la valeur de prod ici mais le mecanisme). */
+    c.search_max_entries = 10;
+
+    int rc = -1;
+    bool ok = owl_ldap_client_connect(&c, "127.0.0.1", port,
+                                      false, 0, NULL, NULL, NULL, kBindDn,
+                                      (const unsigned char*)kBindPw, strlen(kBindPw),
+                                      false, 3, 2000, &rc);
+    CHECK(ok && rc == 0, "cap-entries: bind ok");
+
+    const OwlLdapSearchResult* r = owl_ldap_client_search(
+        &c, "DC=example,DC=com", OWL_LDAP_SCOPE_WHOLE_SUBTREE,
+        "(objectClass=*)", NULL, 0);
+    /* Coupe au cap : NULL + erreur, pas un resultat agrege. */
+    CHECK(r == NULL, "cap-entries: search coupe au cap renvoie NULL");
+    const char* le = owl_ldap_client_last_error(&c);
+    CHECK(strstr(le, "limite") != NULL,
+          "cap-entries: erreur mentionne la limite anti-accumulation");
+
+    /* Robustesse : le client reste utilisable (pas d'etat corrompu / OOM). */
+    LdapMockServer* srv2;
+    LdapMockConfig cfg2;
+    ldap_mock_config_defaut(&cfg2);
+    cfg2.bind_dn = kBindDn;
+    cfg2.bind_password = kBindPw;
+    owl_ldap_client_close(&c);
+    ldap_mock_server_join(srv);
+    ldap_mock_server_free(srv);
+
+    srv2 = ldap_mock_server_start(&cfg2);
+    if (srv2) {
+        OwlLdapClient c2;
+        owl_ldap_client_init(&c2);
+        int rc2 = -1;
+        bool ok2 = owl_ldap_client_connect(&c2, "127.0.0.1",
+                                           ldap_mock_server_port(srv2),
+                                           false, 0, NULL, NULL, NULL, kBindDn,
+                                           (const unsigned char*)kBindPw,
+                                           strlen(kBindPw), false, 3, 2000, &rc2);
+        CHECK(ok2 && rc2 == 0, "cap-entries: client reutilisable (nouveau bind ok)");
+        owl_ldap_client_close(&c2);
+        ldap_mock_server_join(srv2);
+        ldap_mock_server_free(srv2);
+    }
+}
+
+/* Cap par octets agreges (search_max_resp_bytes). Entrees cap desactive pour
+ * isoler le chemin octets. */
+static void test_search_cap_bytes(void) {
+    LdapMockConfig cfg;
+    ldap_mock_config_defaut(&cfg);
+    cfg.bind_dn = kBindDn;
+    cfg.bind_password = kBindPw;
+    cfg.search_flood_entries = 50;
+
+    LdapMockServer* srv = ldap_mock_server_start(&cfg);
+    CHECK(srv != NULL, "cap-bytes: mock demarre");
+    if (!srv) return;
+    int port = ldap_mock_server_port(srv);
+
+    OwlLdapClient c;
+    owl_ldap_client_init(&c);
+    c.search_max_entries = 0;        /* desactive le cap entrees */
+    c.search_max_resp_bytes = 1024;  /* ~ quelques entrees seulement */
+
+    int rc = -1;
+    bool ok = owl_ldap_client_connect(&c, "127.0.0.1", port,
+                                      false, 0, NULL, NULL, NULL, kBindDn,
+                                      (const unsigned char*)kBindPw, strlen(kBindPw),
+                                      false, 3, 2000, &rc);
+    CHECK(ok && rc == 0, "cap-bytes: bind ok");
+
+    const OwlLdapSearchResult* r = owl_ldap_client_search(
+        &c, "DC=example,DC=com", OWL_LDAP_SCOPE_WHOLE_SUBTREE,
+        "(objectClass=*)", NULL, 0);
+    CHECK(r == NULL, "cap-bytes: search coupe au cap octets renvoie NULL");
+    const char* le = owl_ldap_client_last_error(&c);
+    CHECK(strstr(le, "limite") != NULL,
+          "cap-bytes: erreur mentionne la limite anti-accumulation");
+
+    owl_ldap_client_close(&c);
+    ldap_mock_server_join(srv);
+    ldap_mock_server_free(srv);
+}
+
+/* Temoin : une recherche legitime sous les caps renvoie TOUTES ses entrees
+ * (le durcissement ne tronque pas un resultat normal). */
+static void test_search_legit_multi(void) {
+    LdapMockConfig cfg;
+    ldap_mock_config_defaut(&cfg);
+    cfg.bind_dn = kBindDn;
+    cfg.bind_password = kBindPw;
+    cfg.search_flood_entries = 5;   /* 5 entrees + Done, bien sous les defauts */
+
+    LdapMockServer* srv = ldap_mock_server_start(&cfg);
+    CHECK(srv != NULL, "legit: mock demarre");
+    if (!srv) return;
+    int port = ldap_mock_server_port(srv);
+
+    OwlLdapClient c;
+    owl_ldap_client_init(&c);   /* caps = defauts generaux */
+
+    int rc = -1;
+    bool ok = owl_ldap_client_connect(&c, "127.0.0.1", port,
+                                      false, 0, NULL, NULL, NULL, kBindDn,
+                                      (const unsigned char*)kBindPw, strlen(kBindPw),
+                                      false, 3, 2000, &rc);
+    CHECK(ok && rc == 0, "legit: bind ok");
+
+    const OwlLdapSearchResult* r = owl_ldap_client_search(
+        &c, "DC=example,DC=com", OWL_LDAP_SCOPE_WHOLE_SUBTREE,
+        "(objectClass=*)", NULL, 0);
+    CHECK(r != NULL, "legit: search renvoie un resultat");
+    if (r) {
+        CHECK(r->done && r->resultCode == 0, "legit: done rc=0");
+        CHECK(r->entry_count == 5, "legit: les 5 entrees sont toutes rendues");
+    }
+
+    owl_ldap_client_close(&c);
+    ldap_mock_server_join(srv);
+    ldap_mock_server_free(srv);
+}
+
+/* Timeout de lecture : serveur qui recoit la requete et ne repond jamais. Le
+ * client doit abandonner au bout de timeout_ms avec une erreur de delai, pas
+ * bloquer indefiniment. (Pre-correctif : recv bloquant -> le client attend la
+ * fermeture du mock, erreur "connexion fermee" au lieu de "delai".) */
+static void test_search_read_timeout(void) {
+    LdapMockConfig cfg;
+    ldap_mock_config_defaut(&cfg);
+    cfg.bind_dn = kBindDn;
+    cfg.bind_password = kBindPw;
+    cfg.search_stall = 1;
+
+    LdapMockServer* srv = ldap_mock_server_start(&cfg);
+    CHECK(srv != NULL, "timeout: mock demarre");
+    if (!srv) return;
+    int port = ldap_mock_server_port(srv);
+
+    OwlLdapClient c;
+    owl_ldap_client_init(&c);
+
+    int rc = -1;
+    bool ok = owl_ldap_client_connect(&c, "127.0.0.1", port,
+                                      false, 0, NULL, NULL, NULL, kBindDn,
+                                      (const unsigned char*)kBindPw, strlen(kBindPw),
+                                      false, 3, 1000, &rc);   /* timeout court */
+    CHECK(ok && rc == 0, "timeout: bind ok");
+
+    const OwlLdapSearchResult* r = owl_ldap_client_search(
+        &c, "DC=example,DC=com", OWL_LDAP_SCOPE_WHOLE_SUBTREE,
+        "(objectClass=*)", NULL, 0);
+    CHECK(r == NULL, "timeout: search sans reponse renvoie NULL");
+    const char* le = owl_ldap_client_last_error(&c);
+    CHECK(strstr(le, "delai") != NULL,
+          "timeout: erreur mentionne le delai de lecture depasse");
+
+    owl_ldap_client_close(&c);
+    ldap_mock_server_join(srv);
+    ldap_mock_server_free(srv);
+}
+
 int ldap_client_self_test_run(void) {
     g_pass = 0;
     g_fail = 0;
@@ -973,9 +1234,14 @@ int ldap_client_self_test_run(void) {
 
     test_session_nominale();
     test_bind_mauvais_mdp();
+    test_bind_echec_diag_uaf();
     test_tls_confiance();
     test_mtls_cert_client();
     test_sasl_multiround();
+    test_search_legit_multi();
+    test_search_cap_entries();
+    test_search_cap_bytes();
+    test_search_read_timeout();
 
     owl_tcp_global_shutdown();
 

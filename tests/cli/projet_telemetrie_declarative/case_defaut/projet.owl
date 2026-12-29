@@ -1,0 +1,9 @@
+//  — sans bloc Télémétrie déclaré, le défaut OFF reste préservé :
+// aucune activation ne doit démarrer au lancement du projet.
+AppTelemetrieDefaut est un Projet
+	PROPRIETES
+		Langues = [langueFrançais]
+	FIN
+
+	dbgVérifieVrai(TélémétrieEstActive() = Faux, "sans bloc Télémétrie déclaré, la télémétrie reste inactive au lancement")
+FIN

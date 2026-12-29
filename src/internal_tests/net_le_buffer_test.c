@@ -197,6 +197,67 @@ static void test_patch_u24(void) {
     owl_le_buffer_free(&b);
 }
 
+static void test_overflow_bounds(void) {
+    /* Bornes additives non-wrappantes : un attaquant (serveur MySQL hostile,
+     * MITM) ne doit pas pouvoir contourner un bound-check en faisant wrapper
+     * `pos + len` modulo 2^64. Ces cas restent au niveau fonction : aucune des
+     * natives exercees ici ne declenche de memcpy, donc pas de crash possible. */
+
+    /* lenenc-string : len = 2^64 - 2 (0xFE + 8 octets). Le check buggy
+     * `pos + len > length` wrap -> passe a faux -> renverrait un pointeur
+     * valide avec out_len ~2^64 (OOB read/write en aval via write_bytes).
+     * 2^64-2 != sentinelle NULL (2^64-1), donc le chemin NULL n'intercepte pas. */
+    {
+        uint8_t raw[9];
+        raw[0] = 0xFE;
+        uint64_t evil = (uint64_t)-2;   /* 2^64 - 2 */
+        for (int i = 0; i < 8; i++) raw[1 + i] = (uint8_t)((evil >> (i * 8)) & 0xFF);
+        OwlLeBuffer r; owl_le_buffer_attach_read(&r, raw, 9);
+        size_t out_len = 123;
+        const uint8_t* p = owl_le_buffer_read_lenenc_str(&r, &out_len);
+        CHECK(p == NULL, "lenenc_str wrap -> NULL (pas de pointeur OOB)");
+        CHECK(r.pos == 0, "lenenc_str wrap -> pos preserve (rollback)");
+    }
+
+    /* read_skip : n = 2^64 - 2 apres un skip legit. Buggy: `pos + n > length`
+     * wrap -> true retourne, pos avance (wrap) ; fixe: rejet, pos inchange.
+     * read_skip ne memcpy pas -> cas wrap testable sans crash. */
+    {
+        uint8_t raw[10] = {0};
+        OwlLeBuffer r; owl_le_buffer_attach_read(&r, raw, 10);
+        CHECK(owl_le_buffer_read_skip(&r, 5) && r.pos == 5, "read_skip 5 legit");
+        bool ok = owl_le_buffer_read_skip(&r, (size_t)-2);   /* 5 + (2^64-2) wrap */
+        CHECK(!ok, "read_skip wrap -> false");
+        CHECK(r.pos == 5, "read_skip wrap -> pos inchange");
+    }
+
+    /* write_bytes : n demesure non-wrappant (length + n = SIZE_MAX, pas de
+     * wrap). ensure_capacity ne peut pas allouer -> le guard doit rejeter sans
+     * memcpy ni corruption. Sans risque de crash des deux cotes. */
+    {
+        OwlLeBuffer b; owl_le_buffer_init(&b, 64);
+        owl_le_buffer_write_bytes(&b, "hello", 5);
+        size_t before = b.length;
+        owl_le_buffer_write_bytes(&b, "x", (size_t)-1 - b.length);
+        CHECK(b.length == before, "write_bytes oversize -> length inchange");
+        owl_le_buffer_free(&b);
+    }
+
+    /* write_bytes : n tel que length + n WRAP sous capacity. Le check buggy
+     * `length + n > capacity` wrap -> passe a faux -> memcpy(n~2^64) (OOB
+     * write / crash). Le check fixe rejette : length inchange, pas de memcpy.
+     * N.B. ce cas DECLENCHE le memcpy geant sur le code pre-fix (crash) ; il
+     * ne devient sur a executer qu'une fois la borne corrigee. */
+    {
+        OwlLeBuffer b; owl_le_buffer_init(&b, 64);
+        owl_le_buffer_write_u64(&b, 0);        /* length = 8 */
+        size_t before = b.length;
+        owl_le_buffer_write_bytes(&b, "abcdefgh", (size_t)-4);  /* 8 + (2^64-4) wrap */
+        CHECK(b.length == before, "write_bytes wrap -> length inchange (pas de memcpy)");
+        owl_le_buffer_free(&b);
+    }
+}
+
 int net_le_buffer_self_test_run(void) {
     g_pass = 0;
     g_fail = 0;
@@ -208,6 +269,7 @@ int net_le_buffer_self_test_run(void) {
     test_lenenc_str();
     test_eof_protection();
     test_patch_u24();
+    test_overflow_bounds();
 
     printf("net_le_buffer self-test: %d pass, %d fail\n", g_pass, g_fail);
     return g_fail;

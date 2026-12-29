@@ -147,6 +147,7 @@ Q_IMPORT_PLUGIN(QOffscreenIntegrationPlugin)
 #include <QMimeData>
 #include <QContextMenuEvent>
 #include <QCoreApplication>
+#include <QToolTip>
 
 extern "C" {
 #include "sentinels.h"
@@ -15086,6 +15087,1913 @@ private:
     }
 };
 
+/* =============================================================================
+ * Champ Planning — grille multi-ressources HORIZONTALE.
+ *
+ * Vrai planning 2D. Les RESSOURCES sont des LIGNES (colonne de gauche : nom en
+ * gras + pastille de couleur + sous-titre leger). L'axe temps est HORIZONTAL et
+ * PARTAGE : un seul en-tete en haut porte les jours de la vue cote a cote,
+ * chaque jour subdivise en graduations d'heures. Chaque rendez-vous est une
+ * carte posee dans la LIGNE de sa ressource, a la position horizontale de sa
+ * plage horaire (debut -> gauche, fin -> droite). Les plages travaillees (heures
+ * ouvrables, lot 4) teintent le fond de la cellule (ligne, jour) ; le hors-plage
+ * est attenue.
+ *
+ * Refonte du lot 2 (qui empilait N OwlAgendaWidget enfants, soit N axes temps
+ * VERTICAUX illisibles) : il n'y a plus de sous-widget par ressource. Le widget
+ * peint tout lui-meme mais REUTILISE le style de carte de l'Agenda
+ * (owl_agenda_category_accent + OwlAgendaStyleSpec / owl_ui_agenda_default_style)
+ * pour une coherence visuelle totale.
+ *
+ * Contrats de mesure (lus sur CE widget, pas le store) :
+ *   lanesJoined  = noms des lignes rendues ("|"-joint) ;
+ *   cardLane(i)  = ligne (ressource) de la i-eme carte poussee (ordre store) ;
+ *   laneAxe(i)   = descripteur de l'axe temps PARTAGE (identique pour toute
+ *                  ligne valide) : "debut=AAAAMMJJ|jours=N" (la vue mois
+ *                  couvre le mois entier sur l'axe horizontal) ;
+ *   cardBox(i)   = placement HORIZONTAL de la carte i : "lane=L|x0=P|x1=Q"
+ *                  (P,Q = positions debut/fin en pour-mille de la plage horaire
+ *                  visible), verrouille l'orientation horizontale du temps. ===== */
+class OwlPlanningWidget : public QWidget {
+    struct Card {
+        int lane = -1;            /* indice de ligne (ressource) ; -1 = non rendue */
+        QDateTime start, end;
+        QString title, id, categorie, lieu;
+        int bg = -1, fg = -1;
+        bool allDay = false;
+    };
+    /* Plage travaillee resolue cote store (matin | apres-midi, minutes depuis
+     * minuit ; -1 = tranche absente). */
+    struct WorkRange { int m0 = -1, m1 = -1, a0 = -1, a1 = -1; };
+    /* Resultat d'un deplacement / redimensionnement : nouvelles bornes + ligne. */
+    struct Move2D { QDateTime ns, ne; int lane = -1; };
+
+public:
+    explicit OwlPlanningWidget(QWidget* parent) : QWidget(parent) {
+        owl_ui_agenda_default_style(&m_style);
+        { const char* tag = compiler_projet_boot_langue();
+          if (tag && *tag) setLocale(QLocale(QString::fromUtf8(tag))); }
+        m_anchor = QDate::currentDate();
+        setMouseTracking(true);  /* survol sans bouton : curseur d'interaction */
+    }
+
+    /* Purge complete avant un re-sync depuis le store. */
+    void clearAll() {
+        m_cards.clear();
+        m_laneNames.clear();
+        m_work.clear();
+        update();
+    }
+
+    /*  — surcharge le style par defaut feuille par feuille : seuls les
+     * champs poses (sentinelle != -1 cote spec lue) ecrasent le m_style courant,
+     * les autres restent au defaut (mirror de l'Agenda). Le shading des heures
+     * ouvrables par defaut lit m_style.work_start_min/work_end_min. */
+    void setStyle(const OwlAgendaStyleSpec& s) {
+        #define PLZ_MERGE(field) do { if (s.field != -1) m_style.field = s.field; } while (0)
+        PLZ_MERGE(gutter_bg);    PLZ_MERGE(surface_bg);   PLZ_MERGE(offhours_bg);
+        PLZ_MERGE(work_start_min); PLZ_MERGE(work_end_min);
+        PLZ_MERGE(hour_line);    PLZ_MERGE(half_line);    PLZ_MERGE(col_line);
+        PLZ_MERGE(day_name_fg);  PLZ_MERGE(date_fg);      PLZ_MERGE(today_tint);
+        PLZ_MERGE(today_fg);     PLZ_MERGE(header_h);     PLZ_MERGE(time_col_w);
+        PLZ_MERGE(time_fg);
+        PLZ_MERGE(card_bg);      PLZ_MERGE(card_border);  PLZ_MERGE(card_radius);
+        PLZ_MERGE(card_accent);  PLZ_MERGE(title_fg);     PLZ_MERGE(time_fg_card);
+        PLZ_MERGE(tint_pct);
+        PLZ_MERGE(sel_border);
+        PLZ_MERGE(preview_fill); PLZ_MERGE(preview_border); PLZ_MERGE(preview_fg);
+        #undef PLZ_MERGE
+        update();
+    }
+
+    /* Axe temps partage (vue courante). Plage horaire en minutes ; hourStart < 0
+     * => defaut du widget (08:00–18:00). */
+    void setAxis(int mode, int nbDays, const QDate& anchor,
+                 int hourStart, int hourEnd) {
+        m_mode = mode;
+        m_nbDays = (nbDays > 0) ? nbDays : -1;
+        if (anchor.isValid()) m_anchor = anchor;
+        if (hourStart >= 0 && hourEnd > hourStart) {
+            m_hourStart = hourStart; m_hourEnd = hourEnd;
+        } else {
+            m_hourStart = 8 * 60; m_hourEnd = 18 * 60;
+        }
+        update();
+    }
+
+    /* Ajoute une ligne (ordre d'appel = ordre du store). */
+    void addResource(const QString& name) {
+        m_laneNames.append(name);
+        update();
+    }
+
+    /* Pousse une carte dans la ligne de sa ressource (introuvable => lane -1,
+     * carte non rendue, mais l'indice reste trace pour l'alignement store). */
+    void addRdv(const QString& resource,
+                const QDateTime& start, const QDateTime& end,
+                const QString& title, const QString& id,
+                int bg, int fg, const QString& categorie,
+                bool allDay, const QString& lieu) {
+        Card c;
+        c.lane = m_laneNames.indexOf(resource);
+        c.start = start; c.end = end; c.title = title; c.id = id;
+        c.bg = bg; c.fg = fg; c.categorie = categorie;
+        c.allDay = allDay; c.lieu = lieu;
+        m_cards.append(c);
+        update();
+    }
+
+    /* Plage travaillee resolue cote store pour (ligne, jour de semaine Qt 1..7),
+     * poussee par le sync pour le shading du fond. */
+    void setWorkingHours(int lane, int dowQt, int m0, int m1, int a0, int a1) {
+        WorkRange wr; wr.m0 = m0; wr.m1 = m1; wr.a0 = a0; wr.a1 = a1;
+        m_work.insert(workKey(lane, dowQt), wr);
+    }
+
+    /* Indice store (0-based) du rendez-vous selectionne a mettre en surbrillance ;
+     * -1 = aucune selection. Pousse par le sync depuis le store (seule verite). */
+    void setSelectedIndex(int idx0) {
+        if (m_selectedIdx0 != idx0) { m_selectedIdx0 = idx0; update(); }
+    }
+
+    /* Granularite d'aimantation (minutes, <= 0 ignore) : pas du deplacement (debut)
+     * et pas de la duree (redimensionnement), reglables independamment. Mirror de
+     * l'Agenda ; defaut 15 min. */
+    void setGranMouvement(int minutes) { if (minutes > 0) m_granMin = minutes; update(); }
+    void setGranDuree(int minutes)     { if (minutes > 0) m_granDurMin = minutes; update(); }
+
+    /* Premier jour de semaine. Entree = valeur jourSemaine (0 = dimanche ..
+     * 6 = samedi, convention du Champ Calendrier). Convertie en jour Qt
+     * (1 = lundi .. 7 = dimanche) : dimanche(0) -> 7, les autres identiques.
+     * Mirror de l'Agenda ; honore par firstDay() en vue semaine. */
+    void setFirstDayOfWeek(int jourSemaine) {
+        int v = ((jourSemaine % 7) + 7) % 7;    /* borne 0..6 */
+        m_firstDowQt = (v == 0) ? 7 : v;
+        update();
+    }
+
+    /* Noms des lignes rendues, ordre preserve, jointes par « | » (vide si 0). */
+    QByteArray lanesJoined() const { return m_laneNames.join('|').toUtf8(); }
+
+    /* Ligne (nom de ressource) ou la carte du rendez-vous idx1 (1-based, ordre
+     * store) est rendue ; "" hors plage ou carte non rendue. */
+    QByteArray cardLane(int idx1) const {
+        if (idx1 < 1 || idx1 > m_cards.size()) return QByteArray();
+        int li = m_cards[idx1 - 1].lane;
+        if (li < 0 || li >= m_laneNames.size()) return QByteArray();
+        return m_laneNames[li].toUtf8();
+    }
+
+    /* Descripteur de l'axe temps PARTAGE (identique pour toute ligne valide) :
+     * "debut=AAAAMMJJ|jours=N" ; "" hors plage de ligne. En vue mois, la plage
+     * couvre le mois entier (1er au dernier jour) sur l'axe horizontal. */
+    QByteArray laneAxe(int idx1) const {
+        if (idx1 < 1 || idx1 > m_laneNames.size()) return QByteArray();
+        QDate start; int days = 0;
+        sharedRange(&start, &days);
+        return QByteArray("debut=")
+             + QString::asprintf("%04d%02d%02d|jours=%d",
+                   start.year(), start.month(), start.day(), days).toUtf8();
+    }
+
+    /* Nombre de rendez-vous de la lane EFFECTIVEMENT comptes dans le sous-titre
+     * « N rendez-vous » de la colonne de gauche. Source UNIQUE : le rendu
+     * (paintLaneHeaders) ET le mesurable __DebugPlanningLaneCompte passent par
+     * ici — pas de calcul parallele. -1 si la lane est hors plage. */
+    int laneVisibleCount(int lane) const {
+        if (lane < 0 || lane >= m_laneNames.size()) return -1;
+        QDate start; int days = 0;
+        sharedRange(&start, &days);
+        const QDate last = start.addDays(qMax(0, days - 1));
+        int count = 0;
+        for (const Card& c : m_cards) {
+            if (c.lane != lane) continue;
+            const QDate d = c.start.date();   /* meme filtre que layoutDayCards */
+            if (d < start || d > last) continue;
+            ++count;
+        }
+        return count;
+    }
+
+    /* Placement HORIZONTAL de la carte idx1 (1-based, ordre store) :
+     * "lane=L|x0=P|x1=Q" ou P,Q = positions debut/fin en pour-mille de la plage
+     * horaire visible (independant de la taille pixel et du jour). "" si hors
+     * plage ou non rendue. */
+    QByteArray cardBox(int idx1) const {
+        if (idx1 < 1 || idx1 > m_cards.size()) return QByteArray();
+        const Card& c = m_cards[idx1 - 1];
+        if (c.lane < 0) return QByteArray();
+        /*  — un rendez-vous journee entiere n'est plus place dans la
+         * grille horaire : il vit dans la sous-bande de tete de lane. Son
+         * placement horizontal horaire est donc vide (cf. bandAllDayInfo). */
+        if (c.allDay) return QByteArray();
+        const int span = qMax(1, m_hourEnd - m_hourStart);
+        int sMin = c.start.time().hour() * 60 + c.start.time().minute();
+        int eMin = c.end.time().hour() * 60 + c.end.time().minute();
+        if (eMin <= sMin) eMin = sMin + 30;
+        int p0 = (qBound(m_hourStart, sMin, m_hourEnd) - m_hourStart) * 1000 / span;
+        int p1 = (qBound(m_hourStart, eMin, m_hourEnd) - m_hourStart) * 1000 / span;
+        return QString::asprintf("lane=%d|x0=%d|x1=%d", c.lane, p0, p1).toUtf8();
+    }
+
+    /*  — contenu rendu de la sous-bande journee entiere de la lane
+     * (idxLane 1-based) : "n=N|overflow=K|ids=rdv-a,rdv-b,..." ou N = rendez-vous
+     * journee entiere de la lane visibles dans la bande, K = masques au-dela des
+     * voies affichees, ids = leurs identites en ordre de store. "" hors plage.
+     * Lit le widget monte, pas le store. */
+    QByteArray bandAllDayInfo(int idxLane) const {
+        const int lane = idxLane - 1;
+        if (lane < 0 || lane >= m_laneNames.size()) return QByteArray();
+        QDate start; int days = 0;
+        sharedRange(&start, &days);
+        const int cols = qMax(1, days);
+        int vc = 0;
+        const QVector<BandSeg> segs = laneBandLayout(lane, start, cols, &vc);
+        int overflow = 0;
+        QVector<int> ids;
+        for (const BandSeg& s : segs) {
+            if (s.voie >= kBandMaxVoies) ++overflow;
+            ids.append(s.idx);
+        }
+        std::sort(ids.begin(), ids.end());   /* ordre de store, deterministe */
+        QStringList idStr;
+        for (int i : ids) idStr.append(m_cards[i].id);
+        return QString::asprintf("n=%d|overflow=%d|ids=%s",
+                                 (int)segs.size(), overflow,
+                                 idStr.join(QLatin1Char(',')).toUtf8().constData())
+               .toUtf8();
+    }
+
+    /* Aimante une minute-du-jour au pas de deplacement (debut), mirror de l'Agenda :
+     * verrouille que la granularite posee pilote reellement les deux pas. */
+    int snapTimeMinutes(int mins) const {
+        int g = m_granMin > 0 ? m_granMin : 15;
+        int snapped = ((mins + g / 2) / g) * g;
+        if (snapped > 23 * 60 + 59) snapped = 23 * 60 + 59;
+        return snapped;
+    }
+
+    /* Couleur REELLEMENT PEINTE a une position de la GRILLE PARTAGEE (xPm, yPm en
+     * pour-mille de [kHeaderW,width[ x [kTopH,height[), echantillonnee sur un grab
+     * offscreen du widget monte. Entier couleur OWL (R|G<<8|B<<16), -1 hors image.
+     * Mesure le RENDU (fond de carte surchargeable, shading des heures), pas le
+     * store. Repere identique a cardBox / debugInfoXY. */
+    int sampleGridPixel(int xPm, int yPm) const {
+        const int gridX = kHeaderW, gridY = kTopH;
+        const int gridW = qMax(1, width()  - kHeaderW);
+        const int gridH = qMax(1, height() - kTopH);
+        const int px = gridX + qBound(0, xPm, 1000) * gridW / 1000;
+        const int py = gridY + qBound(0, yPm, 1000) * gridH / 1000;
+        QImage img = const_cast<OwlPlanningWidget*>(this)->grab().toImage();
+        const QPoint pt(px, py);
+        if (!img.rect().contains(pt)) return -1;
+        const QColor c(img.pixel(pt));
+        return (c.red() & 0xFF) | ((c.green() & 0xFF) << 8) | ((c.blue() & 0xFF) << 16);
+    }
+
+    /* Crochet de test : hit-test INVERSE du placement des cartes (cf. cardBox),
+     * meme repere pour-mille. x = pour-mille de la plage horaire visible, y =
+     * pour-mille de la hauteur du champ (lignes de ressource reparties egalement :
+     * ligne i sur n a son centre a (i+0,5)*1000/n). infoType :
+     *   plnRendezVous -> indice 1-based de la carte couvrant (ligne, x), ou "-1" ;
+     *   plnRessource  -> nom de la ressource de la ligne, ou "" hors plage ;
+     *   plnDateHeure  -> cle "AAAAMMJJHHMMSS" a la position, ou "" hors plage.
+     * Lit le widget monte, pas le store. */
+    QByteArray debugInfoXY(int infoType, int xPm, int yPm) const {
+        const int n = m_laneNames.size();
+        int lane = (n > 0 && yPm >= 0 && yPm < 1000) ? (yPm * n / 1000) : -1;
+
+        if (infoType == OWL_PLN_INFO_RESSOURCE)
+            return (lane >= 0 && lane < n) ? m_laneNames[lane].toUtf8() : QByteArray();
+
+        if (infoType == OWL_PLN_INFO_RENDEZVOUS) {
+            if (lane < 0 || xPm < 0 || xPm >= 1000) return QByteArrayLiteral("-1");
+            const int span = qMax(1, m_hourEnd - m_hourStart);
+            for (int i = 0; i < m_cards.size(); ++i) {
+                const Card& c = m_cards[i];
+                if (c.lane != lane) continue;
+                int sMin = c.start.time().hour() * 60 + c.start.time().minute();
+                int eMin = c.end.time().hour() * 60 + c.end.time().minute();
+                if (eMin <= sMin) eMin = sMin + 30;
+                int p0 = (qBound(m_hourStart, sMin, m_hourEnd) - m_hourStart) * 1000 / span;
+                int p1 = (qBound(m_hourStart, eMin, m_hourEnd) - m_hourStart) * 1000 / span;
+                if (xPm >= p0 && xPm < p1) return QByteArray::number(i + 1);
+            }
+            return QByteArrayLiteral("-1");
+        }
+
+        /* plnDateHeure (defaut) : date-heure derivee de la position horizontale, la
+         * COLONNE (= jour) extraite de X d'abord (#16), puis la fraction d'heure dans
+         * la colonne. Sur une vue a un seul jour, la colonne vaut toujours 0 et le
+         * resultat coincide avec firstDay(). */
+        if (lane < 0 || xPm < 0 || xPm >= 1000) return QByteArray();
+        return keyOf(gridXToDateTime(xPm));
+    }
+
+    /* Crochet de test (vue mois) : contenu rendu d'une cellule (ligne idxLane
+     * 1-based, jour du mois 1..31) au format "total=T|visible=V|plus=P" ; chaine
+     * vide hors plage ou hors vue mois. Meme math de capacite/troncature que
+     * paintMonthCell. Lit le widget monte. */
+    QByteArray debugMonthCell(int idxLane, int dayOfMonth) const {
+        if (m_mode != OWL_AGZ_MOIS) return QByteArray();
+        const int lane = idxLane - 1;
+        if (lane < 0 || lane >= m_laneNames.size()) return QByteArray();
+        QDate start; int days = 0;
+        sharedRange(&start, &days);
+        if (dayOfMonth < 1 || dayOfMonth > days) return QByteArray();
+        const QDate day = start.addDays(dayOfMonth - 1);
+        const int total = monthCellCards(lane, day).size();
+        const int n = m_laneNames.size();
+        const int gridH = qMax(1, height() - kTopH);
+        const int rowH = (n > 0) ? gridH / n : gridH;
+        const int cap = monthCellCapacity(rowH);
+        int shown = total, overflow = 0;
+        if (total > cap) { shown = qMax(0, cap - 1); overflow = total - shown; }
+        return QString::asprintf("total=%d|visible=%d|plus=%d",
+                                 total, shown, overflow).toUtf8();
+    }
+
+    /* Crochet de test : IDENTITE de la carte couvrant la position (meme repere
+     * pour-mille que debugInfoXY/cardBox). Oracle de la designation du glissement
+     * (la souris identifie la carte saisie par cette identite, puis applique le
+     * deplacement par identite). "" hors de toute carte. */
+    QByteArray debugHitIdXY(int xPm, int yPm) const {
+        const int n = m_laneNames.size();
+        int lane = (n > 0 && yPm >= 0 && yPm < 1000) ? (yPm * n / 1000) : -1;
+        if (lane < 0 || xPm < 0 || xPm >= 1000) return QByteArray();
+        const int span = qMax(1, m_hourEnd - m_hourStart);
+        for (int i = 0; i < m_cards.size(); ++i) {
+            const Card& c = m_cards[i];
+            if (c.lane != lane) continue;
+            int sMin = c.start.time().hour() * 60 + c.start.time().minute();
+            int eMin = c.end.time().hour() * 60 + c.end.time().minute();
+            if (eMin <= sMin) eMin = sMin + 30;
+            int p0 = (qBound(m_hourStart, sMin, m_hourEnd) - m_hourStart) * 1000 / span;
+            int p1 = (qBound(m_hourStart, eMin, m_hourEnd) - m_hourStart) * 1000 / span;
+            if (xPm >= p0 && xPm < p1) return c.id.toUtf8();
+        }
+        return QByteArray();
+    }
+
+    /* Crochet de test (vue mois) : identite du rendez-vous dont le bloc empile
+     * couvre (xPm, yPm), en pour-mille de la grille (x = largeur jours, y = hauteur
+     * ressources), meme cadre que les autres crochets Planning. "" hors de tout
+     * bloc. Convertit en pixel puis delegue au hit-test mois de production. */
+    QByteArray debugMonthHitId(int xPm, int yPm) const {
+        if (m_mode != OWL_AGZ_MOIS) return QByteArray();
+        const int gridX = kHeaderW, gridY = kTopH;
+        const int gridW = qMax(1, width()  - kHeaderW);
+        const int gridH = qMax(1, height() - kTopH);
+        const int px = gridX + qBound(0, xPm, 999) * gridW / 1000;
+        const int py = gridY + qBound(0, yPm, 999) * gridH / 1000;
+        int idx0;
+        if (!monthHitTest(QPoint(px, py), &idx0)) return QByteArray();
+        return m_cards[idx0].id.toUtf8();
+    }
+
+    /* Crochet de test : resultat d'un deplacement / redimensionnement simule
+     * (saisie -> relachement) de la carte idx1 (1-based, ordre store), SANS muter le
+     * modele. X/Y en pour-mille de la GRILLE PARTAGEE (espace absolu, meme repere que
+     * cardBox / debugInfoXY / debugHitIdXY). Le delta reel = difference de date-heure
+     * entre relachement et saisie sur l'axe temps, aimantee au pas de deplacement ;
+     * resolution corps vs redimensionnement par la saisie comparee aux bords reels de
+     * la carte (+/-15 pour-mille grille). Descripteur "ressource|debutKey|finKey"
+     * (cles AAAAMMJJHHMMSS) ; "" si l'indice est hors plage ou la carte non rendue
+     * (meme convention que cardLane / cardBox). */
+    QByteArray debugMoveResult2D(int idx1, int pressXPm, int pressYPm,
+                                 int releaseXPm, int releaseYPm) const {
+        Move2D r;
+        if (!computeMove2D(idx1, pressXPm, pressYPm, releaseXPm, releaseYPm, &r))
+            return QByteArray();
+        return m_laneNames[r.lane].toUtf8() + "|" + keyOf(r.ns) + "|" + keyOf(r.ne);
+    }
+
+    /* Crochet de test (vue mois) : resultat d'un deplacement CELLULAIRE de la carte
+     * idx1 (1-based, ordre store) vers la cellule designee par (cibleXPm, cibleYPm)
+     * en pour-mille de la GRILLE mois (x = largeur des jours, y = hauteur des
+     * ressources ; meme repere que debugMonthHitId). Descripteur
+     * "ressource|debutKey|finKey" SANS muter ; "" hors vue mois / hors plage /
+     * carte non rendue. */
+    QByteArray debugMonthMoveResult(int idx1, int cibleXPm, int cibleYPm) const {
+        Move2D r;
+        if (!computeMonthMove2D(idx1, cibleXPm, cibleYPm, &r))
+            return QByteArray();
+        return m_laneNames[r.lane].toUtf8() + "|" + keyOf(r.ns) + "|" + keyOf(r.ne);
+    }
+
+    /* Math PARTAGEE du geste (crochet de test ET chemin souris de production), en
+     * espace ABSOLU : resout un deplacement / redimensionnement en nouvelles bornes
+     * + ligne. X/Y en pour-mille de la GRILLE PARTAGEE (meme repere que cardBox /
+     * debugInfoXY / debugHitIdXY ; x = axe temps horizontal tous jours confondus,
+     * y = hauteur totale, lane i sur n centree a (i+0,5)*1000/n).
+     *
+     * Resolution du geste par la SAISIE en X, comparee aux bords REELS (jour-aware)
+     * de la carte visee, tolerance +/-15 pour-mille grille (remplace les seuils fixes
+     * 50/950) : a +/-15 d'un bord => redimensionnement de ce bord (duree aimantee au
+     * pas de duree, plancher 1 creneau) ; sinon => deplacement du corps (debut et fin
+     * du MEME delta reel aimante, et la lane de relachement devient la ressource).
+     * Garde carte fine (#15) : une carte plus etroite que 2*tol en pour-mille ne
+     * propose pas de zone de redimensionnement (deplacement du corps uniquement).
+     * false si l'indice est hors plage / non rendu. */
+    bool computeMove2D(int idx1, int pressXPm, int pressYPm,
+                       int releaseXPm, int releaseYPm, Move2D* out) const {
+        (void)pressYPm;
+        if (idx1 < 1 || idx1 > m_cards.size()) return false;
+        const Card& c = m_cards[idx1 - 1];
+        if (c.lane < 0 || c.lane >= m_laneNames.size()) return false;
+        if (!c.start.isValid() || !c.end.isValid()) return false;
+        if (c.start.secsTo(c.end) <= 0) return false;
+
+        int x0, x1;
+        if (!cardGridEdges(c, &x0, &x1)) return false;
+
+        const int tol = 15;
+        bool wideEnough = (x1 - x0) > 2 * tol;   /* garde carte fine (#15) */
+        bool nearLeft  = wideEnough && qAbs(pressXPm - x0) <= tol;
+        bool nearRight = wideEnough && qAbs(pressXPm - x1) <= tol;
+        if (nearLeft && nearRight) {   /* ambigu : prendre le bord le plus proche */
+            if (qAbs(pressXPm - x0) <= qAbs(pressXPm - x1)) nearRight = false;
+            else                                            nearLeft  = false;
+        }
+
+        const qint64 d = moveDeltaSecs(pressXPm, releaseXPm);
+        QDateTime ns = c.start, ne = c.end;
+        int lane = c.lane;
+        if (nearRight) {               /* redimensionnement de la fin */
+            int dur = (int)(c.start.secsTo(c.end.addSecs(d)) / 60);
+            ne = c.start.addSecs((qint64)snapDurationMinutes(dur) * 60);
+        } else if (nearLeft) {         /* redimensionnement du debut */
+            int dur = (int)(c.start.addSecs(d).secsTo(c.end) / 60);
+            ns = c.end.addSecs(-(qint64)snapDurationMinutes(dur) * 60);
+        } else {                       /* deplacement du corps + changement de lane */
+            ns = c.start.addSecs(d);
+            ne = c.end.addSecs(d);
+            const int n = m_laneNames.size();
+            int relLane = (releaseYPm >= 0 && releaseYPm < 1000)
+                        ? releaseYPm * n / 1000 : c.lane;
+            lane = qBound(0, relLane, n - 1);
+        }
+        out->ns = ns; out->ne = ne; out->lane = lane;
+        return true;
+    }
+
+    /* Math du geste DISCRET de la vue mois (crochet de test ET chemin souris de
+     * production), chemin PROPRE au mois, disjoint de computeMove2D (temps continu,
+     * snap, cross-day des vues jour/semaine). La cellule cible est designee par
+     * (cibleXPm, cibleYPm) en pour-mille de la GRILLE mois : la COLONNE (= jour) est
+     * extraite de X (cibleXPm * cols / 1000), la LIGNE (= ressource) de Y
+     * (cibleYPm * n / 1000). Le rendez-vous est repositionne sur le jour cible en
+     * CONSERVANT son heure-de-jour ET sa duree d'origine (pas de snap horaire : la
+     * granularite est le jour), et affecte a la ressource de la ligne cible.
+     * false hors vue mois, indice hors plage, carte non rendue ou colonne hors grille. */
+    bool computeMonthMove2D(int idx1, int cibleXPm, int cibleYPm, Move2D* out) const {
+        if (m_mode != OWL_AGZ_MOIS) return false;
+        if (idx1 < 1 || idx1 > m_cards.size()) return false;
+        const Card& c = m_cards[idx1 - 1];
+        if (c.lane < 0 || c.lane >= m_laneNames.size()) return false;
+        if (!c.start.isValid() || !c.end.isValid()) return false;
+        const int n = m_laneNames.size();
+        if (n <= 0) return false;
+        QDate start; int days = 0;
+        if (!sharedRange(&start, &days)) return false;
+        const int cols = qMax(1, days);
+        int col = (cibleXPm >= 0 && cibleXPm < 1000) ? cibleXPm * cols / 1000 : -1;
+        if (col < 0 || col >= cols) return false;
+        const QDate targetDay = start.addDays(col);
+        int relLane = (cibleYPm >= 0 && cibleYPm < 1000) ? cibleYPm * n / 1000 : c.lane;
+        const int lane = qBound(0, relLane, n - 1);
+        /* Heure-de-jour ET duree conservees : nouveau debut = jour cible a l'heure
+         * d'origine, nouvelle fin = debut + duree d'origine. */
+        const qint64 dur = c.start.secsTo(c.end);
+        const QDateTime ns(targetDay, c.start.time());
+        out->ns = ns;
+        out->ne = ns.addSecs(dur);
+        out->lane = lane;
+        return true;
+    }
+
+    /*  — aimante une date-heure au pas de deplacement (minutes), dans la
+     * meme journee. Garantit apercu == resultat final d'une creation. */
+    QDateTime snapCreate(const QDateTime& dt) const {
+        const int g = m_granMin > 0 ? m_granMin : 15;
+        int mins = dt.time().hour() * 60 + dt.time().minute();
+        int snapped = ((mins + g / 2) / g) * g;
+        snapped = qBound(0, snapped, 23 * 60 + 59);
+        return QDateTime(dt.date(), QTime(snapped / 60, snapped % 60));
+    }
+
+    /*  — math PARTAGEE de la creation sur plage vide (chemin souris ET
+     * crochet de test), vues jour/semaine. La ressource est la lane de SAISIE
+     * (pressYPm), la plage l'intervalle de temps saisie->relachement sur l'axe
+     * horizontal (gridXToDateTime, aimante au pas de deplacement). Un clic simple
+     * (saisie == relachement) cree un creneau d'un pas de granularite. Reutilise
+     * Move2D (ns/ne/lane). false si aucune lane. */
+    bool computeCreate2D(int pressXPm, int pressYPm,
+                         int releaseXPm, int releaseYPm, Move2D* out) const {
+        (void)releaseYPm;
+        const int n = m_laneNames.size();
+        if (n <= 0) return false;
+        int lane = (pressYPm >= 0 && pressYPm < 1000) ? pressYPm * n / 1000 : -1;
+        lane = qBound(0, lane, n - 1);
+        QDateTime a = snapCreate(gridXToDateTime(pressXPm));
+        QDateTime b = snapCreate(gridXToDateTime(releaseXPm));
+        if (b < a) { QDateTime t = a; a = b; b = t; }
+        if (a == b) b = a.addSecs((qint64)(m_granMin > 0 ? m_granMin : 15) * 60);
+        out->ns = a; out->ne = b; out->lane = lane;
+        return true;
+    }
+
+    /*  — math PARTAGEE de la creation sur cellule vide (chemin souris ET
+     * crochet de test), vue mois. La colonne (= jour) est extraite de cibleXPm, la
+     * ligne (= ressource) de cibleYPm ; le creneau par defaut debute a l'heure de
+     * debut de plage visible, duree = un pas de granularite. false hors vue mois,
+     * hors grille ou sans lane. */
+    bool computeMonthCreate2D(int cibleXPm, int cibleYPm, Move2D* out) const {
+        if (m_mode != OWL_AGZ_MOIS) return false;
+        const int n = m_laneNames.size();
+        if (n <= 0) return false;
+        QDate start; int days = 0;
+        if (!sharedRange(&start, &days)) return false;
+        const int cols = qMax(1, days);
+        int col = (cibleXPm >= 0 && cibleXPm < 1000) ? cibleXPm * cols / 1000 : -1;
+        if (col < 0 || col >= cols) return false;
+        int lane = (cibleYPm >= 0 && cibleYPm < 1000) ? cibleYPm * n / 1000 : -1;
+        if (lane < 0 || lane >= n) return false;
+        const QDate day = start.addDays(col);
+        const int g = m_granMin > 0 ? m_granMin : 15;
+        const QDateTime ns(day, QTime(m_hourStart / 60, m_hourStart % 60));
+        out->ns = ns;
+        out->ne = ns.addSecs((qint64)g * 60);
+        out->lane = lane;
+        return true;
+    }
+
+    /*  — fleches de navigation precedent / suivant INTRINSEQUES au champ
+     * (mirror de l'Agenda). Peintes dans le coin gouttiere haut-gauche (dead space :
+     * au-dessus des noms de ressources, a gauche des en-tetes de jour). Coin scinde
+     * en deux : precedent a gauche, suivant a droite. Zones disjointes des cartes
+     * (grille a x >= kHeaderW, y >= kTopH), donc le hit-test d'interaction reste
+     * intact. Actives dans TOUTES les vues, y compris mois : contrairement a
+     * l'Agenda, le Planning n'a pas de calendrier enfant qui porterait la
+     * navigation du mois — la vue mois est une grille pilotee par ces memes
+     * fleches. */
+    QRect prevArrowRect() const { return QRect(0, 0, kHeaderW / 2, kTopH); }
+    QRect nextArrowRect() const {
+        const int half = kHeaderW / 2;
+        return QRect(half, 0, kHeaderW - half, kTopH);
+    }
+    /* Crochet de test : clique au centre de la fleche demandee (sens < 0 =
+     * precedent, >= 0 = suivant) via le VRAI hit-test du press. */
+    void debugClickNav(int sens) {
+        QRect r = (sens < 0) ? prevArrowRect() : nextArrowRect();
+        QPointF c = r.center();
+        QMouseEvent ev(QEvent::MouseButtonPress, c, c, Qt::LeftButton,
+                       Qt::LeftButton, Qt::NoModifier);
+        mousePressEvent(&ev);
+    }
+
+    /*  — crochet de test : convertit (xPm, yPm) pour-mille grille en
+     * pixel, resout l'identite via le hit-test de production (carte jour/semaine
+     * ou bloc mois), puis synthetise un VRAI double-clic qui passe par
+     * mouseDoubleClickEvent (donc owl_planning_on_edit_rdv). Renvoie l'identite
+     * double-cliquee ("" si aucune carte sous le point). */
+    QByteArray debugDoubleClickAt(int xPm, int yPm) {
+        const int gridX = kHeaderW, gridY = kTopH;
+        const int gridW = qMax(1, width()  - kHeaderW);
+        const int gridH = qMax(1, height() - kTopH);
+        const int px = gridX + qBound(0, xPm, 999) * gridW / 1000;
+        const int py = gridY + qBound(0, yPm, 999) * gridH / 1000;
+        const QPoint pt(px, py);
+        int idx0 = -1;
+        bool hit = (m_mode == OWL_AGZ_MOIS)
+                 ? monthHitTest(pt, &idx0)
+                 : [&]{ QRect cr; int rt, rh; return hitTestCard(pt, &idx0, &cr, &rt, &rh); }();
+        QByteArray id;
+        if (hit && idx0 >= 0 && idx0 < m_cards.size()) id = m_cards[idx0].id.toUtf8();
+        QPointF c(px, py);
+        QMouseEvent ev(QEvent::MouseButtonDblClick, c, c, Qt::LeftButton,
+                       Qt::LeftButton, Qt::NoModifier);
+        mouseDoubleClickEvent(&ev);
+        return id;
+    }
+
+    /*  — crochet de test : applique une creation sur plage vide
+     * (jour/semaine) via computeCreate2D et owl_planning_on_create_rdv. Renvoie le
+     * descripteur "ressource|debutKey|finKey" applique ; "" sans lane. */
+    QByteArray debugApplyCreate(int pressXPm, int pressYPm,
+                                int releaseXPm, int releaseYPm) {
+        Move2D r;
+        if (!computeCreate2D(pressXPm, pressYPm, releaseXPm, releaseYPm, &r))
+            return QByteArray();
+        owl_planning_on_create_rdv((void*)this, m_laneNames[r.lane].toUtf8().constData(),
+                                   keyOf(r.ns).constData(), keyOf(r.ne).constData());
+        return m_laneNames[r.lane].toUtf8() + "|" + keyOf(r.ns) + "|" + keyOf(r.ne);
+    }
+
+    /*  — crochet de test : applique une creation sur cellule vide (vue
+     * mois) via computeMonthCreate2D et owl_planning_on_create_rdv. Renvoie le
+     * descripteur "ressource|debutKey|finKey" applique ; "" hors vue mois / grille. */
+    QByteArray debugMonthApplyCreate(int cibleXPm, int cibleYPm) {
+        Move2D r;
+        if (!computeMonthCreate2D(cibleXPm, cibleYPm, &r))
+            return QByteArray();
+        owl_planning_on_create_rdv((void*)this, m_laneNames[r.lane].toUtf8().constData(),
+                                   keyOf(r.ns).constData(), keyOf(r.ne).constData());
+        return m_laneNames[r.lane].toUtf8() + "|" + keyOf(r.ns) + "|" + keyOf(r.ne);
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* e) override { QWidget::resizeEvent(e); update(); }
+
+    /* Interactions souris : vues jour/semaine uniquement (en vue mois il n'y a
+     * pas de grille horaire). Le modele headless reste seule verite : au
+     * relachement on delegue au pont C owl_planning_on_move_rdv qui mute le
+     * modele (dates + ressource) et tire l'event, puis re-synchronise la vue.
+     * La math du geste est celle de computeMove2D (partagee avec le crochet de
+     * test) ; les positions pixel sont converties en pour-mille de la GRILLE
+     * PARTAGEE (espace absolu), repere commun avec les crochets de mesure. */
+    void mousePressEvent(QMouseEvent* ev) override {
+        const QPoint pt = ev->position().toPoint();
+        /*  — fleches de navigation : coin gouttiere haut-gauche, captees
+         * AVANT la logique de geste (et avant le court-circuit vue mois) pour piloter
+         * la periode dans toutes les vues. Zones disjointes des cartes / grille. */
+        if (prevArrowRect().contains(pt)) {
+            owl_planning_on_navigate(static_cast<void*>(this), -1);
+            return;
+        }
+        if (nextArrowRect().contains(pt)) {
+            owl_planning_on_navigate(static_cast<void*>(this), +1);
+            return;
+        }
+        /* Vue mois : geste de glissement DISCRET (cellulaire), chemin PROPRE au mois
+         * disjoint du drag temps jour/semaine ci-dessous. Un appui sur un bloc le
+         * selectionne ET amorce le deplacement cellulaire ; le relachement sur une
+         * autre cellule repositionne le rendez-vous (jour + ressource). */
+        if (m_mode == OWL_AGZ_MOIS) {
+            int mi;
+            if (monthHitTest(pt, &mi)) {
+                m_selectedIdx0    = mi;
+                m_monthDragActive = true;
+                m_dragCardIdx0    = mi;
+                m_dragId          = m_cards[mi].id;
+                m_dragStartPt     = pt;
+                m_dragCurPt       = pt;
+                update();
+            } else if (pt.x() >= kHeaderW && pt.y() >= kTopH) {
+                /*  — cellule vide : amorce une creation cellulaire. La
+                 * ressource (ligne) et le jour (colonne) cibles sont resolus au
+                 * relachement, le creneau par defaut est pose au debut de plage. */
+                m_monthCreateActive = true;
+                m_dragStartPt       = pt;
+                m_dragCurPt         = pt;
+                update();
+            } else {
+                m_monthDragActive = false;
+                QWidget::mousePressEvent(ev);
+            }
+            return;
+        }
+        int idx0; QRect cr; int rowTop, rowH;
+        if (hitTestCard(pt, &idx0, &cr, &rowTop, &rowH)) {
+            m_dragActive   = true;
+            m_dragCardIdx0 = idx0;
+            m_dragId       = m_cards[idx0].id;
+            m_pressXPm     = pixelToGridXPm(pt.x());
+            m_pressYPm     = pixelToGridYPm(pt.y());
+            m_dragStartPt  = pt;
+            m_dragCurPt    = pt;
+            /* Surbrillance immediate de la carte saisie (retour visuel au press,
+             * mirror de la selection Agenda). La re-sync du store la repousse
+             * ensuite, mais le clic la rend visible sans attendre. */
+            m_selectedIdx0 = idx0;
+            update();
+        } else if (pt.x() >= kHeaderW && pt.y() >= kTopH) {
+            /*  — glisser sur une plage VIDE : amorce une creation. La
+             * ressource est la lane de saisie (Y), la plage est l'intervalle de
+             * temps saisie->relachement sur l'axe horizontal (resolu au relachement). */
+            m_createActive   = true;
+            m_createPressXPm = pixelToGridXPm(pt.x());
+            m_createPressYPm = pixelToGridYPm(pt.y());
+            m_dragStartPt    = pt;
+            m_dragCurPt      = pt;
+            update();
+        } else {
+            m_dragActive = false;
+            QWidget::mousePressEvent(ev);
+        }
+    }
+    void mouseMoveEvent(QMouseEvent* ev) override {
+        if (m_monthDragActive || m_dragActive || m_createActive || m_monthCreateActive) {
+            m_dragCurPt = ev->position().toPoint();
+            update();   /* rafraichit le fantome d'apercu du geste */
+        } else {
+            updateHoverCursor(ev->position().toPoint());
+            updateHoverTooltip(ev->position().toPoint(),
+                               ev->globalPosition().toPoint());
+        }
+        QWidget::mouseMoveEvent(ev);
+    }
+    void mouseReleaseEvent(QMouseEvent* ev) override {
+        /* Vue mois : relachement du geste cellulaire. La cellule cible (jour +
+         * ressource) est deduite du point courant en pour-mille de la grille mois,
+         * puis le deplacement est applique par IDENTITE via owl_planning_on_move_rdv
+         * (meme pont que le drag jour/semaine). Cellule identique = zero commit. */
+        if (m_monthDragActive) {
+            m_monthDragActive = false;
+            const QPoint pt = ev->position().toPoint();
+            const int cibleXPm = pixelToGridXPm(pt.x());
+            const int cibleYPm = pixelToGridYPm(pt.y());
+            Move2D r;
+            if (!computeMonthMove2D(m_dragCardIdx0 + 1, cibleXPm, cibleYPm, &r)) {
+                update();
+                return;
+            }
+            const Card& c = m_cards[m_dragCardIdx0];
+            if (r.lane == c.lane && r.ns == c.start && r.ne == c.end) {
+                update();   /* cellule identique : pas de mutation */
+                return;
+            }
+            owl_planning_on_move_rdv((void*)this, m_dragId.toUtf8().constData(),
+                                     m_laneNames[r.lane].toUtf8().constData(),
+                                     keyOf(r.ns).constData(), keyOf(r.ne).constData());
+            return;
+        }
+        /*  — relachement d'une creation cellulaire (vue mois) : ressource
+         * + jour resolus depuis le point courant, creneau par defaut au debut de
+         * plage. Le pont pose ..DateDebut/..DateFin et tire surCreationRendezVous. */
+        if (m_monthCreateActive) {
+            m_monthCreateActive = false;
+            const QPoint pt = ev->position().toPoint();
+            Move2D cr;
+            if (computeMonthCreate2D(pixelToGridXPm(pt.x()), pixelToGridYPm(pt.y()), &cr))
+                owl_planning_on_create_rdv((void*)this,
+                                           m_laneNames[cr.lane].toUtf8().constData(),
+                                           keyOf(cr.ns).constData(),
+                                           keyOf(cr.ne).constData());
+            update();
+            return;
+        }
+        /*  — relachement d'une creation sur plage vide (jour/semaine) :
+         * ressource = lane de saisie, plage = intervalle saisie->relachement. */
+        if (m_createActive) {
+            m_createActive = false;
+            const QPoint pt = ev->position().toPoint();
+            Move2D cr;
+            if (computeCreate2D(m_createPressXPm, m_createPressYPm,
+                                pixelToGridXPm(pt.x()), pixelToGridYPm(pt.y()), &cr))
+                owl_planning_on_create_rdv((void*)this,
+                                           m_laneNames[cr.lane].toUtf8().constData(),
+                                           keyOf(cr.ns).constData(),
+                                           keyOf(cr.ne).constData());
+            update();
+            return;
+        }
+        if (!m_dragActive) { QWidget::mouseReleaseEvent(ev); return; }
+        m_dragActive = false;
+        const QPoint pt = ev->position().toPoint();
+        const int relXPm = pixelToGridXPm(pt.x());
+        const int relYPm = pixelToGridYPm(pt.y());
+        Move2D r;
+        if (!computeMove2D(m_dragCardIdx0 + 1, m_pressXPm, m_pressYPm,
+                           relXPm, relYPm, &r))
+            return;
+        const Card& c = m_cards[m_dragCardIdx0];
+        /* zero mouvement => zero commit (pas de mutation, pas d'event). */
+        if (r.lane == c.lane && r.ns == c.start && r.ne == c.end) return;
+        owl_planning_on_move_rdv((void*)this, m_dragId.toUtf8().constData(),
+                                 m_laneNames[r.lane].toUtf8().constData(),
+                                 keyOf(r.ns).constData(), keyOf(r.ne).constData());
+    }
+
+    /*  — double-clic sur un rendez-vous : edition. Hit-test de production
+     * par vue (carte jour/semaine, bloc mois) ; au hit on delegue au pont C
+     * owl_planning_on_edit_rdv (tire surEditionRendezVous, modele non mute). */
+    void mouseDoubleClickEvent(QMouseEvent* ev) override {
+        const QPoint pt = ev->position().toPoint();
+        int idx0 = -1;
+        bool hit = (m_mode == OWL_AGZ_MOIS)
+                 ? monthHitTest(pt, &idx0)
+                 : [&]{ QRect cr; int rt, rh; return hitTestCard(pt, &idx0, &cr, &rt, &rh); }();
+        if (hit && idx0 >= 0 && idx0 < m_cards.size()) {
+            m_selectedIdx0 = idx0;
+            owl_planning_on_edit_rdv((void*)this, m_cards[idx0].id.toUtf8().constData());
+            update();
+        } else {
+            QWidget::mouseDoubleClickEvent(ev);
+        }
+    }
+
+    void paintEvent(QPaintEvent*) override {
+        const int n = m_laneNames.size();
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+
+        /*  — la vue mois a un rendu DEDIE (jours-colonnes sans axe horaire),
+         * incompatible avec la grille horaire horizontale jour/semaine ci-dessous. */
+        if (m_mode == OWL_AGZ_MOIS) { paintMonthView(p); return; }
+
+        const OwlAgendaStyleSpec& S = m_style;
+        const QColor surfaceBg = owl_bgr_to_qcolor(S.surface_bg);
+        const QColor gutterBg  = owl_bgr_to_qcolor(S.gutter_bg);
+        const QColor offBg     = owl_bgr_to_qcolor(S.offhours_bg);
+        const QColor hourLine  = owl_bgr_to_qcolor(S.hour_line);
+        const QColor halfLine  = owl_bgr_to_qcolor(S.half_line);
+        const QColor colLine   = owl_bgr_to_qcolor(S.col_line);
+        const QColor dayNameFg = owl_bgr_to_qcolor(S.day_name_fg);
+        const QColor dateFg    = owl_bgr_to_qcolor(S.date_fg);
+        const QColor timeFg    = owl_bgr_to_qcolor(S.time_fg);
+        const QColor todayTint = owl_bgr_to_qcolor(S.today_tint);
+        const QColor todayFg   = owl_bgr_to_qcolor(S.today_fg);
+        const QDate  today     = QDate::currentDate();
+
+        const int topH  = kTopH;
+        const int headW = kHeaderW;
+        const int gridX = headW, gridY = topH;
+        const int gridW = qMax(1, width()  - headW);
+        const int gridH = qMax(1, height() - topH);
+
+        p.fillRect(rect(), surfaceBg);
+        p.fillRect(QRect(0, 0, width(), topH), gutterBg);   /* bandeau d'en-tete */
+        p.fillRect(QRect(0, 0, headW, height()), gutterBg); /* colonne ressources */
+
+        /*  — fleches de navigation dans le coin gouttiere (avant le rendu
+         * de grille : rien ne repeint ce coin ensuite). */
+        paintNavArrows(p);
+
+        QDate start; int days = 0;
+        sharedRange(&start, &days);
+
+        const int cols = qMax(1, days);
+        const int span = qMax(1, m_hourEnd - m_hourStart);
+        const int rowH = (n > 0) ? gridH / n : gridH;
+
+        /* --- Marquage du jour courant : teinte de la colonne (en-tete + grille)
+         * de la date d'aujourd'hui si elle est dans la plage affichee. Peinte
+         * avant le shading des heures ouvrables (mirror Agenda : l'offBg se pose
+         * par-dessus). --- */
+        if (todayTint.isValid()) {
+            for (int c = 0; c < cols; ++c) {
+                if (start.addDays(c) != today) continue;
+                const int colX = gridX + c * gridW / cols;
+                const int colW = (c + 1) * gridW / cols - c * gridW / cols;
+                p.fillRect(QRect(colX, 0, colW, topH), todayTint);
+                p.fillRect(QRect(colX, gridY, colW, gridH), todayTint);
+            }
+        }
+
+        /* --- Fond des cellules : shading des heures ouvrables par (ligne, jour).
+         * Une cellule qui a une plage travaillee resolue est grisee hors-plage et
+         * teintee sur les tranches travaillees ; sans plage resolue elle reste
+         * neutre (surface). --- */
+        const QColor workTint =
+            owl_color_mix(surfaceBg, owl_bgr_to_qcolor(S.card_accent), 9);
+        for (int r = 0; r < n; ++r) {
+            const int rowTop = gridY + r * rowH;
+            for (int c = 0; c < cols; ++c) {
+                const QDate day = start.addDays(c);
+                const int colX = gridX + c * gridW / cols;
+                const int colW = (c + 1) * gridW / cols - c * gridW / cols;
+                WorkRange wr = m_work.value(workKey(r, day.dayOfWeek()));
+                if (wr.m0 < 0) {
+                    /* fix #11 — aucune plage posee : retombe sur la plage
+                     * ouvrable par defaut du style (9h-17h), comme l'Agenda, pour que
+                     * la grille s'ombre sans que l'utilisateur pose d'heures. */
+                    wr.m0 = S.work_start_min;
+                    wr.m1 = S.work_end_min;
+                    wr.a0 = wr.a1 = -1;
+                }
+                if (wr.m0 < 0) continue;   /* defaut aussi absent => neutre */
+                p.fillRect(QRect(colX, rowTop, colW, rowH), offBg);
+                paintWorkSlice(p, wr.m0, wr.m1, colX, colW, rowTop, rowH, workTint);
+                paintWorkSlice(p, wr.a0, wr.a1, colX, colW, rowTop, rowH, workTint);
+            }
+        }
+
+        /* --- Graduations d'heures (traits verticaux legers) par jour, plus les
+         * demi-heures attenuees quand la colonne est assez large pour que la
+         * subdivision reste lisible (un ecart de >= 8 px entre heure et
+         * demi-heure). En vue mois / large, les colonnes etroites ne tracent que
+         * les heures pleines (pas de surcharge visuelle). --- */
+        const int h0 = m_hourStart / 60;
+        const int h1 = (m_hourEnd + 59) / 60;
+        for (int c = 0; c < cols; ++c) {
+            const int colX = gridX + c * gridW / cols;
+            const int colW = (c + 1) * gridW / cols - c * gridW / cols;
+            const bool drawHalf = (30 * colW) / span >= 8;
+            for (int hh = h0; hh <= h1; ++hh) {
+                const int hm = hh * 60;
+                if (hm < m_hourStart || hm > m_hourEnd) continue;
+                const int x = colX + (hm - m_hourStart) * colW / span;
+                p.setPen(QPen(hourLine, 1));
+                p.drawLine(x, gridY, x, height());
+                const int hmHalf = hm + 30;
+                if (drawHalf && hmHalf < m_hourEnd) {
+                    const int xh = colX + (hmHalf - m_hourStart) * colW / span;
+                    p.setPen(QPen(halfLine, 1));
+                    p.drawLine(xh, gridY, xh, height());
+                }
+            }
+        }
+
+        /* --- Lignes de ressources (horizontales) + separateurs de jours
+         * (verticaux, plus marques). --- */
+        p.setPen(QPen(hourLine, 1));
+        for (int r = 0; r <= n; ++r) {
+            const int y = gridY + r * rowH;
+            p.drawLine(0, y, width(), y);
+        }
+        p.setPen(QPen(colLine, 1));
+        for (int c = 0; c <= cols; ++c) {
+            const int x = gridX + c * gridW / cols;
+            p.drawLine(x, 0, x, height());
+        }
+
+        /* --- En-tete partage : jour (nom + date) puis graduations d'heures. --- */
+        const int hourStride = hourLabelStride(gridW / cols, h1 - h0);
+        for (int c = 0; c < cols; ++c) {
+            const QDate day = start.addDays(c);
+            const int colX = gridX + c * gridW / cols;
+            const int colW = (c + 1) * gridW / cols - c * gridW / cols;
+            QRect dr(colX, 2, colW, 20);
+            p.setFont(uiFontPx(13, true));
+            p.setPen(day == today && todayFg.isValid() ? todayFg : dateFg);
+            p.drawText(dr, Qt::AlignCenter,
+                       locale().toString(day, QStringLiteral("ddd d")));
+            p.setFont(uiFontPx(10));
+            p.setPen(timeFg);
+            for (int hh = h0; hh <= h1; hh += hourStride) {
+                const int hm = hh * 60;
+                if (hm < m_hourStart || hm > m_hourEnd) continue;
+                const int x = colX + (hm - m_hourStart) * colW / span;
+                p.drawText(QRect(x - 12, topH - 15, 24, 13),
+                           Qt::AlignCenter, QString::asprintf("%02d", hh));
+            }
+        }
+
+        /* --- Colonne de gauche : nom + pastille + sous-titre par ligne. --- */
+        paintLaneHeaders(p, n, gridY, gridH, headW, hourLine, dateFg, dayNameFg);
+
+        /* --- Sous-bande journee entiere en tete de chaque lane :
+         * peinte AVANT les cartes horaires (couvre graduations et shading dans la
+         * zone de bande). La grille horaire de la lane est decalee d'autant. --- */
+        for (int r = 0; r < n; ++r) {
+            const int bandH = laneBandHeight(r, start, cols);
+            if (bandH <= 0) continue;
+            paintLaneAllDayBand(p, r, start, cols, gridX, gridW,
+                                gridY + r * rowH, bandH);
+        }
+
+        /* --- Cartes horaires : par (ligne, jour), empilement vertical glouton des
+         * recouvrements horaires, sous la sous-bande journee entiere de la lane. --- */
+        for (int r = 0; r < n; ++r) {
+            const int bandH = laneBandHeight(r, start, cols);
+            const int rowTop = gridY + r * rowH + bandH;
+            const int rowHCards = rowH - bandH;
+            for (int c = 0; c < cols; ++c) {
+                const QDate day = start.addDays(c);
+                const int colX = gridX + c * gridW / cols;
+                const int colW = (c + 1) * gridW / cols - c * gridW / cols;
+                paintDayCards(p, r, day, colX, colW, rowTop, rowHCards, span);
+            }
+        }
+
+        /* --- Repere de l'heure courante : trait VERTICAL a l'heure actuelle dans
+         * la colonne d'aujourd'hui (l'axe temps est horizontal), borne a la plage
+         * [m_hourStart, m_hourEnd]. Rien si aujourd'hui est hors de la plage
+         * affichee ou l'heure hors fenetre. Recalcule a chaque peinture. --- */
+        if (todayFg.isValid()) {
+            const QTime nowT = QTime::currentTime();
+            const int nowMin = nowT.hour() * 60 + nowT.minute();
+            if (nowMin >= m_hourStart && nowMin < m_hourEnd) {
+                for (int c = 0; c < cols; ++c) {
+                    if (start.addDays(c) != today) continue;
+                    const int colX = gridX + c * gridW / cols;
+                    const int colW = (c + 1) * gridW / cols - c * gridW / cols;
+                    const int xn = colX + (nowMin - m_hourStart) * colW / span;
+                    p.setPen(QPen(todayFg, 1));
+                    p.drawLine(xn, gridY + 3, xn, gridY + gridH);
+                    p.setPen(Qt::NoPen);
+                    p.setBrush(todayFg);
+                    p.drawEllipse(QPoint(xn, gridY + 3), 3, 3);
+                    p.setBrush(Qt::NoBrush);
+                }
+            }
+        }
+
+        /* --- Fantome d'apercu du geste en cours (deplacement / redimensionnement) :
+         * cadre d'accent + remplissage translucide suivant le curseur, sur la lane
+         * cible, avec l'heure de debut candidate et le titre de la carte saisie (au
+         * lieu d'un cadre muet). Mirror de l'apercu Agenda.
+         * Peint UNIQUEMENT s'il y a un deplacement reel (au-dela du seuil) : un clic
+         * de selection (deplacement nul) laisse previewRect sur la position d'origine
+         * et le fantome se superposerait a la carte, masquant son texte. --- */
+        if (m_dragActive &&
+            (m_dragCurPt - m_dragStartPt).manhattanLength() > kDragGhostThresholdPx) {
+            QDateTime previewStart;
+            const QRect pr = previewRect(&previewStart);
+            if (!pr.isNull()) {
+                const int rad = qMin(S.card_radius, qMin(pr.width(), pr.height()) / 2);
+                QColor fill = owl_bgr_to_qcolor(S.preview_fill); fill.setAlpha(0x33);
+                p.setPen(QPen(owl_bgr_to_qcolor(S.preview_border), 1));
+                p.setBrush(fill);
+                p.drawRoundedRect(pr.adjusted(0, 0, -1, -1), rad, rad);
+                p.setBrush(Qt::NoBrush);
+                QString lab = previewStart.toString(QStringLiteral("HH:mm"));
+                if (m_dragCardIdx0 >= 0 && m_dragCardIdx0 < m_cards.size()) {
+                    const QString candTitle = m_cards[m_dragCardIdx0].title;
+                    if (!candTitle.isEmpty()) lab += QStringLiteral(" ") + candTitle;
+                }
+                QRect lr = pr.adjusted(7, 3, -4, -3);
+                if (lr.width() > 6 && lr.height() > 6) {
+                    p.setFont(uiFontPx(12, true));
+                    QFontMetrics fm(p.font());
+                    p.setPen(owl_bgr_to_qcolor(S.preview_fg));
+                    p.drawText(lr, Qt::AlignTop | Qt::AlignLeft,
+                               fm.elidedText(lab, Qt::ElideRight, lr.width()));
+                }
+            }
+        }
+
+        /*  — fantome d'apercu de la CREATION sur plage vide : cadre
+         * d'accent + remplissage translucide sur la lane de saisie, couvrant
+         * l'intervalle de temps en cours de selection, avec l'heure de debut
+         * candidate. Mirror de l'apercu DragSelectEmpty de l'Agenda. */
+        if (m_createActive) {
+            QDateTime previewStart;
+            const QRect pr = createPreviewRect(&previewStart);
+            if (!pr.isNull()) {
+                const int rad = qMin(S.card_radius, qMin(pr.width(), pr.height()) / 2);
+                QColor fill = owl_bgr_to_qcolor(S.preview_fill); fill.setAlpha(0x33);
+                p.setPen(QPen(owl_bgr_to_qcolor(S.preview_border), 1));
+                p.setBrush(fill);
+                p.drawRoundedRect(pr.adjusted(0, 0, -1, -1), rad, rad);
+                p.setBrush(Qt::NoBrush);
+                QRect lr = pr.adjusted(7, 3, -4, -3);
+                if (lr.width() > 6 && lr.height() > 6) {
+                    p.setFont(uiFontPx(12, true));
+                    QFontMetrics fm(p.font());
+                    p.setPen(owl_bgr_to_qcolor(S.preview_fg));
+                    p.drawText(lr, Qt::AlignTop | Qt::AlignLeft,
+                               fm.elidedText(previewStart.toString(QStringLiteral("HH:mm")),
+                                             Qt::ElideRight, lr.width()));
+                }
+            }
+        }
+    }
+
+private:
+    static constexpr int kHeaderW = 150;   /* largeur de la colonne de ressources */
+    static constexpr int kTopH    = 50;    /* hauteur de l'en-tete temps partage */
+    /* Seuil (pixels) au-dela duquel un appui devient un deplacement reel : en deca,
+     * c'est une simple selection (surbrillance seule) et on ne peint PAS le fantome
+     * d'apercu, qui se superposerait a la carte d'origine et masquerait son texte. */
+    static constexpr int kDragGhostThresholdPx = 3;
+
+    /*  — sous-bande « journee entiere » en tete de chaque lane : les
+     * rendez-vous journee entiere appartiennent a une RESSOURCE, donc leur bande
+     * naturelle est par lane (mirror de la bande d'en-tete de l'Agenda, adapte au
+     * 2D). Une voie = une barre couvrant les jours concernes ; au-dela de
+     * kBandMaxVoies, le trop-plein est marque « +N » par colonne. */
+    static constexpr int kBandStep     = 16;  /* hauteur d'une voie (carte + gap) */
+    static constexpr int kBandPad      = 6;   /* marges haut + bas de la bande */
+    static constexpr int kBandMaxVoies = 3;   /* voies affichees avant « +N » */
+
+    /* Segment de bande : rendez-vous journee entiere idx, de la colonne a a la
+     * colonne b (jours couverts dans la plage visible), affecte a la voie voie. */
+    struct BandSeg { int idx, a, b, voie; };
+
+    /* Plage de colonnes [a,b] couverte par un rendez-vous journee entiere dans la
+     * fenetre visible [start, start+cols). false si hors plage ou non journee
+     * entiere. */
+    bool allDayBandSpan(const Card& c, const QDate& start, int cols,
+                        int* a, int* b) const {
+        if (!c.allDay) return false;
+        const QDate sd = c.start.date();
+        QDate ed = (c.end.date().isValid() && c.end.date() >= sd) ? c.end.date() : sd;
+        const QDate last = start.addDays(cols - 1);
+        if (ed < start || sd > last) return false;
+        *a = qMax(0, (int)start.daysTo(sd));
+        *b = qMin(cols - 1, (int)start.daysTo(ed));
+        return true;
+    }
+
+    /* Affectation gloutonne des rendez-vous journee entiere d'une lane en voies
+     * (partition d'intervalles de colonnes), ordonnee par (a,b). voieCountOut
+     * recoit le nombre TOTAL de voies utilisees (non borne par kBandMaxVoies).
+     * Source UNIQUE du rendu (paintLaneAllDayBand), de la reservation de hauteur
+     * (laneBandHeight) et de la mesure (bandAllDayInfo). */
+    QVector<BandSeg> laneBandLayout(int lane, const QDate& start, int cols,
+                                    int* voieCountOut) const {
+        QVector<BandSeg> segs;
+        for (int i = 0; i < m_cards.size(); ++i) {
+            if (m_cards[i].lane != lane) continue;
+            int a, b;
+            if (!allDayBandSpan(m_cards[i], start, cols, &a, &b)) continue;
+            segs.append({i, a, b, 0});
+        }
+        std::sort(segs.begin(), segs.end(), [](const BandSeg& x, const BandSeg& y) {
+            return x.a != y.a ? x.a < y.a : x.b < y.b;
+        });
+        QVector<int> laneEndCol;   /* derniere colonne occupee par chaque voie */
+        for (BandSeg& s : segs) {
+            int assigned = -1;
+            for (int l = 0; l < laneEndCol.size(); ++l)
+                if (s.a > laneEndCol[l]) { assigned = l; break; }
+            if (assigned < 0) { assigned = laneEndCol.size(); laneEndCol.append(s.b); }
+            else laneEndCol[assigned] = s.b;
+            s.voie = assigned;
+        }
+        if (voieCountOut) *voieCountOut = laneEndCol.size();
+        return segs;
+    }
+
+    /* Hauteur reservee en tete de la lane pour sa sous-bande journee entiere
+     * (0 si aucune). Les cartes horaires de la lane sont decalees d'autant vers
+     * le bas (cf. paintEvent / hitTestCard). */
+    int laneBandHeight(int lane, const QDate& start, int cols) const {
+        int vc = 0;
+        laneBandLayout(lane, start, cols, &vc);
+        if (vc <= 0) return 0;
+        return qMin(vc, kBandMaxVoies) * kBandStep + kBandPad;
+    }
+
+    /* Cle "AAAAMMJJHHMMSS" d'une date-heure (meme format que le modele headless). */
+    static QByteArray keyOf(const QDateTime& dt) {
+        return dt.toString(QStringLiteral("yyyyMMddHHmmss")).toUtf8();
+    }
+
+    static int workKey(int lane, int dowQt) { return lane * 8 + (dowQt & 7); }
+
+    /* Plage visible PARTAGEE (meme logique que l'Agenda : firstDay + columnCount).
+     *  — la vue mois est une grille HORIZONTALE de 28-31 jours (1er au
+     * dernier du mois), rendue par le meme chemin que jour/semaine ; elle n'est
+     * plus un cas « sans grille ». */
+    bool sharedRange(QDate* start, int* days) const {
+        if (start) *start = firstDay();
+        if (days)  *days  = qMax(1, columnCount());
+        return true;
+    }
+    int columnCount() const {
+        switch (m_mode) {
+            case OWL_AGZ_JOUR:          return 1;
+            case OWL_AGZ_SEMAINE:       return m_nbDays > 0 ? m_nbDays : 7;
+            case OWL_AGZ_SEMAINE_SUR5:  return 5;
+            case OWL_AGZ_NB_JOUR_PERSO: return m_nbDays > 0 ? m_nbDays : 1;
+            case OWL_AGZ_MOIS:          return m_anchor.isValid()
+                                               ? m_anchor.daysInMonth() : 30;
+            default:                    return 1;
+        }
+    }
+    QDate firstDay() const {
+        if (m_mode == OWL_AGZ_SEMAINE || m_mode == OWL_AGZ_SEMAINE_SUR5) {
+            int delta = (m_anchor.dayOfWeek() - m_firstDowQt + 7) % 7;
+            return m_anchor.addDays(-delta);
+        }
+        if (m_mode == OWL_AGZ_MOIS && m_anchor.isValid())
+            return QDate(m_anchor.year(), m_anchor.month(), 1);
+        return m_anchor;
+    }
+
+    /* --- Espace ABSOLU pixel/pour-mille -> date-heure (mirror Agenda, adapte a la
+     * geometrie HORIZONTALE du Planning : l'axe temps est en X, les ressources en
+     * lanes Y ; l'Agenda a l'axe temps en Y). Partage par le crochet de test et le
+     * chemin souris de production : une seule math du geste. --- */
+
+    /* Aimante une duree (minutes) au pas de duree, plancher d'un creneau. */
+    int snapDurationMinutes(int mins) const {
+        int g = m_granDurMin > 0 ? m_granDurMin : 15;
+        int snapped = ((mins + g / 2) / g) * g;
+        if (snapped < g) snapped = g;
+        return snapped;
+    }
+
+    /* Projette une position horizontale en pour-mille de la GRILLE PARTAGEE (tous
+     * les jours visibles confondus) sur une date-heure. La colonne (= jour) est
+     * extraite d'abord (xPm * cols / 1000), puis la fraction d'heure DANS la colonne
+     * donne l'heure dans la plage [m_hourStart, m_hourEnd]. Bornee a la grille. */
+    QDateTime gridXToDateTime(int xPm) const {
+        const int cols = qMax(1, columnCount());
+        int px = qBound(0, xPm, 999);
+        int col = px * cols / 1000; col = qBound(0, col, cols - 1);
+        const int base    = col * 1000 / cols;
+        const int next    = (col + 1) * 1000 / cols;
+        const int widthPm = qMax(1, next - base);
+        const int span    = qMax(1, m_hourEnd - m_hourStart);
+        int minutes = m_hourStart + (px - base) * span / widthPm;
+        minutes = qBound(0, minutes, 23 * 60 + 59);
+        return QDateTime(firstDay().addDays(col), QTime(minutes / 60, minutes % 60));
+    }
+
+    /* Delta temporel (secondes) entre deux positions grille (X), aimante au pas de
+     * deplacement, symetrique haut/bas. Suit le MOUVEMENT REEL : relacher sans
+     * bouger en X => 0 (l'axe Y porte la ressource, pas le temps). Une carte de
+     * 60 min ou de 8 h subit EXACTEMENT le meme delta pour le meme mouvement grille
+     * (rupture avec l'ancien contrat card-relative). */
+    qint64 moveDeltaSecs(int pressXPm, int releaseXPm) const {
+        qint64 raw = gridXToDateTime(pressXPm).secsTo(gridXToDateTime(releaseXPm));
+        qint64 g = (qint64)(m_granMin > 0 ? m_granMin : 15) * 60;
+        return (raw >= 0) ? ((raw + g / 2) / g) * g
+                          : -(((-raw + g / 2) / g) * g);
+    }
+
+    /* Bords (debut/fin) d'une carte en pour-mille de la GRILLE PARTAGEE : offset de
+     * colonne (= jour) inclus, base pour la resolution du geste (corps vs
+     * redimensionnement d'un bord). La colonne est bornee a [0, cols[ : comme cardBox
+     * (volontairement jour-independant), une carte dont la date n'est pas dans la
+     * plage ancree est ramenee a la colonne la plus proche — le delta applique reste
+     * un simple decalage temporel des bornes d'origine (date preservee). */
+    bool cardGridEdges(const Card& c, int* x0, int* x1) const {
+        const int cols = qMax(1, columnCount());
+        int col = (int)firstDay().daysTo(c.start.date());
+        col = qBound(0, col, cols - 1);
+        const int base    = col * 1000 / cols;
+        const int next    = (col + 1) * 1000 / cols;
+        const int widthPm = qMax(1, next - base);
+        const int span    = qMax(1, m_hourEnd - m_hourStart);
+        int sMin = c.start.time().hour() * 60 + c.start.time().minute();
+        int eMin = c.end.time().hour() * 60 + c.end.time().minute();
+        if (eMin <= sMin) eMin = sMin + 30;
+        *x0 = base + (qBound(m_hourStart, sMin, m_hourEnd) - m_hourStart) * widthPm / span;
+        *x1 = base + (qBound(m_hourStart, eMin, m_hourEnd) - m_hourStart) * widthPm / span;
+        return true;
+    }
+
+    /* Pixel -> pour-mille de la GRILLE PARTAGEE (repere du crochet de test). La
+     * grille occupe [kHeaderW, width()[ en X et [kTopH, height()[ en Y. */
+    int pixelToGridXPm(int px) const {
+        const int gx = kHeaderW, gw = qMax(1, width() - kHeaderW);
+        return qBound(0, (px - gx) * 1000 / gw, 999);
+    }
+    int pixelToGridYPm(int py) const {
+        const int gy = kTopH, gh = qMax(1, height() - kTopH);
+        return qBound(0, (py - gy) * 1000 / gh, 999);
+    }
+
+    /* Nombre d'heures entre deux libelles d'en-tete pour eviter le chevauchement
+     * (au moins ~22 px par libelle). */
+    static int hourLabelStride(int colW, int hours) {
+        if (hours <= 0) return 1;
+        int fit = qMax(1, colW / 22);
+        int stride = (hours + fit - 1) / fit;
+        return qMax(1, stride);
+    }
+
+    /* Teinte une tranche horaire [s,e] (minutes) dans une cellule. */
+    void paintWorkSlice(QPainter& p, int s, int e, int colX, int colW,
+                        int rowTop, int rowH, const QColor& tint) const {
+        if (s < 0 || e < 0 || e <= s) return;
+        const int span = qMax(1, m_hourEnd - m_hourStart);
+        int a = qBound(m_hourStart, s, m_hourEnd);
+        int b = qBound(m_hourStart, e, m_hourEnd);
+        if (b <= a) return;
+        int x0 = colX + (a - m_hourStart) * colW / span;
+        int x1 = colX + (b - m_hourStart) * colW / span;
+        p.fillRect(QRect(x0, rowTop, qMax(1, x1 - x0), rowH), tint);
+    }
+
+    /*  — peint les deux chevrons de navigation (teinte nom-de-jour,
+     * discrets, coherents avec l'Agenda) dans le coin gouttiere haut-gauche. */
+    void paintNavArrows(QPainter& p) const {
+        const QRect pr = prevArrowRect(), nr = nextArrowRect();
+        p.save();
+        QPen pen(owl_bgr_to_qcolor(m_style.day_name_fg), 2);
+        pen.setCapStyle(Qt::RoundCap);
+        pen.setJoinStyle(Qt::RoundJoin);
+        p.setPen(pen);
+        p.setBrush(Qt::NoBrush);
+        const int ah = 6, aw = 4;   /* demi-hauteur / demi-largeur du chevron */
+        const QPoint pc = pr.center();
+        p.drawLine(pc.x() + aw, pc.y() - ah, pc.x() - aw, pc.y());
+        p.drawLine(pc.x() - aw, pc.y(), pc.x() + aw, pc.y() + ah);
+        const QPoint nc = nr.center();
+        p.drawLine(nc.x() - aw, nc.y() - ah, nc.x() + aw, nc.y());
+        p.drawLine(nc.x() + aw, nc.y(), nc.x() - aw, nc.y() + ah);
+        p.restore();
+    }
+
+    /* Colonne de gauche : pour chaque ligne, pastille coloree + nom en gras +
+     * sous-titre leger (nombre de rendez-vous rendus sur la ligne). */
+    void paintLaneHeaders(QPainter& p, int n, int gridY, int gridH, int headW,
+                          const QColor& sepLine, const QColor& nameFg,
+                          const QColor& subFg) const {
+        if (n <= 0) return;
+        const int rowH = gridH / n;
+        for (int r = 0; r < n; ++r) {
+            const int rowTop = gridY + r * rowH;
+            const int cy = rowTop + rowH / 2;
+            /* Pastille de couleur par ressource. */
+            p.setPen(Qt::NoPen);
+            p.setBrush(lanePastille(r));
+            p.drawEllipse(QPoint(14, cy), 5, 5);
+            p.setBrush(Qt::NoBrush);
+            /* Nom en gras. */
+            p.setFont(uiFontPx(13, true));
+            p.setPen(nameFg);
+            QFontMetrics fm(p.font());
+            QRect nameR(28, rowTop + 6, headW - 34, 18);
+            p.drawText(nameR, Qt::AlignLeft | Qt::AlignVCenter,
+                       fm.elidedText(m_laneNames[r], Qt::ElideRight, nameR.width()));
+            /* Sous-titre leger : compte de rendez-vous de la periode visible
+             * sur la ligne (source partagee avec __DebugPlanningLaneCompte). */
+            int count = laneVisibleCount(r);
+            if (count < 0) count = 0;
+            p.setFont(uiFontPx(11));
+            p.setPen(subFg);
+            p.drawText(QRect(28, rowTop + 24, headW - 34, 16),
+                       Qt::AlignLeft | Qt::AlignVCenter,
+                       (count == 1)
+                           ? QStringLiteral("1 rendez-vous")
+                           : QStringLiteral("%1 rendez-vous").arg(count));
+            /* Separateur de ligne dans la gouttiere. */
+            p.setPen(QPen(sepLine, 1));
+            p.drawLine(0, rowTop + rowH, headW, rowTop + rowH);
+        }
+    }
+
+    /* Geometrie des cartes d'une cellule (ligne r, jour day) : collecte, tri par
+     * debut, empilement vertical glouton (recouvrements horaires). Renvoie les
+     * couples (indice store, rectangle pixel). PARTAGE par le rendu (paintDayCards)
+     * et le hit-test souris (hitTestCard) — aucune duplication de layout. */
+    QVector<QPair<int, QRect>> layoutDayCards(int r, const QDate& day,
+            int colX, int colW, int rowTop, int rowH, int span) const {
+        QVector<QPair<int, QRect>> out;
+        QVector<int> idx;
+        for (int i = 0; i < m_cards.size(); ++i) {
+            const Card& c = m_cards[i];
+            if (c.lane != r) continue;
+            /*  — les rendez-vous journee entiere sortent de la grille
+             * horaire : ils sont rendus dans la sous-bande de tete de lane. */
+            if (c.allDay) continue;
+            if (c.start.date() != day) continue;
+            idx.append(i);
+        }
+        if (idx.isEmpty()) return out;
+        /* tri par heure de debut (insertion : petites tailles). */
+        for (int a = 1; a < idx.size(); ++a) {
+            int v = idx[a], b = a - 1;
+            while (b >= 0 && m_cards[idx[b]].start > m_cards[v].start) {
+                idx[b + 1] = idx[b]; --b;
+            }
+            idx[b + 1] = v;
+        }
+        /* affectation gloutonne de sous-rangees (partition d'intervalles). */
+        QVector<QDateTime> subEnd;
+        QVector<int> sub(idx.size(), 0);
+        for (int k = 0; k < idx.size(); ++k) {
+            const Card& c = m_cards[idx[k]];
+            int assigned = -1;
+            for (int l = 0; l < subEnd.size(); ++l)
+                if (c.start >= subEnd[l]) { assigned = l; break; }
+            if (assigned < 0) { assigned = subEnd.size(); subEnd.append(c.end); }
+            else subEnd[assigned] = c.end;
+            sub[k] = assigned;
+        }
+        const int subN = qMax(1, subEnd.size());
+        const int subH = qMax(6, (rowH - 2) / subN);
+        for (int k = 0; k < idx.size(); ++k) {
+            const Card& c = m_cards[idx[k]];
+            int sMin = c.start.time().hour() * 60 + c.start.time().minute();
+            int eMin = c.end.time().hour() * 60 + c.end.time().minute();
+            if (eMin <= sMin) eMin = sMin + 30;
+            int a0 = qBound(m_hourStart, sMin, m_hourEnd);
+            int a1 = qBound(m_hourStart, eMin, m_hourEnd);
+            if (a1 <= m_hourStart || a0 >= m_hourEnd) continue;
+            int x0 = colX + (a0 - m_hourStart) * colW / span;
+            int x1 = colX + (a1 - m_hourStart) * colW / span;
+            int y  = rowTop + 1 + sub[k] * subH;
+            QRect br(x0 + 1, y + 1, qMax(6, x1 - x0 - 2), qMax(6, subH - 2));
+            out.append(qMakePair(idx[k], br));
+        }
+        return out;
+    }
+
+    /* Cartes d'une cellule (ligne r, jour day) : peinture depuis la geometrie
+     * partagee. */
+    void paintDayCards(QPainter& p, int r, const QDate& day,
+                       int colX, int colW, int rowTop, int rowH, int span) {
+        const QVector<QPair<int, QRect>> cards =
+            layoutDayCards(r, day, colX, colW, rowTop, rowH, span);
+        for (const QPair<int, QRect>& pr : cards)
+            paintCard(p, pr.second, m_cards[pr.first], pr.first == m_selectedIdx0);
+    }
+
+    /*  — sous-bande journee entiere en tete de la lane : fond opaque
+     * (couvre graduations et shading sous la bande), barres par voie couvrant les
+     * jours concernes, « +N » par colonne au-dela des voies affichees, puis trait
+     * de separation d'avec la grille horaire. Mirror de paintAllDayBand (Agenda),
+     * adapte a la geometrie 2D (bande horizontale PAR lane). */
+    void paintLaneAllDayBand(QPainter& p, int lane, const QDate& start, int cols,
+                             int gridX, int gridW, int rowTop, int bandH) {
+        const OwlAgendaStyleSpec& S = m_style;
+        p.fillRect(QRect(gridX, rowTop + 1, gridW, bandH - 1),
+                   owl_bgr_to_qcolor(S.surface_bg));
+        int vc = 0;
+        const QVector<BandSeg> segs = laneBandLayout(lane, start, cols, &vc);
+        QVector<int> hidden(cols, 0);
+        for (const BandSeg& s : segs) {
+            if (s.voie >= kBandMaxVoies) {
+                for (int c = s.a; c <= s.b; ++c) hidden[c]++;
+                continue;
+            }
+            const int x0 = gridX + s.a * gridW / cols;
+            const int x1 = gridX + (s.b + 1) * gridW / cols;
+            const int y0 = rowTop + kBandPad / 2 + s.voie * kBandStep;
+            QRect br(x0 + 2, y0, qMax(6, x1 - x0 - 4), kBandStep - 3);
+            paintCard(p, br, m_cards[s.idx], s.idx == m_selectedIdx0);
+        }
+        for (int c = 0; c < cols; ++c) {
+            if (hidden[c] <= 0) continue;
+            const int x0 = gridX + c * gridW / cols;
+            const int cw = (c + 1) * gridW / cols - c * gridW / cols;
+            QRect mr(x0 + 2,
+                     rowTop + kBandPad / 2 + (kBandMaxVoies - 1) * kBandStep,
+                     cw - 4, kBandStep - 3);
+            p.setFont(uiFontPx(11, true));
+            p.setPen(owl_bgr_to_qcolor(S.day_name_fg));
+            p.drawText(mr, Qt::AlignRight | Qt::AlignVCenter,
+                       QStringLiteral("+%1").arg(hidden[c]));
+        }
+        p.setPen(QPen(owl_bgr_to_qcolor(S.hour_line), 1));
+        p.drawLine(gridX, rowTop + bandH, gridX + gridW, rowTop + bandH);
+    }
+
+    /* --- Vue mois : jours-colonnes numerotes SANS axe horaire. --- */
+
+    static constexpr int kMonthBlockH = 16;   /* hauteur d'un bloc RDV (gap inclus) */
+
+    /* Capacite verticale d'une cellule : nombre de blocs affichables (>= 1). */
+    int monthCellCapacity(int rowH) const { return qMax(1, (rowH - 2) / kMonthBlockH); }
+
+    /* Indices store (ordre store) des rendez-vous d'une cellule (ligne, jour). */
+    QVector<int> monthCellCards(int lane, const QDate& day) const {
+        QVector<int> idx;
+        for (int i = 0; i < m_cards.size(); ++i) {
+            if (m_cards[i].lane != lane) continue;
+            if (m_cards[i].start.date() != day) continue;
+            idx.append(i);
+        }
+        return idx;
+    }
+
+    /* Rendu mois dedie : fond, grille ressources x jours, en-tete jours numerotes
+     * (pas d'axe heures), colonne de gauche partagee (paintLaneHeaders), puis
+     * les cellules en blocs empiles (paintMonthCell). Pilote par les memes fleches
+     * de navigation que les autres vues. */
+    void paintMonthView(QPainter& p) {
+        const int n = m_laneNames.size();
+        const OwlAgendaStyleSpec& S = m_style;
+        const QColor surfaceBg = owl_bgr_to_qcolor(S.surface_bg);
+        const QColor gutterBg  = owl_bgr_to_qcolor(S.gutter_bg);
+        const QColor hourLine  = owl_bgr_to_qcolor(S.hour_line);
+        const QColor colLine   = owl_bgr_to_qcolor(S.col_line);
+        const QColor dateFg    = owl_bgr_to_qcolor(S.date_fg);
+        const QColor dayNameFg = owl_bgr_to_qcolor(S.day_name_fg);
+        const QColor todayTint = owl_bgr_to_qcolor(S.today_tint);
+        const QColor todayFg   = owl_bgr_to_qcolor(S.today_fg);
+        const QDate  today     = QDate::currentDate();
+
+        const int topH = kTopH, headW = kHeaderW;
+        const int gridX = headW, gridY = topH;
+        const int gridW = qMax(1, width()  - headW);
+        const int gridH = qMax(1, height() - topH);
+
+        QDate start; int days = 0;
+        sharedRange(&start, &days);
+        const int cols = qMax(1, days);
+        const int rowH = (n > 0) ? gridH / n : gridH;
+
+        p.fillRect(rect(), surfaceBg);
+        p.fillRect(QRect(0, 0, width(), topH), gutterBg);
+        p.fillRect(QRect(0, 0, headW, height()), gutterBg);
+        paintNavArrows(p);
+
+        /* Teinte de la colonne du jour courant (mirror du marquage jour/semaine). */
+        if (todayTint.isValid()) {
+            for (int c = 0; c < cols; ++c) {
+                if (start.addDays(c) != today) continue;
+                const int colX = gridX + c * gridW / cols;
+                const int colW = (c + 1) * gridW / cols - c * gridW / cols;
+                p.fillRect(QRect(colX, 0, colW, topH), todayTint);
+                p.fillRect(QRect(colX, gridY, colW, gridH), todayTint);
+            }
+        }
+
+        /* Grille : lignes-ressources (horizontales) + separateurs de jours. */
+        p.setPen(QPen(hourLine, 1));
+        for (int r = 0; r <= n; ++r) p.drawLine(0, gridY + r * rowH, width(), gridY + r * rowH);
+        p.setPen(QPen(colLine, 1));
+        for (int c = 0; c <= cols; ++c) {
+            const int x = gridX + c * gridW / cols;
+            p.drawLine(x, 0, x, height());
+        }
+
+        /* En-tete : numero du jour, et initiale du jour de semaine si la colonne
+         * est assez large. Pas d'axe heures. */
+        for (int c = 0; c < cols; ++c) {
+            const QDate day = start.addDays(c);
+            const int colX = gridX + c * gridW / cols;
+            const int colW = (c + 1) * gridW / cols - c * gridW / cols;
+            p.setFont(uiFontPx(colW >= 26 ? 13 : 11, true));
+            p.setPen(day == today && todayFg.isValid() ? todayFg : dateFg);
+            p.drawText(QRect(colX, 2, colW, 20), Qt::AlignCenter, QString::number(day.day()));
+            if (colW >= 20) {
+                p.setFont(uiFontPx(9));
+                p.setPen(dayNameFg);
+                p.drawText(QRect(colX, 24, colW, 13), Qt::AlignCenter,
+                           locale().toString(day, QStringLiteral("ddd")).left(1).toUpper());
+            }
+        }
+
+        paintLaneHeaders(p, n, gridY, gridH, headW, hourLine, dateFg, dayNameFg);
+
+        for (int r = 0; r < n; ++r) {
+            const int rowTop = gridY + r * rowH;
+            for (int c = 0; c < cols; ++c) {
+                const QDate day = start.addDays(c);
+                const int colX = gridX + c * gridW / cols;
+                const int colW = (c + 1) * gridW / cols - c * gridW / cols;
+                paintMonthCell(p, r, day, colX, colW, rowTop, rowH);
+            }
+        }
+
+        /* Retour visuel du geste cellulaire en cours : surbrillance de la cellule
+         * cible (ligne ressource x colonne jour) sous le curseur. Meme decoupage que
+         * la grille ci-dessus ; cadre d'accent de selection. */
+        if (m_monthDragActive || m_monthCreateActive) {
+            const int lane = (rowH > 0) ? (m_dragCurPt.y() - gridY) / rowH : -1;
+            const int col  = (m_dragCurPt.x() >= gridX)
+                           ? (m_dragCurPt.x() - gridX) * cols / gridW : -1;
+            if (lane >= 0 && lane < n && col >= 0 && col < cols) {
+                const int cx = gridX + col * gridW / cols;
+                const int cw = (col + 1) * gridW / cols - col * gridW / cols;
+                const int cy = gridY + lane * rowH;
+                QPen pen(owl_bgr_to_qcolor(S.sel_border), 2);
+                p.setPen(pen);
+                p.setBrush(Qt::NoBrush);
+                p.drawRect(QRect(cx + 1, cy + 1, cw - 2, rowH - 2));
+            }
+        }
+    }
+
+    /* Une cellule mois (ligne, jour) : empile les rendez-vous du jour en petits
+     * blocs colores par categorie. Au-dela de la capacite, les derniers sont
+     * remplaces par un badge « +N ». */
+    void paintMonthCell(QPainter& p, int lane, const QDate& day,
+                        int colX, int colW, int rowTop, int rowH) {
+        const QVector<int> idx = monthCellCards(lane, day);
+        if (idx.isEmpty()) return;
+        const int total = idx.size();
+        const int cap   = monthCellCapacity(rowH);
+        int shown = total, overflow = 0;
+        if (total > cap) { shown = qMax(0, cap - 1); overflow = total - shown; }
+
+        const OwlAgendaStyleSpec& S = m_style;
+        const int innerX = colX + 2, innerW = qMax(4, colW - 4);
+        int y = rowTop + 2;
+        for (int k = 0; k < shown; ++k) {
+            const Card& c = m_cards[idx[k]];
+            const QColor accent =
+                owl_agenda_category_accent(c.categorie, owl_bgr_to_qcolor(S.card_accent));
+            const QColor bg = (c.bg >= 0)
+                ? owl_bgr_to_qcolor(c.bg)
+                : owl_color_mix(owl_bgr_to_qcolor(S.surface_bg), accent, S.tint_pct);
+            const QRect br(innerX, y, innerW, kMonthBlockH - 2);
+            const int rad = qMin(S.card_radius, qMin(br.width(), br.height()) / 2);
+            const bool sel = (idx[k] == m_selectedIdx0);
+            /* Bloc selectionne : cadre d'accent (mirror de la surbrillance des cartes
+             * jour/semaine, cf. paintCard). */
+            if (sel) p.setPen(QPen(owl_bgr_to_qcolor(S.sel_border), 2));
+            else     p.setPen(Qt::NoPen);
+            p.setBrush(bg);
+            p.drawRoundedRect(br, rad, rad);
+            p.setBrush(accent);
+            p.drawRect(QRect(br.left(), br.top(), 3, br.height()));
+            p.setBrush(Qt::NoBrush);
+            if (innerW >= 26) {
+                QColor fg;
+                if (c.fg >= 0)      fg = owl_bgr_to_qcolor(c.fg);
+                else if (c.bg >= 0) fg = (bg.lightnessF() < 0.5) ? QColor(Qt::white)
+                                                                 : owl_bgr_to_qcolor(S.title_fg);
+                else                fg = owl_bgr_to_qcolor(S.title_fg);
+                p.setFont(uiFontPx(11, true));
+                QFontMetrics fm(p.font());
+                const QRect txt = br.adjusted(7, 0, -3, 0);
+                p.setPen(fg);
+                p.drawText(txt, Qt::AlignVCenter | Qt::AlignLeft,
+                           fm.elidedText(c.title, Qt::ElideRight, txt.width()));
+            }
+            y += kMonthBlockH;
+        }
+        if (overflow > 0) {
+            const QRect br(innerX, y, innerW, kMonthBlockH - 2);
+            p.setFont(uiFontPx(11, true));
+            p.setPen(owl_bgr_to_qcolor(S.time_fg));
+            p.drawText(br, Qt::AlignVCenter | Qt::AlignHCenter,
+                       QStringLiteral("+%1").arg(overflow));
+        }
+    }
+
+
+    /* Metriques de grille partagees (vues jour/semaine ; false en vue mois ou
+     * sans ligne). Memes formules que paintEvent. */
+    bool gridMetrics(QDate* start, int* cols, int* gridX, int* gridY,
+                     int* gridW, int* gridH, int* span, int* rowH, int* n) const {
+        int days = 0;
+        if (!sharedRange(start, &days)) return false;
+        *n = m_laneNames.size();
+        if (*n <= 0) return false;
+        *gridX = kHeaderW; *gridY = kTopH;
+        *gridW = qMax(1, width()  - kHeaderW);
+        *gridH = qMax(1, height() - kTopH);
+        *cols = qMax(1, days);
+        *span = qMax(1, m_hourEnd - m_hourStart);
+        *rowH = *gridH / *n;
+        return true;
+    }
+
+    /* Rectangle d'apercu du geste en cours (fantome) : rejoue computeMove2D de la
+     * saisie au point courant, puis place la carte candidate (nouvelles bornes +
+     * ligne) dans le repere pixel. QRect() si pas de geste ou hors grille. Mirror
+     * de l'apercu Agenda, adapte a la geometrie horizontale (axe temps en X,
+     * ressources en lanes Y). */
+    QRect previewRect(QDateTime* startOut = nullptr) const {
+        if (!m_dragActive) return QRect();
+        Move2D r;
+        if (!computeMove2D(m_dragCardIdx0 + 1, m_pressXPm, m_pressYPm,
+                           pixelToGridXPm(m_dragCurPt.x()),
+                           pixelToGridYPm(m_dragCurPt.y()), &r))
+            return QRect();
+        return rectForCandidate(r, startOut);
+    }
+
+    /* Rectangle d'apercu de la creation en cours (vue jour/semaine) : rejoue
+     * computeCreate2D de la saisie au point courant, puis place le creneau
+     * candidat (bornes + lane) dans le repere pixel via rectForCandidate. */
+    QRect createPreviewRect(QDateTime* startOut = nullptr) const {
+        if (!m_createActive) return QRect();
+        Move2D r;
+        if (!computeCreate2D(m_createPressXPm, m_createPressYPm,
+                             pixelToGridXPm(m_dragCurPt.x()),
+                             pixelToGridYPm(m_dragCurPt.y()), &r))
+            return QRect();
+        return rectForCandidate(r, startOut);
+    }
+
+    /* Place un candidat (nouvelles bornes r.ns/r.ne + lane r.lane) dans le repere
+     * pixel de la grille jour/semaine. QRect() hors grille ou hors colonnes.
+     * Partage par l'apercu du deplacement ET de la creation. */
+    QRect rectForCandidate(const Move2D& r, QDateTime* startOut) const {
+        QDate start; int cols, gx, gy, gw, gh, span, rowH, n;
+        if (!gridMetrics(&start, &cols, &gx, &gy, &gw, &gh, &span, &rowH, &n))
+            return QRect();
+        if (startOut) *startOut = r.ns;
+        int col = start.daysTo(r.ns.date());
+        if (col < 0 || col >= cols) return QRect();
+        const int colX = gx + col * gw / cols;
+        const int colW = (col + 1) * gw / cols - col * gw / cols;
+        int sMin = r.ns.time().hour() * 60 + r.ns.time().minute();
+        int eMin = r.ne.time().hour() * 60 + r.ne.time().minute();
+        if (eMin <= sMin) eMin = sMin + 30;
+        int a0 = qBound(m_hourStart, sMin, m_hourEnd);
+        int a1 = qBound(m_hourStart, eMin, m_hourEnd);
+        if (a1 <= a0) a1 = qMin(m_hourEnd, a0 + 1);
+        const int x0 = colX + (a0 - m_hourStart) * colW / span;
+        const int x1 = colX + (a1 - m_hourStart) * colW / span;
+        /*  — apercu aligne sur la grille horaire decalee sous la bande. */
+        const int bandH = laneBandHeight(r.lane, start, cols);
+        const int rowTop = gy + r.lane * rowH + bandH;
+        return QRect(x0 + 1, rowTop + 2, qMax(6, x1 - x0 - 2), qMax(6, rowH - bandH - 4));
+    }
+
+    /* Carte rendue sous un point : renvoie l'indice store + le rectangle pixel +
+     * le haut et la hauteur de sa ligne (pour la conversion en pour-mille). false
+     * si aucun hit. */
+    bool hitTestCard(const QPoint& pt, int* idx0, QRect* rectOut,
+                     int* rowTopOut, int* rowHOut) const {
+        QDate start; int cols, gx, gy, gw, gh, span, rowH, n;
+        if (!gridMetrics(&start, &cols, &gx, &gy, &gw, &gh, &span, &rowH, &n))
+            return false;
+        for (int r = 0; r < n; ++r) {
+            /*  — la grille horaire de la lane commence sous sa sous-bande
+             * journee entiere : meme decalage qu'au rendu (paintEvent). */
+            const int bandH = laneBandHeight(r, start, cols);
+            const int rowTop = gy + r * rowH + bandH;
+            const int rowHCards = rowH - bandH;
+            for (int c = 0; c < cols; ++c) {
+                const QDate day = start.addDays(c);
+                const int colX = gx + c * gw / cols;
+                const int colW = (c + 1) * gw / cols - c * gw / cols;
+                const QVector<QPair<int, QRect>> cards =
+                    layoutDayCards(r, day, colX, colW, rowTop, rowHCards, span);
+                for (const QPair<int, QRect>& pr : cards) {
+                    if (pr.second.contains(pt)) {
+                        *idx0 = pr.first; *rectOut = pr.second;
+                        *rowTopOut = rowTop; *rowHOut = rowHCards;
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /* Reflete la zone survolee au curseur : bord gauche/droit d'une carte =
+     * redimensionnement horaire (SizeHor, l'axe temps est horizontal), corps =
+     * main ouverte (amorce de deplacement), ailleurs = defaut. Meme resolution que
+     * computeMove2D : bords grille jour-aware, tolerance +/-15, garde carte fine. */
+    void updateHoverCursor(const QPoint& pt) {
+        int idx0; QRect cr; int rowTop, rowH;
+        if (m_mode != OWL_AGZ_MOIS && hitTestCard(pt, &idx0, &cr, &rowTop, &rowH)) {
+            const int xpm = pixelToGridXPm(pt.x());
+            int x0, x1;
+            const int tol = 15;
+            if (cardGridEdges(m_cards[idx0], &x0, &x1) && (x1 - x0) > 2 * tol
+                && (qAbs(xpm - x0) <= tol || qAbs(xpm - x1) <= tol))
+                setCursor(Qt::SizeHorCursor);
+            else
+                setCursor(Qt::OpenHandCursor);
+        } else {
+            unsetCursor();
+        }
+    }
+
+    /* Texte d'infobulle d'un rendez-vous : titre, plage horaire HH:mm-HH:mm, et
+     * lieu s'il est renseigne (une ligne chacun). */
+    QString cardTooltipText(const Card& c) const {
+        QString s = c.title;
+        const QString h = c.start.toString(QStringLiteral("HH:mm"))
+                        + QChar(0x2013)   /* tiret demi-cadratin */
+                        + c.end.toString(QStringLiteral("HH:mm"));
+        if (!s.isEmpty()) s += QLatin1Char('\n');
+        s += h;
+        if (!c.lieu.isEmpty()) s += QLatin1Char('\n') + c.lieu;
+        return s;
+    }
+
+    /* Infobulle de survol : au-dessus d'une carte (jour/semaine) ou d'un bloc
+     * (mois), affiche le detail du rendez-vous. Ne re-affiche QUE si la cible
+     * change (anti-spam) ; masque des qu'on quitte toute carte/bloc. */
+    void updateHoverTooltip(const QPoint& pt, const QPoint& globalPt) {
+        int idx0 = -1;
+        if (m_mode == OWL_AGZ_MOIS) {
+            if (!monthHitTest(pt, &idx0)) idx0 = -1;
+        } else {
+            QRect cr; int rowTop, rowH;
+            if (!hitTestCard(pt, &idx0, &cr, &rowTop, &rowH)) idx0 = -1;
+        }
+        if (idx0 < 0) {
+            if (m_hoverIdx0 != -1) { m_hoverIdx0 = -1; QToolTip::hideText(); }
+            return;
+        }
+        if (idx0 == m_hoverIdx0) return;   /* meme cible : pas de re-affichage */
+        m_hoverIdx0 = idx0;
+        QToolTip::showText(globalPt, cardTooltipText(m_cards[idx0]), this);
+    }
+
+    /* Hit-test de la vue mois : point pixel -> indice store du rendez-vous dont le
+     * bloc empile couvre ce point (inverse de paintMonthCell). false hors vue mois,
+     * hors grille, sur une cellule vide, ou dans l'espace vide sous la pile (y
+     * compris la zone du badge « +N », qui n'est pas un rendez-vous). */
+    bool monthHitTest(const QPoint& pt, int* idx0) const {
+        if (m_mode != OWL_AGZ_MOIS) return false;
+        const int n = m_laneNames.size();
+        if (n <= 0) return false;
+        const int gridX = kHeaderW, gridY = kTopH;
+        const int gridW = qMax(1, width()  - kHeaderW);
+        const int gridH = qMax(1, height() - kTopH);
+        if (pt.x() < gridX || pt.y() < gridY) return false;
+        const int rowH = gridH / n;
+        if (rowH <= 0) return false;
+        const int lane = (pt.y() - gridY) / rowH;
+        if (lane < 0 || lane >= n) return false;
+        QDate start; int days = 0;
+        sharedRange(&start, &days);
+        const int cols = qMax(1, days);
+        const int col = (pt.x() - gridX) * cols / gridW;
+        if (col < 0 || col >= cols) return false;
+        const QDate day = start.addDays(col);
+        const QVector<int> idx = monthCellCards(lane, day);
+        if (idx.isEmpty()) return false;
+        const int cap = monthCellCapacity(rowH);
+        int shown = idx.size();
+        if (idx.size() > cap) shown = qMax(0, cap - 1);
+        const int rowTop = gridY + lane * rowH;
+        const int rel = pt.y() - (rowTop + 2);   /* meme origine que paintMonthCell */
+        if (rel < 0) return false;
+        const int k = rel / kMonthBlockH;
+        if (k < 0 || k >= shown) return false;    /* espace vide / badge +N */
+        *idx0 = idx[k];
+        return true;
+    }
+
+    /* Carte de rendez-vous arrondie (orientation horizontale). Fond = teinte
+     * d'accent de categorie (ou CouleurFond posee), bande d'accent a gauche,
+     * titre elide, puis plage horaire + lieu si la hauteur le permet. */
+    void paintCard(QPainter& p, const QRect& br, const Card& c, bool sel) {
+        const OwlAgendaStyleSpec& S = m_style;
+        const int rad = qMin(S.card_radius, qMin(br.width(), br.height()) / 2);
+        const QColor accent =
+            owl_agenda_category_accent(c.categorie, owl_bgr_to_qcolor(S.card_accent));
+        QColor cardBg = (c.bg >= 0)
+            ? owl_bgr_to_qcolor(c.bg)
+            : owl_color_mix(owl_bgr_to_qcolor(S.surface_bg), accent, S.tint_pct);
+        /* Carte selectionnee : cadre d'accent (mirror de la surbrillance Agenda). */
+        const QColor border = sel ? owl_bgr_to_qcolor(S.sel_border)
+                                   : owl_bgr_to_qcolor(S.card_border);
+        p.setPen(QPen(border, sel ? 2 : 1));
+        p.setBrush(cardBg);
+        p.drawRoundedRect(br.adjusted(0, 0, -1, -1), rad, rad);
+        p.setBrush(Qt::NoBrush);
+        if (br.width() >= 10) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(accent);
+            p.drawRect(QRect(br.left() + 3, br.top() + 3, 3, qMax(0, br.height() - 6)));
+            p.setBrush(Qt::NoBrush);
+        }
+        QRect txt = br.adjusted(10, 2, -5, -2);
+        if (txt.width() < 6 || txt.height() < 6) return;
+
+        QColor titleFg;
+        if (c.fg >= 0)      titleFg = owl_bgr_to_qcolor(c.fg);
+        else if (c.bg >= 0) titleFg = (cardBg.lightnessF() < 0.5) ? QColor(Qt::white)
+                                                                  : owl_bgr_to_qcolor(S.title_fg);
+        else                titleFg = owl_bgr_to_qcolor(S.title_fg);
+
+        int y = txt.top();
+        p.setFont(uiFontPx(13, true));
+        QFontMetrics tfm(p.font());
+        p.setPen(titleFg);
+        p.drawText(QRect(txt.left(), y, txt.width(), qMin(tfm.height(), txt.height())),
+                   Qt::AlignTop | Qt::AlignLeft,
+                   tfm.elidedText(c.title, Qt::ElideRight, txt.width()));
+        y += tfm.height();
+
+        if (txt.bottom() - y >= 11 && !c.allDay) {
+            p.setFont(uiFontPx(11));
+            QFontMetrics hfm(p.font());
+            QColor hourFg = (c.fg >= 0 || c.bg >= 0) ? titleFg
+                                                     : owl_bgr_to_qcolor(S.time_fg_card);
+            p.setPen(hourFg);
+            QString line = c.start.toString(QStringLiteral("HH:mm"))
+                         + QString::fromUtf8("\xe2\x80\x93")
+                         + c.end.toString(QStringLiteral("HH:mm"));
+            if (!c.lieu.isEmpty())
+                line += QString::fromUtf8("  \xc2\xb7  ") + c.lieu;
+            p.drawText(QRect(txt.left(), y, txt.width(), hfm.height()),
+                       Qt::AlignTop | Qt::AlignLeft,
+                       hfm.elidedText(line, Qt::ElideRight, txt.width()));
+        }
+    }
+
+    /* Pastille de couleur stable par indice de ligne (palette soignee). */
+    static QColor lanePastille(int r) {
+        static const QColor palette[] = {
+            QColor(0,   135, 125), QColor(45,  114, 199), QColor(109, 94,  199),
+            QColor(176, 78,  173), QColor(201, 86,  120), QColor(204, 128, 46),
+            QColor(63,  150, 94),  QColor(0,   150, 160),
+        };
+        const int n = (int)(sizeof(palette) / sizeof(palette[0]));
+        return palette[((r % n) + n) % n];
+    }
+
+    QFont uiFontPx(int pixelSize, bool bold = false) const {
+        static const bool hasInter =
+            QFontDatabase::families().contains(QStringLiteral("Inter"));
+        QFont f = font();
+        if (hasInter) f.setFamily(QStringLiteral("Inter"));
+        if (pixelSize > 0) f.setPixelSize(pixelSize);
+        f.setBold(bold);
+        return f;
+    }
+
+    OwlAgendaStyleSpec m_style;           /* palette d'habillage (reuse Agenda) */
+    QVector<Card> m_cards;                /* cartes, ordre store (lane -1 = non rendue) */
+    QStringList m_laneNames;              /* noms des lignes, ordre store */
+    QHash<int, WorkRange> m_work;         /* plages travaillees (ligne, jour) */
+    int m_mode = OWL_AGZ_JOUR;
+    int m_nbDays = -1;
+    QDate m_anchor;
+    int m_hourStart = 8 * 60;
+    int m_hourEnd = 18 * 60;
+    int m_firstDowQt = 1;                 /* premier jour de semaine (Qt 1=lundi) */
+    int m_selectedIdx0 = -1;              /* indice store du RDV en surbrillance (-1 = aucun) */
+    int m_granMin    = 15;                /* pas d'aimantation du deplacement (minutes) */
+    int m_granDurMin = 15;                /* pas d'aimantation de la duree (minutes) */
+
+    /* Etat du geste souris en cours (deplacement / redimensionnement). */
+    bool m_dragActive = false;
+    bool m_monthDragActive = false;       /* geste cellulaire de la vue mois (chemin propre) */
+    bool m_createActive = false;          /* glisser sur plage vide (jour/semaine) -> creation */
+    bool m_monthCreateActive = false;     /* clic sur cellule vide (mois) -> creation */
+    int m_createPressXPm = 0, m_createPressYPm = 0; /* saisie creation, pour-mille GRILLE */
+    int m_dragCardIdx0 = -1;              /* indice store de la carte saisie */
+    int m_pressXPm = 0, m_pressYPm = 0;   /* saisie en pour-mille GRILLE PARTAGEE */
+    QPoint m_dragStartPt;                 /* point de l'appui (pour discriminer clic/deplacement) */
+    QPoint m_dragCurPt;                   /* point courant du geste (fantome d'apercu) */
+    QString m_dragId;                     /* identite du rendez-vous saisi */
+    int m_hoverIdx0 = -1;                 /* indice store de la carte/bloc sous le curseur (tooltip) */
+};
+
 /* OwlAgendaWidget ne porte pas Q_OBJECT (pas de moc sur la sous-classe) :
  * qobject_cast ne peut valider que le type de BASE (QWidget). Le type Agenda
  * est marque par une propriete dynamique "owlAgenda" posee au create. On ne se
@@ -15304,6 +17212,303 @@ extern "C" void owl_ui_agenda_debug_cursor_zone(OwlControl* c, int posPm,
 extern "C" void owl_ui_agenda_set_style(OwlControl* c, const OwlAgendaStyleSpec* s) {
     OwlAgendaWidget* a = as_owl_agenda(c);
     if (a && s) a->setStyle(*s);
+}
+
+/* =============================================================================
+ * Champ Planning — ponts C. Marqueur de type "owlPlanning" (survit
+ * au renommage objectName par build_window, cf. as_owl_agenda). ======== */
+static OwlPlanningWidget* as_owl_planning(OwlControl* c) {
+    QWidget* w = qobject_cast<QWidget*>(reinterpret_cast<QObject*>(c));
+    if (!w || !w->property("owlPlanning").toBool()) return nullptr;
+    return static_cast<OwlPlanningWidget*>(w);
+}
+
+/*  — applique un stylePlanning surcharge au widget Planning monte
+ * (spec lue dans un OwlAgendaStyleSpec, palette partagee avec l'Agenda). */
+extern "C" void owl_ui_planning_set_style(OwlControl* c, const OwlAgendaStyleSpec* s) {
+    OwlPlanningWidget* pln = as_owl_planning(c);
+    if (pln && s) pln->setStyle(*s);
+}
+
+extern "C" OwlControl* owl_ui_planning_create(OwlWindow* parent,
+                                              int x, int y, int w, int h) {
+    if (!parent) return nullptr;
+    QWidget* host = central_of(parent);
+    OwlPlanningWidget* pln = new OwlPlanningWidget(host);
+    pln->setObjectName("owl_planning");
+    pln->setProperty("owlPlanning", true);
+    pln->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    if (x >= 0 && y >= 0) pln->setGeometry(x, y, w, h);
+    else                  pln->resize(w > 0 ? w : 460, h > 0 ? h : 340);
+
+    int floorW = w > 0 ? w : 460;
+    int floorH = h > 0 ? h : 340;
+    pln->setMinimumSize(floorW, floorH);
+    int mx = x > 0 ? x : 0, my = y > 0 ? y : 0;
+    int needW = 2 * mx + floorW;
+    int needH = 2 * my + floorH;
+    if (host && !host->layout()) {
+        host->setMinimumSize(qMax(host->minimumWidth(),  needW),
+                             qMax(host->minimumHeight(), needH));
+        host->installEventFilter(new OwlChildFillOnParentResize(pln, floorW, floorH));
+    }
+    if (QWidget* win = pln->window())
+        win->setMinimumSize(qMax(win->minimumWidth(),  needW),
+                            qMax(win->minimumHeight(), needH));
+    pln->show();
+    return reinterpret_cast<OwlControl*>(pln);
+}
+
+extern "C" void owl_ui_planning_clear(OwlControl* c) {
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (p) p->clearAll();
+}
+extern "C" void owl_ui_planning_set_axis(OwlControl* c, int mode, int nbDays,
+                                         int y, int m, int d,
+                                         int hourStart, int hourEnd) {
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (p) p->setAxis(mode, nbDays, QDate(y, m, d), hourStart, hourEnd);
+}
+extern "C" void owl_ui_planning_add_resource(OwlControl* c, const char* name) {
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (p) p->addResource(QString::fromUtf8(name ? name : ""));
+}
+extern "C" void owl_ui_planning_set_gran_mouvement(OwlControl* c, int minutes) {
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (p) p->setGranMouvement(minutes);
+}
+extern "C" void owl_ui_planning_set_gran_duree(OwlControl* c, int minutes) {
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (p) p->setGranDuree(minutes);
+}
+extern "C" void owl_ui_planning_set_first_day(OwlControl* c, int jourSemaine) {
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (p) p->setFirstDayOfWeek(jourSemaine);
+}
+extern "C" void owl_ui_planning_add_rdv(OwlControl* c, const char* resource,
+                                        int sy, int smo, int sd, int sh, int smi,
+                                        int ey, int emo, int ed, int eh, int emi,
+                                        const char* title, const char* id,
+                                        int bgFond, int fgTexte, const char* categorie,
+                                        int journeeEntiere, const char* lieu) {
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (!p) return;
+    QDateTime s(QDate(sy, smo, sd), QTime(qBound(0, sh, 23), qBound(0, smi, 59)));
+    QDateTime e(QDate(ey, emo, ed), QTime(qBound(0, eh, 23), qBound(0, emi, 59)));
+    p->addRdv(QString::fromUtf8(resource ? resource : ""), s, e,
+              QString::fromUtf8(title ? title : ""),
+              QString::fromUtf8(id ? id : ""),
+              bgFond, fgTexte, QString::fromUtf8(categorie ? categorie : ""),
+              journeeEntiere != 0, QString::fromUtf8(lieu ? lieu : ""));
+}
+/*  — plage travaillee resolue (cote store) poussee vers le widget pour
+ * le shading du fond de la cellule (ligne, jour de semaine Qt 1..7). Bornes en
+ * minutes depuis minuit, -1 = tranche absente. */
+extern "C" void owl_ui_planning_set_working_hours(OwlControl* c, int lane,
+                                                  int dowQt, int m0, int m1,
+                                                  int a0, int a1) {
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (p) p->setWorkingHours(lane, dowQt, m0, m1, a0, a1);
+}
+/*  — crochets de test : lisent le widget Planning monte, PAS le store. */
+extern "C" void owl_ui_planning_debug_lanes(OwlControl* c, char* buf, int n) {
+    if (!buf || n <= 0) return;
+    buf[0] = '\0';
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (!p) return;
+    snprintf(buf, (size_t)n, "%s", p->lanesJoined().constData());
+}
+extern "C" void owl_ui_planning_debug_card_lane(OwlControl* c, int idxRdv,
+                                                char* buf, int n) {
+    if (!buf || n <= 0) return;
+    buf[0] = '\0';
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (!p) return;
+    snprintf(buf, (size_t)n, "%s", p->cardLane(idxRdv).constData());
+}
+extern "C" void owl_ui_planning_debug_lane_axe(OwlControl* c, int idxLane,
+                                               char* buf, int n) {
+    if (!buf || n <= 0) return;
+    buf[0] = '\0';
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (!p) return;
+    snprintf(buf, (size_t)n, "%s", p->laneAxe(idxLane).constData());
+}
+/*  — crochet de test : nombre de rendez-vous de la lane idxLane
+ * (1-based) comptes dans le sous-titre « N rendez-vous », soit ceux de la
+ * periode visible. -1 si hors plage. Lit le widget, PAS le store. */
+extern "C" int owl_ui_planning_debug_lane_count(OwlControl* c, int idxLane) {
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (!p) return -1;
+    return p->laneVisibleCount(idxLane - 1);
+}
+/*  — crochet de test (vue mois) : contenu rendu d'une cellule
+ * (ligne idxLane 1-based, jour du mois 1..31) : "total=T|visible=V|plus=P",
+ * "" hors plage / hors vue mois. Lit le widget, PAS le store. */
+extern "C" void owl_ui_planning_debug_month_cell(OwlControl* c, int idxLane,
+                                                 int dayOfMonth, char* buf, int n) {
+    if (!buf || n <= 0) return;
+    buf[0] = '\0';
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (!p) return;
+    snprintf(buf, (size_t)n, "%s", p->debugMonthCell(idxLane, dayOfMonth).constData());
+}
+/*  — crochet de test : placement HORIZONTAL de la carte idxRdv
+ * (1-based, ordre store) : "lane=L|x0=P|x1=Q" en pour-mille de la plage visible,
+ * "" hors plage / non rendue. Lit le widget, PAS le store. */
+extern "C" void owl_ui_planning_debug_card_box(OwlControl* c, int idxRdv,
+                                               char* buf, int n) {
+    if (!buf || n <= 0) return;
+    buf[0] = '\0';
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (!p) return;
+    snprintf(buf, (size_t)n, "%s", p->cardBox(idxRdv).constData());
+}
+/*  — crochet de test : contenu de la sous-bande journee entiere de la
+ * lane idxLane (1-based) : "n=N|overflow=K|ids=..." ; "" hors plage. Lit le
+ * widget monte, PAS le store. */
+extern "C" void owl_ui_planning_debug_band_allday(OwlControl* c, int idxLane,
+                                                  char* buf, int n) {
+    if (!buf || n <= 0) return;
+    buf[0] = '\0';
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (!p) return;
+    snprintf(buf, (size_t)n, "%s", p->bandAllDayInfo(idxLane).constData());
+}
+/*  — crochet de test : couleur reellement peinte a une position de la
+ * grille partagee (pour-mille), pour verifier le fond de carte surchargeable et
+ * le shading des heures ouvrables sur le widget monte. -1 en headless / hors image. */
+extern "C" int owl_ui_planning_debug_grid_pixel(OwlControl* c, int xPm, int yPm) {
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (!p) return -1;
+    return p->sampleGridPixel(xPm, yPm);
+}
+/*  — crochet de test : aimantation du debut (deplacement) EFFECTIVE du
+ * widget monte appliquee a une minute-du-jour brute, pour verrouiller que la
+ * granularite posee par propriete pilote bien le pas. -1 si widget NULL. */
+extern "C" int owl_ui_planning_debug_aimante(OwlControl* c, int rawMin) {
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (!p) return -1;
+    return p->snapTimeMinutes(rawMin);
+}
+/*  — selection single-select : indice store (0-based) du RDV a mettre en
+ * surbrillance, -1 = aucun. Pousse par le sync depuis le store (seule verite). */
+extern "C" void owl_ui_planning_set_selected(OwlControl* c, int idx0) {
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (p) p->setSelectedIndex(idx0);
+}
+/*  — crochet de test : hit-test INVERSE du placement des cartes, repere
+ * pour-mille (meme que card_box). Remplit buf selon infoType : plnRendezVous =>
+ * indice 1-based ou "-1" ; plnRessource => nom de la ressource ou "" ;
+ * plnDateHeure => cle "AAAAMMJJHHMMSS" ou "". Lit le widget, pas le store. */
+extern "C" void owl_ui_planning_debug_info_xy(OwlControl* c, int infoType,
+                                              int xPm, int yPm, char* buf, int n) {
+    if (!buf || n <= 0) return;
+    buf[0] = '\0';
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (!p) return;
+    snprintf(buf, (size_t)n, "%s", p->debugInfoXY(infoType, xPm, yPm).constData());
+}
+/*  — crochet de test : IDENTITE de la carte couvrant (xPm, yPm), meme
+ * repere pour-mille que card_box/info_xy. "" hors de toute carte. */
+extern "C" void owl_ui_planning_debug_hit_id(OwlControl* c, int xPm, int yPm,
+                                             char* buf, int n) {
+    if (!buf || n <= 0) return;
+    buf[0] = '\0';
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (!p) return;
+    snprintf(buf, (size_t)n, "%s", p->debugHitIdXY(xPm, yPm).constData());
+}
+/*  — crochet de test (vue mois) : identite du RDV dont le bloc empile
+ * couvre (xPm, yPm), repere pour-mille de la grille. "" hors de tout bloc. */
+extern "C" void owl_ui_planning_debug_month_hit_id(OwlControl* c, int xPm, int yPm,
+                                                   char* buf, int n) {
+    if (!buf || n <= 0) return;
+    buf[0] = '\0';
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (!p) return;
+    snprintf(buf, (size_t)n, "%s", p->debugMonthHitId(xPm, yPm).constData());
+}
+/*  — crochet de test : resultat d'un deplacement / redimensionnement
+ * simule (saisie->relachement) de la carte idxRdv (1-based, ordre store), X/Y en
+ * pour-mille de la largeur de carte / hauteur de ligne, descripteur
+ * "ressource|debutKey|finKey" SANS muter le modele. "" hors plage ou non rendue. */
+extern "C" void owl_ui_planning_debug_move_result(OwlControl* c, int idxRdv,
+                                                  int pressXPm, int pressYPm,
+                                                  int releaseXPm, int releaseYPm,
+                                                  char* buf, int n) {
+    if (!buf || n <= 0) return;
+    buf[0] = '\0';
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (!p) return;
+    snprintf(buf, (size_t)n, "%s",
+             p->debugMoveResult2D(idxRdv, pressXPm, pressYPm,
+                                  releaseXPm, releaseYPm).constData());
+}
+/*  — crochet de test (vue mois) : resultat d'un deplacement CELLULAIRE de
+ * la carte idxRdv (1-based, ordre store) vers la cellule (cibleXPm, cibleYPm) en
+ * pour-mille de la grille mois (x = largeur jours, y = hauteur ressources).
+ * Descripteur "ressource|debutKey|finKey" SANS muter ; "" hors vue mois / plage /
+ * carte non rendue. */
+extern "C" void owl_ui_planning_debug_month_move_result(OwlControl* c, int idxRdv,
+                                                        int cibleXPm, int cibleYPm,
+                                                        char* buf, int n) {
+    if (!buf || n <= 0) return;
+    buf[0] = '\0';
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (!p) return;
+    snprintf(buf, (size_t)n, "%s",
+             p->debugMonthMoveResult(idxRdv, cibleXPm, cibleYPm).constData());
+}
+/*  — crochet de test : double-clic synthetique au point (xPm, yPm)
+ * pour-mille grille ; declenche surEditionRendezVous via le vrai double-clic.
+ * Ecrit l'identite du RDV double-clique ("" si aucun / widget NULL). */
+extern "C" void owl_ui_planning_debug_edit_at(OwlControl* c, int xPm, int yPm,
+                                              char* buf, int n) {
+    if (!buf || n <= 0) return;
+    buf[0] = '\0';
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (!p) return;
+    snprintf(buf, (size_t)n, "%s", p->debugDoubleClickAt(xPm, yPm).constData());
+}
+/*  — crochet de test : creation sur plage vide (jour/semaine) ; applique
+ * via owl_planning_on_create_rdv et ecrit le descripteur "ressource|debutKey|finKey"
+ * ("" sans lane / widget NULL). */
+extern "C" void owl_ui_planning_debug_apply_create(OwlControl* c, int pressXPm,
+                                                   int pressYPm, int releaseXPm,
+                                                   int releaseYPm, char* buf, int n) {
+    if (!buf || n <= 0) return;
+    buf[0] = '\0';
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (!p) return;
+    snprintf(buf, (size_t)n, "%s",
+             p->debugApplyCreate(pressXPm, pressYPm, releaseXPm, releaseYPm).constData());
+}
+/*  — crochet de test : creation sur cellule vide (vue mois) ; applique
+ * via owl_planning_on_create_rdv et ecrit le descripteur "ressource|debutKey|finKey"
+ * ("" hors vue mois / grille / widget NULL). */
+extern "C" void owl_ui_planning_debug_month_apply_create(OwlControl* c, int cibleXPm,
+                                                         int cibleYPm, char* buf, int n) {
+    if (!buf || n <= 0) return;
+    buf[0] = '\0';
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (!p) return;
+    snprintf(buf, (size_t)n, "%s",
+             p->debugMonthApplyCreate(cibleXPm, cibleYPm).constData());
+}
+/*  — crochet de test : clic au centre de la fleche de navigation peinte
+ * (sens < 0 precedente, >= 0 suivante) via le vrai hit-test du widget monte, puis
+ * ecrit la plage visible resultante "debut=AAAAMMJJ|jours=N" ("" si widget NULL).
+ * Le clic passe par owl_planning_on_navigate (mutation store + re-sync), donc
+ * l'axe relu reflete la navigation reellement appliquee. */
+extern "C" void owl_ui_planning_debug_click_nav(OwlControl* c, int sens,
+                                                char* buf, int n) {
+    if (!buf || n <= 0) return;
+    buf[0] = '\0';
+    OwlPlanningWidget* p = as_owl_planning(c);
+    if (!p) return;
+    p->debugClickNav(sens);
+    snprintf(buf, (size_t)n, "%s", p->laneAxe(1).constData());
 }
 
 /*  — crochet de test : style effectif du widget monte, descripteur

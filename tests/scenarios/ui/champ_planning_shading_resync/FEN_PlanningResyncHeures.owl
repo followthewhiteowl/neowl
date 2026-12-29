@@ -1,0 +1,27 @@
+// Fenêtre voisine — un champ Planning en vue journée avec une ressource mais
+// AUCUNE plage d'heures ouvrables posée au montage. La plage est posée APRÈS
+// l'ouverture (widget déjà monté) depuis le scénario : le shading doit alors se
+// repeindre. Sert à mesurer la re-synchronisation du shading quand les heures
+// ouvrables sont posées sur un widget déjà affiché.
+
+FEN_PlanningResyncHeures est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning heures posées après ouverture"
+		Disposition = dispLibre
+		Largeur     = 700
+		Hauteur     = 460
+	FIN
+
+	PLN_Resync est un Champ Planning
+		PROPRIETES
+			X             = 10
+			Y             = 10
+			Largeur       = 660
+			Hauteur       = 400
+			ModeAffichage = plnModeJournée
+		FIN
+	FIN
+
+	PlanningAjouteRessource(PLN_Resync, "Salle A")
+	PlanningPosition(PLN_Resync, "20260615")
+FIN

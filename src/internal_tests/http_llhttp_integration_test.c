@@ -43,6 +43,8 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 
+#include "miniz.h"
+
 #include "../vm.h"
 #include "../net_mock_peer.h"
 #include "fixture_unique.h"
@@ -455,6 +457,34 @@ static void f1_gzip(void) {
     CHECK(strcmp(r.corps, "Bonjour OWL") == 0, "gzip_corps_decompresse");
 }
 
+/* Content-Encoding: deflate avec un VRAI flux compresse (zlib via miniz),
+ * pas un bloc stored : prouve que le chemin inflate_deflate reste intact
+ * apres l'ajout du plafond de decompression. Corps minuscule, loin sous le
+ * plafond : aucune regression sur les reponses compressees legitimes. */
+static void f1_deflate_reel(void) {
+    static const char CLAIR[] = "Bonjour OWL par deflate reel";
+    unsigned char comp[256];
+    mz_ulong clen = (mz_ulong)sizeof(comp);
+    int zrc = mz_compress(comp, &clen,
+                          (const unsigned char*)CLAIR, (mz_ulong)(sizeof(CLAIR) - 1));
+    CHECK(zrc == MZ_OK, "deflate_reel_compresse");
+    if (zrc != MZ_OK) return;
+
+    char rep[512];
+    int hl = snprintf(rep, sizeof(rep),
+        "HTTP/1.1 200 OK\r\n"
+        "Content-Encoding: deflate\r\n"
+        "Content-Length: %d\r\n"
+        "\r\n", (int)clen);
+    memcpy(rep + hl, comp, clen);
+
+    Resultat r = joue_bloc(rep, (size_t)hl + clen);
+    CHECK(r.erreur == 0,   "deflate_reel_pas_erreur");
+    CHECK(r.statut == 200, "deflate_reel_statut_200");
+    CHECK(r.taille == (int)(sizeof(CLAIR) - 1), "deflate_reel_taille");
+    CHECK(strcmp(r.corps, CLAIR) == 0, "deflate_reel_corps");
+}
+
 static void f1_statuts_varies(void) {
     static const char R201[] =
         "HTTP/1.1 201 Created\r\nContent-Length: 4\r\n\r\ncree";
@@ -844,6 +874,73 @@ static void f2_detail_en_francais(void) {
           "f2_detail_fr_dup_traduit");
 }
 
+/* Compresse `total` octets nuls en un flux deflate zlib, bloc par bloc, sans
+ * jamais materialiser la source complete : une entree tres compressible donne
+ * une sortie minuscule (base d'une bombe de decompression). Retourne la taille
+ * compressee, ou 0 si `out`/`cap` est insuffisant. */
+static size_t deflate_zeros(unsigned char* out, size_t cap, size_t total) {
+    static unsigned char zeros[65536];
+    memset(zeros, 0, sizeof(zeros));
+
+    mz_stream s;
+    memset(&s, 0, sizeof(s));
+    if (mz_deflateInit(&s, MZ_BEST_COMPRESSION) != MZ_OK) return 0;
+    s.next_out  = out;
+    s.avail_out = (mz_uint32)cap;
+
+    size_t reste = total;
+    while (reste > 0) {
+        size_t n = reste < sizeof(zeros) ? reste : sizeof(zeros);
+        s.next_in  = zeros;
+        s.avail_in = (mz_uint32)n;
+        while (s.avail_in > 0) {
+            if (mz_deflate(&s, MZ_NO_FLUSH) != MZ_OK || s.avail_out == 0) {
+                mz_deflateEnd(&s);
+                return 0;
+            }
+        }
+        reste -= n;
+    }
+    int rc;
+    do { rc = mz_deflate(&s, MZ_FINISH); } while (rc == MZ_OK && s.avail_out > 0);
+    size_t produit = cap - s.avail_out;
+    int ok = (rc == MZ_STREAM_END);
+    mz_deflateEnd(&s);
+    return ok ? produit : 0;
+}
+
+/* Bombe de decompression : ~70 Mo de zeros tiennent en quelques Ko compresses,
+ * mais le flux decompresse depasse le plafond absolu (64 Mo). Sans garde, le
+ * client inflate jusqu'a epuisement de la RAM alors que MAX_RESP_BODY ne borne
+ * que le corps COMPRESSE recu. Attendu : arret au plafond, erreur de reponse
+ * non conforme, aucun corps geant rendu. */
+static void f2_bombe_decompression(void) {
+    static unsigned char comp[1 << 20];   /* 1 Mo : large pour ~70 Ko reels */
+    size_t clen = deflate_zeros(comp, sizeof(comp), (size_t)70 * 1024 * 1024);
+    CHECK(clen > 0, "bombe_payload_construit");
+    if (clen == 0) return;
+
+    size_t cap = 1024 + clen;
+    char* rep = (char*)malloc(cap);
+    CHECK(rep != NULL, "bombe_buffer_alloue");
+    if (!rep) return;
+    int hl = snprintf(rep, 1024,
+        "HTTP/1.1 200 OK\r\n"
+        "Content-Encoding: deflate\r\n"
+        "Content-Length: %d\r\n"
+        "\r\n", (int)clen);
+    memcpy(rep + hl, comp, clen);
+
+    Resultat r = joue_bloc(rep, (size_t)hl + clen);
+    free(rep);
+
+    CHECK(r.erreur == 1, "bombe_rejetee");
+    CHECK(strcmp(r.code, CODE_NON_CONFORME) == 0, "bombe_code_dedie");
+    /* La native en erreur rend une chaine vide : surtout, pas les dizaines de
+     * Mo qui prouveraient que le plafond n'a pas mordu. */
+    CHECK(r.taille <= 0, "bombe_pas_de_corps_geant");
+}
+
 /* ================================================================
  * FAMILLE 3 — HTTPEnvoie contre un vrai pair, SANS mock de la native
  *
@@ -1223,6 +1320,7 @@ int http_llhttp_integration_self_test_run(void) {
     f1_204_sans_corps();
     f1_304_sans_corps();
     f1_gzip();
+    f1_deflate_reel();
     f1_statuts_varies();
     f1_casses_et_espaces();
     f1_fragmentation_octet_par_octet();
@@ -1244,6 +1342,7 @@ int http_llhttp_integration_self_test_run(void) {
     f2_chunked_non_final();
     f2_controle_dans_valeur();
     f2_detail_en_francais();
+    f2_bombe_decompression();
 
     fprintf(stderr, "\n==== HTTPEnvoie NON MOCKEE — FAMILLE 3 (valeur de retour) ====\n");
     g_famille = 3;

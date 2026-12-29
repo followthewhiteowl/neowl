@@ -46,6 +46,23 @@
 #define TDS_DEFAULT_PKT_SIZE  4096    /* Taille payload negociable de 512 a 32767 */
 #define TDS_MAX_PKT_SIZE      32767
 
+/* Plafonds anti-DoS du reassembler (CWE-770). Un serveur malveillant peut
+ * streamer des paquets sans jamais poser le flag EOM. Sans borne, deux
+ * degenerescences :
+ *   - payloads volumineux -> la memoire reassemblee croit sans limite (OOM) ;
+ *   - payloads NULS -> aucune croissance memoire, mais la boucle de reception
+ *     (while(!complete)) ne termine jamais.
+ * D'ou DEUX plafonds distincts : octets totaux ET nombre de paquets.
+ *
+ * TDS_REASM_MAX_TOTAL (256 MiB) : borne haute d'un message logique TDS unique
+ *   bufferise cote client. Un flux malveillant est coupe a 256 MiB au lieu
+ *   d'epuiser la RAM hote.
+ * TDS_REASM_MAX_PACKETS (2^20) : autorise un message de 256 MiB meme au
+ *   minimum TDS de 512 octets/paquet (256 MiB / 504 payload ~= 532k) avec
+ *   marge, tout en bornant la boucle sur un flux de paquets a payload nul. */
+#define TDS_REASM_MAX_TOTAL    ((size_t)256u * 1024u * 1024u)
+#define TDS_REASM_MAX_PACKETS  ((size_t)1u << 20)
+
 /* Types de paquet (octet 0 du header). MS-TDS 2.2.3.1.1 */
 typedef enum {
     TDS_PKT_SQL_BATCH       = 0x01,
@@ -134,11 +151,14 @@ size_t owl_tds_packet_sender_emit_full(OwlTdsPacketSender* s,
  * ================================================================ */
 
 typedef struct {
-    OwlLeBuffer payload;        /* payload assemble (sans headers) */
-    uint8_t     msg_type;       /* type du premier paquet (tous doivent matcher) */
-    bool        complete;       /* true quand EOM vu */
-    bool        started;        /* true des le premier paquet pousse */
-    char        error[128];     /* message d'erreur si push retourne false */
+    OwlLeBuffer payload;            /* payload assemble (sans headers) */
+    uint8_t     msg_type;           /* type du premier paquet (tous doivent matcher) */
+    bool        complete;           /* true quand EOM vu */
+    bool        started;            /* true des le premier paquet pousse */
+    size_t      packet_count;       /* nb de paquets pousses (borne anti-DoS) */
+    size_t      max_total_payload;  /* plafond octets reassembles (0 = TDS_REASM_MAX_TOTAL) */
+    size_t      max_packets;        /* plafond nb paquets (0 = TDS_REASM_MAX_PACKETS) */
+    char        error[128];         /* message d'erreur si push retourne false */
 } OwlTdsPacketReassembler;
 
 void owl_tds_packet_reassembler_init(OwlTdsPacketReassembler* r);

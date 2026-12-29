@@ -1,0 +1,85 @@
+// @sujet : PlanningPosition, SchedulerPosition
+// @résumé : pose la date affichée par un champ Planning (2 arguments), puis
+// la relit (1 argument). En mode jour, la date lue est exactement celle
+// posée. En mode mois, la date lue est le 1er jour du mois contenant la date
+// posée (même convention que AgendaPosition — machinerie réutilisée).
+//
+// Ressources DSL : FEN_Planning.owl (FR) et FEN_PlanningEN.owl (EN), voisines.
+
+TestModeHeadless(Vrai)
+
+
+PROCEDURE PUBLIQUE scenario_planningPosition_mode_jour_renvoie_la_date_posee()
+	Ouvre(FEN_Planning)
+
+	PlanningChangeMode(PLN_Principal, plnModeJournée)
+	PlanningPosition(PLN_Principal, ChaîneVersDate("20260615"))
+
+	dPosition est une date = PlanningPosition(PLN_Principal)
+	dbgVérifieEgalité(dPosition, ChaîneVersDate("20260615"), "en mode jour, PlanningPosition renvoie exactement la date posée")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+PROCEDURE PUBLIQUE scenario_planningPosition_mode_mois_renvoie_le_1er_du_mois()
+	Ouvre(FEN_Planning)
+
+	PlanningChangeMode(PLN_Principal, plnModeMois)
+	PlanningPosition(PLN_Principal, ChaîneVersDate("20261203"))
+
+	dPosition est une date = PlanningPosition(PLN_Principal)
+	dbgVérifieEgalité(dPosition, ChaîneVersDate("20261201"), "en mode mois, PlanningPosition renvoie le 1er jour du mois affiché")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Reposer une nouvelle date change la position lue (pas de valeur figée).
+PROCEDURE PUBLIQUE scenario_planningPosition_suit_le_dernier_positionnement()
+	Ouvre(FEN_Planning)
+
+	PlanningChangeMode(PLN_Principal, plnModeJournée)
+	PlanningPosition(PLN_Principal, ChaîneVersDate("20260101"))
+	PlanningPosition(PLN_Principal, ChaîneVersDate("20260704"))
+
+	dPosition est une date = PlanningPosition(PLN_Principal)
+	dbgVérifieEgalité(dPosition, ChaîneVersDate("20260704"), "PlanningPosition reflète le dernier positionnement posé")
+
+	Ferme(FEN_Planning)
+FIN
+
+
+// Forme anglaise.
+PROCEDURE PUBLIQUE scenario_schedulerPosition_bilingue()
+	Ouvre(FEN_PlanningEN)
+
+	SchedulerChangeMode(PLN_EN, schModeDay)
+	SchedulerPosition(PLN_EN, ChaîneVersDate("20260704"))
+
+	dPosition est une date = SchedulerPosition(PLN_EN)
+	dbgCheckEqual(dPosition, ChaîneVersDate("20260704"), "SchedulerPosition mirrors PlanningPosition")
+
+	Ferme(FEN_PlanningEN)
+FIN
+
+
+// ===========================================================================
+// PROCEDURES PRIVEES — cas limites
+// ===========================================================================
+
+
+// Lire PlanningPosition sans argument supplémentaire (forme 1-argument) ne
+// modifie pas la position courante — un appel en lecture seule est idempotent.
+PROCEDURE PRIVÉE scenario_edge_planningPosition_lecture_seule_idempotente()
+	Ouvre(FEN_Planning)
+
+	PlanningChangeMode(PLN_Principal, plnModeJournée)
+	PlanningPosition(PLN_Principal, ChaîneVersDate("20260615"))
+
+	dPosition1 est une date = PlanningPosition(PLN_Principal)
+	dPosition2 est une date = PlanningPosition(PLN_Principal)
+	dbgVérifieEgalité(dPosition1, dPosition2, "deux lectures successives de PlanningPosition renvoient la même date, sans effet de bord")
+
+	Ferme(FEN_Planning)
+FIN

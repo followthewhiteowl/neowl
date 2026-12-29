@@ -1,0 +1,35 @@
+// Fenêtre voisine — un champ Planning à deux ressources ("Salle Atlas",
+// "Salle Orion") et deux rendez-vous, configurés dans le TOP-LEVEL de la
+// fenêtre (donc AVANT que le widget n'existe).
+//
+// Indices des rendez-vous (ordre du store, 1-based) :
+//   1 = "Point API"               sur Salle Atlas, 09:00-10:00
+//   2 = "Revue Trimestrielle"     sur Salle Orion, 11:00-12:30
+//
+// Support de test_champ_planning_infoxy.owl (hit-testing frontières,
+// mirror AgendaInfoXY) et test_champ_planning_selection.owl (sélection
+// single-select + plage horaire, mirror AgendaSelection/PlageSélectionnée).
+
+FEN_PlanningSelectionInfoXY est une Fenêtre
+	PROPRIETES
+		Titre       = "Planning sélection + InfoXY"
+		Disposition = dispLibre
+		Largeur     = 900
+		Hauteur     = 460
+	FIN
+
+	PLN_SelInfo est un Champ Planning
+		PROPRIETES
+			X       = 10
+			Y       = 10
+			Largeur = 860
+			Hauteur = 400
+		FIN
+	FIN
+
+	PlanningAjouteRessource(PLN_SelInfo, "Salle Atlas")
+	PlanningAjouteRessource(PLN_SelInfo, "Salle Orion")
+
+	PlanningAjouteRendezVous(PLN_SelInfo, "Salle Atlas", "Point API", "20260615090000", "20260615100000")
+	PlanningAjouteRendezVous(PLN_SelInfo, "Salle Orion", "Revue Trimestrielle", "20260615110000", "20260615123000")
+FIN

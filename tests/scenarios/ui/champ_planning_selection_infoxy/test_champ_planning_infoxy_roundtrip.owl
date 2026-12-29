@@ -1,0 +1,54 @@
+// @sujet : PlanningInfoXY, SchedulerInfoXY
+// @résumé : round-trip hit-test <-> placement : au centre de la carte RENDUE
+// du 2e rendez-vous (sur la 2e ressource), le hit-test doit retrouver
+// exactement ce rendez-vous, sa ressource et une date-heure non vide. Ça
+// verrouille l'INVERSE exact du placement — en particulier le mapping
+// ressource -> ligne verticale, seul vrai net-new de ce lot (contrairement à
+// l'Agenda, qui n'a pas d'axe ressource). N'invente aucune grille : s'appuie
+// sur __DebugPlanningCardBox, déjà mesurable et figé par le lot déplacement.
+//
+// Mesuré via __DebugPlanningInfoXY(planning, typeInfo, xPm, yPm) -> contrat
+// posé par ce ticket (native absente à ce stade) : MÊME repère per-mille que
+// __DebugPlanningCardBox / __DebugPlanningCardLane — x = pour-mille de la
+// plage horaire affichée, y = pour-mille de la hauteur du champ, les lignes
+// de ressource étant réparties également (lane i sur n lignes : centre à
+// (i + 0,5) * 1000 / n). Lit le widget monté, pas le store.
+//
+// Ressource DSL : FEN_PlanningSelectionInfoXY.owl (voisine, champ non vide :
+// 2 ressources, 2 rendez-vous).
+//
+// Note : TestModeHeadless(Faux) monte le widget réel (hors écran) — seul
+// scénario GUI de ce dossier, dans son propre fichier pour éviter qu'un
+// scénario modal headless-only qui suivrait ne bloque la boucle réelle.
+
+TestModeHeadless(Faux)
+
+
+PROCEDURE PUBLIQUE scenario_planningInfoXY_roundtrip_centreCarte_retrouve_le_rendezVous()
+	OuvreSoeur(FEN_PlanningSelectionInfoXY)
+	Temporise(50)
+
+	// Placement rendu de la carte du 2e rendez-vous ("Revue Trimestrielle",
+	// sur "Salle Orion", la 2e ressource / 2e ligne) : plage d'affichage par
+	// défaut 08:00-18:00 (600 minutes), 11:00-12:30 => x0=300, x1=450.
+	sBox est une chaîne = __DebugPlanningCardBox(PLN_SelInfo, 2)
+	dbgVérifieEgalité(sBox, "lane=1|x0=300|x1=450",
+	"repère de départ : placement rendu de la carte du 2e rendez-vous")
+
+	// Centre de la carte en X (milieu de x0/x1) ; centre de sa ligne en Y
+	// (2 lignes réparties également : la 2e ligne, indice 1, est centrée à
+	// 750 pour-mille de la hauteur).
+	xPm est un entier = (300 + 450) / 2
+	yPm est un entier = 750
+
+	nIndice est un entier = __DebugPlanningInfoXY(PLN_SelInfo, plnRendezVous, xPm, yPm)
+	dbgVérifieEgalité(nIndice, 2, "hit-test au centre de la carte retrouve le 2e rendez-vous : inverse exact du placement")
+
+	sRessource est une chaîne = __DebugPlanningInfoXY(PLN_SelInfo, plnRessource, xPm, yPm)
+	dbgVérifieEgalité(sRessource, "Salle Orion", "hit-test retrouve la ressource de la ligne : mapping ressource -> ligne verticale verrouillé")
+
+	sDateHeure est une chaîne = __DebugPlanningInfoXY(PLN_SelInfo, plnDateHeure, xPm, yPm)
+	dbgVérifieVrai(sDateHeure <> "", "hit-test retrouve une date-heure non vide, dérivée de la position horizontale sur l'axe temps")
+
+	Ferme(FEN_PlanningSelectionInfoXY)
+FIN
